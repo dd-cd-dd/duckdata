@@ -93,7 +93,7 @@ Observed 2026-12-20. No bot check was met with curl's default agent.
 | Aspect | Detail |
 |---|---|
 | Update frequency | "Daily to weekly" (bulk data page). Stamped 2026-12-20: `cn`, `cm`, `ccl`, `web*` and the CSVs. Stamped Sunday 2026-12-13: `indiv`, `oth`, `pas2`, `oppexp`. Dumps: `sched_a` 2026-12-13, the others 2026-12-20. The last three daily filing ZIPs appeared about 00:48 UTC the next day |
-| Cycles refreshed | Transaction files: 2022, 2024 and 2026. Older ones are frozen, with stamps from 2017-08-31 (1980 to 2006) to 2024-12-29 (2020). `weball`, `webl` and `webk` are still rebuilt from 2016 on |
+| Cycles updated | Transaction files: 2022, 2024 and 2026. Older ones are frozen, with stamps from 2017-08-31 (1980 to 2006) to 2024-12-29 (2020). `weball`, `webl` and `webk` are still rebuilt from 2016 on |
 | Publication lag | Processed data takes [days for electronic filings, weeks for paper](https://www.fec.gov/data/receipts/). The API listed a filing loaded the same day |
 | Revised in place | Yes, files are overwritten. `indiv26_delete.zip` (31,637 rows) and `indiv26_insert.zip` (361,844 rows), also published for 2024, share 22,650 `SUB_ID`s: rows that changed. They appear to cover one week (inferred) |
 | Removed | Yes: the other 8,987 deleted `SUB_ID`s are not in the insert file. Whether superseded amendments are always dropped is unverified |

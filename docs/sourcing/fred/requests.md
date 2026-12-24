@@ -57,7 +57,7 @@ Error bodies are `{"error_code": N, "error_message": "..."}` as `application/jso
 
 ## Discovery routes
 
-No endpoint lists all series or all categories. "Requests" is the cost of a full pull. Each v1 endpoint is documented at `https://fred.stlouisfed.org/docs/api/fred/<endpoint, / as _>.html` (e.g. [`release/series`](https://fred.stlouisfed.org/docs/api/fred/release_series.html)).
+No endpoint lists all series or all categories. "Requests" is the cost of asking for all of it. Each v1 endpoint is documented at `https://fred.stlouisfed.org/docs/api/fred/<endpoint, / as _>.html` (e.g. [`release/series`](https://fred.stlouisfed.org/docs/api/fred/release_series.html)).
 
 | Endpoint | Uniquely gives | Requests | Status and why |
 |---|---|---:|---|
@@ -72,7 +72,7 @@ No endpoint lists all series or all categories. "Requests" is the cost of a full
 | `categories`, `series/all`, `category/descendants`, `source/series` | - | - | Dead end: 404 |
 | Bulk files | - | - | Dead end: the old `downloaddata` zips 404; the website sitemap has bare ids only (`series-1..19.xml` with `lastmod`, `categories.xml` without parents) |
 | `tags/series` per tag | (series, tag) pairs | ~15,700 | Skipped: costs more than the whole plan, no universal tag (`nsa` 759,142, `usa` 679,278), and counts drift (`nsa` 757,578 -> 759,142 in 23 min). `series/tags` is the per-series alternative: 853,468 requests at p50 4.3 s |
-| `tags` | Tag vocabulary | 7 | Skipped: `count` 6,036 but four full pulls returned 5,987-5,990 rows, 5,100-5,983 distinct |
+| `tags` | Tag vocabulary | 7 | Skipped: `count` 6,036 but four full listings returned 5,987-5,990 rows, 5,100-5,983 distinct |
 | `release/tables` | Table trees for 140 of 337 releases | > 5,000, unverified | Skipped: a root call returns top-level elements with `children: []`, not the tree |
 | `series/updates` | Series changed in the last two weeks (108,890) | 109 | Skipped: incremental only |
 | `series`, `series/categories`, `series/release` | Nothing: 30 of 30 sampled series added no field or value | 853,468 each | Skipped: 5 days each at 120 per minute |

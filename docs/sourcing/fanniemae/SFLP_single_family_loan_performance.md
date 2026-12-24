@@ -2,11 +2,13 @@
 
 Index: <https://capitalmarkets.fanniemae.com/credit-risk-transfer/single-family-credit-risk-transfer/fannie-mae-single-family-loan-performance-data> (landing page, FAQs and file layout). Programs fetch the files from the Developer Portal's public API; people use [Data Dynamics](https://loanperformancedata.fanniemae.com/lppub/downloadMonthly.html) behind a login.
 
-Raw lake table: `duckdata.raw.fanniemae.sflp.performance`: the 114 pipe fields of the file as text (`incubator/V25__raw_fanniemae_sflp.sql`, `dd_scrape.fanniemae.sflp.COLUMNS`), plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per acquisition-quarter file (`2000Q1` ... `2026Q2`), which keeps every upload of it fetched; readers take the current one, the rows of the last `dd_sourced_at` holding the latest `dd_as_at_date` (`where (filename, dd_sourced_at) in (...)`, as in [HMDA](../ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)).
+Raw lake table: `duckdata.raw.fanniemae.sflp.performance`: the 114 pipe fields of the file as text (`incubator/V25__raw_fanniemae_sflp.sql`, `dd_scrape.fanniemae.sflp.COLUMNS`), plus `filename` and the three [lineage columns](#lineage-columns). One `filename` partition per acquisition-quarter file (`2000Q1` ... `2026Q2`), which keeps every landing of it; readers take the current one (the query is [HMDA](../ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)'s).
 
 The primary Single-Family Loan Performance dataset is the monthly history of the fixed-rate, fully amortizing, full-documentation single-family loans Fannie Mae acquired from 2000-01-01 (terms of 5 to under 35 years; ARMs, balloons, interest-only, government-insured, HARP, Refi Plus, Alt-A and some others excluded, FAQ Q2). One file per acquisition quarter holds one row per loan per monthly reporting period, origination fields repeated on every row. Every quarterly release restates every file. Scale, observed 2026-12-12: 106 files, 65.1 GB zipped, 968 GB uncompressed, 3,407,451,404 rows, 28.3 GB of parquet in the lake. The largest file is `2003Q3` (a 2.52 GB zip of a 40.7 GB member, 150,565,911 rows), the smallest `2026Q2` (606,382 rows). Meaning of the fields: [knowledge base](../../knowledge-base/fanniemae/sflp/README.md). Producer overview: [Fannie Mae](README.md).
 
-**Status of these facts.** The request and response contract below was first described by a third party ([loansight](https://github.com/codeofduty3/loansight), `research/data-prototyping/scripts/sample_quarters.sh`). We observed it on 2026-12-12, when a bare `fetch` with the link requests sent through the proxy ([README](README.md)) landed every quarter from `2000Q1` to `2026Q2` in six hours, reporting periods `012000` to `062026`. What is still marked unverified has not been seen yet. The scraper is fail-closed: any answer it does not recognise stops the run with a message.
+**Modes:** `--from-scratch` and `--if-changed`, for every quarter or the quarters named: `just scrape --if-changed fanniemae sflp [2020Q1 ...]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). Raw only: there are no clean tables.
+
+**Status of these facts.** The request and response contract below was first described by a third party ([loansight](https://github.com/codeofduty3/loansight), `research/data-prototyping/scripts/sample_quarters.sh`). We observed it on 2026-12-12, when a scrape with the link requests sent through the proxy ([README](README.md)) landed every quarter from `2000Q1` to `2026Q2` in six hours, reporting periods `012000` to `062026`. What is still marked unverified has not been seen yet. The scraper is fail-closed: any answer it does not recognise stops the run with a message.
 
 ## Hosts and authentication
 
@@ -16,7 +18,7 @@ The primary Single-Family Loan Performance dataset is the monthly history of the
 | `api.fanniemae.com` (CloudFront) | The link for one quarter: `GET /v1/sf-loan-performance-data/years/<YYYY>/quarters/Q<n>`, the raw token in `x-public-access-token` (not `Authorization`), `Accept: application/json` | Observed 2026-12-12 through the proxy: `200`, `x-cache: Miss from cloudfront`, `{"effectiveDate": <the time of the request>, "lphResponse": [{"s3Uri", "year": 2000, "quarter": "Q1"}]}`. Direct from our host: `400`, empty, `x-cache: Error from cloudfront`, `x-amz-cf-pop: LHR86-P2`, on every path, so the request goes through `FANNIE_MAE_PROXY` when that is set ([README](README.md)) |
 | S3 (the presigned `s3Uri`) | The zip | Two ranged GETs per quarter, always direct, no credential of ours (S3 refuses a second auth mechanism, and the token stays off another host). Never a HEAD: SigV4 signs the method. Observed: `cets2ext-prod-cmbu-us-east-1.s3.amazonaws.com`, a key ending `cetsdownload/2026Q3/LPPUB/2000Q1.zip` |
 
-## Discovery and the listing checks
+## Discovery
 
 No listing endpoint is documented. The listing is the API's answer for every quarter from `2000Q1` to the current calendar quarter (108 requests at the end of 2026):
 
@@ -28,13 +30,13 @@ No listing endpoint is documented. The listing is the API's answer for every qua
 | The edge's empty `400` | Stop: `PermissionError`, set `FANNIE_MAE_PROXY` or run from a US network |
 | Anything else | Stop |
 
-`dd-scrape fanniemae sflp discover` and a bare `fetch` then require that `2000Q1` is published, that no unpublished quarter precedes a published one, and that the latest published quarter is at most 3 before the current one (normally 2: the data lags four months). A bare `fetch` also checks that afterwards the lake holds exactly the quarters listed, each holding the upload just seen among its uploads; a partition the source no longer lists is named, not deleted.
+`uv run dd-scrape discover fanniemae sflp` prints every published quarter. In a scrape, a quarter the API does not list is an error if it was named or is not among the last three, the current one included: the data lags four months, so only those can still be due.
 
 ## Change detection and download
 
-- **The tail GET is the HEAD.** `Range: bytes=-131072` must answer `206` with `Content-Range: bytes a-b/total` ending at the object's end and a `Last-Modified`. If that equals the `dd_as_at_date` of any upload the partition holds, the latest or an older one, the quarter is `unchanged` and no body is requested, so a rollback to a held upload lands nothing. `--force` skips the comparison and lands a second copy of a held upload, which readers then take. Observed: three links to `2000Q1` over 15 minutes served one object (`Last-Modified` 2026-08-06T08:57:28Z), so a rerun reports it `unchanged`. All 106 zips were uploaded within 13 minutes (2026-08-06 08:44:30 to 08:57:28 UTC, latest quarter first).
+- **The tail GET is the HEAD.** `Range: bytes=-131072` must answer `206` with `Content-Range: bytes a-b/total` ending at the object's end and a `Last-Modified`. With `--if-changed`, if that equals the `dd_as_at_date` of any landing held of the quarter, the current one or an older one, there is nothing new and no body is requested. Observed: three links to `2000Q1` over 15 minutes served one object (`Last-Modified` 2026-08-06T08:57:28Z). All 106 zips were uploaded within 13 minutes (2026-08-06 08:44:30 to 08:57:28 UTC, latest quarter first).
 - **The central directory comes from the tail alone.** `zipfile` reads it through an offset view of those bytes. The member must be the one entry that is not a directory or `__MACOSX/`, deflated (method 8: Deflate64, method 9, is refused), unencrypted, and named after the quarter. Observed on all 106 files: one member `<YYYYQn>.csv`, method 8. 84 members are over 4 GiB uncompressed, which needs ZIP64 records, and were read; no zip is itself over 4 GiB.
-- **One ranged GET of the body.** `Range: bytes=<local header offset>-` must start there with the tail's total and `Last-Modified` (else the object changed between requests, a release mid-upload: stop and rerun later). The 30-byte local header is checked, its own name and extra fields skipped, and exactly `compress_size` bytes are copied into `.cache/raw/fanniemae/sflp/<run start>/<YYYYQn>_<Last-Modified>.gz`: a gzip header (mtime = `Last-Modified`), the member's own deflate stream, and the central directory's CRC-32 and size. The rest of the body is never read. Nothing uncompressed and no zip ever reaches the disk, and the gzip CRC is the zip's, checked on the sink's first inflate.
+- **One ranged GET of the body.** `Range: bytes=<local header offset>-` must start there with the tail's total and `Last-Modified` (else the object changed between requests, a release mid-upload: stop and scrape again later). The 30-byte local header is checked, its own name and extra fields skipped, and exactly `compress_size` bytes are copied into `.cache/raw/fanniemae/sflp/<run start>/<YYYYQn>_<Last-Modified>.gz`: a gzip header (mtime = `Last-Modified`), the member's own deflate stream, and the central directory's CRC-32 and size. The rest of the body is never read. Nothing uncompressed and no zip ever reaches the disk, and the gzip CRC is the zip's, checked on the first inflate, before the lake is opened. The whole file then lands in one transaction.
 - **The cache is lineage only.** Nothing reads an old run directory; delete them freely. A partial `.gz` is removed on any error (a killed process can leave one, still compressed, which nothing reads).
 - **Retries.** A broken connection or body, a timeout or a 5xx repeats the quarter's whole attempt with a fresh link, up to 4 times with jittered back-off; the link is asked for seconds before both S3 GETs, so it never expires mid-attempt (the third party says links last "about an hour"). No Range resume.
 
@@ -61,8 +63,8 @@ Every source field is `varchar`, verbatim: dates are `MMYYYY`, numbers fixed-poi
 | Column | Value |
 |---|---|
 | `dd_effective_date` | Per row: the first day of the fourth month after the end of the reporting period's quarter, the four-month-lag quarterly release (FAQ Q10): `monthly_reporting_period` parsed as `MMYYYY`, truncated to its quarter, plus six months. `012000` and `032000` give 2000-07-01, `042000` gives 2000-10-01, `122025` gives 2026-04-01 (the 2026-04-30 release), `062026` gives 2026-10-01. Nominal: never moved by a restatement |
-| `dd_as_at_date` | The zip's `Last-Modified` from the tail response (the body's must equal it), UTC; one value per upload of a partition |
-| `dd_sourced_at` | The run's start, whole UTC seconds; an unchanged quarter gains no rows, so its current upload keeps the earlier run's. A run lands a quarter at most once: a partition already holding rows of this run is refused |
+| `dd_as_at_date` | The zip's `Last-Modified` from the tail response (the body's must equal it), UTC; one value per landing |
+| `dd_sourced_at` | The run's start, whole UTC seconds |
 
 ## Access
 
@@ -70,14 +72,14 @@ Credentials, the network edge and the published limits are the producer's: [READ
 
 | Item | Value |
 |---|---|
-| Our pacing | One request at a time. At least 36 s between the starts of two API requests, retries included (100 an hour); 1 s before each S3 GET. A full first pull is about 330 requests and took 6 hours (observed 2026-12-12, 7 tokens): the sink is about four fifths of it, at about 230,000 rows a second, and the spacing never waits. An unchanged rerun is 1 token, 108 links and 106 tails, at least 65 minutes |
-| Stop rules | The first failure stops the run, nothing skipped. A `429`, `403`, `401` or the edge's `400` is never retried and the message says not to rerun until the cause is fixed. A rerun resumes at once: landed quarters cost a link and a tail |
+| Our pacing | One request at a time. At least 36 s between the starts of two API requests, retries included (100 an hour); 1 s before each S3 GET. Scraping every quarter is about 330 requests and took 6 hours (observed 2026-12-12, 7 tokens): the sink is about four fifths of it, at about 230,000 rows a second, and the spacing never waits. `--if-changed` with nothing new is at least 1 token, 108 links and 106 tails, at least 65 minutes; `just scrape --if-changed fanniemae sflp 2000Q1` tells in one request pair whether a release is out |
+| Stop rules | The first failure stops the run, nothing skipped. A `429`, `403`, `401` or the edge's `400` is never retried and is not worth asking again until the cause is fixed. Quarters landed stay landed: from scratch, the command printed names the quarters left; with `--if-changed`, a quarter landed costs a link and a tail |
 | Secrets | No message or log carries the token, a presigned URL's query (written `?<signature>`) or the proxy's token (written `<proxy token>`) |
 
 ## Quirks
 
-- **Every release restates every file** ("Files are updated quarterly – download all files every quarter", [tutorial](https://capitalmarkets.fanniemae.com/media/9066/display)). Acquisition data is corrected, loans added or removed (FAQ Q22), MSA codes revised (FAQ Q36). So after each release every quarter is re-downloaded and lands a new upload beside the ones its partition holds, a full copy of the dataset per release; a run spanning a release mixes two, shown in the summary line as a range of uploads and settled by rerunning.
-- **Old uploads stay in the table**: nothing is deleted, so a quarter's earlier uploads remain readable beside its current one.
+- **Every release restates every file** ("Files are updated quarterly – download all files every quarter", [tutorial](https://capitalmarkets.fanniemae.com/media/9066/display)). Acquisition data is corrected, loans added or removed (FAQ Q22), MSA codes revised (FAQ Q36). So after each release `--if-changed` downloads and lands every quarter again, a full copy of the dataset per release (28 GB of parquet); a run spanning a release mixes two, settled by another `--if-changed`.
+- **Old uploads stay in the table**: a quarter's earlier landings remain readable beside its current one.
 
 ## Update frequency and revisions
 

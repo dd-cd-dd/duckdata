@@ -1,6 +1,6 @@
 # BLS: U.S. Bureau of Labor Statistics
 
-The Bureau of Labor Statistics (<https://www.bls.gov/>) is the U.S. Department of Labor's statistical agency for employment, wages, prices and productivity. It publishes on a fixed [release calendar](https://www.bls.gov/schedule/news_release/) and offers the same statistics through three machine-readable channels: the LABSTAT `time.series` flat files on `download.bls.gov`, program-specific bulk files on `www.bls.gov` and `data.bls.gov` (QCEW zips, OEWS spreadsheets), and the Public Data API on `api.bls.gov`. No channel needs an account; only the API has an optional key. We source from flat and bulk files only. Code: `packages/dd_scrape/src/dd_scrape/bls/`; CLI: `dd-scrape bls discover|fetch`.
+The Bureau of Labor Statistics (<https://www.bls.gov/>) is the U.S. Department of Labor's statistical agency for employment, wages, prices and productivity. It publishes on a fixed [release calendar](https://www.bls.gov/schedule/news_release/) and offers the same statistics through three machine-readable channels: the LABSTAT `time.series` flat files on `download.bls.gov`, program-specific bulk files on `www.bls.gov` and `data.bls.gov` (QCEW zips, OEWS spreadsheets), and the Public Data API on `api.bls.gov`. No channel needs an account; only the API has an optional key. We source from flat and bulk files only. Code: `packages/dd_scrape/src/dd_scrape/bls/`; Commands: `just scrape <--from-scratch|--if-changed> bls [DATASET [SUBSET...]]`, and `uv run dd-scrape discover bls [DATASET]` for what is published.
 
 Checked 2026-11-09 unless stated otherwise.
 
@@ -12,9 +12,9 @@ Checked 2026-11-09 unless stated otherwise.
 | Robot policy | [BLS robot policy](https://www.bls.gov/bls/pss.htm): excessive robot activity is prohibited; robots that download "multiple times per second", or that carry no information to contact the owner, may be blocked, possibly in real time. Use host names, not IP addresses. No numeric rate limit is published |
 | Our pacing | One keep-alive session, files fetched sequentially, 1 s pause before every request, 120 s timeout (`_common.SESSION`) |
 | Retries | Up to 5 with back-off on connection failures and 408/429/5xx, honouring `Retry-After`; a body broken mid-stream is re-requested up to 4 times. A 403 is never retried: it means a User-Agent or policy block |
-| Change detection | One `HEAD` per file; a `Last-Modified` equal to the `dd_as_at_date` of any upload of the file the lake holds, the latest or an older one, is `unchanged`: nothing downloaded or written (`--force` downloads it and lands a second copy). `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
+| Change detection | With `--if-changed`, one `HEAD` for each file the lake holds: a `Last-Modified` equal to the `dd_as_at_date` of any landing held, the current one or an older one, is nothing new, and nothing is downloaded. Content changed under an unchanged `Last-Modified`, and an upload replaced between two runs, are not seen. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
 | robots.txt | `download.bls.gov` has none (404). [`www.bls.gov/robots.txt`](https://www.bls.gov/robots.txt) has no crawl delay and no rule for the paths we use. [`data.bls.gov/robots.txt`](https://data.bls.gov/robots.txt) is `Disallow: /`, although BLS links the QCEW download URLs itself |
-| Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never fetch is not recoverable from these files |
+| Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never scrape is not recoverable from these files |
 
 Every raw row ends with three lineage columns, never null (the model and its reasons are in [ARCHITECTURE.md](../../dev/ARCHITECTURE.md#lineage)):
 
@@ -34,7 +34,7 @@ The date is nominal: a late release, a revision or a re-upload never moves a per
 
 ### Which upload is current
 
-A sink inserts and never deletes: a raw table keeps every upload (landing) of its file that was fetched, each with its own `dd_sourced_at`. Per file, the current upload is the rows of the last `dd_sourced_at` holding the latest `dd_as_at_date`; every clean build reads only that one, and a direct query of a raw table should too. For a `time.series` table (the whole table is one file):
+A raw table keeps every landing of its file, and readers take the current one: of the landings with the latest `dd_as_at_date`, the one with the last `dd_sourced_at` ([the rule](../../dev/ARCHITECTURE.md#landings)). Every clean build reads only that one, and a direct query of a raw table should too. For a `time.series` table (the whole table is one file):
 
 ```sql
 from duckdata.raw.bls.ces.series
@@ -44,7 +44,7 @@ where dd_sourced_at = (
           from duckdata.raw.bls.ces.series group by all))
 ```
 
-QCEW tables hold many files, so group by the file key as well: `filename, year, qtr` in `qtrly_singlefile` and `annual_singlefile`, `filename` in a titles table ([QCEW](QCEW_quarterly_census_of_employment_and_wages.md#source-location-and-discovery)).
+A QCEW table can hold many files, told apart by `filename`, so there the current landing is one per `filename` ([QCEW](QCEW_quarterly_census_of_employment_and_wages.md#source-location-and-discovery)).
 
 ## `time.series` flat-file conventions
 
@@ -63,7 +63,7 @@ LABSTAT is one directory per survey under <https://download.bls.gov/pub/time.ser
 - `period`: `M01`-`M12` monthly, `M13` annual average, `A01` annual. Other surveys use further codes (e.g. `Q`, `S`), unverified for the ones we do not collect.
 - Series ID: the survey prefix followed by fixed-width codes; the width and layout are survey-specific and documented in each `<xx>.txt` and in our knowledge-base entries.
 - Directory listing: an IIS `<pre>` index giving name, size and a timestamp in fixed UTC-5 all year (no DST). `discover` parses it. Request the directory with its trailing slash.
-- Lake mapping: one table per file in its database's schema (`oe` -> `duckdata.raw.bls.oews`, `ce` -> `duckdata.raw.bls.ces`, `sm` -> `duckdata.raw.bls.sae`), named by the file name after its first dot, lowercased, `.` -> `_` (`oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` -> `duckdata.raw.bls.ces.data_0_allcesseries`, `sm.data_type` -> `duckdata.raw.bls.sae.data_type`), each upload fetched landing beside the ones held ([current upload](#which-upload-is-current)).
+- Lake mapping: one table per file in its database's schema (`oe` -> `duckdata.raw.bls.oews`, `ce` -> `duckdata.raw.bls.ces`, `sm` -> `duckdata.raw.bls.sae`), named by the file name after its first dot, lowercased, `.` -> `_` (`oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` -> `duckdata.raw.bls.ces.data_0_allcesseries`, `sm.data_type` -> `duckdata.raw.bls.sae.data_type`), each keeping every landing of its file ([which is current](#which-upload-is-current)).
 
 ## Public Data API (alternative channel, not used)
 
@@ -93,7 +93,7 @@ Behaviour observed 2026-11-03 without a key:
 - A year range over the limit is silently truncated, with a message; `catalog`, `calculations` and `annualaverage` are silently dropped without a key.
 - The terms of service allow BLS to block clients that exceed or circumvent the limits.
 
-Why we do not use it: there is no series-discovery endpoint ("We do not currently have a catalogue of series IDs", FAQ), so the IDs must come from `<xx>.series` anyway, and the limits rule out bulk pulls. OEWS has 6,023,970 series: 120,480 keyed queries, about 241 days at 500 per day, against one 332 MB flat-file download. The API is suitable for spot checks of a few series against the lake.
+Why we do not use it: there is no series-discovery endpoint ("We do not currently have a catalogue of series IDs", FAQ), so the IDs must come from `<xx>.series` anyway, and the limits rule out bulk use. OEWS has 6,023,970 series: 120,480 keyed queries, about 241 days at 500 per day, against one 332 MB flat-file download. The API is suitable for spot checks of a few series against the lake.
 
 ## Datasets we source
 
@@ -106,7 +106,7 @@ Why we do not use it: there is no series-discovery endpoint ("We do not currentl
 
 What each dataset contains and how to query its clean tables: [BLS knowledge-base README](../../knowledge-base/bls/README.md).
 
-A bare `dd-scrape bls fetch` runs `oe`, `ce` and `sm`. QCEW is opt-in (`--db qcew`, about 11 GB zipped). `--db` takes BLS's own database codes, the same vocabulary as the file names; the lake and the cache use the dataset names (`oews`, `ces`, `sae`, `qcew`). Schemas come from `incubator/V1__lake.sql` (`duckdata.raw.bls`, `duckdata.data.bls`), the raw schemas from `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql`, `V4__raw_bls_sae.sql` and `V5__raw_bls_qcew.sql` (which also declares the seven QCEW tables), and the derived tables from `V8__data_bls_ces.sql`, `V9__data_bls_qcew.sql`, `V10__data_bls_oews_by_question.sql` (which replaces the two tables of `V7__data_bls_oews.sql`), `V12__data_bls_ces_by_question.sql` (which replaces the two of `V8`), `V13__data_bls_sae_by_question.sql` and `V14__data_bls_qcew_by_geography.sql` (which replaces the two of `V9`).
+All four take both modes; `just scrape --if-changed bls` covers them in turn, QCEW included (about 11 GB zipped the first time). Then `just build bls [DATASET...]`. File names keep BLS's own database codes (`oe`, `ce`, `sm`, `qcew`); commands, the lake and the cache use the dataset names (`oews`, `ces`, `sae`, `qcew`). Schemas come from `incubator/V1__lake.sql` (`duckdata.raw.bls`, `duckdata.data.bls`), the raw schemas from `V2__raw_bls_oews.sql`, `V3__raw_bls_ces.sql`, `V4__raw_bls_sae.sql` and `V5__raw_bls_qcew.sql` (which also declares the seven QCEW tables), and the derived tables from `V10__data_bls_oews_by_question.sql`, `V12__data_bls_ces_by_question.sql`, `V13__data_bls_sae_by_question.sql` and `V14__data_bls_qcew_by_geography.sql`.
 
 ## Discovering more
 
@@ -143,6 +143,6 @@ Notable BLS datasets we do not collect (prefix is the `time.series` directory, a
 - [Injuries, Illnesses and Fatalities](https://www.bls.gov/iif/) (several prefixes, e.g. `ii`, `cs`, `fw`).
 - [American Time Use Survey](https://www.bls.gov/tus/) (`tu`).
 
-Within the programs we do source, also not collected: OEWS history before May 2011 (the per-level workbooks of 1997 to 2010 among the [per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm); the May 2011 to May 2025 all-data workbooks are fetched, one raw table each), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we fetch), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
+Within the programs we do source, also not collected: OEWS history before May 2011 (the per-level workbooks of 1997 to 2010 among the [per-year spreadsheet zips](https://www.bls.gov/oes/tables.htm); the May 2011 to May 2025 all-data workbooks are scraped, one raw table each), the partitioned `ce.data.*` and `sm.data.*` files (their rows are in the all-series files we scrape), and the QCEW by-area, by-industry, by-size and SIC-based files. Each dataset's sourcing file lists these under "Not collected".
 
-Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, a `DATASETS` entry in `bls/__init__.py`, a `duckdata.DataSet` literal with its entry in `_common.py`'s prefix -> dataset map (the one `bls_dataset` reads), and a migration creating `duckdata.raw.bls.<dataset>`; the session, raw-file store and sink in `_common.py` are shared.
+Adding another `time.series` database needs a `BlsDatabase` descriptor (prefix, fixed-table schemas, all-series data files, doc files; the `prefix` literal must be widened) in `_schemas.py`, a dataset module beside `_ces.py`, an entry in `cli.py`'s `DATASETS`, a `duckdata.DataSet` literal with its entry in `_common.py`'s prefix -> dataset map (the one `bls_dataset` reads), a case in `duckdata.unit_key`, and a migration creating `duckdata.raw.bls.<dataset>`; the session, raw-file store and sink in `_common.py` are shared.

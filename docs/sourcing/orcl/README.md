@@ -1,6 +1,6 @@
 # ORCL: Office of the Registrar of Consultant Lobbyists
 
-The Registrar (<https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists>) keeps the United Kingdom's statutory register of consultant lobbyists. `dd-scrape orcl rcl fetch` downloads the register into the cache and lands it in `duckdata.raw.orcl.rcl`.
+The Registrar (<https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists>) keeps the United Kingdom's statutory register of consultant lobbyists. `just scrape --from-scratch orcl rcl` crawls the register and lands it in `duckdata.raw.orcl.rcl`.
 
 Access, observed 2026-12-20 and rechecked 2026-12-21: no account or key. The register on `orcl.my.site.com` returned 200 to curl; the main site, `registrarofconsultantlobbyists.org.uk`, returned 403 on every path tried.
 
@@ -12,7 +12,7 @@ Access, observed 2026-12-20 and rechecked 2026-12-21: no account or key. The reg
 
 What the register contains and how to query its clean tables: [ORCL knowledge-base README](../../knowledge-base/orcl/README.md).
 
-Scraper: `packages/dd_scrape/src/dd_scrape/orcl/rcl/` (`dd-scrape orcl rcl fetch`). Clean tables: `packages/dd_clean/src/dd_clean/orcl/rcl/` (`dd-clean orcl build`). Migrations: `incubator/V28__raw_orcl_rcl.sql`, `incubator/V32__data_orcl_rcl.sql`. Both steps: `just refresh rcl`.
+Scraper: `packages/dd_scrape/src/dd_scrape/orcl/rcl/` (`just scrape --from-scratch orcl rcl`). Clean tables: `packages/dd_clean/src/dd_clean/orcl/rcl/` (`just build orcl rcl`). Migrations: `incubator/V28__raw_orcl_rcl.sql`, `incubator/V32__data_orcl_rcl.sql`.
 
 ## Discovering more
 

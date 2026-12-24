@@ -2,9 +2,11 @@
 
 Index: <https://download.bls.gov/pub/time.series/sm/> (directory listing of every `sm.*` flat file; program data page: <https://www.bls.gov/sae/data/>).
 
-Raw lake tables: `duckdata.raw.bls.sae.*`, one table per fetched file (`sm.series` -> `duckdata.raw.bls.sae.series`, `sm.data.1.AllData` -> `duckdata.raw.bls.sae.data_1_alldata`). Below, `sae.<table>` is short for `duckdata.raw.bls.sae.<table>`; an `sm.` name is always BLS's file.
+Raw lake tables: `duckdata.raw.bls.sae.*`, one table per file scraped (`sm.series` -> `duckdata.raw.bls.sae.series`, `sm.data.1.AllData` -> `duckdata.raw.bls.sae.data_1_alldata`). Below, `sae.<table>` is short for `duckdata.raw.bls.sae.<table>`; an `sm.` name is always BLS's file.
 
-SAE is the state and metropolitan-area half of the BLS Current Employment Statistics (CES) payroll survey: monthly employment, hours and earnings estimates by industry for the 50 states, DC, Puerto Rico, the Virgin Islands and about 430 metropolitan areas and divisions ([program home](https://www.bls.gov/sae/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `sm`. We fetch the series catalogue, the eight mapping files and the single all-history data file (10 files, about 549 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [SAE knowledge base](../../knowledge-base/bls/sae/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
+SAE is the state and metropolitan-area half of the BLS Current Employment Statistics (CES) payroll survey: monthly employment, hours and earnings estimates by industry for the 50 states, DC, Puerto Rico, the Virgin Islands and about 430 metropolitan areas and divisions ([program home](https://www.bls.gov/sae/)). BLS publishes the whole database as tab-separated text files in the LABSTAT `time.series` directory `sm`. We scrape the series catalogue, the eight mapping files and the single all-history data file (10 files, about 549 MB uncompressed) and land each one unchanged, apart from trimming and typing, as its own table. Meaning of the codes, measures and revisions is in the [SAE knowledge base](../../knowledge-base/bls/sae/README.md); producer-wide notes are in the [BLS sourcing README](README.md).
+
+**Modes:** `--from-scratch` and `--if-changed`, for the ten default files or the files named: `just scrape --if-changed bls sae [sm.series ...]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
 
 Observations below are dated 2026-11-09 unless stated otherwise; the files served then were stamped `Tue, 20 Oct 2026 14:00:00 GMT` and carry data through September 2026.
 
@@ -16,11 +18,11 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 | Directory | `https://download.bls.gov/pub/time.series/sm/` (the trailing slash is required; without it the server redirects) |
 | File URL | directory + file name, e.g. `https://download.bls.gov/pub/time.series/sm/sm.series` |
 | Code | `packages/dd_scrape/src/dd_scrape/bls/_ces.py` (descriptor `SM`), `_common.py` (session, sink), `_schemas.py` |
-| CLI | `dd-scrape bls discover --db sm`; `dd-scrape bls fetch --db sm [--force]` (default files) or `dd-scrape bls fetch NAME... [--force]` (named files; the `sm.` prefix selects the database) |
+| Commands | `uv run dd-scrape discover bls sae`; `just scrape <--from-scratch\|--if-changed> bls sae [NAME...]` |
 
-### Files fetched by default
+### Files scraped by default
 
-`dd-scrape bls fetch --db sm` with no names fetches these, in this order (mapping files, then the series file, then the data file):
+With no names, these are scraped, in this order (mapping files, then the series file, then the data file):
 
 | File | Lake table | Bytes | Rows | Columns as landed |
 |---|---|---:|---:|---|
@@ -37,29 +39,23 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 
 Total 548,839,344 bytes uncompressed. Byte sizes are from the directory listing; the `sm.data.1.AllData` row count was counted from the file.
 
-Any other file in the directory can be fetched by name (`dd-scrape bls fetch sm.data.5a.California`). A name is accepted if it is one of the nine fixed tables above or has the shape `sm.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404.
+Any other file in the directory can be scraped by name (`just scrape --if-changed bls sae sm.data.5a.California`). A name is accepted if it is one of the nine fixed tables above or has the shape `sm.data.<ASCII letters, digits, dots>`; anything else is rejected before any request. A well-formed name that BLS does not serve is an HTTP 404.
 
 ### Discovery
 
-`discover` GETs the directory, an IIS `<pre>` index ([flat-file conventions](README.md#timeseries-flat-file-conventions)), and classifies each file as `table` (one of the nine fixed tables), `data` (`sm.data.*`), `doc` (`sm.txt`, `sm.contacts`; listed, never landed) or `unknown`. The subdirectory `arcsm/` is skipped. Data-file names are not hard-coded: the listing is their universe. The default fetch list itself is static and does not depend on the listing.
+`discover` GETs the directory, an IIS `<pre>` index ([flat-file conventions](README.md#timeseries-flat-file-conventions)), and classifies each file as `table` (one of the nine fixed tables), `data` (`sm.data.*`), `doc` (`sm.txt`, `sm.contacts`; listed, never landed) or `unknown`. The subdirectory `arcsm/` is skipped. Data-file names are not hard-coded: the listing is their universe. The default list itself is static and does not depend on the listing.
 
-### Fetch and change detection
+### Scraping and change detection
 
-Per file, sequentially:
+Per file, as for [CES](CES_current_employment_statistics_national.md#scraping-and-change-detection), with the downloads under `.cache/raw/bls/sae/`.
 
-1. Read the `dd_as_at_date` of every upload the file's lake table holds. If there is one, send one `HEAD`; a `Last-Modified` equal to any of them means `unchanged`: nothing is downloaded or written. `--force` skips both the lookup and the `HEAD`, and lands a second copy of a held upload (same `dd_as_at_date`, newer `dd_sourced_at`) that readers then take.
-2. Otherwise `GET` the file, stream it in 1 MiB chunks into `.cache/raw/bls/sae/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
-3. Scan the cached file with polars and, in one DuckLake transaction, `create table ... as` on the first landing or `insert into ... by name` beside the uploads held on every later one; nothing is deleted. The row count written must equal the count of the file, otherwise the transaction rolls back. A table already holding rows of this run's `dd_sourced_at` is refused, so a run lands a file at most once.
-
-The comparison is membership rather than "newer": a file BLS rolls back to an older upload the lake holds lands nothing, and the newer upload stays current; one it does not hold is fetched. `dd_effective_date` and `dd_sourced_at` take no part in the comparison.
-
-Every table ends with three lineage columns, in this order, never null (the first landing sets each `not null` inside its transaction, straight after the `create table`, and every later insert meets it, so a null rolls the sink back):
+Every table ends with three lineage columns, in this order, never null:
 
 | Column | Type | Definition | In `duckdata.raw.bls.sae.*` |
 |---|---|---|---|
-| `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the fetch. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
+| `dd_effective_date` | `date` | According to the source, when the datapoint was meant to be available: the first day of the month in which BLS schedules its first release. Nominal: a late release or a revision never moves it | `sm.data.*` rows: per row from (`year`, `period`), the month after the reference month (`(2026, M09)` -> `2026-10-01`); the annual average `M13` of year Y is January of Y+1, because it first exists with December's release (`(2025, M13)` -> `2026-01-01`). An unknown period code fails the file. `sm.series` and the mapping files carry no period, so they take the UTC calendar date of the file's own `dd_as_at_date` (`sm.period` `2020-05-29`, `sm.seasonal` `2018-10-12`) |
 | `dd_as_at_date` | `timestamptz` (UTC, microseconds) | According to the source, when the data was last modified: the `Last-Modified` of the `GET` that delivered the file. A timestamp despite its name, because change detection compares it to the second | One value per landing. An upper bound on when a row last changed, not a per-row revision date: BLS restamps every data file, `sm.series` and six mapping files at each monthly publish, whether or not their content changed |
-| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to fetch this batch: the start of the `dd-scrape bls fetch` run, in whole UTC seconds (the stamp of the `.cache/raw/bls/sae/` run directory) | One value per landing: the run that actually downloaded it. A file skipped as `unchanged` gains no rows, so its current upload keeps the value of the earlier run |
+| `dd_sourced_at` | `timestamptz` (UTC, microseconds) | When we started to scrape this batch: the start of the run, in whole UTC seconds (the stamp of its directory under `.cache/raw/bls/sae/`) | One value per landing |
 
 `dd_as_at_date <= dd_sourced_at` on every row. Nothing relates a data row's `dd_effective_date` to its `dd_as_at_date`: the 1939 rows and the latest month share one `dd_as_at_date`.
 
@@ -67,7 +63,7 @@ The schema `duckdata.raw.bls.sae` is created by `incubator/V4__raw_bls_sae.sql` 
 
 ## The other files in the directory
 
-97 files plus the subdirectory `arcsm/`, 1,773,677,506 bytes in total. All 86 `sm.data.*` files share the five-column data layout, sorted by `series_id`, `year`, `period` (a unique triple). The 85 we do not fetch are cuts of `sm.data.1.AllData`:
+97 files plus the subdirectory `arcsm/`, 1,773,677,506 bytes in total. All 86 `sm.data.*` files share the five-column data layout, sorted by `series_id`, `year`, `period` (a unique triple). The 85 we do not scrape are cuts of `sm.data.1.AllData`:
 
 | Files | Count | Bytes | Content |
 |---|---:|---:|---|
@@ -99,7 +95,7 @@ series_id                     ^Iyear^Iperiod^I       value^Ifootnote_codes^M$
 SMS00000000000000021          ^I1991^IM01^I        38.2^I^M$
 ```
 
-How the reader lands it (`_common.sink_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the fetch), every value is trimmed of surrounding whitespace, then cast strictly.
+How the reader lands it (`_common.sink_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the file), every value is trimmed of surrounding whitespace, then cast strictly.
 
 | Column(s) | Landed type | Null |
 |---|---|---|
@@ -134,7 +130,7 @@ Values observed in `sm.data.1.AllData`:
   | File names `TotalNonFarmStatewide`, `PrivateServiceProviding`, `MiningandLogging`, `LeisureandHospitality`, `New Hampshire` | `TotalNonFarmStateWide`, `PrivateSevcProviding`, `MiningAndLogging`, `LeisureAndHospitality`, `NewHampshire` |
 
   It also still says NAICS 2012, "nearly 19,000 series", annual averages coded `Q05` and `S03`, and updates "10 to 12 weeks following the survey week". Take file names from the directory listing, never from the README.
-- **Mixed modification dates.** Data files, `sm.series` and six mapping files are restamped at every monthly publish. `sm.period` (2020-05-29) and `sm.seasonal` (2018-10-12) are not, so they stay `unchanged` across fetches. `sm.txt` is from 2015-03-24, `sm.contacts` from 2017-11-30.
+- **Mixed modification dates.** Data files, `sm.series` and six mapping files are restamped at every monthly publish. `sm.period` (2020-05-29) and `sm.seasonal` (2018-10-12) are not, so `--if-changed` finds nothing new in them. `sm.txt` is from 2015-03-24, `sm.contacts` from 2017-11-30.
 - **`sm.series` has no title column** (the national `ce.series` has `series_title`) and its `footnote_codes` is empty on every row.
 - **`sm.series` only lists live series.** Discontinued series are deleted from both `sm.series` and the data files rather than end-dated ([knowledge base](../../knowledge-base/bls/sae/methodology_and_comparability.md#deleted-series-and-missing-values)).
 - **Mapping text differs from the national database.** The data type file is `sm.data_type` here and `ce.datatype` in `ce`; some `sm` industry and supersector codes mean something different from the same code in `ce`. The two databases are landed in separate tables and never merged at extraction.
@@ -144,14 +140,14 @@ Values observed in `sm.data.1.AllData`:
 
 No account or key; User-Agent, pacing, retries, robots and change detection are the same for every BLS dataset: [access rules](README.md#access-rules-common-to-every-dataset). BLS content is in the public domain and BLS asks to be cited as the source ([copyright information](https://www.bls.gov/opub/copyright-information.htm)). Specific to these files:
 
-- **Compression.** With `Accept-Encoding: gzip` (sent by the HTTP client by default) the server returns `Content-Encoding: gzip` and a `Content-Length`: `sm.data.1.AllData` transfers as 47,121,660 bytes, `sm.series` as 176,898. A default fetch is about 47 MB on the wire and about 549 MB decoded. Without it, large files arrive as `application/octet-stream` with no `Content-Length` on `GET` (`HEAD` always has one).
+- **Compression.** With `Accept-Encoding: gzip` (sent by the HTTP client by default) the server returns `Content-Encoding: gzip` and a `Content-Length`: `sm.data.1.AllData` transfers as 47,121,660 bytes, `sm.series` as 176,898. The default files are about 47 MB on the wire and about 549 MB decoded. Without it, large files arrive as `application/octet-stream` with no `Content-Length` on `GET` (`HEAD` always has one).
 - **No resume.** `Range` is ignored, so an interrupted download restarts from zero.
 
 ## Not collected
 
 | What | Where | Why not |
 |---|---|---|
-| 85 other `sm.data.*` files | same directory | Subsets of `sm.data.1.AllData` ([above](#the-other-files-in-the-directory)); fetchable by name |
+| 85 other `sm.data.*` files | same directory | Subsets of `sm.data.1.AllData` ([above](#the-other-files-in-the-directory)); can be scraped by name |
 | `sm.txt`, `sm.contacts` | same directory | Prose, not tabular |
 | SIC-era state/metro archive | <https://download.bls.gov/pub/time.series/sm/arcsm/> | Frozen 2005-03-03; 18-character series ids on SIC industry codes, not joinable to current codes; no series or mapping files; 56 data files (`sm.data.ARC.0.Current`, 172,313,362 bytes, plus per-state files). The listing regex skips the directory |
 | Discontinued SIC database `sa` | <https://download.bls.gov/pub/time.series/sa/> | Data through December 2002; BLS says SIC and NAICS series are not comparable ([data access tips](https://www.bls.gov/sae/data/ces-state-and-area-data-access-tips.htm)) |
@@ -172,5 +168,5 @@ No account or key; User-Agent, pacing, retries, robots and change detection are 
 | What a publish touches | All 86 data files, `sm.series` and six mapping files get a new `Last-Modified`, whether or not their content changed |
 | What gets revised | The latest month once, adjusted series every month, about 21 months (unadjusted) or 5 years (adjusted) at the annual benchmark with January data; ad hoc corrections and deletions of whole series: [knowledge base](../../knowledge-base/bls/sae/methodology_and_comparability.md#revisions). The next benchmark is scheduled for March 2027 ([preliminary benchmark release](https://www.bls.gov/news.release/presae.nr0.htm)). Whether a correction reaches the flat files on its announcement date or at the next monthly publish is unverified |
 | How revisions are shipped | In place. Each publish replaces every file in full with the latest values; there is no delta file, no vintage column and no archive of earlier uploads |
-| How our fetch picks them up | A fetch after a publish sees a `Last-Modified` the table holds no upload of, downloads the file and lands it beside the uploads held as the current one, with the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped are skipped after one `HEAD` |
-| History kept in the lake | Every upload fetched, each identified by `dd_as_at_date`; readers take the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](README.md#which-upload-is-current)). The gzipped downloads under `.cache/raw/bls/sae/` keep them too. A publish that is never fetched is not recoverable from BLS |
+| How a scrape picks them up | `--if-changed` after a publish sees a `Last-Modified` the lake holds no landing of, downloads the file and lands it, as the current landing, with the new `dd_as_at_date` and that run's `dd_sourced_at`; `dd_effective_date` of a data row is the same before and after. Files not restamped cost one `HEAD` |
+| History kept in the lake | Every upload scraped, each a landing of its own; readers take the current one ([query](README.md#which-upload-is-current)). The gzipped downloads under `.cache/raw/bls/sae/` keep them too. A publish that is never scraped is not recoverable from BLS |
