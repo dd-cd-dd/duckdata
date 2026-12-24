@@ -17,7 +17,6 @@ import duckdb
 import narwhals as nw
 import polars as pl
 import pypdf
-from pypdf.errors import PyPdfError
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import refuse, verified
@@ -32,7 +31,7 @@ from dd_clean.orcl.rcl._shared import (
     short_name,
     table_checks,
 )
-from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import LINEAGE, table
 
 type PenaltyMatch = Literal["name", "record", "settled", "short_name", "none"]
 """How the name of a fined firm led to its entry: as a ``RegistrantMatch``, or by ``short_name``,
@@ -265,6 +264,7 @@ ACCOUNTS_PAGES: Final = Table[AccountsPages, LakeFrame, AccountsPagesRows](
 ACCOUNTS_PAGES_NULLABLE: Final[frozenset[str]] = frozenset()
 """No column is null: a page without text has no row."""
 
+_GOVUK: Final = "https://www.gov.uk"
 _DETAILS: Final = pl.Struct(
     {
         "attachments": pl.List(
@@ -298,11 +298,17 @@ logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 @lru_cache(maxsize=64)
 def _page_texts(asset: str, pdf: bytes) -> tuple[str, ...]:
-    """The text of each page of ``pdf``. Kept, as four tables and their checks read every PDF."""
+    """The text of each page of ``pdf``. Kept, as four tables and their checks read every PDF.
+
+    ``ValueError`` whatever stops pypdf, so that one PDF stops the tables that read it and no other:
+    a malformed file can raise anything there, and an encrypted one a ``DependencyError``.
+    """
     try:
         return tuple(page.extract_text() for page in pypdf.PdfReader(io.BytesIO(pdf)).pages)
-    except PyPdfError as e:
-        raise ValueError(f"accounts_media {asset}: pypdf cannot read the PDF: {e}") from e
+    except Exception as e:
+        raise ValueError(
+            f"accounts_media {asset}: pypdf cannot read the PDF: {type(e).__name__}: {e}"
+        ) from e
 
 
 def _pages(crawl: Crawl) -> pl.LazyFrame:
@@ -378,11 +384,31 @@ def _refuse_untold(target: str, attachments: pl.LazyFrame) -> None:
     )
 
 
+_IN_WORDS: Final[Mapping[float, tuple[str, ...]]] = {
+    0: ("no", "nil", "none", "-", "\u2013"),
+    1: ("one", "first", "only"),
+    2: ("two",), 3: ("three",), 4: ("four",), 5: ("five",), 6: ("six",), 7: ("seven",),
+    8: ("eight",), 9: ("nine",), 10: ("ten",),
+}  # fmt: skip
+"""How a statement may say a small number, beside the number itself."""
+
+
 def _figures() -> pl.LazyFrame:
-    """``FIGURES``, a row each, with the ``number`` as a statement prints it."""
+    """``FIGURES``, a row each: the ``number`` as a page prints it, ``said`` as a quote may."""
     return pl.LazyFrame(
         [
-            (asset, quote.page_no, quote.words, year, figure, float(value), f"{value:,.0f}")
+            (
+                asset,
+                quote.page_no,
+                quote.words,
+                year,
+                figure,
+                float(value),
+                number := f"{value:,.0f}" if float(value).is_integer() else f"{value:,.2f}",
+                "|".join((number.replace(".", r"\."), *_IN_WORDS.get(value, ())))
+                if value < 100
+                else f"{number}[1-9]?",
+            )
             for asset, quotes in FIGURES.items()
             for quote in quotes
             for (year, figure), value in quote.figures.items()
@@ -395,6 +421,7 @@ def _figures() -> pl.LazyFrame:
             "figure": pl.String(),
             "value": pl.Float64(),
             "number": pl.String(),
+            "said": pl.String(),
         },
         orient="row",
     )
@@ -407,10 +434,7 @@ def _quoted(text: str, words: str) -> pl.Expr:
     lacks them at random.
     """
     page, quote = (
-        pl.col(c)
-        .str.normalize("NFC")
-        .str.replace_all(r"[\s\x{00AD}]", "")
-        .str.replace_all(r"[\x{2018}\x{2019}]", "'")
+        pl.col(c).str.replace_all(r"[\s\x{00AD}]", "").str.replace_all(r"[\x{2018}\x{2019}]", "'")
         for c in (text, words)
     )
     return page.str.contains(quote, literal=True).fill_null(value=False)
@@ -475,6 +499,19 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
     figures: pl.LazyFrame = _figures()
     refuse(
         name,
+        "figure in its quote",
+        "each figure is printed in its own words: as a number with thousands commas (from 100 "
+        "up a footnote mark may be fused to its end), or up to ten in words. The figure or the "
+        "words are mistyped: read the page again and correct FIGURES (_accounts_figures).",
+        figures.filter(
+            ~pl.col("quote").str.contains(
+                pl.format("(?i)(^|[^0-9a-z,.])({})([^0-9a-z,]|,[^0-9]|$)", "said")
+            )
+        ).select("financial_year", "figure", "value", "asset_id", "page_no", "quote"),
+        raises=UndecidedError,
+    )
+    refuse(
+        name,
         "figure on its page",
         "each figure's page has its words or, from 100 up, its number. Read the page again and "
         "correct FIGURES (_accounts_figures).",
@@ -488,7 +525,7 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
                 ).fill_null(value=False)  # no such page
             )
         )
-        .drop("text", "number"),
+        .drop("text", "number", "said"),
         raises=UndecidedError,
     )
     refuse(
@@ -611,6 +648,26 @@ def civil_penalties_checks(built: CivilPenaltiesRows, shared: Shared) -> None:
     held: pl.LazyFrame = (
         _attachments(shared.crawl).filter("text_held").select("financial_year", "asset_id")
     )
+    quote: pl.Expr = pl.col("quote")
+    refuse(
+        CIVIL_PENALTIES.name,
+        "penalty in its quote",
+        "the quote has the firm's name, the day (14 May 2024) and the amount, if there is one. One "
+        "of them or the quote is mistyped: read the page again and correct PENALTIES "
+        "(_accounts_figures).",
+        built.lazy()
+        .filter(
+            ~(
+                quote.str.contains(pl.col("firm_name"), literal=True)
+                & quote.str.contains("(^|[^0-9])" + pl.col("issued_on").dt.strftime("%-d %B %Y"))
+                & quote.str.replace_all(",([0-9]{3})", "${1}")
+                .str.contains(pl.format("£{}([^0-9]|$)", "amount_gbp"))
+                .fill_null(value=True)
+            )
+        )
+        .select(*CIVIL_PENALTIES.key, "amount_gbp", "page_no", "quote"),
+        raises=UndecidedError,
+    )
     refuse(
         CIVIL_PENALTIES.name,
         "penalty quote on its page",
@@ -647,7 +704,6 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
     pages: pl.LazyFrame = _pages(crawl)
     attachments: pl.LazyFrame = _attachments(crawl).filter("attached")
     space: str = r"[\t\n\f\r ]*"
-    govuk: pl.Expr = pl.lit("https://www.gov.uk")
     return (
         attachments.with_columns(
             pl.col("hoc_paper_number", "isbn", "unique_reference").replace("", None)
@@ -671,7 +727,7 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
                 .first()
                 .str.extract(rf"HC{space}([0-9]+)"),
                 printed_isbn=pl.col("text")
-                .str.extract(rf"ISBN{space}[:\x{{2013}}-]?{space}(978[0-9-]{{10,14}})")
+                .str.extract(rf"ISBN{space}[\x{{2013}}-]?{space}(978[0-9-]{{10,14}})")
                 .max(),
             ),
             on="asset_id",
@@ -697,7 +753,7 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
             pages="number_of_pages",
             commons_paper_number=pl.coalesce("hoc_paper_number", "cover_number"),
             isbn=pl.coalesce("isbn", "printed_isbn").str.replace_all("-", "", literal=True),
-            statement_url=govuk + pl.col("base_path"),
+            statement_url=pl.lit(_GOVUK) + pl.col("base_path"),
             statement_description="description",
             statement_body="body",
             statement_content_id="content_id",
@@ -713,7 +769,7 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
         )
         .with_columns(
             pl.when(pl.col("url").str.starts_with("/"))
-            .then(govuk + pl.col("url"))
+            .then(pl.lit(_GOVUK) + pl.col("url"))
             .otherwise("url")
             .alias("url")
         )
@@ -766,7 +822,7 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         pl.DataFrame(
             content.query(
                 "content",
-                "select 'https://www.gov.uk' || base_path as statement_url, "
+                f"select '{_GOVUK}' || base_path as statement_url, "  # noqa: S608 a constant, never input
                 "json_array_length(details::json, '$.attachments')::bigint as attached "
                 "from content",
             )
@@ -805,12 +861,6 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         .select("url", "page_no"),
     )
     day_check(ACCOUNTS_DOCUMENTS, built, "published_at")
-    refuse(
-        name,
-        "as-at not after the crawl",
-        f"{AS_AT_DATE} is not after {SOURCED_AT}.",
-        lf.filter(pl.col(AS_AT_DATE) > pl.col(SOURCED_AT)).select("url", AS_AT_DATE, SOURCED_AT),
-    )
     table_checks(ACCOUNTS_DOCUMENTS, ACCOUNTS_DOCUMENTS_NULLABLE, built)
 
 
@@ -862,11 +912,18 @@ def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
     refuse(
         name,
         "every word kept",
-        "each page with text of a statement's PDF is a row.",
+        "each page with text of a statement's PDF is a row, whose page_text has all the page's "
+        "characters in its order, whitespace and the glyph of a bullet apart.",
         pages.join(pdfs.filter("text_held").select("asset_id", "url"), on="asset_id")
-        .filter(pl.col("text").str.replace_all(r"[\t\n\f\r ]", "") != "")
-        .join(built.lazy(), on=["asset_id", "page_no"], how="anti")
-        .select("asset_id", "page_no", "text"),
+        .with_columns(
+            words=pl.col("text")
+            .str.replace_all(r"[\t\n\f\r ]", "")
+            .str.replace_all(r"[\x{F0B7}\x{F0A7}]", "\u2022")
+        )
+        .filter(pl.col("words") != "")
+        .join(built.lazy(), on=["asset_id", "page_no"], how="left")
+        .filter(pl.col("page_text").str.replace_all(r"[\t\n\f\r ]", "").ne_missing(pl.col("words")))
+        .select("asset_id", "page_no", "text", "page_text"),
     )
     refuse(
         name,
@@ -890,13 +947,5 @@ def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
             lengths=pl.col("characters").str.len_chars(),
         )
         .filter(pl.col("different") > 1),
-    )
-    refuse(
-        name,
-        "as-at not after the crawl",
-        f"{AS_AT_DATE} is not after {SOURCED_AT}.",
-        built.lazy()
-        .filter(pl.col(AS_AT_DATE) > pl.col(SOURCED_AT))
-        .select(*ACCOUNTS_PAGES.key, AS_AT_DATE, SOURCED_AT),
     )
     table_checks(ACCOUNTS_PAGES, ACCOUNTS_PAGES_NULLABLE, built)

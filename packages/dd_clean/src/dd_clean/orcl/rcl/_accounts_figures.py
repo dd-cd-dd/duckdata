@@ -44,8 +44,10 @@ class Quote(NamedTuple):
     page_no: int
     """The page of the PDF, from 1: not the number printed on it."""
     words: str
-    """As the page has them, however it spaces them. A figure of 100 or more may instead be found on
-    the page by its number, where the text layer has shuffled the words of a table."""
+    """As the page has them, however it spaces them, and with each figure in them: as a number, or
+    up to ten in words (0 as no, nil, none or a dash; 1 as one, first or only). A figure of 100 or
+    more may be found on the page by its number instead, where the text layer has shuffled the words
+    of a table."""
     figures: Mapping[tuple[str, Figure], float]
     """By financial year (``2024-25``) and column: a statement gives the year before's too."""
 
@@ -55,6 +57,7 @@ class Penalty(NamedTuple):
 
     page_no: int
     words: str
+    """With the name of each firm, the day (``14 May 2024``) and the amount in them."""
     firms: tuple[str, ...]
     """Each as the statement spells it; one row of ``civil_penalties`` each."""
     issued_on: date

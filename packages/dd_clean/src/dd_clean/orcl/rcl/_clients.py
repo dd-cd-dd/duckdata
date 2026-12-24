@@ -28,6 +28,7 @@ from dd_clean.orcl.rcl._shared import (
     column_checks,
     day_check,
     fold,
+    funders,
     quarter_start,
     return_shows,
     tidy,
@@ -135,9 +136,7 @@ def build_clients(shared: Shared) -> pl.LazyFrame:
             client_id="id",
             page_withheld=pl.col("paged").is_null(),
             funders_shown=pl.col("funded_by").is_not_null(),
-            funded_by=pl.coalesce("funded_by_page", "funded_by")
-            .str.replace_all("\r", "", literal=True)
-            .replace("", None),
+            funded_by=funders(pl.coalesce("funded_by_page", "funded_by")),
         )
         .select(list(CLIENTS.schema))
         .sort(CLIENTS.key)
@@ -178,7 +177,7 @@ def clients_checks(built: ClientsRows, shared: Shared) -> None:
             "name",
             "notes",
             block=pl.col("funded_by").is_not_null(),
-            funders=pl.col("funded_by").str.replace_all("\r", "", literal=True).replace("", None),
+            funders=funders(pl.col("funded_by")),
         )
         .join(lf, left_on="id", right_on="client_id", how="left", suffix="_built")
         .filter(

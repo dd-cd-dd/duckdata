@@ -1,16 +1,16 @@
 """What the tables of ``lake.data.orcl.rcl`` share, over the seeded register: one entry per firm
 whatever a file calls it, one name per client, and checks that name the column that is wrong."""
 
-from collections.abc import Callable
 from datetime import date
 from typing import Final
 
 import narwhals as nw
 import polars as pl
 import pytest
+from rcl_crawl import retold
 
 from dd_clean._lake import Table
-from dd_clean.orcl.rcl._raw import latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._shared import (
     QUARTER_PARTS,
     Shared,
@@ -22,8 +22,6 @@ from dd_clean.orcl.rcl._shared import (
 from dd_clean.orcl.rcl._write import TABLES
 from duckdata import LINEAGE, open_lake, tables
 
-type Execute = Callable[[str], object]
-
 Q1_2023: Final = date(2023, 1, 1)
 MILLTOWN: Final = "0014J000008kw6XQAQ"
 
@@ -33,7 +31,8 @@ def _shared() -> Shared:
         return read_shared(latest_crawl(con))
 
 
-def test_a_name_in_a_file_leads_to_the_entry_that_had_it_then(lake: Execute) -> None:
+@pytest.mark.usefixtures("lake")
+def test_a_name_in_a_file_leads_to_the_entry_that_had_it_then() -> None:
     shared: Shared = _shared()
     assert {
         (f, name): (i, match, filing)
@@ -56,12 +55,49 @@ def test_a_name_in_a_file_leads_to_the_entry_that_had_it_then(lake: Execute) -> 
         "files:Gorse Limited",
         "files:Gorse Limited (2)",
     ]
-    # the profile a name was settled to has gone: the name is a firm with none, as before
-    lake(f"delete from lake.raw.orcl.rcl.public_profile where id = '{MILLTOWN}'")  # noqa: S608
-    purged: Shared = _shared()
-    assert purged.file_firms.filter(name_in_file="Taso Advisory Ltd")[
-        "registrant_id"
-    ].to_list() == ["files:Taso Advisory Ltd"]
+
+
+@pytest.mark.usefixtures("lake")
+def test_a_profile_that_came_later_or_a_day_two_share_ties_no_name() -> None:
+    profiles, files = RAW["public_profile"], RAW["currentregister"]
+    row: pl.Expr = pl.col("id")
+    with open_lake() as con:
+        crawl: Crawl = latest_crawl(con)
+        # the profile a name was settled to has gone: the name is a firm with none, as before
+        gone: Shared = read_shared(retold(crawl, profiles, row == MILLTOWN))
+        # Kreab's new entry is on no register file yet: the record its old one left is not its
+        early: Shared = read_shared(
+            retold(
+                retold(crawl, files, pl.col("name") == "Kreab Limited"),
+                profiles,
+                row == "001KREAB",
+                ceased="1 December 2026",
+            )
+        )
+        # Birch ceased and registered the day Swan did: which of them the record is, no day tells
+        both: Shared = read_shared(
+            retold(
+                crawl,
+                profiles,
+                row == "001BIRCH",
+                name="Birch LLP",
+                ceased="1 May 2025",
+                registered_since="05 June 2018",
+            )
+        )
+        # Fir has another name than its record and has not ceased: the day alone is no tie
+        current: Shared = read_shared(retold(crawl, profiles, row == "001FIR", name="Jane Pine"))
+    assert gone.file_firms.filter(name_in_file="Taso Advisory Ltd")["registrant_id"].to_list() == [
+        "files:Taso Advisory Ltd"
+    ]
+    for shared, name in (
+        (early, "Kreab Limited"),
+        (both, "Swan Global Services Limited"),
+        (current, "Jane Fir"),
+    ):
+        assert shared.records.filter(last_name=name).select(
+            "registrant_id", "registrant_match"
+        ).rows() == [(f"files:{name}", "none")]
 
 
 @pytest.mark.usefixtures("lake")
@@ -72,6 +108,14 @@ def test_a_client_has_one_name_and_a_firms_returns_say_whether_they_show_it() ->
     }
     for text in ("OAK  ENERGY PLC", "Oak\u00a0 Energy plc "):
         assert spelt[text] == ("Oak Energy plc", "a08OAK")
+    # no record has the name: the spelling on two lines, though the other is first in byte order
+    with open_lake() as con:
+        lines: Crawl = retold(
+            latest_crawl(con), RAW["quarter"], pl.col("client_name") == "Nettle Ltd",
+            client_name="A TEST",
+        )  # fmt: skip
+        names: pl.DataFrame = read_shared(lines).client_spellings
+    assert names.filter(client_name_as_listed="A TEST")["client_name"].to_list() == ["A test"]
     # two records of one folded name: each keeps its id, both have the one spelling
     assert spelt["Ticketmaster"] == ("TicketMaster", "a08TICKET1")
     assert spelt["TicketMaster"] == ("TicketMaster", "a08TICKET2")

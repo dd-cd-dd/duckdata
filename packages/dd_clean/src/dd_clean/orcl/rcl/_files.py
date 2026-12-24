@@ -20,9 +20,7 @@ from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw
 from dd_clean.orcl.rcl._shared import (
-    NO_PROFILE,
     QUARTER_PARTS,
-    REGISTRANT_MATCHES,
     SETTLED_NAMES,
     WITHOUT_PROFILE,
     Shared,
@@ -129,6 +127,10 @@ _QUARTERS: Final[Mapping[str, int]] = {
 """The quarters as the index's links and the files' names word them."""
 
 
+_SETTLE: Final = "SETTLED_NAMES (dd_clean/orcl/rcl/_shared.py)"
+"""Where a person writes down whose a name is, in the words of the checks that ask."""
+
+
 def _firms_with_clients(shared: Shared) -> pl.LazyFrame:
     """How many profiles name clients, by ``quarter_start``; no row where none does."""
     return (
@@ -145,15 +147,20 @@ def build_quarterly_file_clients(shared: Shared) -> pl.LazyFrame:
     Lines of one file and firm whose clients fold to one name are one row: ``times_listed`` counts
     them, ``client_name_as_listed`` is the first line's text, ``client_id`` the first any of them
     has, and the lineage the latest of theirs. ``partial_file``: the file names fewer than half as
-    many firms as have a return with clients for the quarter; a quarter with no return at all (2023
-    Q2) is measured against the last one before it that has some.
+    many firms as have a return with clients for the quarter, or for the quarter before it that has
+    the most, if more: 2023 Q2 is on no profile, and one misdated return must not make it whole.
     """
     partial: pl.LazyFrame = (
         shared.file_firms.lazy()
         .group_by("filename", "quarter_start")
         .agg(firms=pl.len())
         .sort("quarter_start")
-        .join_asof(_firms_with_clients(shared).sort("quarter_start"), on="quarter_start")
+        .join_asof(
+            _firms_with_clients(shared)
+            .sort("quarter_start")
+            .with_columns(pl.col("registrants_with_clients").cum_max()),
+            on="quarter_start",
+        )
         .select("filename", partial_file=pl.col("firms") * 2 < pl.col("registrants_with_clients"))
     )
     merged: pl.LazyFrame = (
@@ -250,9 +257,9 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
 
     First what a person decides, each settled in ``SETTLED_NAMES``: ``a lost firm is no profile
     renamed``, ``a dated link shares a client``, ``one firm per entry and file``, ``one profile per
-    file name``. Then the faults: ``registrant_match fits its id``, ``quarter =
-    quarterly_file_clients`` (every line of raw is in one row, and each row's text is one of its
-    lines'), ``partial_file follows bulk_files``, and ``column_checks``.
+    file name``. Then the faults: ``quarter = quarterly_file_clients`` (every line of raw is in one
+    row, and each row's text is one of its lines'), ``partial_file follows bulk_files``, and
+    ``column_checks``.
     """
     target: str = QUARTERLY_FILE_CLIENTS.name
     lf: pl.LazyFrame = built.lazy()
@@ -262,8 +269,8 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         "a lost firm is no profile renamed",
         "no firm without a profile has its whole client list in a file on the return of a profile "
         "that file lacks (one client is too few to tell in a partial file). It may be that "
-        "profile's old name: add (name_in_file, registrant_id) to SETTLED_NAMES, or "
-        "(name_in_file, None) if they are two firms.",
+        f"profile's old name: add name_in_file to {_SETTLE} with that registrant_id, or with None "
+        "if they are two firms.",
         lf.with_columns(clients=pl.len().over("quarter_start", "name_in_file"))
         .filter(match == "none", ~pl.col("name_in_file").is_in(list(SETTLED_NAMES)))
         .select("quarter_start", "name_in_file", "client_name", "clients", "partial_file")
@@ -290,24 +297,28 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
     refuse(
         target,
         "a dated link shares a client",
-        "a name tied to a profile by the day of registration alone has a client in common with "
-        "that profile's returns. Add (name_in_file, None) to SETTLED_NAMES if they are two firms, "
-        "or (name_in_file, registrant_id) if one.",
-        lf.filter(match == "registration_date", pl.col("return_shows") != "no_return")
-        .group_by("name_in_file", "registrant_id")
-        .agg(
-            pl.col("client_name").unique().sort().head(5),
-            shared=(pl.col("return_shows") == "this_client").any(),
+        "a register record tied to a profile by the day of registration alone has, in some "
+        "quarterly file, a client in common with that profile's returns. This one has none, or "
+        "there is no file or return to compare: find out if the two are one firm, then add "
+        f"last_name to {_SETTLE} with that registrant_id, or with None if they are two.",
+        shared.records.lazy()
+        .filter(match == "registration_date")
+        .join(
+            lf.filter(match == "registration_date", pl.col("return_shows") == "this_client"),
+            on="registrant_id",
+            how="anti",
         )
-        .filter(~pl.col("shared"))
-        .sort("name_in_file"),
+        .join(shared.entries.lazy(), on="registrant_id")
+        .select("last_name", "record_created_at", "registrant_id", "registrant_name")
+        .sort("last_name"),
         raises=UndecidedError,
     )
     refuse(
         target,
         "one firm per entry and file",
-        "no file has an entry under two names: they are two firms, so settle one of names_in_file "
-        "in SETTLED_NAMES.",
+        "no file has an entry under two names: they are two firms, so add the one of names_in_file "
+        f"that is not this entry's to {_SETTLE}, with its own registrant_id or with None if it "
+        "has no profile.",
         lf.group_by("quarter_start", "registrant_id")
         .agg(
             names_in_file=pl.col("name_in_file").unique().sort(),
@@ -321,7 +332,7 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         target,
         "one profile per file name",
         "of the profiles that have had a file's name, one at most has a return for the quarter. "
-        "Say in SETTLED_NAMES which of them the name is.",
+        f"Find out which filed this one, then add name_in_file to {_SETTLE} with its id.",
         shared.file_firms.lazy()
         .filter(pl.col("profiles_filing") > 1)
         .select("filename", "name_in_file", "quarter_start", name_key=fold(pl.col("name_in_file")))
@@ -331,17 +342,6 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         .agg(registrant_ids=pl.col("registrant_id").unique().sort())
         .sort("filename", "name_in_file"),
         raises=UndecidedError,
-    )
-    refuse(
-        target,
-        "registrant_match fits its id",
-        f"registrant_match is one of {REGISTRANT_MATCHES}, none exactly where the id starts with "
-        f"{NO_PROFILE} and exactly where return_shows is no_profile.",
-        lf.filter(
-            ~match.is_in(REGISTRANT_MATCHES)
-            | ((match == "none") != WITHOUT_PROFILE)
-            | ((match == "none") != (pl.col("return_shows") == "no_profile"))
-        ).select(*QUARTERLY_FILE_CLIENTS.key, "registrant_id", "registrant_match", "return_shows"),
     )
     refuse(
         target,
@@ -385,17 +385,22 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
     refuse(
         target,
         "partial_file follows bulk_files",
-        "where profiles name clients for the quarter, partial_file is true exactly if "
-        "registrants_in_file of bulk_files is under half its registrants_with_clients.",
+        "partial_file is true exactly if registrants_in_file of bulk_files is under half of the "
+        "most registrants_with_clients it has for the quarter or one before (fullest).",
         lf.select("quarter_start", "partial_file")
         .unique()
-        .join(build_bulk_files(shared), on="quarter_start")
-        .filter(
-            pl.col("registrants_with_clients") > 0,
-            pl.col("partial_file")
-            != (pl.col("registrants_in_file") < pl.col("registrants_with_clients") / 2),
+        .join(
+            build_bulk_files(shared).with_columns(
+                fullest=pl.col("registrants_with_clients")
+                .cum_max()
+                .over(pl.col("quarter_start").is_null(), order_by="quarter_start")
+            ),
+            on="quarter_start",
         )
-        .select("file_name", "partial_file", "registrants_in_file", "registrants_with_clients"),
+        .filter(
+            pl.col("partial_file").ne_missing(pl.col("registrants_in_file") < pl.col("fullest") / 2)
+        )
+        .select("file_name", "partial_file", "registrants_in_file", "fullest"),
     )
     column_checks(QUARTERLY_FILE_CLIENTS, QUARTERLY_FILE_CLIENTS_NULLABLE, built, shared)
 

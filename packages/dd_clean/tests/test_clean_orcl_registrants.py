@@ -7,8 +7,9 @@ from typing import Final
 
 import polars as pl
 import pytest
+from rcl_crawl import GONE, retold
 
-from dd_clean.orcl.rcl._raw import latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._registrants import (
     OFFICERS,
     REGISTER_EDITIONS,
@@ -49,7 +50,7 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
             "postcode", "country",
         ).iter_rows()
     } == {
-        # zeros restored, the comma dropped, the space of the postcode restored
+        # zeros restored, the comma dropped, the postcode in capitals with its space
         ("001ALDER", "current", "Company", None, "00123456", "London", "SW1A 1AA",
          "United Kingdom"),
         ("001BIRCH", "current", "Partnership", None, "OC123456", "Belfast", "BT1 1AA", None),
@@ -57,7 +58,7 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
         ("001SWAN", "ceased", "Company", date(2025, 4, 3), None, "Leeds", "LS1 1AA",
          "United Kingdom"),
         (MILLTOWN, "current", "Other", None, "01234567", "Paris", "75008", "France"),
-        ("001KREAB", "current", "Company", None, None, "Glasgow", "G1 1AA", "United Kingdom"),
+        ("001KREAB", "current", "Company", None, "SC123456", "Glasgow", "G1 1AA", "United Kingdom"),
         ("001FIR", "current", "Individual", None, None, "Dublin 2", "D02 X285", "Ireland"),
         # no profile: a type only where a register file has the firm; two firms of one name
         ("files:Gorse Limited", "no_profile", "Company", None, None, None, None, None),
@@ -69,7 +70,7 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
     assert rows.filter(pl.col("registrant_id").is_in(["001ALDER", "001BIRCH"])).select(
         "alternative_trading_names", "address", "website", "code_of_conduct_named", "notes"
     ).rows() == [
-        (None, "1 High Street\nMayfair\nLondon,\nEngland\nSW1A1AA", None,
+        (None, "1 High Street\nMayfair\nLondon,\nEngland\nSw1A1AA", None,
          "PRCA Professional Charter", None),
         (None, "2 Low Road\nBelfast\n\nBT1 1AA", "www.birch.example", None,
          "An earlier name is on old files."),
@@ -99,48 +100,51 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
         (2023, "Gorse Limited", "files:Gorse Limited", "none"),
         (2024, "Gorse Limited", "files:Gorse Limited (2)", "none"),
     }
-    assert officers.select("line_no", "officer_name", "officer_role").rows() == [
+    listed: pl.DataFrame = officers.select("line_no", "officer_name", "officer_role")
+    assert listed.filter(officers["registrant_id"] == MILLTOWN).rows()[-2:] == [
+        (50, "Mel Mill", "Partner"),
+        (51, "Last Mill", "Partner"),  # the first of the list's second page
+    ]
+    assert listed.filter(officers["registrant_id"] == "001ALDER").rows() == [
         (1, "Ann Alder", "Director"),
         (2, "Ann Alder", "Director"),
         (3, "ALDER Ben", None),
     ]
 
 
-def test_what_a_person_must_decide_is_refused_the_first_question_first(lake: Execute) -> None:
-    profile: str = "update lake.raw.orcl.rcl.public_profile set"
-    # a file has Gorse beside Alder: two firms then, whatever Alder's notes say of it
-    lake(f"{profile} notes = 'Not to be taken for Gorse Ltd.' where id = '001ALDER'")
+@pytest.mark.usefixtures("lake")
+def test_what_a_person_must_decide_is_refused_the_first_question_first() -> None:
+    profiles: Final = RAW["public_profile"]
+    row: pl.Expr = pl.col("id")
     with open_lake() as con:
-        REGISTER["rcl.registrants"](con, read_shared(latest_crawl(con)))
-    # each question is asked before the ones still open from the lines above it
-    for name, statement, check, named in (
-        ("rcl.officers",
-         "delete from lake.raw.orcl.rcl.public_profile_officers where row_no = 3",
-         "officers_displaying redundant", "Displaying 1-2 of 2."),
-        ("rcl.registrants", f"{profile} code_of_conduct = 'Perhaps' where id = '001FIR'",
-         "a profile has its fixed facts", "001FIR"),
-        ("rcl.registrants",
-         "delete from lake.raw.orcl.rcl.search_lobbyists where id = '001SWAN'",
-         "search list = profiles", "001SWAN"),
-        ("rcl.registrants", f"{profile} notes = 'Once gorse, limited' where id = '001FIR'",
-         "a lost firm is no trading name of a profile", "Gorse Limited"),
-        ("rcl.registrants", f"{profile} officers_heading = 'Members' where id = '001BIRCH'",
-         "registrant_type known", "Members"),
-        ("rcl.register_editions", f"{profile} ceased = '1 July 2026' where id = '001FIR'",
-         "current register = profiles not ceased", "Jane Fir"),
-        ("rcl.register_editions",
-         "update lake.raw.orcl.rcl.yearly_report set type = 'LLP' where row_no = 1",
-         "registrant_type known", "LLP"),
-        ("rcl.registrants", f"{profile} name = 'Jane Fir' where id = '001KREAB'",
-         "one profile per name", "001KREAB"),
-    ):  # fmt: skip
-        lake(statement)
-        with (
-            open_lake() as con,
-            pytest.raises(AssertionError, match=f"failed check {check}: ") as refused,
-        ):
-            REGISTER[name](con, read_shared(latest_crawl(con)))
-        assert named in str(refused.value), check
+        # a file has Gorse beside Alder: two firms then, whatever Alder's notes say of it
+        crawl: Crawl = retold(
+            latest_crawl(con), profiles, row == "001ALDER", notes="Not to be taken for Gorse Ltd."
+        )
+        REGISTER["rcl.registrants"](con, read_shared(crawl))
+        # each question is asked before the ones still open from the lines above it
+        for name, raw, where, told, check, named in (
+            ("rcl.officers", RAW["public_profile_officers"], pl.col("row_no") == 3, GONE,
+             "officers_displaying redundant", "Displaying 1-2 of 2."),
+            ("rcl.registrants", profiles, row == "001FIR", {"code_of_conduct": "Perhaps"},
+             "a profile has its fixed facts", "001FIR"),
+            ("rcl.registrants", RAW["search_lobbyists"], row == "001SWAN", GONE,
+             "search list = profiles", "001SWAN"),
+            ("rcl.registrants", profiles, row == "001FIR", {"notes": "Once gorse, limited"},
+             "a lost firm is no trading name of a profile", "Gorse Limited"),
+            ("rcl.registrants", profiles, row == "001BIRCH", {"officers_heading": "Members"},
+             "registrant_type known", "Members"),
+            ("rcl.register_editions", profiles, row == "001FIR", {"ceased": "1 July 2026"},
+             "current register = profiles not ceased", "Jane Fir"),
+            ("rcl.register_editions", RAW["yearly_report"], pl.col("row_no") == 1, {"type": "LLP"},
+             "registrant_type known", "LLP"),
+            ("rcl.registrants", profiles, row == "001KREAB", {"name": "Jane Fir"},
+             "one profile per name", "001KREAB"),
+        ):  # fmt: skip
+            crawl = retold(crawl, raw, where, **told)
+            with pytest.raises(AssertionError, match=f"failed check {check}: ") as refused:
+                REGISTER[name](con, read_shared(crawl))
+            assert named in str(refused.value), check
 
 
 @pytest.mark.usefixtures("lake")
@@ -158,6 +162,8 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
              "status fits its row"),
             (rows.with_columns(address=pl.when(alder).then(pl.lit("1 Low")).otherwise("address")),
              "public_profile = registrants"),
+            (rows.with_columns(postcode=pl.when(alder).then(pl.lit("W1A 1AA"))
+                .otherwise("postcode")), "public_profile = registrants"),
             (rows.filter(~files), "every entry of the files is a registrant"),
             (rows.with_columns(dd_effective_date=next_day),
              "effective = the day read or published"),
@@ -165,9 +171,27 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
             assert REGISTRANTS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
                 registrants_checks(broken, shared)
+        assert REGISTER_EDITIONS.staged(editions)
+        crawl: Crawl = shared.crawl
+        with pytest.raises(AssertionError, match="failed check register row_no redundant: "):
+            register_editions_checks(
+                editions,
+                shared._replace(
+                    crawl=retold(crawl, RAW["yearly_report"], pl.col("row_no") == 1, row_no=9)
+                ),
+            )
         named: pl.Expr = pl.when(files).then(pl.lit("name")).otherwise("registrant_match")
         for broken, check in (
             (editions.with_columns(registrant_match=named), "registrant_match fits its id"),
+            (pl.concat([editions, editions.filter(files)]), "unique_record register_editions"),
+            (
+                editions.with_columns(
+                    pl.col("registrant_id").replace(
+                        "files:Gorse Limited (2)", "files:Gorse Limited"
+                    )
+                ),
+                "one record per profile",
+            ),
             (editions.filter(~files), r"yearly_report \+ currentregister = register_editions"),
         ):
             assert REGISTER_EDITIONS.staged(broken)

@@ -8,6 +8,7 @@ from typing import Final
 
 import polars as pl
 import pytest
+from rcl_crawl import retold
 
 from dd_clean.orcl.rcl._clients import (
     CLIENT_PAGE_REGISTRANTS,
@@ -17,7 +18,7 @@ from dd_clean.orcl.rcl._clients import (
     client_page_registrants_checks,
     clients_checks,
 )
-from dd_clean.orcl.rcl._raw import latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._shared import Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
@@ -110,27 +111,43 @@ def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
                 client_page_registrants_checks(broken, shared)
 
 
-def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
-    raw: Final = "lake.raw.orcl.rcl"
+@pytest.mark.usefixtures("lake")
+def test_pages_that_disagree_with_each_other_are_refused() -> None:
+    row, place = pl.col("id"), pl.col("list_no")
     with open_lake() as con:
-        lake(f"update {raw}.search_clients set funded_by = 'Hedge Trust' where id = 'a08APPG'")  # noqa: S608
-        with pytest.raises(AssertionError, match=r"listing funders = page funders: (?s:.*)a08APPG"):
-            REGISTER["rcl.clients"](con, read_shared(latest_crawl(con)))
-        lake(  # the page has a second firm the crawl did not read
-            f"update {raw}.client_profile_quarters set displaying = 'Displaying 1-1 of 2.' "  # noqa: S608
-            "where id = 'a08OAK' and list_no = 0"
-        )
-        with pytest.raises(
-            AssertionError, match=r"client_profile_quarters redundant: (?s:.*)a08OAK"
+        crawl: Crawl = latest_crawl(con)
+        for name, changes, refusal in (
+            (
+                "rcl.clients",
+                ((RAW["search_clients"], row == "a08APPG", {"funded_by": "Hedge Trust"}),),
+                "listing funders = page funders: .*a08APPG",
+            ),
+            (  # the page has a second firm the crawl did not read
+                "rcl.client_page_registrants",
+                (
+                    (
+                        RAW["client_profile_quarters"],
+                        (row == "a08OAK") & (place == 0),
+                        {"displaying": "Displaying 1-1 of 2."},
+                    ),
+                ),
+                "client_profile_quarters redundant: .*a08OAK",
+            ),
+            (  # Kreab's old entry had this name, but it is no profile: a page cannot mean it. And
+                # a firm renamed while the crawl ran is told before what follows from it
+                "rcl.client_page_registrants",
+                (
+                    (RAW["public_profile"], row == "001KREAB", {"name": "Kreab UK"}),
+                    (
+                        RAW["client_profile_lobbyists"],
+                        (row == "a08YEW") & (place == 0),
+                        {"lobbyist": "Kreab Limited"},
+                    ),
+                ),
+                "a client page names has a profile: .*Kreab Limited",
+            ),
         ):
-            REGISTER["rcl.client_page_registrants"](con, read_shared(latest_crawl(con)))
-        # Kreab's old entry had this name, but it is no profile: a page cannot mean it
-        lake(f"update {raw}.public_profile set name = 'Kreab UK' where id = '001KREAB'")  # noqa: S608
-        lake(  # and a firm renamed while the crawl ran is told before what follows from it
-            f"update {raw}.client_profile_lobbyists set lobbyist = 'Kreab Limited' "  # noqa: S608
-            "where id = 'a08YEW' and list_no = 0"
-        )
-        with pytest.raises(
-            AssertionError, match=r"a client page names has a profile: (?s:.*)Kreab Limited"
-        ):
-            REGISTER["rcl.client_page_registrants"](con, read_shared(latest_crawl(con)))
+            for raw, where, told in changes:
+                crawl = retold(crawl, raw, where, **told)
+            with pytest.raises(AssertionError, match=f"(?s){refusal}"):
+                REGISTER[name](con, read_shared(crawl))

@@ -113,7 +113,7 @@ where e.registrant_match in ('record', 'registration_date', 'settled')
 order by name_now, e.edition;
 ```
 
-31 rows. One of them, Instinctif and LEWIS, is a record passed to another company, not a rename.
+31 rows. Not all are renames: the records of Instinctif, The Good Faith Partnership LLP and Hill & Knowlton Limited now stand under the name of [another company](names_and_identifiers.md#names-are-overwritten).
 
 ### Traps
 
@@ -152,7 +152,7 @@ Merged rows keep the number of lines in `times_listed`.
 A profile shows today's name only and a file the name of its day, without an id. The build finds the entry in four steps.
 
 1. **Records.** `created_date` in a register file marks one record: it is the same in every file and survives a rename. A record's last name is that of the latest file.
-2. **A record's profile.** The profile named in `SETTLED_NAMES`, if a person has settled the record's last name; else the profile of exactly that name; else, for a ceased profile without a record, the record made on the day the profile registered, if each is the only one left that day. The last is `registration_date`, and Swan FS Limited (once Swan Global Services Limited) is its only case.
+2. **A record's profile.** The profile named in `SETTLED_NAMES`, if a person has settled the record's last name; else the profile of exactly that name, unless it registered a month or more after the last file that has the record (then the firm is back under a new entry, and the old one stays `files:`); else, for a ceased profile without a record, the record made on the day the profile registered, if each is the only one left that day. The last is `registration_date`, and Swan FS Limited (once Swan Global Services Limited) is its only case.
 3. **An entry's names.** Its present name, and every name its record has had.
 4. **A quarterly file's firm.** The entry that has had the name, ignoring case and spacing, less:
    - an entry the same file also lists under another name, if this name is its present one: WPP Brands beside Hill & Knowlton were two firms then
@@ -196,7 +196,7 @@ Sets a row of a file or client page against the firm's own returns for that quar
 
 ## `partial_file`
 
-True where a quarterly file names fewer than half as many firms as name clients on profiles for that quarter. 2023 Q2, which no profile shows, is held against the last quarter before it. A rule, not a list, so a new fragment is marked on arrival.
+True where a quarterly file names fewer than half as many firms as name clients on profiles for that quarter, or for the quarter before it that has the most, if more. 2023 Q2 is on no profile, so it is held against an earlier quarter; were the rule to stop at the quarter itself, one return misdated to it would make its file of 4 firms pass for whole. A rule, not a list, so a new fragment is marked on arrival.
 
 ## Other rules
 
@@ -231,7 +231,7 @@ The message names the rows. These checks need a decision, and are logged as `Und
 |---|---|
 | A lost firm's whole client list is on the return of a profile that file lacks | Probably a rename. Compare, then [settle the name](#settling-a-name) |
 | A profile prints a lost firm's name among its trading names or notes, and no file has the two side by side | Compare the client lists, then [settle the name](#settling-a-name) |
-| A record was tied to a profile by its date alone, and they share no client | [Settle the name](#settling-a-name) |
+| A record was tied to a profile by its date alone, and no quarterly file has a client in common with its returns, or there is no file or return to compare | Look the two up at Companies House, then [settle the name](#settling-a-name) |
 | One file has an entry under two names | They are two firms: settle one of the names |
 | Two profiles have had the name and both filed for the quarter | Settle the name |
 | Two profiles have the same name now | Client pages and files give a name only: write a rule for which one a quarter means |
@@ -240,7 +240,7 @@ The message names the rows. These checks need a decision, and are logged as `Und
 | A profile lacks its type, date, address or code answer | Read the page, then the parser |
 | A link of the index cannot be read, or raw holds a file the index no longer links | Teach the build the wording; or decide whether the file stays in raw |
 | A statement has no PDF, or its figures have not been read | [Read it](#a-new-statement-of-accounts) |
-| A figure or quote is not on its page | Read the page again |
+| A figure, firm, day or amount is not in its quote, or the quote not on its page | Read the page again: one of them is mistyped |
 
 ### Settling a name
 
@@ -262,7 +262,7 @@ The Registrar publishes a statement each year, as a rule in July or August. Unti
 4. A dash, "nil", "£0" or a sentence that there were none is 0. What the statement does not give is left out, and is null.
 5. Add the new rows to [statements_of_accounts.md](statements_of_accounts.md).
 
-The build then finds every figure: its page must hold the quote, or, for a value of 100 or more, the number with its commas. A penalty's sentence must be on its page.
+The build then finds every figure twice. Its quote must print the value: with commas, from 100 up perhaps with a footnote mark fused to its end, or up to ten in words. And its page must hold the quote or, for a value of 100 or more, the number. A penalty's sentence must be on its page and hold the firm, the day and the amount. It cannot tell two figures of one quote swapped: check those by eye.
 
 ## Decisions
 

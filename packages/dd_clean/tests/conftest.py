@@ -378,10 +378,11 @@ _NIL: Final = (
     "Trade Union Administration Act."
 )
 RCL_PROFILES: Final[Mapping[str, tuple[object, ...]]] = {
-    # a number short of its zeros, a comma after the town, a postcode with no space, "none"s, "."
+    # a number short of its zeros, a comma after the town, a postcode with no space and a small
+    # letter, "none"s, "."
     "001ALDER": (
         "Alder Public Affairs Ltd", None, "none", "20 March 2015", "1 High Street\nMayfair",
-        ["London,", "England", "SW1A1AA"], "123456", "http://none", "Yes", None,
+        ["London,", "England", "Sw1A1AA"], "123456", "http://none", "Yes", None,
         "This organisation adheres to the PRCA Professional Charter.", "Directors",
         "Displaying 1-3 of 3.", ".",
     ),
@@ -401,12 +402,12 @@ RCL_PROFILES: Final[Mapping[str, tuple[object, ...]]] = {
     MILLTOWN: (
         "Milltown Partners GBR Limited", None, "Taso Advisory Ltd", "10 January 2020", "4 Mill La",
         ["Paris", "France", "75008"], "01234567", "https://milltown.example", "Yes", "Our own",
-        None, "Executives", "No records to display", None,
+        None, "Executives", "Displaying 1-50 of 51.", None,
     ),
     # registered again in 2026, after its old entry was removed; no return yet
     "001KREAB": (
         "Kreab Limited", None, None, "01 July 2026", "5 Cross Street",
-        ["Glasgow", "Scotland", "G1 1AA"], None, None, "No", None, None, "Directors",
+        ["Glasgow", "Scotland", "G1 1AA"], "SC123456", None, "No", None, None, "Directors",
         "No records to display", None,
     ),
     # an individual: no officer list, no company number
@@ -513,7 +514,8 @@ RCL_REGISTERS: Final[Mapping[str, Sequence[tuple[str, str, str]]]] = {
 
 
 def _pdf(*pages: Sequence[str]) -> bytes:
-    """A PDF of one text line per string, a page per sequence; a page of none has no text."""
+    """A PDF of one text line per string, a page per sequence; a page of none has no text. A bullet
+    reads as U+F0B7, as one of the Symbol font does."""
     streams: list[bytes] = [
         b"BT /F1 12 Tf 14 TL 72 720 Td "
         + b" T* ".join(b"(" + line.encode("cp1252") + b") Tj" for line in lines)
@@ -526,7 +528,10 @@ def _pdf(*pages: Sequence[str]) -> bytes:
     objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
         f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
-        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+        (
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding "
+            b"<< /BaseEncoding /WinAnsiEncoding /Differences [149 /uniF0B7] >> >>"
+        ),
     ]
     for n, stream in enumerate(streams):
         objects += [
@@ -549,21 +554,33 @@ def _pdf(*pages: Sequence[str]) -> bytes:
     )
 
 
+_LEDGER: Final = (  # the cost has the mark of footnote 1 at its end
+    "Registrants 213, 240 and 247, penalties nil, fees 950 and 12.50, income one, receipts 2, "
+    "cost 375,2621"
+)
+_FINES: Final = [
+    "\u2022 Swan Global Services Limited was issued a civil penalty of £150 on 14 May 2024.",
+    (
+        "The Registrar\u2019s other fines of £150 on 14 May 2024: Swan FS Limited, "
+        "Hill Strategy Ltd, Alder Public Affairs, Taso Advisory Ltd, Gorse Limited, Kreab Limited."
+    ),
+]
 RCL_PDFS: Final[Mapping[str, bytes]] = {
     "asset2025web": _pdf(
-        ["HC 1166", "ISBN 978-1-5286-5448-7"],
+        ["  HC 1166", "ISBN 978-1-5286-5448-7 "],
         [],  # no text, so no row
-        ["At 31 March 2025 the Register had 240 registrants.", "Total 375,262 324,147"],
-        ["Swan Global Services Limited was issued a civil penalty of £150 on 14 May 2024."],
+        ["At 31 March 2025 the Register had 240 registrants.", _LEDGER, "Total 375,262 324,147"],
+        _FINES,
     ),
     # the print version: the same characters, spaced otherwise
     "asset2025print": _pdf(
         ["HC  1166", "ISBN 978-1-5286-5448-7"],
-        ["At 31 March 2025 the Register had 240 regis trants.", "Total 375,262 324,147"],
-        ["Swan Global Services Limited was issued a civil penalty of £150 on 14 May 2024."],
+        ["At 31 March 2025 the Register had 240 regis trants.", _LEDGER, "Total 375,262 324,147"],
+        _FINES,
     ),
     "asset2026": _pdf(
-        ["HC 506", "ISBN 978-1-5286-6350-2"], ["At 31 March 2026 the Register had 247 registrants."]
+        ["HC 506", "ISBN \u2013 978-1-5286-6350-2"],
+        ["At 31 March 2026 the Register had 247 registrants."],
     ),
 }
 """The statements' PDFs by asset id, their text made up but for the figures it quotes."""
@@ -697,6 +714,8 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
                 ("001ALDER", 1, 1, "Ann Alder", "Director"),
                 ("001ALDER", 1, 2, "Ann Alder", "Director"),  # drawn twice
                 ("001ALDER", 1, 3, "ALDER Ben", None),
+                *((MILLTOWN, 1, n, "Mel Mill", "Partner") for n in range(1, 51)),
+                (MILLTOWN, 2, 1, "Last Mill", "Partner"),  # the list's second page
             ],
         ),
         _rcl(

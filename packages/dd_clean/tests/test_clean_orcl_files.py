@@ -7,6 +7,7 @@ from datetime import date
 
 import polars as pl
 import pytest
+from rcl_crawl import GONE, retold
 
 from dd_clean.orcl.rcl._files import (
     BULK_FILES,
@@ -16,7 +17,7 @@ from dd_clean.orcl.rcl._files import (
     bulk_files_checks,
     quarterly_file_clients_checks,
 )
-from dd_clean.orcl.rcl._raw import latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._shared import FILE_FIRMS, Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
@@ -30,7 +31,7 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
     # a file with 2 of the 3 firms that name clients then is no fragment
     lake(
         "delete from lake.raw.orcl.rcl.quarter where filename = 'Quarter One 2023' "
-        "and consultancy_name not in ('Alder Public Affairs Ltd', 'Hill Strategy Ltd')"
+        "and consultancy_name not in ('Alder Public Affairs Ltd', 'Swan Global Services Limited')"
     )
     with open_lake() as con:
         shared: Shared = read_shared(latest_crawl(con))
@@ -43,14 +44,15 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
     ).rows() == [
         (q1, "Alder Public Affairs Ltd", "001ALDER", "Oak Energy plc", "OAK  ENERGY PLC",
          "a08OAK", "this_client", False, 2),
-        (q1, "Hill Strategy Ltd", "001BIRCH", "Elder Foods", "Elder Foods",
-         "a08ELDER", "this_client", False, 1),
-        # no profile has a return for the quarter: held against the 3 firms of the one before
+        (q1, "Swan Global Services Limited", "001SWAN", "Yew Bank", "Yew Bank",
+         "a08YEW", "this_client", False, 1),
+        # no profile has a return for the quarter: held against the 3 firms of an earlier one
         (q2, "TEST CMS", "files:TEST CMS", "A test", "A test", None, "no_profile", True, 1),
+        # one firm has a return, and the file has it: but two quarters before 3 had
         (q3, "Taso Advisory Ltd", milltown, "Adobe Systems Europe", "Adobe Systems Europe",
-         None, "other_clients", False, 1),
+         None, "other_clients", True, 1),
         (q3, "Taso Advisory Ltd", milltown, "Elder Foods", "Elder Foods",
-         "a08ELDER", "this_client", False, 1),
+         "a08ELDER", "this_client", True, 1),
     ]  # fmt: skip
     assert files.select(
         "file_name", "register_year", "quarter_start", "contents", "file_version_id",
@@ -66,55 +68,69 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
     ]  # fmt: skip
 
 
-def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
-    # each change adds to those before it, and breaks a check that comes before theirs
-    for change, name, refusal in (
-        (  # Birch has had two old names, and one file has both
-            (
-                "update lake.raw.orcl.rcl.yearly_report set name = 'Hill Policy Ltd' "
-                "where name = 'Hill Strategy Ltd' and filename = '2024 yearly report'; "
-                "update lake.raw.orcl.rcl.quarter set consultancy_name = 'Hill Policy Ltd' "
-                "where consultancy_name = 'Birch & Hill LLP'"
+@pytest.mark.usefixtures("lake")
+def test_a_person_is_told_what_to_settle() -> None:
+    yearly, quarter, links = (
+        RAW["yearly_report"],
+        RAW["quarter"],
+        RAW["annual_returns_downloads"],
+    )
+    hill: pl.Expr = pl.col("name").str.starts_with("Hill ")
+    with open_lake() as con:
+        crawl: Crawl = latest_crawl(con)
+        # Swan's return is not held, so nothing but a date ties its old name to it: no file can tell
+        alone: Crawl = retold(crawl, RAW["public_profile_returns"], pl.col("id") == "001SWAN")
+        with pytest.raises(AssertionError, match=r"a dated link shares a client: (?s:.*)001SWAN"):
+            REGISTER["rcl.quarterly_file_clients"](con, read_shared(alone))
+        # each change adds to those before it, and breaks a check that comes before theirs
+        for name, changes, refusal in (
+            (  # Birch has had two old names, and one file has both
+                "rcl.quarterly_file_clients",
+                (
+                    (
+                        yearly,
+                        hill & (pl.col("filename") == "2024 yearly report"),
+                        {"name": "Hill Policy Ltd"},
+                    ),
+                    (
+                        quarter,
+                        pl.col("consultancy_name") == "Birch & Hill LLP",
+                        {"consultancy_name": "Hill Policy Ltd"},
+                    ),
+                ),
+                "one firm per entry and file: .*Hill Policy Ltd.*Hill Strategy Ltd",
             ),
-            "rcl.quarterly_file_clients",
-            "one firm per entry and file: .*Hill Policy Ltd.*Hill Strategy Ltd",
-        ),
-        (
             (
-                "update lake.raw.orcl.rcl.quarter set client_name = 'Willow Homes' "
-                "where client_name = 'Yew Bank'"
+                "rcl.quarterly_file_clients",
+                ((quarter, pl.col("client_name") == "Yew Bank", {"client_name": "Willow Homes"}),),
+                "a dated link shares a client: .*Swan Global Services Limited.*001SWAN",
             ),
-            "rcl.quarterly_file_clients",
-            "a dated link shares a client: .*Swan Global Services Limited.*001SWAN",
-        ),
-        (  # Birch's old names are on no register file now: only its clients tell
-            "delete from lake.raw.orcl.rcl.yearly_report where name like 'Hill %'",
-            "rcl.quarterly_file_clients",
-            "a lost firm is no profile renamed: .*Hill Strategy Ltd.*001BIRCH.*2023-01-01",
-        ),
-        (
+            (  # Birch's old names are on no register file now: only its clients tell
+                "rcl.quarterly_file_clients",
+                ((yearly, hill, GONE),),
+                "a lost firm is no profile renamed: .*Hill Strategy Ltd.*001BIRCH.*2023-01-01",
+            ),
             (
-                "delete from lake.raw.orcl.rcl.annual_returns_downloads "
-                "where download like 'Quarter Two%'"
+                "rcl.bulk_files",
+                ((links, pl.col("download").str.starts_with("Quarter Two"), GONE),),
+                "every file held is linked: .*Quarter Two 2023",
             ),
-            "rcl.bulk_files",
-            "every file held is linked: .*Quarter Two 2023",
-        ),
-        (
             (
-                "update lake.raw.orcl.rcl.annual_returns_downloads "
-                "set download = 'Q3 (July-September 2023)' where download like 'Quarter Three%'"
+                "rcl.bulk_files",
+                (
+                    (
+                        links,
+                        pl.col("download").str.starts_with("Quarter Three"),
+                        {"download": "Q3 (July-September 2023)"},
+                    ),
+                ),
+                r"index links read: .*Q3 \(July-September 2023\)",
             ),
-            "rcl.bulk_files",
-            r"index links read: .*Q3 \(July-September 2023\)",
-        ),
-    ):
-        lake(change)
-        with (
-            open_lake() as con,
-            pytest.raises(AssertionError, match=f"(?s)failed check {refusal}"),
         ):
-            REGISTER[name](con, read_shared(latest_crawl(con)))
+            for raw, where, told in changes:
+                crawl = retold(crawl, raw, where, **told)
+            with pytest.raises(AssertionError, match=f"(?s)failed check {refusal}"):
+                REGISTER[name](con, read_shared(crawl))
 
 
 @pytest.mark.usefixtures("lake")
@@ -129,7 +145,14 @@ def test_a_fault_of_the_build_is_named() -> None:
         with pytest.raises(AssertionError, match="failed check one profile per file name: "):
             quarterly_file_clients_checks(clients, shared._replace(file_firms=filing))
         for broken, check in (
-            (clients.with_columns(registrant_match=pl.lit("name")), "registrant_match fits its id"),
+            (
+                clients.with_columns(
+                    registrant_match=pl.when(name_in_file="TEST CMS")
+                    .then(pl.lit("name"))
+                    .otherwise("registrant_match")
+                ),
+                "registrant_match fits its id",
+            ),
             (clients.head(-1), "quarter = quarterly_file_clients"),
             (clients.with_columns(pl.col("year") + 1), "quarter = quarterly_file_clients"),
             (

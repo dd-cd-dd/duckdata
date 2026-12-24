@@ -8,8 +8,9 @@ from typing import Final
 
 import polars as pl
 import pytest
+from rcl_crawl import GONE, retold
 
-from dd_clean.orcl.rcl._raw import latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._returns import (
     RETURN_CLIENTS,
     build_return_clients,
@@ -81,43 +82,47 @@ def test_every_return_is_kept_and_the_lines_of_one_client_merge(lake: Execute) -
 def test_a_page_that_reads_otherwise_is_refused_by_name_and_first_what_a_person_decides(
     lake: Execute,
 ) -> None:
-    # each fault is added to those before it, and is named before them
-    for check, broken in {
-        # a client under a nil sentence
-        "clients_named = return_clients": (
-            "insert into lake.raw.orcl.rcl.public_profile_clients "
-            "select * replace ('001FIR' as id) from lake.raw.orcl.rcl.public_profile_clients "
-            "where client = 'Yew Bank'"
-        ),
-        "list_no redundant": (
-            "update lake.raw.orcl.rcl.public_profile_returns set list_no = 1 where id = '001FIR'"
-        ),
-        # a line the crawl missed
-        "returns displaying redundant": (
-            "delete from lake.raw.orcl.rcl.public_profile_clients where id = '001SWAN'"
-        ),
-        "returns = raw": (
-            "update lake.raw.orcl.rcl.public_profile_returns "
-            "set quarter = 'October to May 2022' where quarter = 'October to December 2022'"
-        ),
-        "nil sentence known": (
-            "update lake.raw.orcl.rcl.public_profile_returns "
-            "set statement = replace(statement, 'made no', 'had no') where id = '001FIR'"
-        ),
-        "outcome known": (
-            "update lake.raw.orcl.rcl.public_profile_returns "
-            "set displaying = 'Late' where id = '001BIRCH'"
-        ),
-    }.items():
-        lake(broken)
-        with (
-            open_lake() as con,
-            pytest.raises(AssertionError, match=f"failed check {check}: "),
+    lists: Final = RAW["public_profile_returns"]
+    fir: pl.Expr = pl.col("id") == "001FIR"
+    lake(  # a client under a nil sentence
+        "insert into lake.raw.orcl.rcl.public_profile_clients "
+        "select * replace ('001FIR' as id) from lake.raw.orcl.rcl.public_profile_clients "
+        "where client = 'Yew Bank'"
+    )
+    with open_lake() as con:
+        crawl: Crawl = latest_crawl(con)
+        with pytest.raises(AssertionError, match="failed check clients_named = return_clients: "):
+            REGISTER["rcl.returns"](con, read_shared(crawl))
+        # each fault is added to those before it, and is named before them
+        for check, raw, where, told in (
+            ("list_no redundant", lists, fir, {"list_no": 1}),
+            (  # a line the crawl missed
+                "returns displaying redundant",
+                RAW["public_profile_clients"],
+                pl.col("id") == "001SWAN",
+                GONE,
+            ),
+            (
+                "returns = raw",
+                lists,
+                pl.col("quarter") == "October to December 2022",
+                {"quarter": "October to May 2022"},
+            ),
+            (
+                "nil sentence known",
+                lists,
+                fir,
+                {"statement": pl.col("statement").str.replace("made no", "had no")},
+            ),
+            ("outcome known", lists, pl.col("id") == "001BIRCH", {"displaying": "Late"}),
         ):
-            REGISTER["rcl.returns"](con, read_shared(latest_crawl(con)))
+            crawl = retold(crawl, raw, where, **told)
+            with pytest.raises(AssertionError, match=f"failed check {check}: "):
+                REGISTER["rcl.returns"](con, read_shared(crawl))
 
 
-def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> None:
+@pytest.mark.usefixtures("lake")
+def test_return_clients_is_the_lines_of_raw_and_nothing_else() -> None:
     refused: Final = "failed check public_profile_clients = return_clients: "
     with open_lake() as con:
         shared = read_shared(latest_crawl(con))
@@ -136,10 +141,9 @@ def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> N
             assert RETURN_CLIENTS.staged(wrong)
             with pytest.raises(AssertionError, match=refused):
                 return_clients_checks(wrong, shared)
-    # a list whose return is not held: its client is on no row
-    lake("delete from lake.raw.orcl.rcl.public_profile_returns where id = '001SWAN'")
-    with (
-        open_lake() as con,
-        pytest.raises(AssertionError, match=rf"(?s){refused}.*Yew Bank"),
-    ):
-        REGISTER["rcl.return_clients"](con, read_shared(latest_crawl(con)))
+        # a list whose return is not held: its client is on no row
+        untold: Crawl = retold(
+            shared.crawl, RAW["public_profile_returns"], pl.col("id") == "001SWAN"
+        )
+        with pytest.raises(AssertionError, match=rf"(?s){refused}.*Yew Bank"):
+            REGISTER["rcl.return_clients"](con, read_shared(untold))

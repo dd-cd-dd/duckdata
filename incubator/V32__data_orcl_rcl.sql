@@ -59,7 +59,7 @@ comment on column lake.data.orcl.rcl.registrants.address is
 comment on column lake.data.orcl.rcl.registrants.town is
 'First line after the street as typed, so its case varies; null where left blank';
 comment on column lake.data.orcl.rcl.registrants.postcode is
-'Postcode, its space restored where the UK or Irish form allows; null where blank';
+'Postcode, its space and capitals restored if UK or Irish; null where blank';
 comment on column lake.data.orcl.rcl.registrants.country is
 'UK nations and spellings read United Kingdom, others as typed; null where blank';
 comment on column lake.data.orcl.rcl.registrants.website is
@@ -204,7 +204,7 @@ comment on column lake.data.orcl.rcl.return_clients.client_id is
 comment on column lake.data.orcl.rcl.return_clients.funders_shown is
 'True = the page draws a Funded by block; mostly for APPGs, but no APPG flag';
 comment on column lake.data.orcl.rcl.return_clients.funded_by is
-'As typed, some added years later; may say No funders; null is not unfunded';
+'As typed, maybe not as at the quarter; may say No funders; null is not unfunded';
 comment on column lake.data.orcl.rcl.return_clients.times_listed is
 'Lines the return gives this client; over 1 is a repeat, no sign of more lobbying';
 comment on column lake.data.orcl.rcl.return_clients.dd_effective_date is
@@ -218,9 +218,9 @@ comment on table lake.data.orcl.rcl.return_clients is
 
 One row per client named on a return, as the register shows it today
 A row means lobbied for, or paid to lobby for; not whom, when or how much
-What it lacks since 2023 is in quarterly_file_clients: leave it out of a trend
-The 2017 Q3 jump is mostly one firm, Policy Connect, that began to list hundreds
-2023 Q2 is on no profile: do not read churn across it';
+Firms that left before 2025 are mostly missing, all years: growth is too steep
+quarterly_file_clients has a few of them from 2023: leave it out of a trend
+2023 Q2 is on no profile; the 2017 Q3 jump is mostly one firm, Policy Connect';
 
 -- The register's client pages.
 
@@ -352,7 +352,7 @@ comment on column lake.data.orcl.rcl.quarterly_file_clients.client_id is
 comment on column lake.data.orcl.rcl.quarterly_file_clients.return_shows is
 'this_client, other_clients (often respelt), nil, blank, no_return or no_profile';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.partial_file is
-'True = under half the firms the profiles show then, or last showed (2023 Q2)';
+'True = under half the firms profiles show then, or in a fuller quarter before';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.times_listed is
 'Lines of the file with this pair; over 1 is a repeat, no sign of more lobbying';
 comment on column lake.data.orcl.rcl.quarterly_file_clients.dd_effective_date is
@@ -436,7 +436,7 @@ comment on column lake.data.orcl.rcl.bulk_files.contents is
 comment on column lake.data.orcl.rcl.bulk_files.url is
 'Where the Registrar published it; the 2015 to 2022 links refuse downloads';
 comment on column lake.data.orcl.rcl.bulk_files.file_version_id is
-'File host''s id of this upload, changes when replaced; null on the older links';
+'File host''s id of this upload, probably new if replaced; null on older links';
 comment on column lake.data.orcl.rcl.bulk_files.rows_held is
 'Data rows in the lake; 0 = not collected, no sign that the file is empty';
 comment on column lake.data.orcl.rcl.bulk_files.registrants_in_file is
@@ -535,7 +535,7 @@ comment on table lake.data.orcl.rcl.accounts_years is
 'Registrants, notices, penalties and fees, official by year
 
 One row per financial year to 31 March, from the statements of accounts
-registrants is the only full head count: profiles have lost early leavers
+registrants is the head count at 31 March, and before 2023 the only full one
 Read by hand from prose and tables; the build finds each number on its page
 Null = no statement gives the figure; a dash, nil or "there were no" is 0
 Do not add notices, investigations and penalties: one case can be in all';
@@ -587,7 +587,7 @@ comment on table lake.data.orcl.rcl.civil_penalties is
 One row per penalty a statement of accounts names, the first in December 2015
 Not all penalties: from 2020-21 on, statements stop naming the firms
 Read by hand; quote is the statement''s sentence, checked against its page
-Fined firms are often gone from the register, so registrant_id can be null
+registrant_id is null where no entry has the name: gone, or here under another
 accounts_years has pounds collected and owed by year, not pounds imposed';
 
 create table lake.data.orcl.rcl.accounts_documents (

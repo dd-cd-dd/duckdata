@@ -64,7 +64,7 @@ incubate = { workspace = true }
 preset = "strict"
 # scripts/ are run as `python scripts/x.py`, which puts scripts/ on sys.path: layout_bench imports layout_eval.
 # pytest puts each tests/ directory on sys.path, so a test imports a sibling module by its name.
-search-path = ["scripts", "packages/dd_scrape/tests", "packages/duckify/tests"]
+search-path = ["scripts", "packages/dd_clean/tests", "packages/dd_scrape/tests", "packages/duckify/tests"]
 project-includes = [
     "**/*.py*",
     "**/*.ipynb",
@@ -123,8 +123,8 @@ core.max_line_length = 125
 core.ignore_paths = [".tmp/", "notebook-site/", ".cache/"]
 # Lean on sqlfluff's curated core rules rather than every opinionated rule it ships.
 core.rules = "core"
-# A file over core.large_file_skip_byte_limit (20,000 bytes) is skipped with a warning, so V20-V22 and V27 go unlinted: V21
-# and V27 would pass, but V20's and V22's indented comment strings would each fail LT02 (layout.indent).
+# A file over core.large_file_skip_byte_limit (20,000 bytes) is skipped with a warning, so V20-V22, V27 and V32 go unlinted: V21,
+# V27 and V32 would pass, but V20's and V22's indented comment strings would each fail LT02 (layout.indent).
 # sqlfluff's duckdb dialect lags DuckLake (ATTACH ... (DATA_PATH ...), SET PARTITIONED BY, AT (VERSION => n)).
 # Stay quiet about it; note sqlfluff can't resync after an unparsable statement, so the rest of that file goes unlinted.
 core.ignore = "parsing"

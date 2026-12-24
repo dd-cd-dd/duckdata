@@ -23,7 +23,6 @@ from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw, read_register_files
 from dd_clean.orcl.rcl._shared import (
     NO_PROFILE,
-    REGISTRANT_MATCHES,
     SETTLED_NAMES,
     WITHOUT_PROFILE,
     Shared,
@@ -35,8 +34,6 @@ from dd_clean.orcl.rcl._shared import (
 )
 from duckdata import AS_AT_DATE, LINEAGE, table
 
-type RegistrantStatus = Literal["current", "ceased", "no_profile"]
-"""Whether an entry's profile gives a day it ceased, or there is no profile."""
 type RegistrantType = Literal["Company", "Partnership", "Individual", "Other"]
 """The kind of registrant, in the words of the register files."""
 REGISTRANT_TYPES: Final[tuple[RegistrantType, ...]] = (
@@ -180,6 +177,10 @@ OFFICERS_NULLABLE: Final[frozenset[str]] = frozenset({"officer_role"})
 """The column where null is the page's: a role left blank."""
 
 
+_PAGE: Final = 50
+"""The officers a profile lists on a page: ``line_no`` counts on over the pages."""
+
+
 def build_register_editions(shared: Shared) -> pl.LazyFrame:
     """One row per line of a register file, sorted by ``REGISTER_EDITIONS.key``.
 
@@ -220,7 +221,7 @@ def build_registrants(shared: Shared) -> pl.LazyFrame:
     lines: pl.Expr = pl.col("address_lines")
     country: pl.Expr = lines.list.get(-2, null_on_oob=True)
     postcode: pl.Expr = lines.list.get(-1, null_on_oob=True)
-    code: pl.Expr = postcode.str.replace_all(r"[^A-Z0-9]", "")
+    code: pl.Expr = postcode.str.to_uppercase().str.replace_all(r"[^A-Z0-9]", "")
     number: pl.Expr = pl.col("company_number")
     profiles: pl.LazyFrame = (
         read_raw(shared.crawl, RAW["public_profile"])
@@ -299,7 +300,7 @@ def build_registrants(shared: Shared) -> pl.LazyFrame:
 
 
 def build_officers(shared: Shared) -> pl.LazyFrame:
-    """One row per line of an entry's officer list, 50 to a page, sorted by ``OFFICERS.key``."""
+    """One row per line of an entry's officer list, sorted by ``OFFICERS.key``."""
     return (
         read_raw(shared.crawl, RAW["public_profile_officers"])
         .lazy()
@@ -308,7 +309,7 @@ def build_officers(shared: Shared) -> pl.LazyFrame:
             "registrant_name",
             *LINEAGE,
             registrant_id="id",
-            line_no=(pl.col("page_no") - 1) * 50 + pl.col("row_no"),
+            line_no=(pl.col("page_no") - 1) * _PAGE + pl.col("row_no"),
             officer_name="person",
             officer_role="role",
         )
@@ -471,11 +472,16 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         ).select("registrant_id", "registrant_name", "status", "ceased_on"),
     )
     stated: pl.Expr = pl.col("code_of_conduct_adheres")
+
+    def bare(code: pl.Expr) -> pl.Expr:
+        return code.fill_null("").str.replace_all("[^A-Za-z0-9]", "").str.to_uppercase()
+
     refuse(
         name,
         "public_profile = registrants",
         "every profile is a row and every other row no_profile; written back as the page has them, "
-        "its name, dates, company number, address and code of conduct are the page's; website, "
+        "its name, dates, company number, address, postcode (its letters and digits, whatever "
+        "their case) and code of conduct are the page's; website, "
         "notes and trading names are null exactly where the page says none (differs: the columns).",
         raw.rename({"id": "page_id"})
         .join(
@@ -504,6 +510,9 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
                     ),
                     "address": pl.col("address").ne_missing(
                         pl.col("address_street") + "\n" + pl.col("address_lines").list.join("\n")
+                    ),
+                    "postcode": bare(pl.col("postcode")).ne_missing(
+                        bare(pl.col("address_lines").list.get(-1, null_on_oob=True))
                     ),
                     "website": pl.col("website_built").is_null()
                     != (pl.col("website").fill_null("http://none") == "http://none"),
@@ -551,10 +560,10 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     First what a person must decide: ``registrant_type known`` and ``current register = profiles not
-    ceased``. Then the faults: ``unique_record register_editions``, ``registrant_match fits its
-    id``, ``yearly_report + currentregister = register_editions``, ``register row_no redundant``
-    (it is the order of ``record_created_at``, the last made first), ``one record per profile`` and
-    those of ``column_checks``.
+    ceased``. Then the faults: ``unique_record register_editions``, ``yearly_report +
+    currentregister = register_editions``, ``register row_no redundant`` (it is the order of
+    ``record_created_at``, the last made first), ``one record per profile`` and those of
+    ``column_checks``.
     """
     name: str = REGISTER_EDITIONS.name
     lf: pl.LazyFrame = built.lazy()
@@ -611,16 +620,6 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
         lf.filter(pl.len().over("edition", "record_created_at") > 1).select(
             "edition", "record_created_at", "registrant_name"
         ),
-    )
-    refuse(
-        name,
-        "registrant_match fits its id",
-        f"registrant_match is one of {REGISTRANT_MATCHES}, and none exactly where the id starts "
-        f"{NO_PROFILE!r}.",
-        lf.filter(
-            ~pl.col("registrant_match").is_in(REGISTRANT_MATCHES)
-            | ((pl.col("registrant_match") == "none") != WITHOUT_PROFILE)
-        ).select("edition", "registrant_name", "registrant_id", "registrant_match"),
     )
     written: list[str] = ["filename", "name", "type", "created_date"]
     refuse(
@@ -683,7 +682,9 @@ def officers_checks(built: OfficersRows, shared: Shared) -> None:
         name,
         "officers = raw",
         "every line of an officer list is a row and every row a line, with its name and role.",
-        lines.select("id", "person", "role", line=(pl.col("page_no") - 1) * 50 + pl.col("row_no"))
+        lines.select(
+            "id", "person", "role", line=(pl.col("page_no") - 1) * _PAGE + pl.col("row_no")
+        )
         .join(
             lf,
             left_on=["id", "line"],
@@ -711,7 +712,7 @@ def officers_checks(built: OfficersRows, shared: Shared) -> None:
     refuse(
         name,
         "officers_displaying redundant",
-        "the counter above each officer list is the number of its rows, 50 to a page, and an "
+        f"the counter above each officer list is the number of its rows, {_PAGE} to a page, and an "
         "individual has neither. A page of the list was not read, or its page size has changed: "
         "crawl again, then read the parser.",
         read_raw(shared.crawl, RAW["public_profile"])
@@ -725,7 +726,11 @@ def officers_checks(built: OfficersRows, shared: Shared) -> None:
         )
         .with_columns(
             expected=pl.when(pl.col("rows") > 0)
-            .then(pl.format("Displaying 1-{} of {}.", pl.min_horizontal("rows", 50), "rows"))
+            .then(
+                pl.format(
+                    "Displaying 1-{} of {}.", pl.min_horizontal("rows", pl.lit(_PAGE)), "rows"
+                )
+            )
             .when(pl.col("officers_heading").is_not_null())
             .then(pl.lit("No records to display"))
         )

@@ -5,19 +5,36 @@ from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from typing import Final, Literal
 
+import polars as pl
 import pytest
+from rcl_crawl import retold
 
 from dd_clean.orcl.rcl import _accounts
+from dd_clean.orcl.rcl._accounts import (
+    ACCOUNTS_DOCUMENTS,
+    ACCOUNTS_PAGES,
+    accounts_documents_checks,
+    accounts_pages_checks,
+    build_accounts_documents,
+    build_accounts_pages,
+)
 from dd_clean.orcl.rcl._accounts_figures import Figure, Penalty, Quote
-from dd_clean.orcl.rcl._raw import Crawl, latest_crawl
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl, read_raw
 from dd_clean.orcl.rcl._shared import Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER, STATEMENTS, StatementsTable
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
 
-TOTALS: Final = "Total 375,262 324,147"
+LEDGER: Final = (
+    "Registrants 213, 240 and 247, penalties nil, fees 950 and 12.50, income one, receipts 2, "
+    "cost 375,2621"
+)
 FINED: Final = "Swan Global Services Limited was issued a civil penalty of £150 on 14 May 2024."
+OTHERS: Final = (  # the page curls the apostrophe
+    "The Registrar's other fines of £150 on 14 May 2024: Swan FS Limited, Hill Strategy Ltd, "
+    "Alder Public Affairs, Taso Advisory Ltd, Gorse Limited, Kreab Limited."
+)
 WHOLE_YEAR: Final[Mapping[Figure, float]] = {  # each figure every year must have
     "penalties_collected_gbp": 0,
     "annual_registration_fee_gbp": 950,
@@ -36,12 +53,12 @@ def _years(*years: str, registrants: Mapping[str, int]) -> Quote:
     counts: dict[tuple[str, Figure], float] = {
         (y, "registrants"): n for y, n in registrants.items()
     }
-    return Quote(3, TOTALS, cells | counts)
+    return Quote(3, LEDGER, cells | counts)
 
 
-def _fine(*firms: str, issued_on: date) -> Penalty:
-    """A penalty notice to ``firms`` that ``asset2025web`` prints."""
-    return Penalty(4, FINED, firms, issued_on, 150, "late return", None)
+def _fine(words: str, *firms: str) -> Penalty:
+    """A penalty notice to ``firms`` that ``asset2025web`` prints in ``words``."""
+    return Penalty(4, words, firms, date(2024, 5, 14), 150, "late return", None)
 
 
 @pytest.fixture(autouse=True)
@@ -66,16 +83,16 @@ def read_by_hand(monkeypatch: pytest.MonkeyPatch) -> None:
         "PENALTIES",
         {
             "asset2025web": (
+                _fine(FINED, "Swan Global Services Limited"),
                 _fine(
+                    OTHERS,
                     "Swan FS Limited",
-                    "Swan Global Services Limited",
                     "Hill Strategy Ltd",
                     "Alder Public Affairs",
                     "Taso Advisory Ltd",
                     "Gorse Limited",
-                    issued_on=date(2024, 5, 14),
+                    "Kreab Limited",
                 ),
-                _fine("Kreab Limited", issued_on=date(2024, 5, 14)),
             )
         },
     )
@@ -127,13 +144,13 @@ def test_each_document_page_figure_and_fine_of_the_statements() -> None:
         )
     ]
     assert pages.select(
-        "financial_year", "page_no", "asset_id"
+        "financial_year", "page_no", "asset_id", pl.col("page_text").str.split("\n").list.first()
     ).rows() == [  # page 2 is blank, and the print version is not held
-        ("2024-25", 1, "asset2025web"),
-        ("2024-25", 3, "asset2025web"),
-        ("2024-25", 4, "asset2025web"),
-        ("2025-26", 1, "asset2026"),
-        ("2025-26", 2, "asset2026"),
+        ("2024-25", 1, "asset2025web", "HC 1166"),  # nothing around the text
+        ("2024-25", 3, "asset2025web", "At 31 March 2025 the Register had 240 registrants."),
+        ("2024-25", 4, "asset2025web", f"\u2022 {FINED}"),  # a bullet, not a private character
+        ("2025-26", 1, "asset2026", "HC 506"),
+        ("2025-26", 2, "asset2026", "At 31 March 2026 the Register had 247 registrants."),
     ]
     assert years.select(
         "financial_year",
@@ -174,53 +191,104 @@ def test_a_misread_figure_or_fine_is_refused(monkeypatch: pytest.MonkeyPatch) ->
     for quotes, check in (
         ((_years("2024-25", registrants={"2024-25": 240}),), "figures read for every statement"),
         ((read._replace(page_no=9),), "figure on its page"),
-        ((read._replace(words="nil", page_no=4),), "figure on its page"),
-        (
-            (read, Quote(3, TOTALS, {("2024-25", "registrants"): 241})),
-            "one figure a cell",
-        ),
-        (
-            (read, _years("2022-23", registrants={"2022-23": 209})),
-            "years without a gap",
-        ),
+        ((read._replace(page_no=4),), "figure on its page"),
+        # a digit mistyped, and a number that is only part of the one printed
+        ((read, Quote(3, LEDGER, {("2024-25", "registrants"): 241})), "figure in its quote"),
+        ((read, Quote(3, LEDGER, {("2024-25", "registrants"): 24})), "figure in its quote"),
+        ((read, Quote(3, LEDGER, {("2024-25", "registrants"): 247})), "one figure a cell"),
+        ((read, _years("2022-23", registrants={"2022-23": 213})), "years without a gap"),
     ):
         monkeypatch.setattr(_accounts, "FIGURES", {"asset2025web": quotes})
         assert f"failed check {check}: " in _refusal("rcl.accounts_years")
-    fine: Penalty = _fine("Swan FS Limited", issued_on=date(2024, 5, 14))
-    for held in (
-        {"asset2025web": (fine._replace(words="Swan was fined."),)},
-        {"gone": (fine,)},  # a PDF the lake does not hold: its fine is not dropped in silence
+    fine: Penalty = _fine(OTHERS, "Swan FS Limited")
+    for asset, misread, check in (
+        ("asset2025web", fine._replace(firms=("Swan Limited",)), "penalty in its quote"),
+        ("asset2025web", fine._replace(issued_on=date(2024, 5, 4)), "penalty in its quote"),
+        ("asset2025web", fine._replace(amount_gbp=15), "penalty in its quote"),
+        ("asset2025web", fine._replace(page_no=3), "penalty quote on its page"),
+        # a PDF the lake does not hold: its fine is not dropped in silence
+        ("gone", fine, "penalty quote on its page"),
     ):
-        monkeypatch.setattr(_accounts, "PENALTIES", held)
-        assert "failed check penalty quote on its page: " in _refusal("rcl.civil_penalties")
+        monkeypatch.setattr(_accounts, "PENALTIES", {asset: (misread,)})
+        assert f"failed check {check}: " in _refusal("rcl.civil_penalties")
+    monkeypatch.setattr(_accounts, "PENALTIES", {})
+    with open_lake() as con, pytest.raises(ValueError, match=r"civil_penalties: nothing to write"):
+        REGISTER["rcl.civil_penalties"](con, read_shared(latest_crawl(con)))
 
 
-def test_a_statement_that_is_not_as_expected_is_refused(lake: Execute) -> None:
-    content: Final = "lake.raw.orcl.rcl.accounts_content"
-    kept: Final = "details = replace(details, '{}', '{}')"
-    for change, back, names, check in (
-        (
-            kept.format('"number_of_pages": 4', '"number_of_pages": 5'),
-            kept.format('"number_of_pages": 5', '"number_of_pages": 4'),
-            ("rcl.accounts_pages",),
-            "PDF pages = GOV.UK's count",
-        ),
-        (
-            kept.format('"attachment_type": "html"', '"content_type": "text/csv"'),
-            kept.format('"content_type": "text/csv"', '"attachment_type": "html"'),
-            ("rcl.accounts_documents",),
-            "document_format known",
-        ),
-        (  # a statement put up before its files are
-            kept.format('"attachments"', '"attached"'),
-            kept.format('"attached"', '"attachments"'),
-            ("rcl.accounts_documents", "rcl.accounts_pages", "rcl.accounts_years"),
-            "one text per statement",
-        ),
-    ):
-        lake(f"update {content} set {change}")  # noqa: S608
-        for name in names:
-            assert f"failed check {check}: " in _refusal(name)
-        lake(f"update {content} set {back}")  # noqa: S608
-    lake("delete from lake.raw.orcl.rcl.accounts_media where id = 'asset2025print'")
-    assert "failed check accounts_media all described: " in _refusal("rcl.accounts_documents")
+@pytest.mark.usefixtures("lake")
+def test_a_statement_that_is_not_as_expected_is_refused() -> None:
+    details: pl.Expr = pl.col("details")
+    web: pl.Expr = pl.col("id") == "asset2025web"
+    with open_lake() as con:
+        crawl: Crawl = latest_crawl(con)
+        media: pl.DataFrame = read_raw(crawl, RAW["accounts_media"])
+        other: bytes = media.filter(web)["content"].item().replace(b"had 240", b"had 249")
+        documents: pl.DataFrame = build_accounts_documents(crawl).collect()
+        pages: pl.DataFrame = build_accounts_pages(crawl).collect()
+        for told, names, check in (
+            (
+                retold(crawl, RAW["accounts_search"], pl.lit(value=True)),
+                ("rcl.accounts_documents",),
+                "accounts_search redundant",
+            ),
+            (
+                retold(crawl, RAW["accounts_media"], pl.col("id") == "asset2025print"),
+                ("rcl.accounts_documents",),
+                "accounts_media all described",
+            ),
+            (  # one year's two PDFs differ: the one read may lack words of the other
+                retold(crawl, RAW["accounts_media"], web, content=pl.lit(other)),
+                ("rcl.accounts_pages",),
+                "a second PDF of a year has the same characters",
+            ),
+            *(
+                (
+                    retold(
+                        crawl,
+                        RAW["accounts_content"],
+                        details.str.contains(old, literal=True),
+                        details=details.str.replace_all(old, new, literal=True),
+                    ),
+                    names,
+                    check,
+                )
+                for old, new, names, check in (
+                    (
+                        '"number_of_pages": 4',
+                        '"number_of_pages": 5',
+                        ("rcl.accounts_pages",),
+                        "PDF pages = GOV.UK's count",
+                    ),
+                    (
+                        '"attachment_type": "html"',
+                        '"content_type": "text/csv"',
+                        ("rcl.accounts_documents",),
+                        "document_format known",
+                    ),
+                    (  # a statement put up before its files are
+                        '"attachments"',
+                        '"attached"',
+                        ("rcl.accounts_documents", "rcl.accounts_pages", "rcl.accounts_years"),
+                        "one text per statement",
+                    ),
+                )
+            ),
+        ):
+            for name in names:
+                with pytest.raises(AssertionError, match=f"failed check {check}: "):
+                    STATEMENTS[name](con, told)
+        for unlike, check in (
+            (documents.head(-1), "accounts attachments = accounts_documents"),
+            (documents.with_columns(isbn=pl.lit(None, pl.String)), "a printed ISBN is read"),
+        ):
+            assert ACCOUNTS_DOCUMENTS.staged(unlike)
+            with pytest.raises(AssertionError, match=f"failed check {check}: "):
+                accounts_documents_checks(unlike, crawl)
+        for unlike in (
+            pages.head(-1),
+            pages.with_columns(pl.col("page_text").str.head(6)),
+        ):
+            assert ACCOUNTS_PAGES.staged(unlike)
+            with pytest.raises(AssertionError, match="failed check every word kept: "):
+                accounts_pages_checks(unlike, crawl)

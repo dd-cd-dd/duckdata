@@ -25,6 +25,7 @@ from dd_clean.orcl.rcl._shared import (
     UndecidedError,
     column_checks,
     fold,
+    funders,
 )
 from duckdata import LINEAGE, table
 
@@ -163,7 +164,7 @@ def build_return_clients(shared: Shared) -> pl.LazyFrame:
             registrant_id="id",
             client_name_as_listed="client",
             block="funded_by",
-            funders=pl.col("funded_by").str.replace_all("\r", "", literal=True),
+            funders=funders(pl.col("funded_by")),
         )
         .join(shared.return_lists.lazy(), on=["registrant_id", "list_no"])
         .join(shared.client_spellings.lazy(), on="client_name_as_listed")
@@ -175,7 +176,7 @@ def build_return_clients(shared: Shared) -> pl.LazyFrame:
             funders_shown=pl.col("block").is_not_null().any(),
             funders=pl.col("funders")
             .sort_by(line)
-            .filter(pl.col("funders").sort_by(line) != "")
+            .drop_nulls()
             .unique(maintain_order=True)
             .str.join("\n"),
             times_listed=pl.len().cast(pl.Int32),
@@ -321,7 +322,7 @@ def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
     a return is refused by ``returns_checks``.
     """
     merged: Final = ("registrant_id", "quarter_start", "return_no", "name_key")
-    funders: pl.Expr = pl.col("funded_by_raw").str.replace_all("\r", "", literal=True)
+    text: pl.Expr = funders(pl.col("funded_by_raw"))
     refuse(
         RETURN_CLIENTS.name,
         "public_profile_clients = return_clients",
@@ -360,8 +361,8 @@ def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
             | (pl.len().over(merged) != pl.col("times_listed"))
             | ~(pl.col("client") == pl.col("client_name_as_listed")).any().over(merged)
             | (pl.col("funded_by_raw").is_not_null().any().over(merged) != pl.col("funders_shown"))
-            | ((funders != "").any().over(merged) != pl.col("funded_by").is_not_null())
-            | ~pl.col("funded_by").fill_null("").str.contains(funders, literal=True)
+            | (text.is_not_null().any().over(merged) != pl.col("funded_by").is_not_null())
+            | ~pl.col("funded_by").fill_null("").str.contains(text, literal=True)
         )
         .select(
             *merged,

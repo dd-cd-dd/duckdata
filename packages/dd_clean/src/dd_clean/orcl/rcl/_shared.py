@@ -78,6 +78,11 @@ def fold(text: pl.Expr) -> pl.Expr:
     return tidy(text).str.to_lowercase()
 
 
+def funders(block: pl.Expr) -> pl.Expr:
+    """The text of a page's Funded by block, without its carriage returns; null if there is none."""
+    return block.str.replace_all("\r", "", literal=True).replace("", None)
+
+
 def short_name(key: pl.Expr) -> pl.Expr:
     """A folded name less a closing Limited, Ltd, LLP or plc: a lead to a firm, never proof."""
     return key.str.replace(r",? (limited|ltd|llp|plc)\.?$", "")
@@ -312,10 +317,12 @@ def _find_firms(
     ``profiles`` are the profiles, ``lines`` the register files' lines, ``file_names`` the distinct
     firm names of each quarterly file.
 
-    A record goes to one profile. A settled last name goes where it is settled; else to the
-    profile of exactly the record's last name, the record last seen latest winning, then the latest
-    made; else to a ceased profile without a record that registered the day the record was made, if
-    each is the only one of its kind that day.
+    A record goes to one profile. A settled last name goes where it is settled. Else it goes to the
+    profile of exactly the record's last name, unless that registered a month or more after the
+    record was last seen (a yearly file's day is cut to the month): then a firm is back under a new
+    entry, and its old one stays without a profile. Of several records the one last seen latest
+    wins, then the latest made. Else it goes to a ceased profile without a record that registered
+    the day the record was made, if each is the only one of its kind that day.
 
     A quarterly file's firm is one of the entries that have had its folded name, less (1) one the
     same file also has under another name, if this is its present one: two firms then, one name
@@ -342,14 +349,19 @@ def _find_firms(
     taken: pl.DataFrame = (
         last.join(settled, on="last_name", how="left")
         .join(
-            profiles.select(last_name="registrant_name", profile_id="registrant_id"),
+            profiles.select(
+                "registered_since", last_name="registrant_name", profile_id="registrant_id"
+            ),
             on="last_name",
             how="left",
         )
         .select(
             "record_created_at",
             "last_seen",
-            registrant_id=pl.when("by_hand").then("settled_id").otherwise("profile_id"),
+            registrant_id=pl.when("by_hand")
+            .then("settled_id")
+            .when(pl.col("registered_since") < pl.col("last_seen").dt.offset_by("1mo"))
+            .then("profile_id"),
             registrant_match=pl.when("by_hand").then(pl.lit("settled")).otherwise(pl.lit("record")),
         )
         .filter(pl.col("registrant_id").is_not_null())
@@ -774,7 +786,8 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
     What holds in every table of the register that has the column, whoever builds it, under one name
     in all of them. First ``table_checks``. ``registrant_id``: ``ids join registrants`` and, where
     the ``registrant_name`` beside it is the entry's (not a file's own, so not beside
-    ``registrant_match``), ``registrant_name is the entry's``. ``quarter``: ``effective = the day
+    ``registrant_match``), ``registrant_name is the entry's``; with a ``registrant_match`` and never
+    null ``registrant_match fits its id``. ``quarter``: ``effective = the day
     after the quarter``. ``client_name``: ``one spelling per client name``, ``client_name folds from
     client_name_as_listed``, and with a ``client_id`` ``client_id bears the name`` and ``a name with
     one record has its id``. ``return_shows``: ``return_shows this_client if and only if on the
@@ -802,6 +815,20 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
             lf.join(entries, on="registrant_id", suffix="_entry")
             .filter(pl.col("registrant_name") != pl.col("registrant_name_entry"))
             .select(*key, "registrant_name", "registrant_name_entry"),
+        )
+    if "registrant_match" in schema and "registrant_id" not in nullable:
+        unmatched: pl.Expr = pl.col("registrant_match") == "none"
+        fits: pl.Expr = pl.col("registrant_match").is_in(REGISTRANT_MATCHES) & (
+            unmatched == WITHOUT_PROFILE
+        )
+        if "return_shows" in schema:
+            fits &= unmatched == (pl.col("return_shows") == "no_profile")
+        refuse(
+            name,
+            "registrant_match fits its id",
+            f"registrant_match is one of {REGISTRANT_MATCHES}, none exactly where the id starts "
+            f"with {NO_PROFILE} and exactly where return_shows, if there is one, is no_profile.",
+            lf.filter(~fits).select(*key, "registrant_id", "registrant_match"),
         )
     if "quarter" in schema:
         start: pl.Expr = pl.col("quarter_start")
