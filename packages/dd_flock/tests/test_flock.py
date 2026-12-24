@@ -19,8 +19,8 @@ def flock_lake(
 ) -> tuple[Path, str]:
     """A clone of the repo's egg, filled once a module: ``main.small`` is inlined in the catalog,
     ``main.big`` is a data file with inlined deletes and a delete file, ``other.t`` sits in a second
-    schema and ``main.parts`` has a ``filename`` column, null on one row. Never written to
-    afterwards."""
+    schema, ``main.parts`` has a ``filename`` column, null on one row, and ``main.spaced`` is
+    partitioned by one whose value has a space. Never written to afterwards."""
     root: Path = tmp_path_factory.mktemp("flock")
     name: str = clone(egg, root)
     with pytest.MonkeyPatch.context() as m:
@@ -35,6 +35,9 @@ def flock_lake(
                 "create table lake.main.parts as "
                 "select 'a' as filename, 1 as x union all select 'b', 2 union all select null, 4"
             )
+            con.execute("create table lake.main.spaced (filename varchar, x bigint)")
+            con.execute("alter table lake.main.spaced set partitioned by (filename)")
+            con.execute("insert into lake.main.spaced select 'Q 1', range from range(5000)")
             con.execute("update lake.main.big set x = x + 1 where x < 10")  # deletes, inlined
             con.execute("delete from lake.main.big where x >= 4000")  # a delete file
     return root, name
@@ -88,3 +91,14 @@ def test_a_publish_reads_only_the_files_the_last_manifest_lacks(
         assert "(counts only: 1 files not local)" in capsys.readouterr().out
     finally:
         (published / "elsewhere").rename(held)
+
+
+def test_a_partition_value_with_a_space_is_served_under_its_decoded_path(
+    published: Path, flock_lake: tuple[Path, str]
+) -> None:
+    url, previous = str(flock_lake[0] / "duckdata"), str(published / "manifest.json")
+    new = dd_flock.stage(url, published, LAKE, previous).new
+    [(served, file)] = [(k, f) for k, f in new.items() if "/spaced/" in k]
+    assert "/filename=Q 1/" in served  # what Pages looks up when asked for filename=Q%201
+    assert "/filename=Q%201/" in file.as_posix()
+    assert file.is_file()

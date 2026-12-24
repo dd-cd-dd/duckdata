@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Final, NamedTuple
+from urllib.parse import unquote
 
 import blake3
 import niquests
@@ -25,7 +26,8 @@ PAGES_ASSET_LIMIT: Final = 25 * 1024 * 1024
 DATA_URL: Final = "https://lake.mallard.fish/duckdata/"
 """The production data path: the published catalog's ``data_path``."""
 PUBLISHED: Final = "https://lake.mallard.fish/manifest.json"
-"""The production manifest: each published data file, ``/duckdata/<path>``, to its asset hash."""
+"""The production manifest: each published data file, ``/duckdata/<path>`` percent-decoded, to its
+asset hash."""
 PROJECT: Final = "duckdata-lake"
 """The lake's Pages project. Its production branch is ``main``; any other branch is a preview at
 ``https://<branch>.duckdata-lake.pages.dev``, sharing production's asset store."""
@@ -44,7 +46,7 @@ class Manifest(NamedTuple):
     """The lake's share of a deployment, and the part of it this machine supplies."""
 
     served: dict[str, str]
-    """Every live data and delete file, ``/duckdata/<path>``, to its asset hash."""
+    """Every live data and delete file, ``/duckdata/<path>`` percent-decoded, to its asset hash."""
     new: dict[str, Path]
     """The served paths the published manifest does not list, each to its local file: the only
     files read, and all the data this machine uploads."""
@@ -86,6 +88,10 @@ def manifest(live: dict[str, int], root: Path, previous: str) -> Manifest:
     on this machine. A file ``previous`` lists keeps the hash it has there; any other must be
     under ``root``, and is hashed. A live file over ``PAGES_ASSET_LIMIT``, or one neither listed
     nor local, is a ``ValueError``.
+
+    DuckLake percent-encodes a partition value in a file's name on disk and in the catalog
+    (``filename=Quarter%20One%202023/``), and DuckDB requests that path as it stands. Pages decodes
+    a request's path before it looks it up, so a file is served under its decoded path.
     """
     oversized = [path for path, size in live.items() if size > PAGES_ASSET_LIMIT]
     if oversized:
@@ -94,7 +100,7 @@ def manifest(live: dict[str, int], root: Path, previous: str) -> Manifest:
             f"e.g. {oversized[0]}: lower target_file_size and rewrite the table"
         )
     known = published(previous)
-    paths = {f"/duckdata/{path}": root / path for path in live}
+    paths = {f"/duckdata/{unquote(path)}": root / path for path in live}
     new = {k: f for k, f in paths.items() if k not in known}
     absent = [k for k, f in new.items() if not f.is_file()]
     if absent:
