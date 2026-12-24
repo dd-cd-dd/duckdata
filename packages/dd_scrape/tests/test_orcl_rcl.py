@@ -75,7 +75,7 @@ def test_pagers_refuses_a_cut_table_it_cannot_page() -> None:
         (403, {}, b"", None, []),
     ],
 )
-def test_request_repeats_what_may_pass_and_stops_at_a_403(
+def test_request_repeats_what_may_pass_and_calls_a_403_or_a_lasting_429_a_refusal(
     monkeypatch: pytest.MonkeyPatch,
     *,
     naps: list[float],
@@ -96,7 +96,7 @@ def test_request_repeats_what_may_pass_and_stops_at_a_403(
         body,
     )
     monkeypatch.setitem(_source.SESSION.adapters, "https://", _common.SESSION.adapters["https://"])
-    with pytest.raises(_source.TransientError if waits else PermissionError):
+    with pytest.raises(PermissionError if status in (403, 429) else _source.TransientError):
         _source.request(f"{_source.SITE}/CLR_Search", form)
     assert [method for method, _, _ in sent] == ["POST" if form else "GET"] * (len(waits) + 1)
     assert [int(s) for s in naps] == waits  # the jitter is under 1 s

@@ -24,7 +24,7 @@ def tasks(_: tuple[str, ...]) -> list[Task]:
 
 
 DATASET: Final = Dataset(
-    "UK political donations, loans, spending, accounts and registrations (~6,800 requests, 10 "
+    "UK political donations, loans, spending, accounts and registrations (~6,800 requests, 16 "
     "minutes)",
     tasks,
     modes=("from-scratch",),

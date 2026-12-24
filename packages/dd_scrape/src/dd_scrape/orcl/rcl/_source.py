@@ -57,12 +57,16 @@ class Response(NamedTuple):
 
 
 class TransientError(OSError):
-    """A 408, a 429, a 5xx or an HTML page cut short: worth asking for again."""
+    """A 408, a 5xx or an HTML page cut short: worth asking for again."""
 
     def __init__(self, what: str, after: str = "") -> None:
         super().__init__(what)
         self.after: float = float(after) if after.isdigit() else 0.0
         """The seconds its ``Retry-After`` asks for."""
+
+
+class ThrottledError(TransientError, PermissionError):
+    """A 429: a refusal (``dd_scrape._run.refused``) once it outlasts the attempts."""
 
 
 @retry(
@@ -85,8 +89,9 @@ class TransientError(OSError):
 def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     """GET ``url``, or POST ``form`` to it: a 200, or a redirect to ``LOGIN``.
 
-    A 403 is a ``PermissionError``, any other status a ``ValueError``; both are final. The register
-    sends no ``Content-Length``, so a page that does not end in ``</html>`` is how a cut one shows.
+    A 403, or a 429 that lasts, is a ``PermissionError``, any other status a ``ValueError``; both
+    are final. The register sends no ``Content-Length``, so a page that does not end in ``</html>``
+    is how a cut one shows.
     """
     resp: niquests.Response = SESSION.request(
         "GET" if form is None else "POST",
@@ -96,7 +101,9 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     )
     status: int = resp.status_code or 0
     if status in (408, 429) or status >= 500:
-        raise TransientError(f"{url}: HTTP {status}", resp.headers.get("Retry-After") or "")
+        raise (ThrottledError if status == 429 else TransientError)(
+            f"{url}: HTTP {status}", resp.headers.get("Retry-After") or ""
+        )
     body: bytes = resp.content or b""
     if status != 200:
         body = (resp.headers.get("Location") or "").encode()

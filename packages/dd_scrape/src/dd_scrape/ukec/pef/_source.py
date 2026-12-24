@@ -61,12 +61,14 @@ SESSION: Final = niquests.Session(
         status=3,
         backoff_factor=5,
         status_forcelist=(408, 429, 500, 502, 503, 504),
+        raise_on_status=False,
     ),
     hooks={"pre_request": [lambda req: logger.info(f"{req.method} {req.url}")]},
 )
 """One keep-alive session for every worker. It repeats the statuses listed up to 3 times, after
-``Retry-After`` where sent; ``download`` repeats a broken connection or body. A 524 is the edge's
-own 125 s cutoff (hence the longer timeout) and is final: asking again costs the origin as much."""
+``Retry-After`` where sent, and returns the last; ``download`` repeats a broken connection or body.
+A 524 is the edge's own 125 s cutoff (hence the longer timeout) and is final: asking again costs the
+origin as much."""
 
 
 class SourceFile(NamedTuple):
@@ -136,14 +138,15 @@ def search_page(register: Register, start: int) -> SourceFile:
 def download(file: SourceFile, run_dir: Path) -> Path:
     """GET ``file`` and hold its body as sent, gzipped, as ``run_dir / <name>_<Date>.gz``.
 
-    A 403 is a ``PermissionError``, anything else but a 200 of ``file.kind`` a ``ValueError``: a
-    challenge page never lands as data. The API sends no ``Last-Modified``, so the stamp is the
-    response's ``Date``. The file is fsynced and renamed into place, so one that exists is whole.
+    A 403, or a 429 that lasts, is a ``PermissionError``, anything else but a 200 of ``file.kind`` a
+    ``ValueError``: a challenge page never lands as data. The API sends no ``Last-Modified``, so the
+    stamp is the response's ``Date``. The file is fsynced and renamed into place, so one that exists
+    is whole.
     """
     resp: niquests.Response = SESSION.get(file.url)
     kind: str = resp.headers.get("Content-Type") or ""
     if resp.status_code != 200 or not kind.startswith(file.kind):
-        raise (PermissionError if resp.status_code == 403 else ValueError)(
+        raise (PermissionError if resp.status_code in (403, 429) else ValueError)(
             f"{file.url}: HTTP {resp.status_code}, {kind!r}: want {file.kind}"
         )
     as_at: datetime = parsedate_to_datetime(resp.headers["Date"]).astimezone(UTC)

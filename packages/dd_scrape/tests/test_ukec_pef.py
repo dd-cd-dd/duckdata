@@ -69,9 +69,10 @@ def test_a_challenge_page_never_lands_and_a_csv_lands_as_sent(
     answer("text/html", b"<html>")
     with pytest.raises(ValueError, match="HTTP 200, 'text/html'"):
         download(file, tmp_path)
-    answer("text/html", b"<html>", 403)
-    with pytest.raises(PermissionError, match="HTTP 403"):
-        download(file, tmp_path)
+    for refusal in (403, 429):
+        answer("text/html", b"<html>", refusal)
+        with pytest.raises(PermissionError, match=f"HTTP {refusal}"):
+            download(file, tmp_path)
     assert list(tmp_path.iterdir()) == []
     body = b"\xef\xbb\xbfECRef\r\nC0850140\r\n"
     sent = answer("text/csv", body)

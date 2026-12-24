@@ -530,6 +530,10 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
         pull("other", hashes)
     assert not web.asked
     assert not lake.exists()
+    with monkeypatch.context() as full, pytest.raises(OSError, match="to download, 0 free under"):
+        full.setattr(pages.shutil, "disk_usage", Mock(return_value=Mock(free=0)))
+        pull("main", hashes)
+    assert web.asked == ["/site/manifest.json"]
 
     # one file is gone from the site, one is of the right size and wrong: neither is put in place
     (web.root / "site" / spaced[1:]).unlink()

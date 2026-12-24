@@ -1,4 +1,4 @@
-"""What the BLS and FFIEC scrapers share: when a row is effective, and how a refusal surfaces."""
+"""When a BLS row is effective, and how a session that retries statuses surfaces a refusal."""
 
 import threading
 from collections.abc import Iterator
@@ -13,6 +13,7 @@ import pytest
 from dd_scrape._run import refused
 from dd_scrape.bls import _common, effective_date
 from dd_scrape.ffiec.hmda import _files
+from dd_scrape.ukec.pef import _source
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
@@ -64,13 +65,17 @@ def too_many() -> Iterator[tuple[str, list[str]]]:
         server.shutdown()
 
 
-@pytest.mark.parametrize("session", [_common.SESSION, _files.SESSION], ids=["bls", "ffiec"])
+@pytest.mark.parametrize(
+    ("session", "retries"),
+    [(_common.SESSION, 5), (_files.SESSION, 5), (_source.SESSION, 3)],
+    ids=["bls", "ffiec", "ukec"],
+)
 def test_a_429_that_outlasts_the_retries_is_a_refusal(
-    session: niquests.Session, too_many: tuple[str, list[str]], naps: list[float]
+    session: niquests.Session, retries: int, too_many: tuple[str, list[str]], naps: list[float]
 ) -> None:
     url, asked = too_many
     with pytest.raises(niquests.exceptions.HTTPError) as e:
         session.get(url, stream=True).raise_for_status()
     assert refused(e.value)
-    assert asked == ["/file"] * 6  # five retries, each backed off
-    assert len(naps) >= 5
+    assert asked == ["/file"] * (1 + retries)
+    assert len(naps) >= retries - 1  # urllib3 does not wait before its first
