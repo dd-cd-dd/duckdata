@@ -15,7 +15,6 @@ page states no other. That of ``register_editions`` is the register file's. The 
 from collections.abc import Mapping
 from typing import Annotated, Final, Literal, TypedDict
 
-import duckdb
 import narwhals as nw
 import polars as pl
 
@@ -181,14 +180,14 @@ OFFICERS_NULLABLE: Final[frozenset[str]] = frozenset({"officer_role"})
 """The column where null is the page's: a role left blank."""
 
 
-def build_register_editions(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_register_editions(shared: Shared) -> pl.LazyFrame:
     """One row per line of a register file, sorted by ``REGISTER_EDITIONS.key``.
 
     ``registrant_match`` is the line's own: ``name`` where it has the name the profile has now,
     else how its record was tied to the profile.
     """
     return (
-        read_register_files(con, shared.version)
+        read_register_files(shared.crawl)
         .join(shared.records.lazy(), on="record_created_at", how="left")
         .join(shared.entries.lazy(), on="registrant_id", how="left")
         .select(
@@ -211,7 +210,7 @@ def build_register_editions(con: duckdb.DuckDBPyConnection, shared: Shared) -> p
     )
 
 
-def build_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_registrants(shared: Shared) -> pl.LazyFrame:
     """One row per entry, sorted by ``REGISTRANTS.key``: each profile, then who has none.
 
     A heading or a date the build does not know goes through, as its text or as null, for
@@ -224,7 +223,7 @@ def build_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.Lazy
     code: pl.Expr = postcode.str.replace_all(r"[^A-Z0-9]", "")
     number: pl.Expr = pl.col("company_number")
     profiles: pl.LazyFrame = (
-        read_raw(con, RAW["public_profile"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile"])
         .lazy()
         .select(
             "code_of_conduct_details",
@@ -268,10 +267,10 @@ def build_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.Lazy
     )
     named: pl.LazyFrame = pl.concat(  # each line of a file whose firm has no profile
         [
-            build_register_editions(con, shared).select(
+            build_register_editions(shared).select(
                 "registrant_id", "registrant_match", AS_AT_DATE, "dd_sourced_at"
             ),
-            read_raw(con, RAW["quarter"], shared.version)
+            read_raw(shared.crawl, RAW["quarter"])
             .lazy()
             .join(
                 shared.file_firms.lazy(),
@@ -299,10 +298,10 @@ def build_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.Lazy
     )
 
 
-def build_officers(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_officers(shared: Shared) -> pl.LazyFrame:
     """One row per line of an entry's officer list, 50 to a page, sorted by ``OFFICERS.key``."""
     return (
-        read_raw(con, RAW["public_profile_officers"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile_officers"])
         .lazy()
         .join(shared.entries.lazy(), left_on="id", right_on="registrant_id")
         .select(
@@ -318,9 +317,7 @@ def build_officers(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFra
     )
 
 
-def registrants_checks(
-    con: duckdb.DuckDBPyConnection, built: RegistrantsRows, shared: Shared
-) -> None:
+def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     First what a person must decide: ``one profile per name``, ``registrant_type known``, ``a lost
@@ -332,7 +329,7 @@ def registrants_checks(
     name: str = REGISTRANTS.name
     lf: pl.LazyFrame = built.lazy()
     profiles: pl.LazyFrame = lf.filter(pl.col("status") != "no_profile")
-    raw: pl.LazyFrame = read_raw(con, RAW["public_profile"], shared.version).lazy()
+    raw: pl.LazyFrame = read_raw(shared.crawl, RAW["public_profile"]).lazy()
     refuse(
         name,
         "one profile per name",
@@ -357,7 +354,7 @@ def registrants_checks(
     in_files: pl.LazyFrame = (  # each file's firms: its names, and their entries
         pl.concat(
             [
-                build_register_editions(con, shared).select(
+                build_register_editions(shared).select(
                     "registrant_id", "registrant_match", file="edition", text="registrant_name"
                 ),
                 shared.file_firms.lazy().select(
@@ -424,7 +421,7 @@ def registrants_checks(
         "search list = profiles",
         "the search lists every profile, by its name and as deactivated if it has ceased, and no "
         "other. The register changed while the crawl ran: crawl again.",
-        read_raw(con, RAW["search_lobbyists"], shared.version)
+        read_raw(shared.crawl, RAW["search_lobbyists"])
         .lazy()
         .select("name", "deactivated", listed_id="id")
         .join(profiles, left_on="listed_id", right_on="registrant_id", how="full", coalesce=False)
@@ -550,9 +547,7 @@ def registrants_checks(
     column_checks(REGISTRANTS, REGISTRANTS_NULLABLE, built, shared)
 
 
-def register_editions_checks(
-    con: duckdb.DuckDBPyConnection, built: RegisterEditionsRows, shared: Shared
-) -> None:
+def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     First what a person must decide: ``registrant_type known`` and ``current register = profiles not
@@ -563,10 +558,10 @@ def register_editions_checks(
     """
     name: str = REGISTER_EDITIONS.name
     lf: pl.LazyFrame = built.lazy()
-    current: pl.LazyFrame = read_raw(con, RAW["currentregister"], shared.version).lazy()
-    raw: pl.LazyFrame = read_register_files(con, shared.version)
+    current: pl.LazyFrame = read_raw(shared.crawl, RAW["currentregister"]).lazy()
+    raw: pl.LazyFrame = read_register_files(shared.crawl)
     profiles: pl.LazyFrame = (
-        build_registrants(con, shared).filter(pl.col("status") != "no_profile").collect().lazy()
+        build_registrants(shared).filter(pl.col("status") != "no_profile").collect().lazy()
     )
     refuse(
         name,
@@ -674,7 +669,7 @@ def register_editions_checks(
     column_checks(REGISTER_EDITIONS, REGISTER_EDITIONS_NULLABLE, built, shared)
 
 
-def officers_checks(con: duckdb.DuckDBPyConnection, built: OfficersRows, shared: Shared) -> None:
+def officers_checks(built: OfficersRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     ``officers = raw``, ``officers_displaying redundant`` (the counter above a list says what its
@@ -683,7 +678,7 @@ def officers_checks(con: duckdb.DuckDBPyConnection, built: OfficersRows, shared:
     """
     name: str = OFFICERS.name
     lf: pl.LazyFrame = built.lazy()
-    lines: pl.LazyFrame = read_raw(con, RAW["public_profile_officers"], shared.version).lazy()
+    lines: pl.LazyFrame = read_raw(shared.crawl, RAW["public_profile_officers"]).lazy()
     refuse(
         name,
         "officers = raw",
@@ -719,7 +714,7 @@ def officers_checks(con: duckdb.DuckDBPyConnection, built: OfficersRows, shared:
         "the counter above each officer list is the number of its rows, 50 to a page, and an "
         "individual has neither. A page of the list was not read, or its page size has changed: "
         "crawl again, then read the parser.",
-        read_raw(con, RAW["public_profile"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile"])
         .lazy()
         .select("id", "name", "officers_heading", "officers_displaying")
         .join(

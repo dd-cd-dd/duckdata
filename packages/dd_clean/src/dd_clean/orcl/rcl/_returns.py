@@ -12,7 +12,6 @@ Both show the returns as amended to the day of the crawl. A return has no date o
 
 from typing import Annotated, Final, TypedDict
 
-import duckdb
 import narwhals as nw
 import polars as pl
 
@@ -120,20 +119,20 @@ listed exactly so (``client_id``); the return gives no funder's text, which is n
 no funder (``funded_by``: ``funders_shown`` says whether the block was drawn, empty)."""
 
 
-def build_returns(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_returns(shared: Shared) -> pl.LazyFrame:
     """One row per return of a profile, sorted by ``RETURNS.key``.
 
     ``clients_named`` counts the distinct folded names of the list. An ``outcome`` that is none of
     ``OUTCOMES`` is the page's own text, which ``returns_checks`` refuses.
     """
     return (
-        read_raw(con, RAW["public_profile_returns"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile_returns"])
         .lazy()
         .select("list_no", *LINEAGE, registrant_id="id")
         .join(shared.return_lists.lazy(), on=["registrant_id", "list_no"])
         .join(shared.entries.lazy(), on="registrant_id")
         .join(
-            read_raw(con, RAW["public_profile_clients"], shared.version)
+            read_raw(shared.crawl, RAW["public_profile_clients"])
             .lazy()
             .group_by("list_no", registrant_id="id")
             .agg(clients_named=fold(pl.col("client")).n_unique().cast(pl.Int32)),
@@ -146,7 +145,7 @@ def build_returns(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFram
     )
 
 
-def build_return_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_return_clients(shared: Shared) -> pl.LazyFrame:
     """One row per client name of a return, sorted by ``RETURN_CLIENTS.key``.
 
     The lines of one name on one list merge, in line order: the first text, the first id any of
@@ -155,7 +154,7 @@ def build_return_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.L
     """
     line: Final = ("page_no", "row_no")
     return (
-        read_raw(con, RAW["public_profile_clients"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile_clients"])
         .lazy()
         .select(
             "list_no",
@@ -188,7 +187,7 @@ def build_return_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.L
     )
 
 
-def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: Shared) -> None:
+def returns_checks(built: ReturnsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     What a person must decide: ``outcome known`` and ``nil sentence known``. Then against raw:
@@ -199,7 +198,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
     name, _, key = RETURNS
     lf: pl.LazyFrame = built.lazy()
     raw: pl.LazyFrame = (
-        read_raw(con, RAW["public_profile_returns"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile_returns"])
         .lazy()
         .select("list_no", "statement", "displaying", *LINEAGE, label="quarter", registrant_id="id")
     )
@@ -257,7 +256,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
         raw.join(lists, on=["registrant_id", "list_no"])
         .join(lf.select(*key, "outcome"), on=key)
         .join(
-            read_raw(con, RAW["public_profile_clients"], shared.version)
+            read_raw(shared.crawl, RAW["public_profile_clients"])
             .lazy()
             .group_by("list_no", registrant_id="id")
             .agg(lines=pl.len()),
@@ -298,7 +297,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
         "where outcome is clients (named: those rows).",
         lf.select(*key, "outcome", "clients_named")
         .join(
-            build_return_clients(con, shared).group_by(key).agg(named=pl.len()),
+            build_return_clients(shared).group_by(key).agg(named=pl.len()),
             on=key,
             how="full",
             coalesce=True,
@@ -313,9 +312,7 @@ def returns_checks(con: duckdb.DuckDBPyConnection, built: ReturnsRows, shared: S
     column_checks(RETURNS, RETURNS_NULLABLE, built, shared)
 
 
-def return_clients_checks(
-    con: duckdb.DuckDBPyConnection, built: ReturnClientsRows, shared: Shared
-) -> None:
+def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     ``public_profile_clients = return_clients`` sets each raw line beside the row it merged into:
@@ -332,7 +329,7 @@ def return_clients_checks(
         "return and folded name, and each row is such lines and nothing else (client, "
         "funded_by_raw: the line's; no client: a row of no line; no times_listed: a line in no "
         "row, its list not in public_profile_returns or its profile not in public_profile).",
-        read_raw(con, RAW["public_profile_clients"], shared.version)
+        read_raw(shared.crawl, RAW["public_profile_clients"])
         .lazy()
         .select(
             "list_no",

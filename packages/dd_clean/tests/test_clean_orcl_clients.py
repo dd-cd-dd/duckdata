@@ -9,7 +9,6 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_clean._polars import snapshot
 from dd_clean.orcl.rcl._clients import (
     CLIENT_PAGE_REGISTRANTS,
     CLIENTS,
@@ -18,6 +17,7 @@ from dd_clean.orcl.rcl._clients import (
     client_page_registrants_checks,
     clients_checks,
 )
+from dd_clean.orcl.rcl._raw import latest_crawl
 from dd_clean.orcl.rcl._shared import Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
@@ -38,7 +38,7 @@ def test_a_record_is_its_page_and_a_pages_firms_stand_beside_their_returns(lake:
         "where id = 'a08OAK'"
     )
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
+        shared: Shared = read_shared(latest_crawl(con))
         _, clients = REGISTER["rcl.clients"](con, shared)
         _, firms = REGISTER["rcl.client_page_registrants"](con, shared)
     assert (len(clients), len(firms)) == (6, 7)
@@ -80,9 +80,9 @@ def test_a_record_is_its_page_and_a_pages_firms_stand_beside_their_returns(lake:
 def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
     oak: pl.Expr = pl.col("client_id") == "a08OAK"
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
-        clients: pl.DataFrame = build_clients(con, shared).collect()
-        firms: pl.DataFrame = build_client_page_registrants(con, shared).collect()
+        shared: Shared = read_shared(latest_crawl(con))
+        clients: pl.DataFrame = build_clients(shared).collect()
+        firms: pl.DataFrame = build_client_page_registrants(shared).collect()
         for broken, check in (
             (clients.filter(~oak), "search_clients = clients"),
             (clients.with_columns(notes=pl.lit("A remark")), "client_profile = clients"),
@@ -97,7 +97,7 @@ def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
         ):
             assert CLIENTS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                clients_checks(con, broken, shared)
+                clients_checks(broken, shared)
         for broken, check in (
             (
                 firms.with_columns(return_shows=pl.lit("no_profile")),
@@ -107,7 +107,7 @@ def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
         ):
             assert CLIENT_PAGE_REGISTRANTS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                client_page_registrants_checks(con, broken, shared)
+                client_page_registrants_checks(broken, shared)
 
 
 def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
@@ -115,7 +115,7 @@ def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
     with open_lake() as con:
         lake(f"update {raw}.search_clients set funded_by = 'Hedge Trust' where id = 'a08APPG'")  # noqa: S608
         with pytest.raises(AssertionError, match=r"listing funders = page funders: (?s:.*)a08APPG"):
-            REGISTER["rcl.clients"](con, read_shared(con, snapshot(con)))
+            REGISTER["rcl.clients"](con, read_shared(latest_crawl(con)))
         lake(  # the page has a second firm the crawl did not read
             f"update {raw}.client_profile_quarters set displaying = 'Displaying 1-1 of 2.' "  # noqa: S608
             "where id = 'a08OAK' and list_no = 0"
@@ -123,7 +123,7 @@ def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
         with pytest.raises(
             AssertionError, match=r"client_profile_quarters redundant: (?s:.*)a08OAK"
         ):
-            REGISTER["rcl.client_page_registrants"](con, read_shared(con, snapshot(con)))
+            REGISTER["rcl.client_page_registrants"](con, read_shared(latest_crawl(con)))
         # Kreab's old entry had this name, but it is no profile: a page cannot mean it
         lake(f"update {raw}.public_profile set name = 'Kreab UK' where id = '001KREAB'")  # noqa: S608
         lake(  # and a firm renamed while the crawl ran is told before what follows from it
@@ -133,4 +133,4 @@ def test_pages_that_disagree_with_each_other_are_refused(lake: Execute) -> None:
         with pytest.raises(
             AssertionError, match=r"a client page names has a profile: (?s:.*)Kreab Limited"
         ):
-            REGISTER["rcl.client_page_registrants"](con, read_shared(con, snapshot(con)))
+            REGISTER["rcl.client_page_registrants"](con, read_shared(latest_crawl(con)))

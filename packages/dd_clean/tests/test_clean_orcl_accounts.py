@@ -7,9 +7,9 @@ from typing import Final, Literal
 
 import pytest
 
-from dd_clean._polars import snapshot
 from dd_clean.orcl.rcl import _accounts
 from dd_clean.orcl.rcl._accounts_figures import Figure, Penalty, Quote
+from dd_clean.orcl.rcl._raw import Crawl, latest_crawl
 from dd_clean.orcl.rcl._shared import Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER, STATEMENTS, StatementsTable
 from duckdata import open_lake
@@ -83,25 +83,25 @@ def read_by_hand(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _refusal(name: StatementsTable | Literal["rcl.civil_penalties"]) -> str:
     with open_lake() as con:
-        version: int = snapshot(con)
+        crawl: Crawl = latest_crawl(con)
         if name == "rcl.civil_penalties":
-            shared: Shared = read_shared(con, version)
+            shared: Shared = read_shared(crawl)
             with pytest.raises(AssertionError) as refused:
                 REGISTER[name](con, shared)
         else:
             with pytest.raises(AssertionError) as refused:
-                STATEMENTS[name](con, version)
+                STATEMENTS[name](con, crawl)
     return str(refused.value)
 
 
 @pytest.mark.usefixtures("lake")
 def test_each_document_page_figure_and_fine_of_the_statements() -> None:
     with open_lake() as con:
-        version: int = snapshot(con)
-        _, documents = STATEMENTS["rcl.accounts_documents"](con, version)
-        _, pages = STATEMENTS["rcl.accounts_pages"](con, version)
-        _, years = STATEMENTS["rcl.accounts_years"](con, version)
-        _, fined = REGISTER["rcl.civil_penalties"](con, read_shared(con, version))
+        crawl: Crawl = latest_crawl(con)
+        _, documents = STATEMENTS["rcl.accounts_documents"](con, crawl)
+        _, pages = STATEMENTS["rcl.accounts_pages"](con, crawl)
+        _, years = STATEMENTS["rcl.accounts_years"](con, crawl)
+        _, fined = REGISTER["rcl.civil_penalties"](con, read_shared(crawl))
     isbns: tuple[str, str] = ("9781528654487", "9781528663502")
     assert documents.sort("document_title").select(
         "financial_year", "document_format", "document_title", "asset_id", "pages", "text_held",

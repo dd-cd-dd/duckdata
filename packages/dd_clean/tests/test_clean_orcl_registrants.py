@@ -8,7 +8,7 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_clean._polars import snapshot
+from dd_clean.orcl.rcl._raw import latest_crawl
 from dd_clean.orcl.rcl._registrants import (
     OFFICERS,
     REGISTER_EDITIONS,
@@ -37,7 +37,7 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
             "where filename in ('2024 yearly report', 'Quarter Two 2023')"
         )
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
+        shared: Shared = read_shared(latest_crawl(con))
         _, rows = REGISTER["rcl.registrants"](con, shared)
         _, editions = REGISTER["rcl.register_editions"](con, shared)
         _, officers = REGISTER["rcl.officers"](con, shared)
@@ -111,7 +111,7 @@ def test_what_a_person_must_decide_is_refused_the_first_question_first(lake: Exe
     # a file has Gorse beside Alder: two firms then, whatever Alder's notes say of it
     lake(f"{profile} notes = 'Not to be taken for Gorse Ltd.' where id = '001ALDER'")
     with open_lake() as con:
-        REGISTER["rcl.registrants"](con, read_shared(con, snapshot(con)))
+        REGISTER["rcl.registrants"](con, read_shared(latest_crawl(con)))
     # each question is asked before the ones still open from the lines above it
     for name, statement, check, named in (
         ("rcl.officers",
@@ -139,7 +139,7 @@ def test_what_a_person_must_decide_is_refused_the_first_question_first(lake: Exe
             open_lake() as con,
             pytest.raises(AssertionError, match=f"failed check {check}: ") as refused,
         ):
-            REGISTER[name](con, read_shared(con, snapshot(con)))
+            REGISTER[name](con, read_shared(latest_crawl(con)))
         assert named in str(refused.value), check
 
 
@@ -149,10 +149,10 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
     alder: pl.Expr = pl.col("registrant_name") == "Alder Public Affairs Ltd"
     next_day: pl.Expr = pl.col("dd_effective_date").dt.offset_by("1d")
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
-        rows: pl.DataFrame = build_registrants(con, shared).collect()
-        editions: pl.DataFrame = build_register_editions(con, shared).collect()
-        officers: pl.DataFrame = build_officers(con, shared).collect()
+        shared: Shared = read_shared(latest_crawl(con))
+        rows: pl.DataFrame = build_registrants(shared).collect()
+        editions: pl.DataFrame = build_register_editions(shared).collect()
+        officers: pl.DataFrame = build_officers(shared).collect()
         for broken, check in (
             (rows.with_columns(town=pl.when(files).then(pl.lit("Leeds")).otherwise("town")),
              "status fits its row"),
@@ -164,7 +164,7 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
         ):  # fmt: skip
             assert REGISTRANTS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                registrants_checks(con, broken, shared)
+                registrants_checks(broken, shared)
         named: pl.Expr = pl.when(files).then(pl.lit("name")).otherwise("registrant_match")
         for broken, check in (
             (editions.with_columns(registrant_match=named), "registrant_match fits its id"),
@@ -172,8 +172,8 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
         ):
             assert REGISTER_EDITIONS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                register_editions_checks(con, broken, shared)
+                register_editions_checks(broken, shared)
         given: pl.DataFrame = officers.with_columns(officer_role=pl.lit("Director"))
         assert OFFICERS.staged(given)
         with pytest.raises(AssertionError, match="failed check officers = raw: "):
-            officers_checks(con, given, shared)
+            officers_checks(given, shared)

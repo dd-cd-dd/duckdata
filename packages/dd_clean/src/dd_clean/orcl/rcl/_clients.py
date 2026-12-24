@@ -7,13 +7,12 @@ page gives them, or the listing where the page asks for a login (``page_withheld
 agrees. A page names a firm by its present name on old quarters too, so the name leads to the one
 profile that has it now. The columns: ``incubator/V32__data_orcl_rcl.sql``.
 
-The builds and the checks are polars over reads pinned to one lake snapshot (``Shared.version``).
+The builds and the checks are polars over reads of one lake snapshot (``Shared.crawl``).
 The checks count every raw row again, whatever the joins of the build kept.
 """
 
 from typing import Annotated, Final, TypedDict
 
-import duckdb
 import narwhals as nw
 import polars as pl
 
@@ -109,7 +108,7 @@ CLIENT_PAGE_REGISTRANTS_NULLABLE: Final[frozenset[str]] = frozenset()
 """No column is ever null."""
 
 
-def build_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_clients(shared: Shared) -> pl.LazyFrame:
     """One row per client record of the search list, sorted by ``CLIENTS.key``.
 
     Name, funders, notes and lineage are the page's, or the listing's where there is no page.
@@ -117,10 +116,10 @@ def build_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFram
     the listing draws a block.
     """
     return (
-        read_raw(con, RAW["search_clients"], shared.version)
+        read_raw(shared.crawl, RAW["search_clients"])
         .lazy()
         .join(
-            read_raw(con, RAW["client_profile"], shared.version)
+            read_raw(shared.crawl, RAW["client_profile"])
             .lazy()
             .with_columns(paged=pl.lit(value=True)),
             on="id",
@@ -145,7 +144,7 @@ def build_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFram
     )
 
 
-def clients_checks(con: duckdb.DuckDBPyConnection, built: ClientsRows, shared: Shared) -> None:
+def clients_checks(built: ClientsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     Against raw: ``search_clients = clients``, ``client_profile = clients``, ``listing funders =
@@ -153,8 +152,8 @@ def clients_checks(con: duckdb.DuckDBPyConnection, built: ClientsRows, shared: S
     published`` and ``column_checks``.
     """
     lf: pl.LazyFrame = built.lazy()
-    listing: pl.LazyFrame = read_raw(con, RAW["search_clients"], shared.version).lazy()
-    page: pl.LazyFrame = read_raw(con, RAW["client_profile"], shared.version).lazy()
+    listing: pl.LazyFrame = read_raw(shared.crawl, RAW["search_clients"]).lazy()
+    page: pl.LazyFrame = read_raw(shared.crawl, RAW["client_profile"]).lazy()
     refuse(
         CLIENTS.name,
         "search_clients = clients",
@@ -216,7 +215,7 @@ def clients_checks(con: duckdb.DuckDBPyConnection, built: ClientsRows, shared: S
         "withheld = clients.page_withheld",
         "the rows without a page are the records whose page asked for a login. A row with neither: "
         "its page was not fetched, crawl again.",
-        read_raw(con, RAW["client_profile_withheld"], shared.version)
+        read_raw(shared.crawl, RAW["client_profile_withheld"])
         .lazy()
         .select("id", "location")
         .join(
@@ -231,17 +230,17 @@ def clients_checks(con: duckdb.DuckDBPyConnection, built: ClientsRows, shared: S
     column_checks(CLIENTS, CLIENTS_NULLABLE, built, shared)
 
 
-def build_client_page_registrants(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_client_page_registrants(shared: Shared) -> pl.LazyFrame:
     """One row per client record, quarter and firm its page names, sorted by the key.
 
     The firm is the profile of exactly the name printed, never an entry without a profile, though
     one can have the same name. Equal lines of a quarter are one row, ``times_listed`` their count.
     """
     return (
-        read_raw(con, RAW["client_profile_lobbyists"], shared.version)
+        read_raw(shared.crawl, RAW["client_profile_lobbyists"])
         .lazy()
         .join(
-            read_raw(con, RAW["client_profile_quarters"], shared.version)
+            read_raw(shared.crawl, RAW["client_profile_quarters"])
             .lazy()
             .select("id", "list_no", quarter_start=quarter_start(pl.col("quarter"))),
             on=["id", "list_no"],
@@ -265,9 +264,7 @@ def build_client_page_registrants(con: duckdb.DuckDBPyConnection, shared: Shared
     )
 
 
-def client_page_registrants_checks(
-    con: duckdb.DuckDBPyConnection, built: ClientPageRegistrantsRows, shared: Shared
-) -> None:
+def client_page_registrants_checks(built: ClientPageRegistrantsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     A person decides ``every firm a client page names has a profile``. Then the faults:
@@ -275,9 +272,9 @@ def client_page_registrants_checks(
     ``client_profile_quarters redundant``, and ``column_checks``.
     """
     lf: pl.LazyFrame = built.lazy()
-    lines: pl.LazyFrame = read_raw(con, RAW["client_profile_lobbyists"], shared.version).lazy()
+    lines: pl.LazyFrame = read_raw(shared.crawl, RAW["client_profile_lobbyists"]).lazy()
     lists: pl.LazyFrame = (
-        read_raw(con, RAW["client_profile_quarters"], shared.version)
+        read_raw(shared.crawl, RAW["client_profile_quarters"])
         .lazy()
         .select("id", "list_no", "displaying", quarter_start=quarter_start(pl.col("quarter")))
     )

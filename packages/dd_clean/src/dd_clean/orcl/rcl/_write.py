@@ -18,7 +18,7 @@ import duckdb
 import polars as pl
 
 from dd_clean._lake import Columns, Declared, LakeFrame, Table
-from dd_clean._polars import CheckError, replace_together, snapshot, verified
+from dd_clean._polars import CheckError, replace_together, verified
 from dd_clean.orcl.rcl._accounts import (
     ACCOUNTS_DOCUMENTS,
     ACCOUNTS_PAGES,
@@ -49,7 +49,7 @@ from dd_clean.orcl.rcl._files import (
     bulk_files_checks,
     quarterly_file_clients_checks,
 )
-from dd_clean.orcl.rcl._raw import RAW
+from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
 from dd_clean.orcl.rcl._registrants import (
     OFFICERS,
     REGISTER_EDITIONS,
@@ -108,15 +108,15 @@ class Written(NamedTuple):
 
 def _stage[S: Columns, F: LakeFrame, D: pl.DataFrame, G](
     target: Table[S, F, D],
-    build: Callable[[duckdb.DuckDBPyConnection, G], pl.LazyFrame],
-    checks: Callable[[duckdb.DuckDBPyConnection, D, G], None],
+    build: Callable[[G], pl.LazyFrame],
+    checks: Callable[[D, G], None],
 ) -> Callable[[duckdb.DuckDBPyConnection, G], Staged]:
     """How to stage ``target``: ``build`` its rows from what is given, then ``checks`` on them."""
 
     def stage(con: duckdb.DuckDBPyConnection, given: G) -> Staged:
         verified(con, target)  # the migration is applied and agrees with schema: before work
-        rows: D = held(target, build(con, given))
-        checks(con, rows, given)
+        rows: D = held(target, build(given))
+        checks(rows, given)
         if rows.is_empty():  # said here, where it stops one table: replace_together would stop all
             raise ValueError(f"{target.name}: nothing to write")
         return target, rows
@@ -147,14 +147,16 @@ REGISTER: Final[Mapping[RegisterTable, Callable[[duckdb.DuckDBPyConnection, Shar
 ``CheckError`` is a failed check, ``UndecidedError`` one that asks a person; ``ValueError`` a
 drifted schema or no rows.
 """
-STATEMENTS: Final[Mapping[StatementsTable, Callable[[duckdb.DuckDBPyConnection, int], Staged]]] = {
+STATEMENTS: Final[
+    Mapping[StatementsTable, Callable[[duckdb.DuckDBPyConnection, Crawl], Staged]]
+] = {
     "rcl.accounts_years": _stage(ACCOUNTS_YEARS, build_accounts_years, accounts_years_checks),
     "rcl.accounts_documents": _stage(
         ACCOUNTS_DOCUMENTS, build_accounts_documents, accounts_documents_checks
     ),
     "rcl.accounts_pages": _stage(ACCOUNTS_PAGES, build_accounts_pages, accounts_pages_checks),
 }
-"""Each table of the statements alone -> how to stage it, given the lake snapshot to read."""
+"""Each table of the statements alone -> how to stage it, given the raw tables."""
 TABLES: Final[tuple[RclTable, ...]] = (*REGISTER, *STATEMENTS)
 """All thirteen, in the order they are built."""
 
@@ -168,9 +170,9 @@ def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES)
     ``ValueError`` if raw holds no crawl; an error of the write itself is raised too, nothing
     written.
     """
-    version: int = snapshot(con)
+    crawl: Crawl = latest_crawl(con)
     crawled: str = RAW["public_profile"].name
-    if not con.sql(f"select 1 from {crawled} at (version => {version:d}) limit 1").fetchall():  # noqa: S608
+    if not con.sql(f"select 1 from {crawled} at (version => {crawl.version:d}) limit 1").fetchall():  # noqa: S608
         raise ValueError(
             f"{crawled} is empty, no crawl to build from: run dd-scrape orcl rcl fetch"
         )
@@ -179,7 +181,7 @@ def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES)
     held_back: list[RclTable] = []
     if not set(tables).isdisjoint(REGISTER):
         try:
-            shared: Shared = read_shared(con, version)
+            shared: Shared = read_shared(crawl)
         except _FAILURES as e:  # nothing of the register can be built: said once, of the first
             first, *others = REGISTER
             failed[first] = e
@@ -207,7 +209,7 @@ def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES)
     for name, stage in STATEMENTS.items():
         if name in tables:
             try:
-                staged[name] = stage(con, version)
+                staged[name] = stage(con, crawl)
             except _FAILURES as e:
                 failed[name] = e
     if staged:

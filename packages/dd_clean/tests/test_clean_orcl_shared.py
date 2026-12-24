@@ -10,7 +10,7 @@ import polars as pl
 import pytest
 
 from dd_clean._lake import Table
-from dd_clean._polars import snapshot
+from dd_clean.orcl.rcl._raw import latest_crawl
 from dd_clean.orcl.rcl._shared import (
     QUARTER_PARTS,
     Shared,
@@ -30,7 +30,7 @@ MILLTOWN: Final = "0014J000008kw6XQAQ"
 
 def _shared() -> Shared:
     with open_lake() as con:
-        return read_shared(con, snapshot(con))
+        return read_shared(latest_crawl(con))
 
 
 def test_a_name_in_a_file_leads_to_the_entry_that_had_it_then(lake: Execute) -> None:

@@ -2,17 +2,18 @@
 
 ``lake.raw.orcl.rcl`` holds 18 (``incubator/V28__raw_orcl_rcl.sql``). ``search``, the counters of
 the search pages, is in no table and no check, so it is not declared. ``read_raw`` reads one whole
-as a frame whose columns pyrefly checks, ``read_register_files`` the two of the register files.
+as a frame whose columns pyrefly checks, ``read_register_files`` the two of the register files. Both
+read a ``Crawl``: one lake snapshot, each table of it once, however many builds and checks ask.
 """
 
-from typing import Annotated, Final, TypedDict
+from typing import Annotated, Final, NamedTuple, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table
-from dd_clean._polars import read
+from dd_clean._polars import read, snapshot
 from duckdata import table
 
 
@@ -523,22 +524,38 @@ RAW: Final[_Raw] = {
 """Each ``lake.raw.orcl.rcl`` table the builds read, by its ``dd_scrape`` name."""
 
 
-def read_raw[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    con: duckdb.DuckDBPyConnection, raw: Table[S, F, D], version: int
-) -> D:
-    """Every row of ``raw``, one of ``RAW``, at lake snapshot ``version``, its columns checked.
+class Crawl(NamedTuple):
+    """The raw tables at one lake snapshot: what every build and check of one write reads."""
+
+    con: duckdb.DuckDBPyConnection
+    version: int
+    """The snapshot, for a read that is not ``read_raw``'s."""
+    held: dict[str, pl.DataFrame]
+    """The tables ``read_raw`` has read, by lake name."""
+
+
+def latest_crawl(con: duckdb.DuckDBPyConnection) -> Crawl:
+    """The raw tables as the lake's latest snapshot has them, none read yet."""
+    return Crawl(con, snapshot(con), {})
+
+
+def read_raw[S: Columns, F: LakeFrame, D: pl.DataFrame](crawl: Crawl, raw: Table[S, F, D]) -> D:
+    """Every row of ``raw``, one of ``RAW``, its columns checked; read when first asked for.
 
     pyrefly follows no schema that holds a list column, so the frames of ``public_profile`` and
     ``accounts_search`` are bare ones: a misspelt column fails there only when run.
     """
-    rows: pl.DataFrame = read(con, raw, columns=list(raw.schema), version=version).collect()
+    con, version, held = crawl
+    if raw.name not in held:
+        held[raw.name] = read(con, raw, columns=list(raw.schema), version=version).collect()
+    rows: pl.DataFrame = held[raw.name]
     if not raw.staged(rows):  # read refuses a drifted table first: this only narrows the type
         raise ValueError(f"{raw.name} has drifted from its expected schema: {dict(rows.schema)}")
     return rows
 
 
-def read_register_files(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
-    """Every line of the register files, the yearly ones and today's, at lake snapshot ``version``.
+def read_register_files(crawl: Crawl) -> pl.LazyFrame:
+    """Every line of the register files, the yearly ones and today's.
 
     ``record_created_at`` is ``created_date`` as a timestamp, null for a text that is none: the
     comparison of ``register_editions`` with raw names it.
@@ -546,8 +563,8 @@ def read_register_files(con: duckdb.DuckDBPyConnection, version: int) -> pl.Lazy
     return (
         pl.concat(
             [
-                read_raw(con, RAW["yearly_report"], version),
-                read_raw(con, RAW["currentregister"], version),
+                read_raw(crawl, RAW["yearly_report"]),
+                read_raw(crawl, RAW["currentregister"]),
             ]
         )
         .lazy()

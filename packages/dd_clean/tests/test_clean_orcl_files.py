@@ -8,7 +8,6 @@ from datetime import date
 import polars as pl
 import pytest
 
-from dd_clean._polars import snapshot
 from dd_clean.orcl.rcl._files import (
     BULK_FILES,
     QUARTERLY_FILE_CLIENTS,
@@ -17,6 +16,7 @@ from dd_clean.orcl.rcl._files import (
     bulk_files_checks,
     quarterly_file_clients_checks,
 )
+from dd_clean.orcl.rcl._raw import latest_crawl
 from dd_clean.orcl.rcl._shared import FILE_FIRMS, Shared, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
@@ -33,7 +33,7 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
         "and consultancy_name not in ('Alder Public Affairs Ltd', 'Hill Strategy Ltd')"
     )
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
+        shared: Shared = read_shared(latest_crawl(con))
         _, clients = REGISTER["rcl.quarterly_file_clients"](con, shared)
         _, files = REGISTER["rcl.bulk_files"](con, shared)
     milltown, q1, q2, q3 = "0014J000008kw6XQAQ", *(date(2023, m, 1) for m in (1, 4, 7))
@@ -114,20 +114,20 @@ def test_a_person_is_told_what_to_settle(lake: Execute) -> None:
             open_lake() as con,
             pytest.raises(AssertionError, match=f"(?s)failed check {refusal}"),
         ):
-            REGISTER[name](con, read_shared(con, snapshot(con)))
+            REGISTER[name](con, read_shared(latest_crawl(con)))
 
 
 @pytest.mark.usefixtures("lake")
 def test_a_fault_of_the_build_is_named() -> None:
     with open_lake() as con:
-        shared: Shared = read_shared(con, snapshot(con))
-        clients: pl.DataFrame = build_quarterly_file_clients(con, shared).collect()
-        files: pl.DataFrame = build_bulk_files(con, shared).collect()
+        shared: Shared = read_shared(latest_crawl(con))
+        clients: pl.DataFrame = build_quarterly_file_clients(shared).collect()
+        files: pl.DataFrame = build_bulk_files(shared).collect()
         filing: pl.DataFrame = shared.file_firms.with_columns(profiles_filing=pl.lit(2, pl.Int64))
         assert QUARTERLY_FILE_CLIENTS.staged(clients)
         assert FILE_FIRMS.staged(filing)
         with pytest.raises(AssertionError, match="failed check one profile per file name: "):
-            quarterly_file_clients_checks(con, clients, shared._replace(file_firms=filing))
+            quarterly_file_clients_checks(clients, shared._replace(file_firms=filing))
         for broken, check in (
             (clients.with_columns(registrant_match=pl.lit("name")), "registrant_match fits its id"),
             (clients.head(-1), "quarter = quarterly_file_clients"),
@@ -143,7 +143,7 @@ def test_a_fault_of_the_build_is_named() -> None:
         ):
             assert QUARTERLY_FILE_CLIENTS.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                quarterly_file_clients_checks(con, broken, shared)
+                quarterly_file_clients_checks(broken, shared)
         for broken, check in (
             (files.with_columns(url=pl.lit("https://one.example")), "unique_url bulk_files"),
             (
@@ -157,4 +157,4 @@ def test_a_fault_of_the_build_is_named() -> None:
         ):
             assert BULK_FILES.staged(broken)
             with pytest.raises(AssertionError, match=f"failed check {check}: "):
-                bulk_files_checks(con, broken, shared)
+                bulk_files_checks(broken, shared)

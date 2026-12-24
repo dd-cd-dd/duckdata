@@ -9,7 +9,7 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_clean._polars import snapshot
+from dd_clean.orcl.rcl._raw import latest_crawl
 from dd_clean.orcl.rcl._returns import (
     RETURN_CLIENTS,
     build_return_clients,
@@ -41,7 +41,7 @@ def test_every_return_is_kept_and_the_lines_of_one_client_merge(lake: Execute) -
         "where displaying = 'Displaying 1-5 of 5.'"
     )
     with open_lake() as con:
-        shared = read_shared(con, snapshot(con))
+        shared = read_shared(latest_crawl(con))
         _, returns = REGISTER["rcl.returns"](con, shared)
         _, clients = REGISTER["rcl.return_clients"](con, shared)
     assert (len(returns), len(clients)) == (10, 11)
@@ -114,16 +114,16 @@ def test_a_page_that_reads_otherwise_is_refused_by_name_and_first_what_a_person_
             open_lake() as con,
             pytest.raises(AssertionError, match=f"failed check {check}: "),
         ):
-            REGISTER["rcl.returns"](con, read_shared(con, snapshot(con)))
+            REGISTER["rcl.returns"](con, read_shared(latest_crawl(con)))
 
 
 def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> None:
     refused: Final = "failed check public_profile_clients = return_clients: "
     with open_lake() as con:
-        shared = read_shared(con, snapshot(con))
-        built: pl.DataFrame = build_return_clients(con, shared).collect()
+        shared = read_shared(latest_crawl(con))
+        built: pl.DataFrame = build_return_clients(shared).collect()
         assert RETURN_CLIENTS.staged(built)
-        return_clients_checks(con, built, shared)
+        return_clients_checks(built, shared)
         funded: pl.Expr = pl.col("funded_by")
         for wrong in (
             built.head(-1),
@@ -135,11 +135,11 @@ def test_return_clients_is_the_lines_of_raw_and_nothing_else(lake: Execute) -> N
         ):
             assert RETURN_CLIENTS.staged(wrong)
             with pytest.raises(AssertionError, match=refused):
-                return_clients_checks(con, wrong, shared)
+                return_clients_checks(wrong, shared)
     # a list whose return is not held: its client is on no row
     lake("delete from lake.raw.orcl.rcl.public_profile_returns where id = '001SWAN'")
     with (
         open_lake() as con,
         pytest.raises(AssertionError, match=rf"(?s){refused}.*Yew Bank"),
     ):
-        REGISTER["rcl.return_clients"](con, read_shared(con, snapshot(con)))
+        REGISTER["rcl.return_clients"](con, read_shared(latest_crawl(con)))

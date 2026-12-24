@@ -16,13 +16,12 @@ each that has it. A check only a person can settle raises ``UndecidedError``.
 from collections.abc import Mapping
 from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 
-import duckdb
 import narwhals as nw
 import polars as pl
 
 from dd_clean._lake import Columns, LakeFrame, Table
-from dd_clean._polars import CheckError, read, refuse
-from dd_clean.orcl.rcl._raw import RAW, read_raw, read_register_files
+from dd_clean._polars import CheckError, refuse
+from dd_clean.orcl.rcl._raw import RAW, Crawl, read_raw, read_register_files
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE
 
 type RegistrantMatch = Literal["name", "record", "registration_date", "settled", "none"]
@@ -260,8 +259,8 @@ CLIENT_RECORDS: Final = Table[ClientRecords, LakeFrame, ClientRecordsRows](
 class Shared(NamedTuple):
     """The register at one lake snapshot, as every table must read it (``read_shared``)."""
 
-    version: int
-    """The snapshot. Every other read of a build and of its checks is pinned to it."""
+    crawl: Crawl
+    """What it was read from. Every other read of a build and of its checks is of this too."""
     entries: EntriesRows
     """Each entry, a profile or not (``NO_PROFILE``). ``registered_since`` is null for no profile;
     the name of one is its record's last, else the latest in the quarterly files."""
@@ -514,20 +513,16 @@ def _find_firms(
     )
 
 
-def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
-    """The register's entries, returns and client names at lake snapshot ``version``.
+def read_shared(crawl: Crawl) -> Shared:
+    """The register's entries, returns and client names in ``crawl``.
 
     All texts of one folded client name (the client records', the returns', the quarterly files')
     get one ``client_name``: of their tidied spellings one a record bears, then the one on most
     lines, then the first in byte order. How a firm is found is ``_find_firms``.
     """
     profiles: pl.LazyFrame = (
-        read(
-            con,
-            RAW["public_profile"],
-            columns=["id", "name", "ceased", "registered_since"],
-            version=version,
-        )
+        read_raw(crawl, RAW["public_profile"])
+        .lazy()
         .select(
             pl.col("ceased").is_not_null(),
             pl.col("registered_since").str.to_date("%d %B %Y", strict=False),
@@ -537,10 +532,10 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         .collect()
         .lazy()
     )
-    quarter: pl.LazyFrame = read_raw(con, RAW["quarter"], version).lazy()
-    listed: pl.LazyFrame = read_raw(con, RAW["public_profile_clients"], version).lazy()
+    quarter: pl.LazyFrame = read_raw(crawl, RAW["quarter"]).lazy()
+    listed: pl.LazyFrame = read_raw(crawl, RAW["public_profile_clients"]).lazy()
     lines: pl.LazyFrame = (
-        read_register_files(con, version)
+        read_register_files(crawl)
         .select("filename", "name", "type", "record_created_at", last_seen=EFFECTIVE_DATE)
         .collect()
         .lazy()
@@ -548,7 +543,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
 
     return_lists: ReturnListsRows = held(
         RETURN_LISTS,
-        read_raw(con, RAW["public_profile_returns"], version)
+        read_raw(crawl, RAW["public_profile_returns"])
         .lazy()
         .select(
             "list_no",
@@ -581,11 +576,11 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
     )
 
     listings: pl.LazyFrame = (
-        read_raw(con, RAW["search_clients"], version)
+        read_raw(crawl, RAW["search_clients"])
         .lazy()
         .select("id", "name")
         .join(
-            read_raw(con, RAW["client_profile"], version).lazy().select("id", page="name"),
+            read_raw(crawl, RAW["client_profile"]).lazy().select("id", page="name"),
             on="id",
             how="left",
         )
@@ -669,7 +664,7 @@ def read_shared(con: duckdb.DuckDBPyConnection, version: int) -> Shared:
         quarter_outcomes,
     )
     return Shared(
-        version,
+        crawl,
         entries=entries,
         entry_names=entry_names,
         records=records,

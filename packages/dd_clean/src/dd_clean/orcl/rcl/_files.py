@@ -13,7 +13,6 @@ The columns: ``incubator/V32__data_orcl_rcl.sql``.
 from collections.abc import Mapping
 from typing import Annotated, Final, TypedDict
 
-import duckdb
 import narwhals as nw
 import polars as pl
 
@@ -140,7 +139,7 @@ def _firms_with_clients(shared: Shared) -> pl.LazyFrame:
     )
 
 
-def build_quarterly_file_clients(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_quarterly_file_clients(shared: Shared) -> pl.LazyFrame:
     """One row per client name of a firm in a quarterly file, by ``QUARTERLY_FILE_CLIENTS.key``.
 
     Lines of one file and firm whose clients fold to one name are one row: ``times_listed`` counts
@@ -158,7 +157,7 @@ def build_quarterly_file_clients(con: duckdb.DuckDBPyConnection, shared: Shared)
         .select("filename", partial_file=pl.col("firms") * 2 < pl.col("registrants_with_clients"))
     )
     merged: pl.LazyFrame = (
-        read_raw(con, RAW["quarter"], shared.version)
+        read_raw(shared.crawl, RAW["quarter"])
         .lazy()
         .rename({"consultancy_name": "name_in_file", "client_name": "client_name_as_listed"})
         .join(shared.file_firms.lazy(), on=["filename", "name_in_file"])
@@ -187,7 +186,7 @@ def build_quarterly_file_clients(con: duckdb.DuckDBPyConnection, shared: Shared)
     )
 
 
-def build_bulk_files(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyFrame:
+def build_bulk_files(shared: Shared) -> pl.LazyFrame:
     """One row per link of the index page, sorted by ``BULK_FILES.key``.
 
     A link's words and the year heading it make ``file_name``, the ``filename`` its rows have in
@@ -196,18 +195,16 @@ def build_bulk_files(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyF
     """
     held: pl.LazyFrame = pl.concat(
         [
-            read_raw(con, RAW["quarter"], shared.version)
+            read_raw(shared.crawl, RAW["quarter"])
             .lazy()
             .select("filename", firm="consultancy_name"),
-            read_raw(con, RAW["yearly_report"], shared.version)
-            .lazy()
-            .select("filename", firm="name"),
+            read_raw(shared.crawl, RAW["yearly_report"]).lazy().select("filename", firm="name"),
         ]
     )
     label: pl.Expr = pl.col("label")
     year: pl.Expr = pl.col("register_year")
     return (
-        read_raw(con, RAW["annual_returns_downloads"], shared.version)
+        read_raw(shared.crawl, RAW["annual_returns_downloads"])
         .lazy()
         .with_columns(
             register_year=pl.col("register").str.extract("([0-9]{4})").cast(pl.Int16),
@@ -248,9 +245,7 @@ def build_bulk_files(con: duckdb.DuckDBPyConnection, shared: Shared) -> pl.LazyF
     )
 
 
-def quarterly_file_clients_checks(
-    con: duckdb.DuckDBPyConnection, built: QuarterlyFileClientsRows, shared: Shared
-) -> None:
+def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     First what a person decides, each settled in ``SETTLED_NAMES``: ``a lost firm is no profile
@@ -354,7 +349,7 @@ def quarterly_file_clients_checks(
         f"the rows are the lines of {RAW['quarter'].name}, merged by file, firm and folded client: "
         "times_listed counts the lines, client_name_as_listed is the text of one, and the filename "
         "is the quarter's. Find which build step lost, doubled or misdated a line.",
-        read_raw(con, RAW["quarter"], shared.version)
+        read_raw(shared.crawl, RAW["quarter"])
         .lazy()
         .group_by(
             "filename",
@@ -394,7 +389,7 @@ def quarterly_file_clients_checks(
         "registrants_in_file of bulk_files is under half its registrants_with_clients.",
         lf.select("quarter_start", "partial_file")
         .unique()
-        .join(build_bulk_files(con, shared), on="quarter_start")
+        .join(build_bulk_files(shared), on="quarter_start")
         .filter(
             pl.col("registrants_with_clients") > 0,
             pl.col("partial_file")
@@ -405,7 +400,7 @@ def quarterly_file_clients_checks(
     column_checks(QUARTERLY_FILE_CLIENTS, QUARTERLY_FILE_CLIENTS_NULLABLE, built, shared)
 
 
-def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shared: Shared) -> None:
+def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
 
     First what a person decides: ``index links read`` and ``every file held is linked``. Then the
@@ -414,7 +409,7 @@ def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shar
     """
     target: str = BULK_FILES.name
     lf: pl.LazyFrame = built.lazy()
-    links: pl.LazyFrame = read_raw(con, RAW["annual_returns_downloads"], shared.version).lazy()
+    links: pl.LazyFrame = read_raw(shared.crawl, RAW["annual_returns_downloads"]).lazy()
     refuse(
         target,
         "index links read",
@@ -433,8 +428,8 @@ def bulk_files_checks(con: duckdb.DuckDBPyConnection, built: BulkFilesRows, shar
         "another name: find out which, then keep or drop it in raw.",
         pl.concat(
             [
-                read_raw(con, RAW["quarter"], shared.version).lazy().select("filename"),
-                read_raw(con, RAW["yearly_report"], shared.version).lazy().select("filename"),
+                read_raw(shared.crawl, RAW["quarter"]).lazy().select("filename"),
+                read_raw(shared.crawl, RAW["yearly_report"]).lazy().select("filename"),
             ]
         )
         .group_by("filename")
