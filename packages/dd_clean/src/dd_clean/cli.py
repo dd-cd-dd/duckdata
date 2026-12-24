@@ -209,7 +209,7 @@ def build(
         tables (sae.state_monthly, sae.state_annual, sae.metro_monthly, sae.metro_annual,
         sae.metro_division_monthly, sae.metro_division_annual, sae.new_york_city_monthly,
         sae.new_york_city_annual, sae.diffusion_index), and the twelve QCEW tables
-        qcew.<geography>_<grain> (geography national, state, county, msa, microsa or csa; grain
+        qcew.GEOGRAPHY_GRAIN (geography national, state, county, msa, microsa or csa; grain
         quarterly or annual). Defaults to all.
     year
         Build only these years of each yearly table (repeat: --year 2024 --year 2025); a year

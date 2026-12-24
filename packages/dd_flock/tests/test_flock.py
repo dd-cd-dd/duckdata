@@ -530,10 +530,6 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
         pull("other", hashes)
     assert not web.asked
     assert not lake.exists()
-    with monkeypatch.context() as full, pytest.raises(OSError, match="to download, 0 free under"):
-        full.setattr(pages.shutil, "disk_usage", Mock(return_value=Mock(free=0)))
-        pull("main", hashes)
-    assert web.asked == ["/site/manifest.json"]
 
     # one file is gone from the site, one is of the right size and wrong: neither is put in place
     (web.root / "site" / spaced[1:]).unlink()
@@ -557,3 +553,12 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
     pull("main", hashes)
     assert not web.asked
     assert f"lake.main: 0 of {len(paths)} files to download, 0 MB" in capsys.readouterr().out
+
+
+def test_a_disk_without_room_is_told_before_the_first_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web: Web
+) -> None:
+    monkeypatch.setattr(pages.shutil, "disk_usage", Mock(return_value=Mock(free=9)))
+    with pytest.raises(OSError, match=f"10 bytes to download, 9 free under {tmp_path}"):
+        pages.download([pages.Wanted(f"{web.url}/x", "", 10, tmp_path / "x")], tmp_path)
+    assert not web.asked
