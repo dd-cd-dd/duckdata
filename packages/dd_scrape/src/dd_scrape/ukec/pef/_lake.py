@@ -85,8 +85,8 @@ def land(run: Run) -> list[Landed]:
 
     All of them or none, in one transaction. A register whose pages and CSVs are not one crawl
     (the source changed meanwhile) is a ``ValueError`` and its files are deleted, so that
-    ``--resume`` asks for them again. A key the lake does not declare, or one the source no longer
-    sends, is a ``ValueError`` too: neither may be lost without a word.
+    ``--resume`` asks for them again. A key sent that the lake does not declare, or declared and
+    not sent, is a ``ValueError`` too, as is a run that has landed already (``duckdata.claim``).
     """
     run_dir: Path = run.dir("ukec.pef")
     landed: list[Landed] = []

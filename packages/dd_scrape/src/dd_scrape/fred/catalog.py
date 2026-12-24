@@ -3,7 +3,7 @@
 ``docs/sourcing/fred/requests.md`` measured the request plan (``SWEEPS``); the pacing, the retry
 rules, the held responses and the run are ``dd_scrape.fred._api``'s. ``fetch`` holds one response
 as one file in the run directory (``id`` is 0 where the endpoint takes none) and says what it
-leads to, and ``land`` adds the crawl those files are to the six tables in one transaction.
+leads to, and ``land`` adds what those files hold to the six tables in one transaction.
 """
 
 from collections.abc import Mapping
@@ -161,7 +161,8 @@ def land(run: Run) -> list[Landed]:
     """Add ``run``'s held responses to the six tables in one transaction.
 
     A ``ValueError``, nothing landed, if the pages of a listing do not hold the ``count`` FRED
-    stated on each of them.
+    stated on each of them, or if the run has landed already (``duckdata.claim``).
+
     ``dd_as_at_date`` is the ``Last-Modified`` of the response that carried the row and
     ``dd_effective_date`` its UTC date: the catalog states no period.
     """
@@ -173,15 +174,12 @@ def land(run: Run) -> list[Landed]:
             held = run.dir("fred.catalog") / name
             pages = pl.scan_ndjson(held / "*.json.gz", schema=sweep.page)
             sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len()).collect()
-            short = pl.col("id").filter(pl.col("count") != pl.col("n").sum().over("id"))
-            match sizes.select(pl.col("n").sum(), short.unique().sort().implode()).row(0):
-                case (int(rows), []):
-                    pass
-                case counted:
-                    raise ValueError(
-                        f"{name}: (rows, ids whose pages do not hold the count FRED stated) are "
-                        f"{counted}: delete {held}/<id>_*.json.gz, then run again with --resume"
-                    )
+            short = sizes.filter(pl.col("count") != pl.col("n").sum().over("id"))
+            if bad := short["id"].unique().sort().to_list():
+                raise ValueError(
+                    f"{name}: the pages of {bad} do not hold the count FRED stated: delete "
+                    f"{held}/<id>_*.json.gz for each, then run again with --resume"
+                )
             items = stamp(
                 pages.select(
                     *(pl.col("id").alias(by) for by in sweep.by), "last_modified", sweep.items
@@ -192,7 +190,7 @@ def land(run: Run) -> list[Landed]:
                 as_at=_api.AS_AT,
                 sourced_at=run.sourced_at,
             ).select(sweep.columns.names())
-            landed.append(insert(con, target, items, rows))
+            landed.append(insert(con, target, items, sum(sizes["n"])))
     return landed
 
 

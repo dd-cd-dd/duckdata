@@ -376,9 +376,9 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
 def land(run: Run) -> list[Landed]:
     """Add ``run``'s cache to ``lake.raw.orcl.rcl`` in one transaction.
 
-    Nothing is written unless every table reads (``frames``). Each frame is stamped (``stamp``):
-    ``effective`` and ``as_at`` become ``dd_effective_date`` and ``dd_as_at_date``, the run's
-    start ``dd_sourced_at``.
+    Nothing is written unless every table reads (``frames``) and the run has not landed already
+    (``duckdata.claim``). Each frame is stamped (``stamp``): ``effective`` and ``as_at`` become
+    ``dd_effective_date`` and ``dd_as_at_date``, the run's start ``dd_sourced_at``.
     """
     built: dict[Table, pl.DataFrame] = frames(run.dir("orcl.rcl"))
     landed: list[Landed] = []

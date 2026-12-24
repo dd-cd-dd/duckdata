@@ -1,4 +1,4 @@
-"""The FRED series ``dd-scrape fred series fetch`` pulls when it is given no ids.
+"""The FRED series that ``dd_scrape.fred.series`` scrapes where no ids are named.
 
 First the test series behind ``docs/sourcing/fred/series.md``, grouped by the dataset each was
 probed for: between them they hold every case ``lake.raw.fred.series`` and its scraper must cover

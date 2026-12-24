@@ -1,4 +1,4 @@
-"""The one request every part of the RCL fetch makes, and how a response is held in the cache.
+"""The one request every part of the RCL crawl makes, and how a response is held in the cache.
 
 See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
@@ -27,7 +27,7 @@ from dd_scrape._run import RUN_STAMP
 SITE: Final = "https://orcl.my.site.com"
 """The Registrar's Salesforce site: index page, current register, search directory, profiles."""
 FILE_HOST: Final = "https://orcl.file.force.com/"
-"""The host of the bulk CSVs: the only index links fetched."""
+"""The host of the bulk CSVs: the only index links downloaded."""
 LOGIN: Final = f"{SITE}/CLR_Login_Page?".encode()
 """Where a listed client whose profile is not public redirects to."""
 INDEX: Final = "CLR_Annual_Returns_Downloads"

@@ -137,9 +137,8 @@ def download(file: SourceFile, run_dir: Path) -> Path:
     """GET ``file`` and hold its body as sent, gzipped, as ``run_dir / <name>_<Date>.gz``.
 
     A 403 is a ``PermissionError``, anything else but a 200 of ``file.kind`` a ``ValueError``: a
-    challenge page never lands as data.
-    The API sends no ``Last-Modified``, so the stamp is the response's ``Date``. The file is
-    fsynced and renamed into place, so one that exists is whole.
+    challenge page never lands as data. The API sends no ``Last-Modified``, so the stamp is the
+    response's ``Date``. The file is fsynced and renamed into place, so one that exists is whole.
     """
     resp: niquests.Response = SESSION.get(file.url)
     kind: str = resp.headers.get("Content-Type") or ""

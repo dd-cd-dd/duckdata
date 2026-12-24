@@ -166,10 +166,10 @@ def fetch(api: _api.Api, r: Request) -> list[Request]:
 
 
 def changed(run: Run, ids: list[str]) -> list[str]:
-    """Those of ``ids`` the lake lacks, or whose ``last_updated`` FRED now lists differently.
+    """Those of ``ids`` the lake lacks, or whose ``last_updated`` FRED lists differently.
 
     One listing of each release the held series are on says it, held in ``run``'s directory: about
-    209 requests for every included series. An id its release no longer lists is changed too.
+    209 requests for every included series. An id its release does not list counts as changed.
     """
     metadata, release = (table("raw", "fred.series", t) for t in ("series", "release"))
     with open_lake() as con:
@@ -205,8 +205,10 @@ def land(run: Run, ids: list[str], mode: Mode) -> list[Landed]:
     value, or with ``if-changed`` those that differ from the row last sourced for their
     (``series_id``, ``date``, ``realtime_start``); its readers take that row either way. The rows
     FRED sent for one date over several ranges, each clipped to its range, are one row per change
-    of value, under the start of the earliest. An id a later run landed meanwhile is left out: its
-    values are fresher than these.
+    of value, under the start of the earliest.
+
+    An id that a later run has landed is left out: with ``if-changed`` that run added no row for a
+    value the lake held already, so an older value landed here would be read over it.
 
     A ``ValueError``, nothing landed, for an id without metadata, a listing whose pages do not hold
     the ``count`` FRED stated, or a run that landed already (``duckdata.claim``).
@@ -301,7 +303,7 @@ def land(run: Run, ids: list[str], mode: Mode) -> list[Landed]:
 
 
 def scrape(ids: list[str], run: Run, mode: Mode) -> list[Landed]:
-    """Crawl everything FRED holds about ``ids``, or about those it has updated, and land it."""
+    """Crawl all FRED holds about ``ids``, with ``if-changed`` about the ``changed``; land it."""
     if mode == "if-changed":
         ids = changed(run, ids)
     if not ids:
@@ -322,7 +324,7 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 
 DATASET: Final = Dataset(
-    "every value, revision and label of the series of dd_scrape.fred.included (~22,500 requests, "
+    "Every value, revision and label of the series of dd_scrape.fred.included (~22,500 requests, "
     "3.5 hours from scratch)",
     tasks,
     Subset("series ids, e.g. SP500 DFF; not only included ones", check),

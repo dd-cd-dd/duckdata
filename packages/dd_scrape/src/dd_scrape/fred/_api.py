@@ -1,8 +1,7 @@
 """``api.stlouisfed.org/fred`` as every FRED dataset asks it: one limiter, held responses, a crawl.
 
 ``docs/sourcing/fred/requests.md`` measured the pacing and the retry rules used here. ``Api.hold``
-keeps one response as one file, and ``crawl``
-schedules the requests each held response leads to.
+keeps one response as one file and ``crawl`` schedules the requests each held response leads to.
 
 A held response is one gzipped line: FRED's JSON object as sent, behind two keys of ours, ``id``
 (the id asked for) and ``last_modified`` (the response's ``Last-Modified``), so the files are all a
@@ -33,9 +32,10 @@ WINDOW_S: Final = 60.0
 """At most ``PER_WINDOW`` requests start in any ``WINDOW_S``, retries included: FRED allows 120 a
 UTC minute and blocks a client that keeps going over."""
 STARTS: Final[deque[float]] = deque(maxlen=PER_WINDOW)
-"""When the last ``PER_WINDOW`` requests of this process started: one ``scrape`` can crawl more than
-once, and FRED counts them together."""
+"""When the last ``PER_WINDOW`` requests of this process started, in whichever crawl: one scrape can
+crawl several times, and FRED counts them together."""
 LOCK: Final = Lock()
+"""Held to read or add to ``STARTS``, and while a request waits for its turn."""
 RETRIES: Final = 5
 BACKOFF_S: Final = 1.0
 """A transient failure is retried ``RETRIES`` times, ``BACKOFF_S`` doubling before each: 62 s in
@@ -69,9 +69,9 @@ class Api(NamedTuple):
         """Hold the response to ``what`` at ``held`` unless it is held; the page it holds.
 
         A timeout, a reset, a 502, the generic 500 and a 200 that is not ``page`` are retried;
-        anything else (400, 404, a 500 with a message of its own, the edge's 403) is final, an
-        ``OSError`` that never carries the key, as is a request the crawl stopped before it
-        started.
+        anything else (400, 404, a 500 with a message of its own) is final, an ``OSError`` that
+        never carries the key, as is a request the crawl stopped before it started. The edge's
+        403, which asking on would prolong, is a ``PermissionError``.
 
         Parameters
         ----------
@@ -143,7 +143,7 @@ def crawl[R](run_dir: Path, roots: Iterable[R], fetch: Callable[[Api, R], list[R
     What a response leads to goes to the front of the queue, in the order ``fetch`` gave it
     (depth-first): the next page of its listing first, so a listing is paged before its ``count``
     can drift. The first request to fail for good stops the crawl before another starts and is
-    raised; what is held in ``run_dir`` stays, so crawling it again fetches only the rest.
+    raised; what is held in ``run_dir`` stays, so crawling it again asks only for the rest.
 
     Parameters
     ----------
