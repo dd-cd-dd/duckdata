@@ -1,10 +1,10 @@
 # FRED catalog: releases, sources, categories and series (`fred/catalog`)
 
-The catalog of FRED (Federal Reserve Economic Data, Federal Reserve Bank of St. Louis): every release, source and category, and the metadata of every series, without the observations ([API index](https://fred.stlouisfed.org/docs/api/fred/)). Counts are from the run stamped 20261204T135435Z, the only one in the lake. Columns are in [catalog_data_dictionary.md](catalog_data_dictionary.md); API behaviour and the request plan in [requests.md](../../../sourcing/fred/requests.md); a tour of the category tree, from an earlier crawl, in [catalog.md](../../../sourcing/fred/catalog.md).
+The catalog of FRED (Federal Reserve Economic Data, Federal Reserve Bank of St. Louis): every release, source and category, and the metadata of every series, without the observations ([API index](https://fred.stlouisfed.org/docs/api/fred/)). Counts are from the crawl of 2026-12-04. Columns are in [catalog_data_dictionary.md](catalog_data_dictionary.md); API behaviour and the request plan in [requests.md](../../../sourcing/fred/requests.md); a tour of the category tree, from an earlier crawl, in [catalog.md](../../../sourcing/fred/catalog.md).
 
 ## Tables
 
-`duckdata.raw.fred.catalog` has one table per endpoint swept, one row per item of its response lists, under FRED's field names ([V15](../../../../incubator/V15__raw_fred_catalog.sql)).
+`duckdata.raw.fred.catalog` has one table per endpoint swept, one row per item of its response lists, under FRED's field names ([V15](../../../../incubator/V15__raw_fred_catalog.sql)). Raw keeps every crawl beside the others: the rows of a table's last `dd_sourced_at` are its current ones ([landings](../../../dev/ARCHITECTURE.md#landings)), and keys, joins and counts here are of one crawl.
 
 | Table | One row per | Rows | Key | Endpoint |
 |---|---|---:|---|---|
@@ -19,13 +19,15 @@ Joins, all on unique keys: `sources.id` = `source_releases.source_id`; `source_r
 
 ## Running the crawl
 
-`uv run dd-scrape fred catalog fetch` ([catalog.py](../../../../packages/dd_scrape/src/dd_scrape/fred/catalog.py)) sends the 12,064 requests of the [request plan](../../../sourcing/fred/requests.md#request-plan) in about 103 minutes. Pacing, retries, the held-file format and the landing check are in the [crawl patterns](../../../dev/extraction-patterns.md#crawling-an-api).
+`just scrape --from-scratch fred catalog` ([catalog.py](../../../../packages/dd_scrape/src/dd_scrape/fred/catalog.py)) sends the 12,064 requests of the [request plan](../../../sourcing/fred/requests.md#request-plan) in about 103 minutes. Pacing, retries, the format of a held response and the landing check are in the [crawl patterns](../../../dev/extraction-patterns.md#crawling-an-api).
 
-- **No key, no run.** Without `FRED_API_KEY` it exits before creating a run directory; an invalid key is a final 400.
+- **Whole, from scratch only.** It takes no subset and has no `--if-changed`.
+- **No key, no run.** Without `FRED_API_KEY` it exits 2 before any request; an invalid key is a final 400.
 - **Responses are held** in `.cache/raw/fred/catalog/<run>/<table>/<id>_<offset>.json.gz` (`id` 0 where the endpoint takes none). Only the item lists and `Last-Modified` are landed; each listing's `count` and the rest of the envelope stay in the file.
-- **All six tables are replaced together or not at all.** Any final request failure, an Akamai 403, Ctrl-C or a failed check exits non-zero with "nothing landed: run again with --resume" and the lake keeps the previous run. A failed check names the ids whose files to delete first.
-- **`--resume`** continues the latest directory holding `*/releases`, fetches only what is missing, never refetches a held file and lands under that run's `dd_sourced_at`: a resume days later mixes old and new responses. Two processes must not crawl one run. After a hard kill it finishes the run. Without `--resume` a new run refetches the whole plan and leaves the partial one on disk.
-- **Four FRED series clean tables need the crawl.** `duckdata.data.fred.series.series` takes each series' `group_popularity` from `release_series`, `_catalog` every series and its release from `release_series` and `releases`, `_categories` the filings and their paths from `category_series` and `category_children`, and `_sources` the sources of each series' release from `release_series`, `source_releases` and `sources`; each fails for a series of `observations` these tables do not list (`catalog_found` on `series`, `series_found` on the other three), and `_catalog` and `_sources` for one listed on another release than its current one (`release_agrees`): crawl again after adding series ([clean tables](../series/clean_tables.md#running-and-rebuilding)).
+- **All six tables land together or not at all.** After a final request failure, an Akamai 403, Ctrl-C or a failed check nothing has landed, readers go on reading the previous crawl, and the command to continue is printed: `just scrape --from-scratch fred catalog --resume`. A failed check names the ids whose files to delete first.
+- **A crawl that finds nothing for a table adds no rows to it**, so readers go on reading the previous crawl's rows of that table.
+- **`--resume`** continues the latest run's directory, also after a hard kill: it asks only for what the directory lacks and lands under that run's `dd_sourced_at`, so a resume days later mixes old and new responses. Two processes must not crawl one run. Without `--resume` a new run asks for the whole plan, and the partial one cannot be resumed after it.
+- **Four FRED series clean tables need the crawl.** `duckdata.data.fred.series.series` takes each series' `group_popularity` from `release_series`, `_catalog` every series and its release from `release_series` and `releases`, `_categories` the filings and their paths from `category_series` and `category_children`, and `_sources` the sources of each series' release from `release_series`, `source_releases` and `sources`; each fails for a series of `observations` these tables do not list (`catalog_found` on `series`, `series_found` on the other three), and `_catalog` and `_sources` for one listed on another release than its current one (`release_agrees`): crawl the catalog again after adding series ([clean tables](../series/clean_tables.md#running-and-rebuilding)).
 - **A key FRED adds** is not read until declared in `SWEEPS` and V15 (it stays in the held file). **A key FRED drops** reads null, which NOT NULL rejects on every column but `link` and `notes`, so the land fails.
 
 ## Traps
@@ -40,16 +42,19 @@ Joins, all on unique keys: `sources.id` = `source_releases.source_id`; `source_r
 
 ## Finding a series
 
-On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+Raw keeps every crawl, so each table is filtered to its last `dd_sourced_at`. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
 1. A category by its path from the root ("Money, Banking, & Finance > Interest Rates" is 22).
 
 ```sql
-with recursive tree(id, path) as (
-    select id, name from duckdata.raw.fred.catalog.category_children where parent_id = 0
+with recursive children as (
+    from duckdata.raw.fred.catalog.category_children
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.category_children)
+), tree(id, path) as (
+    select id, name from children where parent_id = 0
     union all
     select c.id, tree.path || ' > ' || c.name
-    from duckdata.raw.fred.catalog.category_children c join tree on c.parent_id = tree.id
+    from children c join tree on c.parent_id = tree.id
 )
 select id, path from tree where path ilike '%> Interest Rates%' order by path;
 ```
@@ -57,39 +62,62 @@ select id, path from tree where path ilike '%> Interest Rates%' order by path;
 2. Every untagged series under category 22 and its subcategories, once each: ids from `category_series`, attributes from `release_series`. 726 series, led by BAMLH0A0HYM2, DGS10, FEDFUNDS, MORTGAGE30US and T10Y2Y.
 
 ```sql
-with recursive sub(id) as (
+with recursive children as (
+    from duckdata.raw.fred.catalog.category_children
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.category_children)
+), sub(id) as (
     select 22
     union all
-    select c.id from duckdata.raw.fred.catalog.category_children c join sub on c.parent_id = sub.id
+    select c.id from children c join sub on c.parent_id = sub.id
 )
-select distinct rs.id, rs.title, rs.frequency_short, rs.observation_end, rs.last_updated, rs.popularity
-from duckdata.raw.fred.catalog.category_series s
-join duckdata.raw.fred.catalog.release_series rs on rs.id = s.id
-where s.category_id in (select id from sub) and rs.title not like '%(DISCONTINUED)%'
-order by rs.popularity desc, rs.id;
+select id, title, frequency_short, observation_end, last_updated, popularity
+from duckdata.raw.fred.catalog.release_series
+where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.release_series)
+  and title not like '%(DISCONTINUED)%'
+  and id in (
+      select id from duckdata.raw.fred.catalog.category_series
+      where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.category_series)
+        and category_id in (select id from sub))
+order by popularity desc, id;
 ```
 
 3. One series with its release, sources and every category path. UNRATE gives one row (Employment Situation; U.S. Bureau of Labor Statistics; "Population, Employment, & Labor Markets > Current Population Survey (Household Survey) > Unemployment Rate"); `PAYUCSA052SCEN` gives 8.
 
 ```sql
-with recursive up(series_id, id, path) as (
+with recursive children as (
+    from duckdata.raw.fred.catalog.category_children
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.category_children)
+), filings as (
+    from duckdata.raw.fred.catalog.category_series
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.category_series)
+), listed as (
+    from duckdata.raw.fred.catalog.release_series
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.release_series)
+), releases as (
+    from duckdata.raw.fred.catalog.releases
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.releases)
+), pairs as (
+    from duckdata.raw.fred.catalog.source_releases
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.source_releases)
+), publishers as (
+    from duckdata.raw.fred.catalog.sources
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.sources)
+), up(series_id, id, path) as (
     select cs.id, cc.parent_id, cc.name
-    from duckdata.raw.fred.catalog.category_series cs
-    join duckdata.raw.fred.catalog.category_children cc on cc.id = cs.category_id
+    from filings cs join children cc on cc.id = cs.category_id
     where cs.id = 'UNRATE'
     union all
     select up.series_id, cc.parent_id, cc.name || ' > ' || up.path
-    from up join duckdata.raw.fred.catalog.category_children cc on cc.id = up.id
+    from up join children cc on cc.id = up.id
 )
 select rs.id, rs.title, rs.units, rs.frequency, rs.seasonal_adjustment,
        rs.observation_start, rs.observation_end, rs.last_updated, r.name as release,
        (select string_agg(so.name, '; ' order by so.name)
-        from duckdata.raw.fred.catalog.source_releases sr
-        join duckdata.raw.fred.catalog.sources so on so.id = sr.source_id
+        from pairs sr join publishers so on so.id = sr.source_id
         where sr.id = rs.release_id) as sources,
        up.path as category
-from duckdata.raw.fred.catalog.release_series rs
-join duckdata.raw.fred.catalog.releases r on r.id = rs.release_id
+from listed rs
+join releases r on r.id = rs.release_id
 join up on up.series_id = rs.id and up.id = 0
 order by category;
 ```

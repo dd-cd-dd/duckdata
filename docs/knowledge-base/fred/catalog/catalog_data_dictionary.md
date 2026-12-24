@@ -1,6 +1,6 @@
 # FRED catalog raw tables: data dictionary
 
-## Tables (run `20261204T135435Z`; types from [V15](../../../../incubator/V15__raw_fred_catalog.sql): every column NOT NULL but `link` and `notes`, null where FRED omits the key, never empty; rows, keys, joins and traps in the [README](README.md))
+## Tables (figures of the crawl of 2026-12-04; types from [V15](../../../../incubator/V15__raw_fred_catalog.sql): every column NOT NULL but `link` and `notes`, null where FRED omits the key, never empty; rows, keys, joins and traps in the [README](README.md))
 
 | Table | Columns, in order (then the three lineage columns) |
 |---|---|
@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `dd_effective_date` | DATE | Always | UTC date of `dd_as_at_date`, as the catalog states no period. Trap: not the run date: 2026-12-03 on all `sources` rows and 784 of 5,201 `category_children` rows. |
 | `dd_as_at_date` | TIMESTAMPTZ | One value per response (page) | `Last-Modified` of the response that carried the row: when FRED generated it, hours before the run for a cached list. Trap: later than `dd_sourced_at` on every `release_series` and `category_series` row and on 1,993 `category_children` rows. |
-| `dd_sourced_at` | TIMESTAMPTZ | One value in all six tables | Run start in whole UTC seconds, the cache directory stamp: 2026-12-04 13:54:35. Trap: a [`--resume`](README.md#running-the-crawl) keeps it, so it is not when a row was downloaded. |
+| `dd_sourced_at` | TIMESTAMPTZ | One value per crawl, the same in all six tables | Crawl start in whole UTC seconds, the cache directory stamp: 2026-12-04 13:54:35. Raw keeps every crawl: the greatest value in a table marks its current rows ([landings](../../../dev/ARCHITECTURE.md#landings)). Trap: a [`--resume`](README.md#running-the-crawl) keeps it, so it is not when a row was downloaded. |
 
 ## Request-id columns (first column of the four child tables: the id asked for, not a FRED field)
 

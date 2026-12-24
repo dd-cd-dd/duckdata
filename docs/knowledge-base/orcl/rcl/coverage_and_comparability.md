@@ -24,7 +24,7 @@ A profile is the entry as it stands. The Registrar **may** publish former entrie
 - **For the size of the register, use `accounts_years`.** Growth measured on profiles is too steep: 69 to 250 against 116 to 247.
 - **Published studies that used the files of their day found more.** McKay and Wozniak counted 918 clients and 116 consultancies for January 2015 to September 2016 ([2020](https://doi.org/10.1057/s41309-019-00074-9), page 113); the profiles now give 736 client names and 79 firms with a return, 68 of them naming a client. Global Witness counted 384 lobbyists for 2015 to 2024 ([2025](https://globalwitness.org/en/campaigns/fossil-fuels/uk-pr-firms-increased-fossil-fuels-lobbying-since-paris-agreement/)); the profiles give 241 with a return, 215 naming a client. Definitions differ a little.
 - **249 registrants in March 2025,** in the [EIC report](https://eic.independent-commission.uk/document/report-lobbying-business-appointment-rules-and-disclosure/), is the CIPR's figure. The Registrar's is 240.
-- **The next crawl can lose more.** The page tables are replaced whole, so an entry the Registrar removes goes from here too.
+- **The next crawl can lose more.** Only the current crawl counts here, so an entry the Registrar removes goes from here too; its rows stay in raw, under the crawl that saw them.
 
 ## What the bulk files add
 

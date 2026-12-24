@@ -18,7 +18,7 @@ One row per loan per monthly reporting period, the 114 pipe fields as text, part
 - Quarterly releases with a four-month lag; every release restates every file.
 - Missing values are empty strings, never SQL null; several sentinels are in band ([quirks](sflp/README.md#quirks)).
 - Always filter on `filename`: a quarter's partition holds every loan acquired that quarter, and one partition is tens of millions of rows.
-- A partition keeps every upload fetched (one each as of the 2026-08-06 upload). The queries below keep only each quarter's current upload, the last `dd_sourced_at` holding the latest `dd_as_at_date`.
+- A partition keeps every landing of its quarter's file (one each as of 2026-12-12). The queries below keep only the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date`.
 
 ### Usage
 Loans acquired in 2020Q1 and how many have ever been 90 or more days delinquent:

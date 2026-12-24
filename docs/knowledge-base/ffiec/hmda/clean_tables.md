@@ -1,7 +1,7 @@
 # HMDA clean tables: how they are derived
 
-Status: built as designed on 2026-12-08 (`incubator/V22__data_ffiec_hmda.sql`, four comments restated by `V23`, `packages/dd_clean/src/dd_clean/ffiec/hmda/`,
-`dd-clean ffiec build`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
+Status: built as designed on 2026-12-08 (`incubator/V22__data_ffiec_hmda.sql`, comments restated by `V23` and `V35`, `packages/dd_clean/src/dd_clean/ffiec/hmda/`,
+`just build ffiec hmda`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
 is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
 the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
 scratch DuckLake that day and the figure read back. The tables were then built on the live lake the same day (all
@@ -108,13 +108,13 @@ What it is not:
 
 - Not a loan number. It says nothing about the loan, and two rows of one loan (an origination and its purchase) share
   nothing.
-- Not stable across a reload of raw. A partition that is fetched again (a re-posted snapshot, a forced refetch, a
-  lake rebuilt from nothing, a rewrite of the partition) gets new row ids, even for byte-identical content; the
-  earlier upload's rows stay in raw under their old ids, but builds read only the current upload. All tables of
-  that year must then be rebuilt. Row ids are never reused within a lake, so a table left stale joins to
-  nothing rather than to the wrong loan, and its build check (`keys_in_loans`) refuses to pass.
-- Not comparable across years or products, and never the same between the local lake before and after such a reload.
-  Do not store it outside the lake.
+- Not stable when a year is landed again. A new landing of a file (a re-posted snapshot, or `just scrape
+  --from-scratch ffiec hmda`) gets new row ids, even for byte-identical content; the earlier landing's rows stay in
+  raw under their old ids, but builds read only the current landing. All tables of that year must then be built again,
+  `loans` first, which `just build ffiec hmda` does. Row ids are never reused within a lake, so a table left stale
+  joins to nothing rather than to the wrong loan, and the others' build check (`keys_in_loans`) refuses to pass
+  until `loans` is built again.
+- Not comparable across years, products or lakes. Do not store it outside the lake.
 
 Measured on a scratch DuckLake: `rowid` survives `ducklake_merge_adjacent_files` and an `update`, a deleted and
 re-inserted partition gets new ids above every earlier one, and a read `at (version => n)` returns the ids of that
@@ -225,7 +225,7 @@ Who filed in a year: the name, federal supervisor and contact office behind an `
 
 - Grain: One row per filing institution and activity year (the snapshot Transmittal Sheet).
 - Key (unique, never null): `(activity_year, lei)`
-- Rows: Every row of the current upload of the partition `hmda.snapshot_<year>_ts` of `duckdata.raw.ffiec.hmda.ts`. None is dropped: the 5 filers of 2018 that have no LAR row keep their row.
+- Rows: Every row of the current landing of the partition `hmda.snapshot_<year>_ts` of `duckdata.raw.ffiec.hmda.ts`. None is dropped: the 5 filers of 2018 that have no LAR row keep their row.
 
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
@@ -260,7 +260,7 @@ The hub: one row per LAR record with who filed it, what kind of record it is, ho
 
 - Grain: One row per record of the snapshot LAR: an application, an originated loan, a purchased loan or a preapproval request.
 - Key (unique, never null): `(loan_id)`
-- Rows: Every row of the current upload of the partition `hmda.snapshot_<year>_lar` of `duckdata.raw.ffiec.hmda.lar`, exact duplicates included. No snapshot row is dropped; a placeholder row (`lei` = `''` or `action_taken` = `-1`), which only the 2018 and 2019 dynamic files hold, fails the build (`codes_formed` on the `lei`, `labels_found` on `-1`).
+- Rows: Every row of the current landing of the partition `hmda.snapshot_<year>_lar` of `duckdata.raw.ffiec.hmda.lar`, exact duplicates included. No snapshot row is dropped; a placeholder row (`lei` = `''` or `action_taken` = `-1`), which only the 2018 and 2019 dynamic files hold, fails the build (`codes_formed` on the `lei`, `labels_found` on `-1`).
 
 | Column | Type | Null | Raw source | Rule | Column comment (why it is in this table) |
 |---|---|---|---|---|---|
@@ -296,7 +296,7 @@ Every HMDA record once: filer, kind, outcome and amount
 The hub: five tables join here on loan_id, filers on (activity_year, lei)
 A row is an application, loan, purchase or preapproval: filter action_taken
 Snapshot filings of 2018-2025; late and corrected filings stay in raw
-loan_id is the raw row's id, not a loan number: it changes if raw reloads
+loan_id is the raw row's id, no loan number: a year landed again gets new ones
 Never add originated and purchased rows: one loan can be filed as both
 ```
 
@@ -442,7 +442,7 @@ What closing cost the borrower: total loan costs or total points and fees, origi
 | `lender_credits_status` | `varchar` | no | `lar.lender_credits` | `not_applicable` when `lender_credits` is `NA`; `exempt` when `Exempt`; else `reported`. `''` is `reported`. | Why credits are null; a blank is a reported zero, not missing |
 | `dd_effective_date` | `date` | no | `lar.dd_effective_date` | Carried unchanged from the raw row. Always March 1 of `activity_year` + 1 (the filing deadline); `effective_matches_period` asserts it. | March 1 after the activity year; the public file removes the action date |
 | `dd_as_at_date` | `timestamptz` | no | `lar.dd_as_at_date` | Carried unchanged from the raw row. The `Last-Modified` of the snapshot zip. | Last-Modified of the snapshot LAR zip; a re-posted file moves it and loan_id |
-| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that fetched the raw row; a refetch renumbers loan_id, so rebuild all |
+| `dd_sourced_at` | `timestamptz` | no | `lar.dd_sourced_at` | Carried unchanged from the raw row. The start of the dd-scrape run that downloaded the row; never the build's clock. | Run that scraped the raw row; landing it again renumbers loan_id: rebuild all |
 
 Table comment:
 
@@ -513,7 +513,7 @@ The census context the CFPB appends to every record, once per tract and year ins
 | `activity_year` | `smallint` | no | `lar.activity_year` | Unchanged (`smallint`). Equals the year in `filename`. | Half of the key: the appended values are those of this year's FFIEC census file |
 | `census_tract` | `varchar` | no | `lar.census_tract` | Verbatim; matches `^[0-9]{11}$`. | Half of the key and the join to subject_properties; 11-digit GEOID |
 | `tract_vintage` | `smallint` | no | `lar.activity_year` | `2010` for activity years 2018-2021, `2020` for 2022-2025; a year outside the hand-kept map fails the build. | Census whose boundaries the code uses; never compare a code across vintages |
-| `acs_vintage` | `varchar` | no | `lar.activity_year` | `2011-2015` for activity years 2018-2021, `2016-2020` for 2022-2025; a year outside the hand-kept map fails the build (the FFIEC refreshes its census data in 2027). From 2022 the population, and the minority share computed from it, are the 2020 Census count on 2020 tracts, not ACS estimates. | ACS behind income and housing; from 2022, population and minority: 2020 Census |
+| `acs_vintage` | `varchar` | no | `lar.activity_year` | `2011-2015` for activity years 2018-2021, `2016-2020` for 2022-2025; a year outside the hand-kept map fails the build (the FFIEC's next census data is due in 2027). From 2022 the population, and the minority share computed from it, are the 2020 Census count on 2020 tracts, not ACS estimates. | ACS behind income and housing; from 2022, population and minority: 2020 Census |
 | `population` | `bigint` | yes | `lar.tract_population` | `number(tract_population)`, whole. Null when 0 on an island-area tract (state FIPS `60`, `66`, `69`, `78`), where the publisher zero-fills fields its source leaves empty. | Tract total, a constant per tract and year: here once so it is never summed |
 | `minority_population_percent` | `double` | yes | `lar.tract_minority_population_percent` | `round(number(...), 2)`. Null when `tract_population` is 0 (0 / 0), and when 0 on an island-area tract (state FIPS `60`, `66`, `69`, `78`). | Share not non-Hispanic White alone; rounded to 2 places, raw has float noise |
 | `tract_to_msa_income_percent` | `double` | yes | `lar.tract_to_msa_income_percentage` | `number(...)`; null when 0 (never a real 0%: the tract's median income is unavailable). | Tract income relative to its area; whole percent in most years, 2 places in 2023 |
@@ -582,7 +582,7 @@ clipped, rescaled, imputed or deduplicated.
 
 ## What a build guarantees
 
-`dd-clean ffiec build` builds each table for each year raw holds a snapshot of (or the `--year`s named), one
+`just build ffiec hmda` builds each table for each year raw holds a snapshot of (or the `--year`s named), one
 transaction per table and year that replaces that year only. A year that fails a check keeps its previous rows and
 the run exits 1. Every read of one build is pinned to one lake snapshot.
 
@@ -593,11 +593,11 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 | `value_matches_status` | A number is null exactly when its status is not `reported` (the parse held to its tokens); `age_62_or_older` is null exactly when `age_band` is not a band. A list and its status, `debt_to_income_percent` and `total_units` are computed from the column they would be checked against and hold by construction |
 | `effective_matches_period` | `dd_effective_date` = March 1 of `activity_year` + 1 |
 | `rows_reconcile` | The year's keys are exactly raw's under the table's row rule, restated as a DuckDB predicate on raw: the row count and, on the loan-grain tables, the min, max and sum of `loan_id` |
-| `keys_in_loans` (every table but `loans` and `filers`) | `loans` holds exactly the row ids of the raw partition's current upload for the year, with the same `dd_as_at_date` and `dd_sourced_at`: a `loans` built from an earlier load of raw fails the child and names the fix |
+| `keys_in_loans` (every table but `loans` and `filers`) | `loans` holds exactly the row ids of the raw partition's current landing for the year, with the same `dd_as_at_date` and `dd_sourced_at`: a `loans` built from an earlier landing fails the child and names the fix |
 | `filer_found` (`loans`) | Every (`activity_year`, `lei`) has its row in the snapshot TS |
 | `values_numeric` | Every free value that is not a documented token parses as a finite number; integer columns are whole and below 2^53 (a float holds them exactly); `multifamily_affordable_units` lies in 0 to 100; the area income is not negative; a tract's housing age is -1, 0, or 0 to 76 (2011-2015 ACS) or 6 to 80 (2016-2020 ACS), its minority share 0 to 100, its counts and income ratio not negative |
 | `codes_formed` | The identifiers kept verbatim have their form: `lei` 20 capitals or digits (the TS's after `upper()`), `state_code` two capitals or `NA`, `derived_msa_md` 5 digits or `0`, `county_code` 5 digits and `census_tract` 11 or a form of `NA` or blank, `respondent_state` two capitals, `tax_id` `NN-NNNNNNN`, `respondent_zip_code` `NNNNN`, `NNNNN-NNNN` or 3-4 digits; `respondent_name` and `respondent_city` neither blank nor padded; `lar_count` above 0 |
-| `one_load` | The partition's current upload holds one `dd_as_at_date` and one `dd_sourced_at` |
+| `one_load` | The partition's current landing holds one `dd_as_at_date` and one `dd_sourced_at` |
 | `fees_only_on_loans` | A record that is not originated or purchased has `NA` or `Exempt` in all five fee columns |
 | `fee_total_one_basis` | The two fee totals are never both numbers, and are `Exempt` together |
 | `fees_not_negative` | No fee amount is below 0 (edits V672-V676) |
@@ -623,11 +623,11 @@ count it wrote (so for them `keys_in_loans` is not atomic with the write).
 
 ## Build
 
-`dd-clean ffiec build [hmda.<table> ...] [--year YYYY ...]`, wired as `dd-clean fred build` is: a cyclopts
+`just build ffiec [hmda | hmda.<table> ...] [--year YYYY ...]`, wired as `just build fred` is: a cyclopts
 sub-app `hmda` of `dd_clean.cli`, the package `dd_clean.ffiec.hmda`, the literal
 `HmdaTable = Literal["hmda.filers", "hmda.loans", "hmda.applicants", "hmda.underwriting", "hmda.repayment_terms", "hmda.origination_fees", "hmda.subject_properties", "hmda.census_tracts"]`,
 and `"ffiec.hmda"` added to `duckdata.DataSet`. With no table named it builds all eight in that order (`filers`
-and `loans` first: the others check against `loans`). `just refresh hmda` runs it after the fetch.
+and `loans` first: the others check against `loans`).
 
 A year does not fit in memory the way the other builds work. Measured on `applicants`, the widest table (34 raw
 columns in, 1.46 rows out per record), writing to a scratch DuckLake from the live lake read-only:
@@ -643,7 +643,7 @@ columns in, 1.46 rows out per record), writing to a scratch DuckLake from the li
 The build of one table and year:
 
 1. Pin the lake snapshot. Run the assumption checks on the raw partition (`raw_checks`).
-2. Split the `rowid` range of the partition's current upload into bands of 1,000,000 ids (27 bands for 2021).
+2. Split the `rowid` range of the partition's current landing into bands of 1,000,000 ids (27 bands for 2021).
 3. A polars IO source (`polars.io.plugins.register_io_source`) yields one frame per band: the band is read on a
    second, read-only connection with the projection and `filename = ? and rowid between ? and ?` pushed into the
    DuckLake scan, built with polars expressions (every rule above is per row, so no join or group is needed), checked

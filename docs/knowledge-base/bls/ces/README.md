@@ -21,7 +21,7 @@ Table names in this directory are written without the catalog: `raw.bls.ces.seri
 
 ## Tables
 
-`dd-clean bls build` turns the observations into four clean tables, one per question. Each holds one vintage and is replaced whole by every build. Derivation and safe querying: [clean_tables.md](clean_tables.md); fields: [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md).
+`just build bls ces` turns the observations into four clean tables, one per question. Each holds one vintage and is replaced whole by every build. Derivation and safe querying: [clean_tables.md](clean_tables.md); fields: [ces_clean_data_dictionary.md](ces_clean_data_dictionary.md).
 
 | Table | Question |
 |---|---|
@@ -36,12 +36,12 @@ The raw tables `raw.bls.ces.*` are BLS's files as landed (observations, the seri
 
 - **Industries overlap.** Only `display_level = 2` (the 11 supersector totals) within one adjustment sums to total nonfarm; `display_level` is print indentation, not a tree. See [what adds up](clean_tables.md#what-adds-up) and [the hierarchy](identifiers_and_crosswalks.md#supersectors-and-the-aggregation-hierarchy).
 - **Adjusted and unadjusted are two estimates of the same thing.** Filter one; never add them. See [seasonal code](identifiers_and_crosswalks.md#seasonal-code).
-- **Every pull is a vintage.** Values are revised in place every month and every February, and no row marks a revision. See [revisions](methodology_and_comparability.md#revisions).
+- **Every upload is a vintage.** Values are revised in place every month and every February, and no row marks a revision. See [revisions](methodology_and_comparability.md#revisions).
 - **The latest month covers about 8% of series** (1,845 of 22,049 in the 2026-11-10 upload): detailed industries are published a month late and real earnings wait for the CPI. An absent row means "not yet published". See [latest-month coverage](methodology_and_comparability.md#latest-month-coverage).
 - **Measures differ in industry detail and history.** All-employee jobs exist for all 850 industries, hours and earnings for 549, production-employee measures for 426, overtime for manufacturing only, government has employment only. See [availability](identifiers_and_crosswalks.md#data-types-by-availability) and [`publishing_status`](identifiers_and_crosswalks.md#publishing_status).
 - **No cell suppression, and only currently published series are present.** A dropped series disappears with its history. The only nulls are the 3,902 observations BLS never produced after the 2025 lapse in appropriations. See [missing values](methodology_and_comparability.md#missing-values-and-footnotes).
 - **Annual averages of hours and earnings are weighted**, not means of the 12 months. See [annual averages](methodology_and_comparability.md#annual-averages-m13).
-- **History is rebuilt on the current NAICS** (2022), including years before NAICS existed; an `industry_code` from an old pull may be gone or redefined. See [classification vintages](methodology_and_comparability.md#classification-vintages).
+- **History is rebuilt on the current NAICS** (2022), including years before NAICS existed; an `industry_code` from an old upload may be gone or redefined. See [classification vintages](methodology_and_comparability.md#classification-vintages).
 - **Seasonally adjusted aggregates are sums of adjusted components**, and adjusted detail flagged `I` does not sum to its adjusted parent. See [footnote `I`](methodology_and_comparability.md#footnote-i).
 - **Units vary by measure**, and negative values are legitimate (data type `26`). See [units](methodology_and_comparability.md#units-and-precision).
 

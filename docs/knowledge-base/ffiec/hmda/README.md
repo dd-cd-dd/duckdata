@@ -41,7 +41,7 @@ where l.activity_year = 2025
 group by all;
 ```
 
-The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). A raw partition keeps every upload of its file fetched, so the query also keeps only its current upload ([how](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
+The same from raw, which also holds the dynamic product and the columns the clean tables leave out: fix `filename`, filter `action_taken`, and `try_cast` numeric text (non-values such as `NA` and `Exempt` then become null, which merges "not applicable" with "exempt"). The 2018 and 2019 dynamic files also hold placeholder rows with an empty `lei` and `action_taken = '-1'`; the filter on `action_taken` removes them ([limitations.md](limitations.md#data-quality-and-edits)). A raw partition keeps every landing of its file, so the query also keeps only the current one ([how](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). Both queries return the same eight rows (run 2026-12-09: 3,766,901 conventional first-lien originations at a median rate of 6.625, 15.1% of such applications denied):
 
 ```sql
 select derived_loan_product_type,
@@ -104,7 +104,7 @@ For scale, the CFPB's breakdown of the 2022 data: 16.1 million records = 14.3 mi
 | [geography_and_comparability.md](geography_and_comparability.md) | Tract, county and MSA/MD vintages; breaks over time |
 | [relationships_and_crosswalks.md](relationships_and_crosswalks.md) | Joins to the TS, to external reference data and to the BLS datasets |
 | [limitations.md](limitations.md) | Verified limits of the dataset as a whole, and for every raw column its non-value tokens, public-file modification, applicability, changes over 2018-2025, quality limits and what a cleaned table must do |
-| [clean_tables.md](clean_tables.md) | How the `duckdata.data.ffiec.hmda` tables are derived (`dd-clean ffiec build`): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
+| [clean_tables.md](clean_tables.md) | How the `duckdata.data.ffiec.hmda` tables are derived (`just build ffiec hmda`): the eight tables, the loan key, the snapshot-only rule, the rule deriving every column from raw, how to query them and what is left in raw |
 
 ## Relationship to other datasets
 

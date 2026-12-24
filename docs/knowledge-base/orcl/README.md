@@ -36,7 +36,7 @@ Eighteen tables, one per kind of page or file, text as published. [Data dictiona
 
 ### Key details
 - **Declared, not measured.** A client row says the firm lobbied for this client or was paid to; not whom, when, how much or what it cost ([what a return says](rcl/what_a_return_says.md)).
-- **Quarterly.** Returns are due within two weeks of the quarter's end. Every fetch replaces the register's page tables whole.
+- **Quarterly.** Returns are due within two weeks of the quarter's end. Every crawl takes the register's pages whole and raw keeps each one, so read a raw table's last `dd_sourced_at` ([landings](../../dev/ARCHITECTURE.md#landings)).
 - **Rewritten in place.** The register shows returns as corrected and firms under today's name, without a date.
 - **Early leavers are gone.** Profiles give 69 firms at 31 March 2016; the official count is 116. For the size of the register use `accounts_years` ([coverage](rcl/coverage_and_comparability.md)).
 - **2023 Q2 is missing** from every profile.

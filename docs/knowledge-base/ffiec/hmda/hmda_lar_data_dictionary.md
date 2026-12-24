@@ -9,7 +9,7 @@
 | `filename` | varchar | Always; partition column. | `hmda.<snapshot\|dynamic>_<year>_lar`. A year's snapshot and dynamic rows coexist, so fix `filename`, not only `activity_year`, or rows are double counted ([Captures](coverage_and_universe.md#captures-snapshot-and-dynamic)). |
 | `dd_effective_date` | date | Always; one value per `filename`. | Lineage: March 1 of `activity_year` + 1, the filing deadline ([Lineage columns](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). |
 | `dd_as_at_date` | timestamptz | Always; one value per upload of a `filename`. | Lineage: the source zip's `Last-Modified`, an upload time, not a publication date ([Lineage columns](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). |
-| `dd_sourced_at` | timestamptz | Always; one value per download of a file. | Lineage: start of the fetch run that downloaded the file ([Lineage columns](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). |
+| `dd_sourced_at` | timestamptz | Always; one value per landing of a file. | Lineage: start of the `dd-scrape` run that downloaded the file ([Lineage columns](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#lineage-columns)). |
 
 ## Geography
 

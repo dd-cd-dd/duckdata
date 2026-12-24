@@ -57,15 +57,15 @@ metros, divisions and nonmetro areas per `area_vintage` are in
 - **Vintages**: `methodology_code` on every row and `area_vintage` on the three sub-state area tables, both
   functions of `year` ([table](methodology_and_comparability.md#methodology_code)). The map is verified through
   2025: a later year fails `labels_found` until a person reads its release notes.
-- **Builds**: a workbook table is replaced one year per transaction (a year whose workbook is no longer in
-  raw keeps its rows); `series` is replaced whole.
+- **Builds**: a workbook table is replaced one year per transaction (a year whose workbook raw does not
+  hold keeps its rows); `series` is replaced whole.
 
 Not carried, or deliberately not done:
 
 - **May 1997 to 2010** (per-level legacy `.xls` files) and the **MB3 research estimates for 2015 to 2020**:
   not fetched, see the [sourcing file](../../../sourcing/bls/OEWS_occupational_employment_and_wage_statistics.md#not-collected).
 - **`prim_state`** (2020 on): a primary state only, so a filter on it drops multi-state metros from every other
-  state. A metro's states are in `metro_name` ([dictionary](oews_clean_data_dictionary.md#lakedatablsoewsmetro-metro_division-nonmetro)).
+  state. A metro's states are in `metro_name` ([dictionary](oews_clean_data_dictionary.md#duckdatadatablsoewsmetro-metro_division-nonmetro)).
 - **`pct_rpt`** (2021 on), **`own_code`** and **`i_group`** as columns: `own_code` drifts
   ([identifiers](identifiers_and_crosswalks.md#industries-and-ownership)) and `i_group` exists only from 2017
   ([routing](#which-workbook-row-lands-in-which-table)). The `annual` / `hourly` flags are dropped too: the other unit's six columns are null.
@@ -139,7 +139,7 @@ years (May 2017, state government `999201`, occupation `15-2090`: `tot_emp` is `
 
 Long, one row per BLS series (`series_id`) of the current release, because the series and its per-value
 status are what `time.series` adds over the workbooks. Columns and counts are in the
-[dictionary](oews_clean_data_dictionary.md#lakedatablsoewsseries).
+[dictionary](oews_clean_data_dictionary.md#duckdatadatablsoewsseries).
 
 - **Adds**: `series_id`; `value_status`, which tells `not_applicable` from `not_released`; BLS's own
   `industry_code` and `area_code` beside the decoded `naics_code`, `ownership` and `area_type`.

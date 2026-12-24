@@ -139,9 +139,9 @@ when every one is published.
 
 ## What a build guarantees
 
-`dd-clean bls build qcew.<geography>_<grain>` builds each period raw holds (or the `--year`s named), one
-transaction per period. A period that fails a check keeps its previous rows and the run exits 1. After a table's
-periods, periods raw no longer holds are deleted and `preliminary` is reset on all twelve tables, so building one
+`just build bls qcew.<geography>_<grain>` builds each period of the files' current landings (or of the `--year`s
+named), one transaction per period. A period that fails a check keeps its previous rows and the run exits 1. After a table's
+periods, those that no current landing holds are deleted and `preliminary` is reset on all twelve tables, so building one
 year or one table still turns the previous year final everywhere. Annual tables therefore need the quarterly file
 in raw. The build does not compact: the ten tables laid out as merged files are merged out of band ([layout](#layout)).
 

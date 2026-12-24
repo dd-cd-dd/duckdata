@@ -212,16 +212,17 @@ All thirteen tables are built from one lake snapshot, checked, then replaced who
 - **The register's ten tables change together.** They share `registrant_id` and count each other's rows, so naming one builds all ten, and if one fails all ten stay as they were. Only `civil_penalties` fails alone: nothing hangs off it.
 - **`accounts_years`, `accounts_documents` and `accounts_pages` depend on nothing else.** Each is written whatever fails beside it: a new statement not yet read holds back `accounts_years` and no other.
 
-`just refresh rcl` crawls and builds. From a crawl already landed, run the build alone, at the repo root; it takes about 10 s:
+Scrape, then build; the build takes about 10 s:
 
 ```sh
-uv run --env-file .env dd-clean orcl build                     # all thirteen
-uv run --env-file .env dd-clean orcl build rcl.accounts_years  # after reading a new statement
+just scrape --from-scratch orcl rcl
+just build orcl rcl                 # all thirteen
+just build orcl rcl.accounts_years  # after reading a new statement
 ```
 
 It prints the rows of each table written, logs each failed check and exits 1 with a line such as `1 of 13 tables failed: rcl.accounts_years` or `3 of 13 tables failed: ...; 7 held back, as the register's tables change together: ...`. A second build of the same crawl writes the same rows.
 
-The raw page tables are replaced by each crawl, so an entry the Registrar removes leaves these tables too.
+A build reads each raw table's current crawl, the one of its last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)). An entry the Registrar removes, or a file the index stops linking, so leaves these tables too, and its rows stay in raw. A crawl that finds nothing for a table adds no rows to it: the table's previous crawl stays its current one.
 
 ## What a person does when a check refuses
 
@@ -238,7 +239,8 @@ The message names the rows. These checks need a decision, and are logged as `Und
 | A client page names a firm without a profile; the current register or the search differs from the profiles | The register changed while the crawl ran: crawl again |
 | A new kind of registrant, a list that is neither clients, nil nor blank, a nil sentence in other words, or a new kind of attachment | Read the page, then give it a word in the build and in the column's comment |
 | A profile lacks its type, date, address or code answer | Read the page, then the parser |
-| A link of the index cannot be read, or raw holds a file the index no longer links | Teach the build the wording; or decide whether the file stays in raw |
+| A link of the index cannot be read | Teach the build the wording |
+| The current crawl holds a file that its index links under another name | Find out which link, then teach the build the name |
 | A statement has no PDF, or its figures have not been read | [Read it](#a-new-statement-of-accounts) |
 | A figure, firm, day or amount is not in its quote, or the quote not on its page | Read the page again: one of them is mistyped |
 

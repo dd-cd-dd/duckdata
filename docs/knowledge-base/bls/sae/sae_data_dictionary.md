@@ -22,7 +22,7 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `series_id` | VARCHAR | Always; padding stripped. | Joins to `sae.series.series_id`. (`series_id`, `year`, `period`) is unique. Same layout in any other `sae.data_*` table pulled by name (e.g. `sae.data_0_current`, a per-state file), which are subsets of this one. |
+| `series_id` | VARCHAR | Always; padding stripped. | Joins to `sae.series.series_id`. (`series_id`, `year`, `period`) is unique. Same layout in any other `sae.data_*` table scraped by name (e.g. `sae.data_0_current`, a per-state file), which are subsets of this one. |
 | `year` | SMALLINT | Always; 1939-2026. | Calendar year of the reference month. |
 | `period` | VARCHAR | Always; `M01`-`M12`, plus `M13` on `U` series only. | Reference month (pay period including the 12th); `M13` = BLS's annual average, including 40 partial first years ([methodology](methodology_and_comparability.md#annual-averages-m13)). Filter out `M13` before building monthly time series. Joins to `sae.period`. |
 | `value` | DOUBLE | Null where the file has `-` (65 rows, all `SMU53451040000000001` Tacoma-Lakewood total nonfarm 1982-1986, no footnote); otherwise populated. | The estimate, in the unit of the series' data type: jobs in thousands (1 dp), hours (1 dp), dollars (2 dp), diffusion index 0-100 (above 50 = employment rose in more states / MSAs than it fell), or 3-month average change in thousands (can be negative). Revised in place ([revisions](methodology_and_comparability.md#revisions)). |
@@ -89,6 +89,6 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `dd_effective_date` | DATE | Always. Per row in the data tables, one value per upload elsewhere. | Data tables: the first day of the month after the reference month; `M13` of year Y is January 1 of Y+1. Elsewhere the UTC date of `dd_as_at_date` ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)). |
-| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | The file's HTTP `Last-Modified`: the BLS vintage of the upload. A table keeps every upload fetched; read the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](../../../sourcing/bls/README.md#which-upload-is-current)). |
-| `dd_sourced_at` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | UTC start of the `dd-scrape` run that downloaded the file. |
+| `dd_effective_date` | DATE | Always. Per row in the data tables, one value per upload elsewhere. | Data tables: the first day of the month after the reference month; `M13` of year Y is January 1 of Y+1. Elsewhere the UTC date of `dd_as_at_date` ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#scraping-and-change-detection)). |
+| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | The file's HTTP `Last-Modified`: the BLS vintage of the upload. Raw keeps every landing: read the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([landings](../../../dev/ARCHITECTURE.md#landings)). |
+| `dd_sourced_at` | TIMESTAMP WITH TIME ZONE | Always; one value per landing. | UTC start of the `dd-scrape` run that downloaded the file. |

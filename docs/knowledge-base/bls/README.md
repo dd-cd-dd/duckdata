@@ -16,22 +16,22 @@ The monthly BLS payroll survey behind the "nonfarm payrolls" figure: jobs, hours
 ### Clean Data: `monthly`
 One row per (`date`, `industry_code`, `seasonally_adjusted`): employment in jobs, women and production-employee counts, weekly hours, hourly and weekly earnings (nominal and real), aggregate hours and payrolls. 808,868 rows, 850 industries, 1939-01 to 2026-10; most industries start in 1990, all-employee hours and earnings in March 2006.
 
-[Knowledge Base](ces/ces_clean_data_dictionary.md#lakedatablscesmonthly)
+[Knowledge Base](ces/ces_clean_data_dictionary.md#duckdatadatablscesmonthly)
 
 ### Clean Data: `annual`
 One row per (`year`, `industry_code`): BLS's own annual averages of the same measures, not seasonally adjusted, complete years only. 33,152 rows, 1939 to 2025. Hours and earnings are weighted averages, so they cannot be rebuilt by averaging `monthly`.
 
-[Knowledge Base](ces/ces_clean_data_dictionary.md#lakedatablscesannual)
+[Knowledge Base](ces/ces_clean_data_dictionary.md#duckdatadatablscesannual)
 
 ### Clean Data: `diffusion`
 One row per (`date`, `industry_code`) for total private and manufacturing only: the percent of industries with rising employment (plus half of those unchanged) over 1, 3, 6 and 12 months. Above 50 means more industries adding jobs than cutting. 860 rows, 1991-01 to 2026-10.
 
-[Knowledge Base](ces/ces_clean_data_dictionary.md#lakedatablscesdiffusion)
+[Knowledge Base](ces/ces_clean_data_dictionary.md#duckdatadatablscesdiffusion)
 
 ### Clean Data: `collection_rates`
 One row per month: the percent of the survey sample collected by the first, second and third closing, and the total private response rate (from 2009-04). Describes the survey, not the economy. 550 rows, 1981-01 to 2026-10.
 
-[Knowledge Base](ces/ces_clean_data_dictionary.md#lakedatablscescollection_rates)
+[Knowledge Base](ces/ces_clean_data_dictionary.md#duckdatadatablscescollection_rates)
 
 ### Key details
 - **Sample survey, not a count.** About 119,000 businesses and agencies, benchmarked every year to QCEW. The 90% confidence interval on the monthly change in total nonfarm is about +/-122,000 ([reliability](ces/methodology_and_comparability.md#estimation-seasonal-adjustment-and-reliability)).
@@ -104,27 +104,27 @@ Annual employment and wage estimates by occupation (SOC), for the nation, indust
 ### Clean Data: `national_occupation`
 One row per (`year`, `occupation_code`): the nation, all industries, all owners. Measures are `employment`, its RSE, and hourly and annual wages (mean, p10, p25, median, p75, p90) with top-coding flags. May 2011 to May 2025, 20,149 rows.
 
-[Knowledge Base](oews/oews_clean_data_dictionary.md#lakedatablsoewsnational_occupation)
+[Knowledge Base](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsnational_occupation)
 
 ### Clean Data: `national_industry`
 One row per (`year`, `naics_code`, `occupation_code`): the national staffing pattern of each industry, with the same measures plus `pct_of_industry_employment`. Industries nest (`industry_level`: sector to naics6). May 2011 to May 2025, 2,229,923 rows.
 
-[Knowledge Base](oews/oews_clean_data_dictionary.md#lakedatablsoewsnational_industry)
+[Knowledge Base](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsnational_industry)
 
 ### Clean Data: `national_ownership`
 One row per (`year`, `naics_code`, `ownership`, `occupation_code`): national employment and wages by owner (private, government, federal, state, local) for all industries (`000000`), and by private, state and local owner for 12 education and hospital industries. May 2011 to May 2025, 285,014 rows.
 
-[Knowledge Base](oews/oews_clean_data_dictionary.md#lakedatablsoewsnational_ownership)
+[Knowledge Base](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsnational_ownership)
 
 ### Clean Data: `state` / `metro` / `metro_division` / `nonmetro`
 One row per (`year`, area, `occupation_code`), all industries. The shared measures plus `employment_per_1000_jobs` and `location_quotient`. `state` has 54 areas (states, DC, three territories). May 2011 to May 2025; `metro_division` ends at May 2017. 559,114 / 2,175,496 / 136,948 / 757,298 rows.
 
-[Knowledge Base](oews/oews_clean_data_dictionary.md#lakedatablsoewsstate) ([area columns](oews/oews_clean_data_dictionary.md#lakedatablsoewsmetro-metro_division-nonmetro))
+[Knowledge Base](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsstate) ([area columns](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsmetro-metro_division-nonmetro))
 
 ### Clean Data: `series`
 The current BLS `time.series` release in long form: one row per (`series_id`, `year`), with `measure`, `value` and `value_status`. Holds May 2025 only (6,023,970 rows), across every area type, industry and owner. It is the only table that says why a value is missing.
 
-[Knowledge Base](oews/oews_clean_data_dictionary.md#lakedatablsoewsseries)
+[Knowledge Base](oews/oews_clean_data_dictionary.md#duckdatadatablsoewsseries)
 
 ### Key details
 - **Modeled survey estimate, not a count.** Each May estimate pools six semiannual panels over three years, benchmarked to QCEW employment; consecutive years share four panels. Sampling error is in the `*_rse_pct` columns (mean wage only, none for percentiles).
@@ -272,7 +272,7 @@ The same measures for 393 metropolitan statistical areas (387 U.S., 6 Puerto Ric
 ### Clean Data: `diffusion_index`
 One row per month, `universe` (`states`: 50 states + DC; `msas`: 387 U.S. MSAs) and `span_months` (1, 3, 6, 12). The index is 0 to 100; above 50 means adjusted total nonfarm employment rose in more areas than it fell. Unweighted. 1991-01 to 2026-09, 3,432 rows.
 
-[Knowledge Base](sae/sae_clean_data_dictionary.md#lakedatablssaediffusion_index)
+[Knowledge Base](sae/sae_clean_data_dictionary.md#duckdatadatablssaediffusion_index)
 
 ### Key details
 - **Sample-based estimates, not counts.** About 46% of state and area series come from a small-area model; nothing in the data marks which. No standard errors are in the tables. See [methodology](sae/methodology_and_comparability.md#how-the-estimates-are-made).
@@ -330,7 +330,7 @@ limit 10;
 
 ---
 
-Lake last refreshed 2026-12-04. Latest `dd_as_at_date` (the source file's `Last-Modified`) and latest period per dataset:
+The lake as of 2026-12-04: latest `dd_as_at_date` (the source file's `Last-Modified`) and latest period per dataset:
 
 - OEWS: 2026-05-15 (May 2025 estimates)
 - CES: 2026-11-10 (data to 2026-10)
