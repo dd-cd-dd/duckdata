@@ -103,11 +103,11 @@ def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
         lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
     lines: list[str] = []
     for schema, sizes in lacking.items():
-        loc = DuckdataLocator.from_str(schema)
+        loc = DuckdataLocator(schema)
         lines.append(
             f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of {schema} are not on this machine"
         )
-        if loc.dataset:  # what no command scrapes, none pulls
+        if isinstance(loc.dataset, str):  # what no command scrapes, none pulls
             layer = "clean" if loc.layer == "data" else loc.layer
             lines[-1] += f": just pull {layer} {loc.dataset.replace('.', ' ')}"
     if lines:

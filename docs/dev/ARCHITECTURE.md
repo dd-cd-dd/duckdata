@@ -170,9 +170,9 @@ flowchart LR
   (`LayerName`, `SourceName`, `KnownDatasetName`). A dataset is `<source>.<dataset>` as one literal
   (`"bls.oews"`, `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled. `table(layer, dataset, name)` builds a
   path (`table("raw", "bls.oews", "series")` -> `duckdata.raw.bls.oews.series`) and
-  `DuckdataLocator.from_str` reads one back, or that of a schema above a table. `duckdata.tables(con, layer,
+  `DuckdataLocator`, a `str`, reads one back, or that of a schema above a table. `duckdata.tables(con, layer,
   dataset)` lists a schema's tables.
-- **A path need not be registered.** `from_str` gives `None` for a name the registry does not know, and what takes a
+- **A path need not be registered.** `DuckdataLocator` gives `None` for a name the registry does not know, and what takes a
   path takes a `str`, so a table of an investigation is read and written like any other. Only the landing
   rules of a raw table (`duckdata.unit_key`) need its dataset registered.
 - **The schema carries the source's prefix.** A raw table is named after its source file without

@@ -79,8 +79,8 @@ def verified(
             f"from {name}{at} where {current(name, version=version, **files)}"
         )
     except duckdb.CatalogException as e:
-        loc = DuckdataLocator.from_str(name)
-        if loc.layer == "raw" and loc.source == "bls" and loc.dataset:
+        loc = DuckdataLocator(name)
+        if loc.layer == "raw" and loc.source == "bls" and isinstance(loc.dataset, str):
             scrape: str = f"just scrape --from-scratch {loc.dataset.replace('.', ' ')}"
             raise ValueError(f"the lake has no {name}: {scrape}") from e
         raise

@@ -1,7 +1,7 @@
 """The names of the lake: its layers, its sources and their datasets, and the paths they make.
 
 A table is at ``lake.<layer>.<source>.<dataset>.<table>``. ``table`` spells that path and
-``DuckdataLocator.from_str`` reads it back, or the path of any schema above a table. The three
+``DuckdataLocator`` reads it back, or the path of any schema above a table. The three
 ``Literal`` types are the only lists of the names: a new dataset is registered in
 ``KnownDatasetName``, and its source in ``SourceName``.
 
@@ -10,7 +10,7 @@ an investigation or not yet wired up, can be read and written as it is: only wha
 knowing the dataset asks the registry.
 """
 
-from typing import Final, Literal, NamedTuple, Self, get_args
+from typing import Final, Literal, Self, get_args
 
 type LayerName = Literal["raw", "data"]
 """``raw`` holds each source file as published, ``data`` the friendly tables built from it."""
@@ -40,34 +40,38 @@ def table(layer: LayerName, dataset: KnownDatasetName, name: str) -> str:
     return f"lake.{layer}.{dataset}.{name}"
 
 
-class DuckdataLocator(NamedTuple):
+UNSET = sentinel("UNSET")
+"""Where a path stops short, so that ``None`` can mean a name the registry does not know."""
+
+
+class DuckdataLocator(str):
     """The path of a table, or of a schema above it, with the names the registry knows in it.
 
-    A name is ``None`` where the path stops above it, and where the registry does not know it:
-    ``fully_qualified_locator`` still says which.
+    It is the path as given, so it goes wherever a path does. A name is ``UNSET`` where the path
+    stops above it and ``None`` where the registry does not know it. Both are to be tested with
+    ``is``: ``UNSET`` is truthy.
     """
 
-    fully_qualified_locator: str
-    """The path as given: ``lake.raw.bls.oews.series``, ``lake.data.fred``."""
+    __slots__ = ("dataset", "lake", "layer", "source", "table")
+
     lake: Literal["lake"]
-    layer: LayerName | None
-    source: SourceName | None
-    dataset: KnownDatasetName | None
+    layer: LayerName | UNSET | None
+    source: SourceName | UNSET | None
+    dataset: KnownDatasetName | UNSET | None
     """With its source: ``bls.oews``."""
-    table: str | None
+    table: str | UNSET
     """Any name: the registry lists no tables."""
 
-    @classmethod
-    def from_str(cls, loc: str) -> Self:
+    def __new__(cls, loc: str) -> Self:
         """Read ``lake[.<layer>[.<source>[.<dataset>[.<table>]]]]``; else a ``ValueError``."""
         lake, *path = loc.split(".")
         if lake != "lake" or len(path) > 4 or not all(path):
             raise ValueError(f"{loc!r} is not lake.<layer>.<source>.<dataset>.<table>, or a prefix")
-        return cls(
-            loc,
-            "lake",
-            next((name for name in LAYERS if path[:1] == [name]), None),
-            next((name for name in SOURCES if path[1:2] == [name]), None),
-            next((name for name in DATASETS if ".".join(path[1:3]) == name), None),
-            path[3] if len(path) == 4 else None,
-        )
+        depth, pair = len(path), ".".join(path[1:3])
+        self = super().__new__(cls, loc)
+        self.lake = "lake"
+        self.layer = next((n for n in LAYERS if n == path[0]), None) if depth > 0 else UNSET
+        self.source = next((n for n in SOURCES if n == path[1]), None) if depth > 1 else UNSET
+        self.dataset = next((n for n in DATASETS if n == pair), None) if depth > 2 else UNSET
+        self.table = path[3] if depth > 3 else UNSET
+        return self

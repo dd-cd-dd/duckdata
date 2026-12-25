@@ -64,9 +64,9 @@ schemas nested three deep.
   order. A dataset is `<source>.<dataset>` (`"bls.oews"`), so an invalid pair cannot be spelled.
 - `table(layer, dataset, name)` spells a path: `table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`. Always
   fully qualify: `use lake.raw.bls.oews` is a parser error.
-- `DuckdataLocator.from_str(path)` reads a path back, or that of a schema above a table, into `layer`, `source`,
-  `dataset` and `table`. Each is `None` where the path stops above it or the registry does not know the name;
-  `fully_qualified_locator` keeps the path as given. Only what is no path of the lake is a `ValueError`.
+- `DuckdataLocator(path)` reads a path back, or that of a schema above a table. It is a `str`, the path as given, with
+  `layer`, `source`, `dataset` and `table`. Each is `UNSET` where the path stops above it, and `None` where the registry
+  does not know the name (test with `is`: `UNSET` is truthy). Only what is no path of the lake is a `ValueError`.
 
 A table need not be registered to be read or written: what takes a path takes a `str`. What needs its
 dataset registered is `unit_key`, and so `current` and `claim`, of a raw table.

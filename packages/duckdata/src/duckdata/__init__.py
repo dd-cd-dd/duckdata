@@ -70,7 +70,7 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
     sourced row of each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any
     other name, so every raw table must be placed here.
     """
-    loc = DuckdataLocator.from_str(name)
+    loc = DuckdataLocator(name)
     match loc.layer, loc.dataset, loc.table:
         case (
             "raw",
@@ -122,7 +122,7 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
         return "true"
     at: str = "" if version == "latest" else f" at (version => {version:d})"
     keyed: str = "".join(f"{column}, " for column in key)
-    crawled: bool = DuckdataLocator.from_str(name).source in ("fred", "orcl", "ukec")
+    crawled: bool = DuckdataLocator(name).source in ("fred", "orcl", "ukec")
     return (  # name is a table unit_key knows, the values quoted above
         f"({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
         f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
