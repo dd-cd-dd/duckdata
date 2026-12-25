@@ -24,7 +24,9 @@ The directory holding that module is the migrations directory. Three globs are l
 | `R*.sql` | repeatable, `R__<description>.sql`: re-run on every `migrate` / `repeatable`, in filename order (zero-pad an ordering hint: `R__010_views.sql`) |
 
 A single version path: a `V*.sql` whose version is not ints, a duplicate version, a pending version below the highest
-applied one, or an applied file that is no longer in the directory is an error.
+applied one, or an applied file that is no longer in the directory is an error. So is a lake that is not empty beside a
+storage file that records no versioned migration: its state is in the file of another machine, and running `V1` on it
+again would change it.
 
 Migration SQL is executed as-is on an in-memory connection with the storage file attached as `storage` and the lake
 attached as `lake`: write
