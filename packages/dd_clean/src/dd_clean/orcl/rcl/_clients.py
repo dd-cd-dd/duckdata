@@ -16,12 +16,11 @@ from typing import Annotated, Final, TypedDict
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
+from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw
 from dd_clean.orcl.rcl._shared import (
     QUARTER_PARTS,
-    RETURN_SHOWS,
     WITHOUT_PROFILE,
     Shared,
     UndecidedError,
@@ -72,56 +71,33 @@ class ClientPageRegistrants(TypedDict, closed=True):
 type ClientsRows = Annotated[pl.DataFrame, Clients]
 type ClientPageRegistrantsRows = Annotated[pl.DataFrame, ClientPageRegistrants]
 
-CLIENTS: Final = Table[Clients, LakeFrame, ClientsRows](
+CLIENTS: Final = Table[LakeFrame, ClientsRows](
     table("data", "orcl.rcl", "clients"),
-    {
-        "client_id": nw.String(),
-        "client_name": nw.String(),
-        "client_name_as_listed": nw.String(),
-        "page_withheld": nw.Boolean(),
-        "funders_shown": nw.Boolean(),
-        "funded_by": nw.String(),
-        "notes": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Clients),
     ("client_id",),
+    # no Funded by block or an empty one (funders_shown says which); no remark
+    nullable=frozenset({"funded_by", "notes"}),
 )
-CLIENTS_NULLABLE: Final[frozenset[str]] = frozenset({"funded_by", "notes"})
-"""The columns where null is the page's: no Funded by block, or an empty one (``funders_shown``
-tells which); no remark."""
 
-CLIENT_PAGE_REGISTRANTS: Final = Table[ClientPageRegistrants, LakeFrame, ClientPageRegistrantsRows](
+CLIENT_PAGE_REGISTRANTS: Final = Table[LakeFrame, ClientPageRegistrantsRows](
     table("data", "orcl.rcl", "client_page_registrants"),
-    {
-        "client_id": nw.String(),
-        "client_name": nw.String(),
-        "quarter_start": nw.Date(),
-        "year": nw.Int16(),
-        "quarter": nw.Int8(),
-        "registrant_id": nw.String(),
-        "registrant_name": nw.String(),
-        "return_shows": nw.String(),
-        "times_listed": nw.Int32(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(ClientPageRegistrants),
     ("client_id", "quarter_start", "registrant_id"),
 )
-CLIENT_PAGE_REGISTRANTS_NULLABLE: Final[frozenset[str]] = frozenset()
-"""No column is ever null."""
 
 
 def build_clients(shared: Shared) -> pl.LazyFrame:
-    """One row per client record of the search list, sorted by ``CLIENTS.key``.
+    """One row per client record of the search list.
 
     Name, funders, notes and lineage are the page's, or the listing's where there is no page.
     ``funded_by`` loses its carriage returns, and an empty block is null; ``funders_shown`` says
     the listing draws a block.
     """
     return (
-        read_raw(shared.crawl, RAW["search_clients"])
+        read_raw(shared.crawl, RAW.search_clients)
         .lazy()
         .join(
-            read_raw(shared.crawl, RAW["client_profile"])
+            read_raw(shared.crawl, RAW.client_profile)
             .lazy()
             .with_columns(paged=pl.lit(value=True)),
             on="id",
@@ -139,21 +115,14 @@ def build_clients(shared: Shared) -> pl.LazyFrame:
             funders_shown=pl.col("funded_by").is_not_null(),
             funded_by=funders(pl.coalesce("funded_by_page", "funded_by")),
         )
-        .select(list(CLIENTS.schema))
-        .sort(CLIENTS.key)
     )
 
 
 def clients_checks(built: ClientsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    Against raw: ``search_clients = clients``, ``client_profile = clients``, ``listing funders =
-    page funders``, ``withheld = clients.page_withheld``. Then ``effective = the day read or
-    published`` and ``column_checks``.
-    """
+    """``CheckError`` naming the first broken invariant."""
     lf: pl.LazyFrame = built.lazy()
-    listing: pl.LazyFrame = read_raw(shared.crawl, RAW["search_clients"]).lazy()
-    page: pl.LazyFrame = read_raw(shared.crawl, RAW["client_profile"]).lazy()
+    listing: pl.LazyFrame = read_raw(shared.crawl, RAW.search_clients).lazy()
+    page: pl.LazyFrame = read_raw(shared.crawl, RAW.client_profile).lazy()
     refuse(
         CLIENTS.name,
         "search_clients = clients",
@@ -215,7 +184,7 @@ def clients_checks(built: ClientsRows, shared: Shared) -> None:
         "withheld = clients.page_withheld",
         "the rows without a page are the records whose page asked for a login. A row with neither: "
         "its page was not read, crawl again.",
-        read_raw(shared.crawl, RAW["client_profile_withheld"])
+        read_raw(shared.crawl, RAW.client_profile_withheld)
         .lazy()
         .select("id", "location")
         .join(
@@ -227,20 +196,20 @@ def clients_checks(built: ClientsRows, shared: Shared) -> None:
         .filter(pl.col("id").is_null() | pl.col("client_id").is_null()),
     )
     day_check(CLIENTS, built)
-    column_checks(CLIENTS, CLIENTS_NULLABLE, built, shared)
+    column_checks(CLIENTS, built, shared)
 
 
 def build_client_page_registrants(shared: Shared) -> pl.LazyFrame:
-    """One row per client record, quarter and firm its page names, sorted by the key.
+    """One row per client record, quarter and firm its page names.
 
     The firm is the profile of exactly the name printed, never an entry without a profile, though
     one can have the same name. Equal lines of a quarter are one row, ``times_listed`` their count.
     """
     return (
-        read_raw(shared.crawl, RAW["client_profile_lobbyists"])
+        read_raw(shared.crawl, RAW.client_profile_lobbyists)
         .lazy()
         .join(
-            read_raw(shared.crawl, RAW["client_profile_quarters"])
+            read_raw(shared.crawl, RAW.client_profile_quarters)
             .lazy()
             .select("id", "list_no", quarter_start=quarter_start(pl.col("quarter"))),
             on=["id", "list_no"],
@@ -259,22 +228,15 @@ def build_client_page_registrants(shared: Shared) -> pl.LazyFrame:
         .join(shared.client_records.lazy().select("client_id", "client_name"), on="client_id")
         .with_columns(**QUARTER_PARTS)
         .pipe(return_shows, shared)
-        .select(list(CLIENT_PAGE_REGISTRANTS.schema))
-        .sort(CLIENT_PAGE_REGISTRANTS.key)
     )
 
 
 def client_page_registrants_checks(built: ClientPageRegistrantsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    A person decides ``every firm a client page names has a profile``. Then the faults:
-    ``return_shows of a client page known``, ``client_profile_lobbyists = client_page_registrants``,
-    ``client_profile_quarters redundant``, and ``column_checks``.
-    """
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
     lf: pl.LazyFrame = built.lazy()
-    lines: pl.LazyFrame = read_raw(shared.crawl, RAW["client_profile_lobbyists"]).lazy()
+    lines: pl.LazyFrame = read_raw(shared.crawl, RAW.client_profile_lobbyists).lazy()
     lists: pl.LazyFrame = (
-        read_raw(shared.crawl, RAW["client_profile_quarters"])
+        read_raw(shared.crawl, RAW.client_profile_quarters)
         .lazy()
         .select("id", "list_no", "displaying", quarter_start=quarter_start(pl.col("quarter")))
     )
@@ -294,12 +256,11 @@ def client_page_registrants_checks(built: ClientPageRegistrantsRows, shared: Sha
         .sort("lobbyist"),
         raises=UndecidedError,
     )
-    known: list[str] = [shows for shows in RETURN_SHOWS if shows != "no_profile"]
     refuse(
         CLIENT_PAGE_REGISTRANTS.name,
         "return_shows of a client page known",
-        f"return_shows is one of {known}: every firm here has a profile.",
-        lf.filter(~pl.col("return_shows").is_in(known)).select(
+        "return_shows is never no_profile: every firm here has a profile.",
+        lf.filter(pl.col("return_shows") == "no_profile").select(
             *CLIENT_PAGE_REGISTRANTS.key, "return_shows"
         ),
     )
@@ -338,4 +299,4 @@ def client_page_registrants_checks(built: ClientPageRegistrantsRows, shared: Sha
             .fill_null(value=False)
         ),
     )
-    column_checks(CLIENT_PAGE_REGISTRANTS, CLIENT_PAGE_REGISTRANTS_NULLABLE, built, shared)
+    column_checks(CLIENT_PAGE_REGISTRANTS, built, shared)

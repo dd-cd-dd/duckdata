@@ -18,7 +18,7 @@ from dd_clean.orcl.rcl._files import (
     quarterly_file_clients_checks,
 )
 from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
-from dd_clean.orcl.rcl._shared import FILE_FIRMS, Shared, read_shared
+from dd_clean.orcl.rcl._shared import FILE_FIRMS, Shared, held, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
@@ -71,15 +71,15 @@ def test_the_files_as_clean_tables(lake: Execute) -> None:
 @pytest.mark.usefixtures("lake")
 def test_a_person_is_told_what_to_settle() -> None:
     yearly, quarter, links = (
-        RAW["yearly_report"],
-        RAW["quarter"],
-        RAW["annual_returns_downloads"],
+        RAW.yearly_report,
+        RAW.quarter,
+        RAW.annual_returns_downloads,
     )
     hill: pl.Expr = pl.col("name").str.starts_with("Hill ")
     with open_lake() as con:
         crawl: Crawl = latest_crawl(con)
         # Swan's return is not held, so nothing but a date ties its old name to it: no file can tell
-        alone: Crawl = retold(crawl, RAW["public_profile_returns"], pl.col("id") == "001SWAN")
+        alone: Crawl = retold(crawl, RAW.public_profile_returns, pl.col("id") == "001SWAN")
         with pytest.raises(AssertionError, match=r"a dated link shares a client: (?s:.*)001SWAN"):
             REGISTER["rcl.quarterly_file_clients"](con, read_shared(alone))
         # each change adds to those before it, and breaks a check that comes before theirs
@@ -137,8 +137,8 @@ def test_a_person_is_told_what_to_settle() -> None:
 def test_a_fault_of_the_build_is_named() -> None:
     with open_lake() as con:
         shared: Shared = read_shared(latest_crawl(con))
-        clients: pl.DataFrame = build_quarterly_file_clients(shared).collect()
-        files: pl.DataFrame = build_bulk_files(shared).collect()
+        clients: pl.DataFrame = held(QUARTERLY_FILE_CLIENTS, build_quarterly_file_clients(shared))
+        files: pl.DataFrame = held(BULK_FILES, build_bulk_files(shared))
         filing: pl.DataFrame = shared.file_firms.with_columns(profiles_filing=pl.lit(2, pl.Int64))
         assert QUARTERLY_FILE_CLIENTS.staged(clients)
         assert FILE_FIRMS.staged(filing)

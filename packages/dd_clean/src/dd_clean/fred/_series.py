@@ -18,7 +18,7 @@ so a rule the build gets wrong is not checked against itself.
 closed ``Observations`` schema, and ``Table.staged`` is the gate that gives the checks their rows.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date, datetime
 from typing import Annotated, Final, Literal, TypedDict
 
@@ -26,8 +26,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table, collect
-from dd_clean._polars import read, refuse, replace, snapshot, verified
+from dd_clean._lake import LakeFrame, Table, collect, columns, verified
+from dd_clean._polars import read, refuse, replace, snapshot, unique_key
 from dd_clean.fred._raw import RAW
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current
@@ -42,20 +42,11 @@ type FredTable = Literal[
     "series._sources",
     "series._fred_tags",
 ]
-type AsAtBasis = Literal["vintage", "first_vintage", "last_modified"]
-"""What ``dd_as_at_date`` is: ``vintage``, the ALFRED vintage the value was published in;
-``first_vintage``, the series' earliest ALFRED vintage, from when ALFRED tracked it, so the value
-was published no later; ``last_modified``, FRED's ``Last-Modified`` of the response, ALFRED
-holding no vintage."""
-AS_AT_BASES: Final[tuple[AsAtBasis, ...]] = ("vintage", "first_vintage", "last_modified")
+AS_AT_BASES: Final = ("vintage", "first_vintage", "last_modified")
 
 VINTAGE_ZONE: Final = "America/Chicago"
 """ALFRED's vintages are US Central calendar dates: a vintage is dated from its midnight there."""
-_BEFORE_ANY: Final = date(1, 1, 1)
-"""The ``start`` of a series' earliest metadata version, so a vintage older than it takes it."""
-type FrequencyShort = Literal["D", "W", "BW", "M", "Q", "SA", "A", "5Y", "10Y", "10 Year"]
-"""The ``frequency_short`` codes FRED's catalog uses (raw holds them as free text)."""
-_PERIOD_MONTHS: Final[Mapping[FrequencyShort, tuple[int, ...]]] = {
+_PERIOD_MONTHS: Final[Mapping[str, tuple[int, ...]]] = {
     "D": (),
     "W": (),
     "BW": (),
@@ -67,12 +58,7 @@ _PERIOD_MONTHS: Final[Mapping[FrequencyShort, tuple[int, ...]]] = {
     "10Y": (1,),
     "10 Year": (1,),
 }
-"""``frequency_short`` to the months a period may start in, on day 1; ``()`` means any day. An
-unlisted code (NA) fails. ``_FISCAL`` series are the one exception."""
-_FISCAL: Final = "Annual, Fiscal Year"
-"""The ``frequency`` of the annual (``A``) series FRED dates at their fiscal year's last day, not
-its first: the last day of a month (US federal: June 30 to 1976, September 30 since; 8 catalog
-series, FYFSD and its siblings)."""
+"""An unlisted code fails the build, so no date is taken for a period label unchecked."""
 
 
 class Observations(TypedDict, closed=True):
@@ -90,37 +76,26 @@ class Observations(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
-type ObservationsLake = Annotated[LakeFrame, Observations]
-type ObservationsLazy = Annotated[pl.LazyFrame, Observations]
 type ObservationsRows = Annotated[pl.DataFrame, Observations]
 
-OBSERVATIONS: Final = Table[Observations, ObservationsLake, ObservationsRows](
+OBSERVATIONS: Final = Table[Annotated[LakeFrame, Observations], ObservationsRows](
     table("data", "fred.series", "observations"),
-    {
-        "series_id": nw.String(),
-        "date": nw.Date(),
-        "units": nw.String(),
-        "seasonal_adjustment_short": nw.String(),
-        "value": nw.Float64(),
-        "latest": nw.Boolean(),
-        "as_at_basis": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Observations),
     ("series_id", "date", AS_AT_DATE),
+    # a value FRED withdrew, sent as "."
+    nullable=frozenset({"value"}),
 )
-OBSERVATIONS_NULLABLE: Final[frozenset[str]] = frozenset({"value"})
-"""The column where null is FRED's: a value withdrawn, sent as ``.``."""
 
 
 def value_versions(version: int) -> str:
     """The rows of ``raw.observations`` that ``build_observations`` keeps, restated in SQL."""
-    o, s = RAW["observations"].name, RAW["series"].name
+    o, s = RAW.observations.name, RAW.series.name
     at = f"at (version => {version:d})"
     return (  # the tables are RAW's
         "from (select series_id, date, realtime_start, "  # noqa: S608
         f"arg_max(value, {SOURCED_AT}) as value, max({SOURCED_AT}) as {SOURCED_AT}, {AS_AT_DATE} "
         f"from {o} {at} where (series_id, realtime_start is not null) not in (select id, "
-        f"realtime_start is null from {s} {at} where {current(s, version=version)}) group by all) "
+        f"realtime_start is null from {current(s, version=version)}) group by all) "
         "qualify realtime_start is not null or value is distinct from "
         f"lag(value) over (partition by series_id, date, realtime_start order by {AS_AT_DATE})"
     )
@@ -141,17 +116,18 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
     ``.``. The raw rows are read now; the rest runs when the frame is collected.
     """
     vintage: pl.Expr = pl.col("realtime_start").str.to_date()
+    before_any: pl.Expr = pl.lit(date(1, 1, 1))  # so an older vintage takes the first version
     versions: pl.LazyFrame = (
         read(
             con,
-            RAW["series"],
+            RAW.series,
             columns=["id", "realtime_start", "units", "seasonal_adjustment_short"],
             version=version,
         )
         .select(
             series_id="id",
             start=pl.when(vintage.is_null() | (vintage == vintage.min().over("id")))
-            .then(pl.lit(_BEFORE_ANY))
+            .then(before_any)
             .otherwise(vintage),
             units="units",
             seasonal_adjustment_short="seasonal_adjustment_short",
@@ -160,14 +136,14 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
     )
     as_at: pl.Expr = pl.col(AS_AT_DATE)
     other: pl.LazyFrame = (  # the rows left from before ALFRED took a series up, or dropped it
-        read(con, RAW["series"], columns=["id", "realtime_start"], version=version)
+        read(con, RAW.series, columns=["id", "realtime_start"], version=version)
         .select(series_id="id", dated=pl.col("realtime_start").is_null())
         .unique()
     )
     return (
         read(
             con,
-            RAW["observations"],
+            RAW.observations,
             columns=["series_id", "realtime_start", "date", "value", *LINEAGE],
             version=version,
         )
@@ -186,7 +162,7 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
             .when(pl.col("vintage") == pl.col("vintage").min().over("series_id"))
             .then(pl.lit("first_vintage"))
             .otherwise(pl.lit("vintage")),
-            start=pl.col("vintage").fill_null(pl.lit(_BEFORE_ANY)),
+            start=pl.col("vintage").fill_null(before_any),
         )
         .filter(pl.col(SOURCED_AT) == pl.col(SOURCED_AT).max().over("series_id", "date", as_at))
         .filter(
@@ -209,48 +185,68 @@ def build_observations(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyF
     )
 
 
+def unlike(
+    built: pl.LazyFrame,
+    restated: pl.DataFrame,
+    key: Sequence[str],
+    how: Literal["full", "left"] = "full",
+) -> pl.LazyFrame:
+    """The rows of ``built`` that ``restated`` lacks or has otherwise and, if ``full``, its others.
+
+    Compares the columns of ``restated``; ``side`` says which of the two has the row.
+    """
+    compared: list[str] = restated.columns
+    ours, theirs = pl.col(key[0]), pl.col(f"{key[0]}_restated")
+    return (
+        built.select(compared)
+        .join(
+            restated.lazy(),
+            on=key,
+            how=how,
+            nulls_equal=True,
+            coalesce=False,
+            suffix="_restated",
+        )
+        .filter(pl.any_horizontal(pl.col(c).ne_missing(pl.col(f"{c}_restated")) for c in compared))
+        .with_columns(
+            side=pl.when(ours.is_null())
+            .then(pl.lit("raw"))
+            .when(theirs.is_null())
+            .then(pl.lit("build"))
+            .otherwise(pl.lit("both"))
+        )
+        .sort(ours, theirs)
+    )
+
+
 def observations_checks(
     con: duckdb.DuckDBPyConnection, built: ObservationsRows, version: int
 ) -> None:
     """``AssertionError`` naming the first invariant raw at ``version`` or ``built`` breaks.
 
-    First what the build relies on in raw: ``values_numeric`` (every value but ``.`` is a number
-    to the build's own cast; DuckDB passes over only the plain decimals),
-    ``vintages_or_none`` (a series' current metadata versions all have a vintage or none
-    do: ``as_at_basis`` and the as-of join take it whole) and ``versions_contiguous`` (each metadata
-    version starts the day after the previous one ends, the last never ends: a gap would keep the
-    previous units). Then the build: ``unique_key``, ``labels_found`` (only ``value`` is ever
-    null, and every basis is an ``AsAtBasis``), ``effective_matches_period`` (``dd_effective_date``
-    is ``date``, which labels a period of the series' one ``frequency_short``: day 1 of a month
-    ``_PERIOD_MONTHS`` lists, any day of a daily or weekly series, the last day of a month for a
-    series any version of which is ``_FISCAL``, dated at its fiscal year's end; the ``frequency``
-    text alone may change between versions) and
-    ``as_at_not_after_snapshot`` (no value is published after the raw snapshot read was
-    committed; not after ``dd_sourced_at``, which a long or resumed run keeps from its start). Last,
-    against DuckDB SQL restating raw: ``rows_reconcile`` (the build's keys are exactly raw's) and
-    ``values_reconcile`` (each ``latest`` value is raw's last published value of its date).
+    What the build relies on in raw comes first, and what restates it in DuckDB SQL last. The
+    inventory: ``docs/knowledge-base/fred/series/clean_tables.md``.
     """
-    target, _, key = OBSERVATIONS
-    lf: ObservationsLazy = built.lazy()
+    lf: Annotated[pl.LazyFrame, Observations] = built.lazy()
     refuse(
-        target,
+        OBSERVATIONS.name,
         "values_numeric",
         "every raw value but '.' is a number to the build's own cast (one that is not would be a "
         "null value here, read as a withdrawal).",
         read(
             con,
-            RAW["observations"],
+            RAW.observations,
             columns=["series_id", "date", "realtime_start", "value"],
             where=r"value <> '.' and not regexp_full_match(value, '-?[0-9]+(\.[0-9]+)?')",
             version=version,
         ).filter(pl.col("value").cast(pl.Float64, strict=False).is_null()),
     )
     refuse(
-        target,
+        OBSERVATIONS.name,
         "vintages_or_none",
         "in the current landing of raw.fred.series.series, a series' rows all have a "
         "realtime_start or none do (as_at_basis and the labels' as-of join take a series whole).",
-        read(con, RAW["series"], columns=["id", "realtime_start"], version=version)
+        read(con, RAW.series, columns=["id", "realtime_start"], version=version)
         .group_by(series_id="id")
         .agg(vintaged=pl.col("realtime_start").count(), rows=pl.len())
         .filter(pl.col("vintaged").is_between(1, pl.col("rows") - 1))
@@ -259,13 +255,13 @@ def observations_checks(
     start, end = pl.col("realtime_start").str.to_date(), pl.col("realtime_end").str.to_date()
     following: pl.Expr = start.shift(-1).over("id", order_by=start)
     refuse(
-        target,
+        OBSERVATIONS.name,
         "versions_contiguous",
         "each metadata version of a series starts the day after the previous one ends and the "
         f"last ends {series.LAST} (a gap would label its vintages with the previous version).",
         read(
             con,
-            RAW["series"],
+            RAW.series,
             columns=["id", "realtime_start", "realtime_end"],
             where="realtime_start is not null",
             version=version,
@@ -277,37 +273,38 @@ def observations_checks(
         )
         .sort("id", "realtime_start"),
     )
-    refuse(
-        target,
-        "unique_key",
-        f"one row per {key} (two raw rows of one value version sourced by one run).",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
+    unique_key(
+        OBSERVATIONS.name,
+        OBSERVATIONS.key,
+        lf,
+        " (two raw rows of one value version sourced by one run)",
     )
     refuse(
-        target,
+        OBSERVATIONS.name,
         "labels_found",
-        f"only {sorted(OBSERVATIONS_NULLABLE)} is ever null (a vintage with no metadata version, "
+        f"only {sorted(OBSERVATIONS.nullable)} is ever null (a vintage with no metadata version, "
         f"a series with no metadata, leave a label null) and as_at_basis is one of {AS_AT_BASES}.",
         lf.filter(
-            pl.any_horizontal(pl.exclude(OBSERVATIONS_NULLABLE).is_null())
+            pl.any_horizontal(pl.exclude(OBSERVATIONS.nullable).is_null())
             | ~pl.col("as_at_basis").is_in(AS_AT_BASES)
         ),
     )
     periods: pl.LazyFrame = (
         read(
             con,
-            RAW["series"],
+            RAW.series,
             columns=["id", "frequency_short", "frequency"],
             version=version,
         )
         .group_by(series_id="id")
         .agg(
             frequency_shorts=pl.col("frequency_short").unique().sort(),
-            fiscal=(pl.col("frequency") == _FISCAL).any(),
+            # the one exception to _PERIOD_MONTHS: dated at the fiscal year's last day
+            fiscal=(pl.col("frequency") == "Annual, Fiscal Year").any(),
         )
     )
     refuse(
-        target,
+        OBSERVATIONS.name,
         "effective_matches_period",
         "a series has one frequency_short over every metadata version (else its dates are not "
         "one period's; the frequency text may change, as Z.1's 'Quarterly' became 'Quarterly, "
@@ -323,13 +320,12 @@ def observations_checks(
         return_dtype=pl.List(pl.Int8),
     )
     refuse(
-        target,
+        OBSERVATIONS.name,
         "effective_matches_period",
         f"dd_effective_date is date, the period label of the series' frequency_short: day 1 "
         f"of a month {dict(_PERIOD_MONTHS)} lists, any day where none is listed, the last day "
-        f"of a month for a series with an {_FISCAL} version (FRED dates it at the fiscal year's "
-        "end); a series "
-        "with no frequency, or one not listed, fails.",
+        "of a month for a series with an Annual, Fiscal Year version (FRED dates it at the fiscal "
+        "year's end); a series with no frequency, or one not listed, fails.",
         lf.join(frequencies, on="series_id", how="left")
         .filter(
             (pl.col(EFFECTIVE_DATE) != pl.col("date"))
@@ -354,115 +350,133 @@ def observations_checks(
         case other:
             raise ValueError(f"lake.snapshots() has no snapshot {version}: {other}")
     refuse(
-        target,
+        OBSERVATIONS.name,
         "as_at_not_after_snapshot",
         f"dd_as_at_date <= {committed.isoformat()}, when snapshot {version} of raw was committed: "
         "the lake holds a value only once it is published (a later vintage is no date FRED "
         "states, or its America/Chicago midnight is wrong). Not dd_sourced_at: a run, and a "
         "--resume of it, keeps its start for responses fetched hours later.",
-        lf.filter(pl.col(AS_AT_DATE) > pl.lit(committed)).select(*key, SOURCED_AT, "as_at_basis"),
+        lf.filter(pl.col(AS_AT_DATE) > pl.lit(committed)).select(
+            *OBSERVATIONS.key, SOURCED_AT, "as_at_basis"
+        ),
     )
-    verified(con, RAW["observations"], version=version)
+    verified(con, RAW.observations, version=version)
     observations: duckdb.DuckDBPyRelation = con.sql(value_versions(version))
-    restated: pl.LazyFrame = pl.DataFrame(
-        observations.query(
-            "o",
-            "select distinct series_id, date::date as date, "  # noqa: S608 constants, never input
-            f"coalesce((realtime_start::date)::timestamp at time zone '{VINTAGE_ZONE}', "
-            f"{AS_AT_DATE}) as {AS_AT_DATE} from o",
-        )
-    ).lazy()
     refuse(
-        target,
+        OBSERVATIONS.name,
         "rows_reconcile",
         "the build's keys are raw's, each once: every raw value version is a row and every row "
         "a raw value version (side: the one that has the key).",
-        pl.concat(
-            [
-                lf.select(key)
-                .join(restated, on=key, how="anti")
-                .with_columns(side=pl.lit("build")),
-                restated.join(lf.select(key), on=key, how="anti").with_columns(side=pl.lit("raw")),
-            ]
-        ).sort(key),
+        unlike(
+            lf,
+            pl.DataFrame(
+                observations.query(
+                    "o",
+                    "select distinct series_id, date::date as date, "  # noqa: S608 constants, never input
+                    f"coalesce((realtime_start::date)::timestamp at time zone '{VINTAGE_ZONE}', "
+                    f"{AS_AT_DATE}) as {AS_AT_DATE} from o",
+                )
+            ),
+            OBSERVATIONS.key,
+        ),
     )
     refuse(
-        target,
+        OBSERVATIONS.name,
         "values_reconcile",
         "each latest value is raw's last published value of its date: by its vintage (raw's "
         "dd_as_at_date where it has none), then dd_sourced_at, '.' as null.",
-        lf.filter("latest")
-        .select("series_id", "date", "value")
-        .join(
+        unlike(
+            lf.filter("latest"),
             pl.DataFrame(
                 observations.query(
                     "o",
                     "select series_id, date::date as date, nullif(arg_max(value, (coalesce("  # noqa: S608
                     f"(realtime_start::date)::timestamp at time zone '{VINTAGE_ZONE}', "
-                    f"{AS_AT_DATE}), {SOURCED_AT})), '.')::double as raw from o group by all",
+                    f"{AS_AT_DATE}), {SOURCED_AT})), '.')::double as value from o group by all",
                 )
-            ).lazy(),
-            on=["series_id", "date"],
-            how="full",
-            coalesce=True,
-        )
-        .filter(pl.col("value").ne_missing(pl.col("raw")))
-        .sort("series_id", "date"),
+            ),
+            ["series_id", "date"],
+        ),
     )
 
 
-def write_observations(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``OBSERVATIONS``; return the rows written.
-
-    The whole table in one transaction, from one lake snapshot that every read (the checks'
-    included) is pinned to, so a scrape landing meanwhile cannot make the checks' raw disagree with
-    the build's. A failure keeps the previous rows. ``AssertionError`` is a failed
-    ``observations_checks`` invariant, ``ValueError`` a drifted schema or an empty build.
-    """
-    target: str = OBSERVATIONS.name
-    version: int = snapshot(con)
-    built: pl.LazyFrame = build_observations(con, version)
-    verified(con, OBSERVATIONS)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema()) != nw.Schema(OBSERVATIONS.schema).to_polars():
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = built.collect()
-    if not OBSERVATIONS.staged(staged):
-        raise ValueError(f"{target}: the rows have drifted from its schema: {dict(staged.schema)}")
-    if staged.is_empty():
-        raise ValueError(f"{target}: nothing to write, raw.fred.series holds no observations")
-    observations_checks(con, staged, version)
-    return replace(con, OBSERVATIONS, staged)
-
-
-def write_built[S: Columns, F: LakeFrame, D: pl.DataFrame](
+def carried_checks[F: LakeFrame, D: pl.DataFrame](
     con: duckdb.DuckDBPyConnection,
-    target: Table[S, F, D],
-    build: Callable[[duckdb.DuckDBPyConnection, int], LakeFrame],
-    checks: Callable[[duckdb.DuckDBPyConnection, D, int], None],
-) -> int:
-    """Build, check and replace every row of ``target``; return the rows written.
+    target: Table[F, D],
+    built: pl.DataFrame,
+    version: int,
+    sql: str,
+) -> None:
+    """The checks every metadata table but ``series`` carries, ``sql`` restating its build.
 
-    The body of the ``write_*`` of each table beside ``OBSERVATIONS``, given its ``build`` and its
-    ``checks``. As ``write_observations``: one transaction, from one lake snapshot every read is
-    pinned to; a failure keeps the previous rows. The checks run before the empty test, so a
-    missing raw or catalog input fails the check that names the scrape to run, and an empty build
-    that passes them can only be an empty ``OBSERVATIONS``. ``AssertionError`` is a failed
-    invariant of ``checks``, ``ValueError`` a drifted schema or an empty build (build
-    ``series.observations`` first).
+    Call this last, once a table's own checks have named what they can.
     """
-    name: str = target.name
-    version: int = snapshot(con)
-    built: LakeFrame = build(con, version)
-    verified(con, target)  # the migration is applied and agrees with schema: before work
-    if (got := built.collect_schema().to_polars()) != nw.Schema(target.schema).to_polars():
-        raise ValueError(f"{name}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = collect(built)
-    if not target.staged(staged):
-        raise ValueError(f"{name}: the rows have drifted from its schema: {dict(staged.schema)}")
-    checks(con, staged, version)
-    if staged.is_empty():
-        raise ValueError(
-            f"{name}: nothing to write, {OBSERVATIONS.name} holds no rows: build "
-            "series.observations first"
+    name, key, lf = target.name, target.key, built.lazy()
+    if "scraped" in target.schema:
+        observed: pl.LazyFrame = (
+            read(con, OBSERVATIONS, columns=["series_id"], version=version)
+            .unique()
+            .with_columns(observed=pl.lit(value=True))
         )
-    return replace(con, target, staged)
+        refuse(
+            name,
+            "scraped_exact",
+            "scraped is true exactly where lake.data.fred.series.observations holds the series.",
+            lf.join(observed, on="series_id", how="left")
+            .filter(pl.col("scraped") != pl.col("observed").fill_null(value=False))
+            .select(*key, "scraped")
+            .sort(key),
+        )
+    unique_key(name, key, lf)
+    refuse(
+        name,
+        "nulls_where_documented",
+        f"no column is null but {sorted(target.nullable)} and no text is ''. A null "
+        "release_name of _catalog or source_name of _sources is one the catalog's releases or "
+        "sources lacks: crawl the catalog.",
+        lf.filter(
+            pl.any_horizontal(pl.exclude(target.nullable).is_null(), pl.col(pl.String) == "")
+        ),
+    )
+    refuse(
+        name,
+        "effective_matches_period",
+        f"{EFFECTIVE_DATE}, which dates no period, is the UTC day of {AS_AT_DATE}.",
+        lf.filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(AS_AT_DATE).dt.date())).select(
+            *key, EFFECTIVE_DATE, AS_AT_DATE
+        ),
+    )
+    refuse(
+        name,
+        "rows_reconcile",
+        f"the rows are those SQL makes of the same raw tables, one for one, joined on {key} "
+        "(side: where the row is).",
+        unlike(lf, pl.DataFrame(con.sql(sql)), key),
+    )
+
+
+def writer[F: LakeFrame, D: pl.DataFrame](
+    target: Table[F, D],
+    build: Callable[[duckdb.DuckDBPyConnection, int], LakeFrame | pl.LazyFrame],
+    checks: Callable[[duckdb.DuckDBPyConnection, D, int], None],
+) -> Callable[[duckdb.DuckDBPyConnection], int]:
+    """How to ``build``, check and replace every row of ``target``, from one lake snapshot."""
+
+    def write(con: duckdb.DuckDBPyConnection) -> int:
+        version: int = snapshot(con)  # one for the build and the checks, whatever lands meanwhile
+        verified(con, target)  # the migration is applied and agrees with schema: before work
+        built: LakeFrame | pl.LazyFrame = build(con, version)
+        rows: pl.DataFrame = built.collect() if isinstance(built, pl.LazyFrame) else collect(built)
+        if not target.staged(rows):
+            raise ValueError(
+                f"{target.name}: the rows have drifted from its schema: {dict(rows.schema)}"
+            )
+        checks(con, rows, version)  # before the empty test: a missing input names its scrape
+        if rows.is_empty():
+            raise ValueError(
+                f"{target.name}: nothing to write: scrape fred series, then build "
+                "series.observations first"
+            )
+        return replace(con, target, rows)
+
+    return write

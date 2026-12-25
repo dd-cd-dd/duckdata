@@ -17,7 +17,7 @@ from test_qcew import NAME as QCEW
 from test_qcew import TABLE as QCEW_TABLE
 from test_qcew import singlefile
 
-from dd_scrape._run import Landed, insert
+from dd_scrape._run import Landed, RawFile, insert
 from dd_scrape.bls import SM, _common, qcew, sink_raw_table
 from dd_scrape.fanniemae.sflp import _lake as sflp
 from dd_scrape.ffiec.hmda import _lake as hmda
@@ -36,9 +36,7 @@ MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
 
 class Sink(Protocol):
-    def __call__(
-        self, name: str, src: Path, *, as_at: datetime, sourced_at: datetime
-    ) -> Landed: ...
+    def __call__(self, name: str, raw: RawFile, sourced_at: datetime) -> Landed: ...
 
 
 class File(NamedTuple):
@@ -55,12 +53,12 @@ class File(NamedTuple):
     def land(self, src: Path, run: datetime, as_at: datetime = MODIFIED) -> Landed:
         """Land the two rows from ``src``, where they are written first."""
         src.write_bytes(gzip.compress(self.header + self.rows))
-        return self.sink(self.name, src, as_at=as_at, sourced_at=run)
+        return self.sink(self.name, RawFile(src, as_at), run)
 
 
 FILES: Final[dict[Kind, File]] = {
     "bls": File(
-        _common, "lake.raw.bls.sae.footnote", partial(sink_raw_table, SM, quoted=False),
+        _common, "lake.raw.bls.sae.footnote", partial(sink_raw_table, SM),
         "sm.footnote", b"footnote_code\tfootnote_text\r\n", b"A\tData unavailable.\r\n" * 2,
     ),
     "qcew": File(
@@ -105,8 +103,7 @@ def test_a_file_lands_whole_without_the_files_held(
         ).rows()
 
     def read() -> list[tuple[object, ...]]:
-        where = f"where {current(file.table)}"
-        return lake(f"select {AS_AT_DATE}, {SOURCED_AT} from {file.table} {where}").rows()  # noqa: S608
+        return lake(f"select {AS_AT_DATE}, {SOURCED_AT} from {current(file.table)}").rows()  # noqa: S608
 
     assert file.land(src, RUN[0]) == Landed(file.table, 2)
     with absent():
@@ -122,7 +119,7 @@ def test_a_file_lands_whole_without_the_files_held(
     # nor by a file of no rows
     src.write_bytes(gzip.compress(file.header))
     with pytest.raises((ValueError, pl.exceptions.NoDataError)):
-        file.sink(file.name, src, as_at=MODIFIED, sourced_at=RUN[3])
+        file.sink(file.name, RawFile(src, MODIFIED), RUN[3])
 
     # nor when the lake writes another number of rows than the file's
 

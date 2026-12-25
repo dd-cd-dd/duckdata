@@ -11,15 +11,15 @@ import io
 import logging
 from collections.abc import Mapping
 from functools import lru_cache
-from typing import Annotated, Final, Literal, TypedDict
+from typing import Annotated, Final, TypedDict
 
 import duckdb
 import narwhals as nw
 import polars as pl
 import pypdf
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
-from dd_clean._polars import refuse, verified
+from dd_clean._lake import LakeFrame, Table, columns, verified
+from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._accounts_figures import FIGURES, PENALTIES
 from dd_clean.orcl.rcl._raw import RAW, Crawl, read_raw
 from dd_clean.orcl.rcl._shared import (
@@ -34,19 +34,11 @@ from dd_clean.orcl.rcl._shared import (
 from duckdata import LINEAGE
 from duckdata.registry import table
 
-type PenaltyMatch = Literal["name", "record", "settled", "short_name", "none"]
-"""How the name of a fined firm led to its entry: as a ``RegistrantMatch``, or by ``short_name``,
-equal but for a closing Limited, Ltd, LLP or plc. Never by ``registration_date``: a day in common
-is too weak a tie to call a firm fined."""
-PENALTY_MATCHES: Final[tuple[PenaltyMatch, ...]] = (
-    "name", "record", "settled", "short_name", "none",
-)  # fmt: skip
-type DocumentFormat = Literal["pdf", "html", "ods"]
-DOCUMENT_FORMATS: Final[Mapping[str, DocumentFormat]] = {
+DOCUMENT_FORMATS: Final[Mapping[str, str]] = {
     "application/pdf": "pdf",
     "application/vnd.oasis.opendocument.spreadsheet": "ods",
 }
-"""GOV.UK's content type of an attached file -> its ``document_format``. A web page is ``html``."""
+"""Only the types GOV.UK has attached so far: a new one is refused until a person names it here."""
 
 
 class AccountsYears(TypedDict, closed=True):
@@ -142,130 +134,58 @@ type CivilPenaltiesRows = Annotated[pl.DataFrame, CivilPenalties]
 type AccountsDocumentsRows = Annotated[pl.DataFrame, AccountsDocuments]
 type AccountsPagesRows = Annotated[pl.DataFrame, AccountsPages]
 
-ACCOUNTS_YEARS: Final = Table[AccountsYears, LakeFrame, AccountsYearsRows](
+ACCOUNTS_YEARS: Final = Table[LakeFrame, AccountsYearsRows](
     table("data", "orcl.rcl", "accounts_years"),
-    {
-        "financial_year": nw.String(),
-        "year_end": nw.Date(),
-        "stated_in": nw.String(),
-        "registrants": nw.Int64(),
-        "notices_of_intention": nw.Int64(),
-        "information_notices": nw.Int64(),
-        "investigations_concluded": nw.Int64(),
-        "investigations_active": nw.Int64(),
-        "penalties_issued": nw.Int64(),
-        "penalties_collected_gbp": nw.Int64(),
-        "penalties_owed_gbp": nw.Int64(),
-        "annual_registration_fee_gbp": nw.Int64(),
-        "quarterly_return_fee_gbp": nw.Float64(),
-        "fee_income_gbp": nw.Int64(),
-        "fee_income_restated_gbp": nw.Int64(),
-        "fee_receipts_gbp": nw.Int64(),
-        "operating_cost_gbp": nw.Int64(),
-        "operating_cost_restated_gbp": nw.Int64(),
-        "compliance_cost_gbp": nw.Int64(),
-        "fees_deferred_gbp": nw.Int64(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(AccountsYears),
     ("financial_year",),
+    # no statement gives it, or the next did not restate it; that there were none is 0
+    nullable=frozenset(
+        {
+            "notices_of_intention",
+            "information_notices",
+            "investigations_concluded",
+            "investigations_active",
+            "penalties_issued",
+            "penalties_owed_gbp",
+            "fee_income_restated_gbp",
+            "operating_cost_restated_gbp",
+            "compliance_cost_gbp",
+            "fees_deferred_gbp",
+        }
+    ),
 )
-ACCOUNTS_YEARS_NULLABLE: Final[frozenset[str]] = frozenset(
-    {
-        "notices_of_intention",
-        "information_notices",
-        "investigations_concluded",
-        "investigations_active",
-        "penalties_issued",
-        "penalties_owed_gbp",
-        "fee_income_restated_gbp",
-        "operating_cost_restated_gbp",
-        "compliance_cost_gbp",
-        "fees_deferred_gbp",
-    }
-)
-"""The figures some statement leaves out: null is that no statement gives it, or, of a restated
-one, that the next statement did not restate it. That there were none is 0."""
-CIVIL_PENALTIES: Final = Table[CivilPenalties, LakeFrame, CivilPenaltiesRows](
+CIVIL_PENALTIES: Final = Table[LakeFrame, CivilPenaltiesRows](
     table("data", "orcl.rcl", "civil_penalties"),
-    {
-        "financial_year": nw.String(),
-        "firm_name": nw.String(),
-        "registrant_id": nw.String(),
-        "registrant_match": nw.String(),
-        "issued_on": nw.Date(),
-        "amount_gbp": nw.Int64(),
-        "reason": nw.String(),
-        "return_quarter_start": nw.Date(),
-        "page_no": nw.Int32(),
-        "quote": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(CivilPenalties),
     ("firm_name", "issued_on"),
+    # no single entry has had the name; no amount is given; the fault was not one return
+    nullable=frozenset({"registrant_id", "amount_gbp", "return_quarter_start"}),
 )
-CIVIL_PENALTIES_NULLABLE: Final[frozenset[str]] = frozenset(
-    {"registrant_id", "amount_gbp", "return_quarter_start"}
-)
-"""Null is that no entry, or more than one, has had the firm's name; that the statement gives no
-amount; that the fault was not one return."""
-ACCOUNTS_DOCUMENTS: Final = Table[AccountsDocuments, LakeFrame, AccountsDocumentsRows](
+ACCOUNTS_DOCUMENTS: Final = Table[LakeFrame, AccountsDocumentsRows](
     table("data", "orcl.rcl", "accounts_documents"),
-    {
-        "financial_year": nw.String(),
-        "document_format": nw.String(),
-        "document_title": nw.String(),
-        "url": nw.String(),
-        "asset_id": nw.String(),
-        "file_name": nw.String(),
-        "file_bytes": nw.Int64(),
-        "pages": nw.Int32(),
-        "commons_paper_number": nw.String(),
-        "commons_session": nw.String(),
-        "isbn": nw.String(),
-        "unique_reference": nw.String(),
-        "accessible": nw.Boolean(),
-        "text_held": nw.Boolean(),
-        "statement_title": nw.String(),
-        "statement_url": nw.String(),
-        "statement_description": nw.String(),
-        "statement_body": nw.String(),
-        "statement_content_id": nw.String(),
-        "covers_from": nw.Date(),
-        "covers_to": nw.Date(),
-        "published_at": nw.Datetime("us", "UTC"),
-        **LINEAGE_COLUMNS,
-    },
+    columns(AccountsDocuments, published_at=nw.Datetime("us", "UTC")),
     ("url",),
+    # the file's facts, for a web page (pages: all but a PDF); numbers to cite that nobody gives
+    nullable=frozenset(
+        {
+            "asset_id",
+            "file_name",
+            "file_bytes",
+            "pages",
+            "commons_paper_number",
+            "commons_session",
+            "isbn",
+            "unique_reference",
+            "accessible",
+        }
+    ),
 )
-ACCOUNTS_DOCUMENTS_NULLABLE: Final[frozenset[str]] = frozenset(
-    {
-        "asset_id",
-        "file_name",
-        "file_bytes",
-        "pages",
-        "commons_paper_number",
-        "commons_session",
-        "isbn",
-        "unique_reference",
-        "accessible",
-    }
-)
-"""The file's columns are null for a web page, and ``pages`` for any format but a PDF; the numbers
-to cite are null where neither GOV.UK nor, for paper number and ISBN, the PDF gives one."""
-ACCOUNTS_PAGES: Final = Table[AccountsPages, LakeFrame, AccountsPagesRows](
+ACCOUNTS_PAGES: Final = Table[LakeFrame, AccountsPagesRows](
     table("data", "orcl.rcl", "accounts_pages"),
-    {
-        "financial_year": nw.String(),
-        "page_no": nw.Int32(),
-        "page_text": nw.String(),
-        "asset_id": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(AccountsPages),
     ("financial_year", "page_no"),
 )
-ACCOUNTS_PAGES_NULLABLE: Final[frozenset[str]] = frozenset()
-"""No column is null: a page without text has no row."""
 
-_GOVUK: Final = "https://www.gov.uk"
 _DETAILS: Final = pl.Struct(
     {
         "attachments": pl.List(
@@ -290,7 +210,7 @@ _DETAILS: Final = pl.Struct(
         "body": pl.String(),
     }
 )
-"""What is read of ``accounts_content.details``, GOV.UK's JSON of a statement's page."""
+"""Only what is used, so that GOV.UK can add a field to its JSON and break nothing."""
 
 
 # two of the PDFs have a cross-reference pypdf ignores and logs: no text is lost by it
@@ -314,7 +234,7 @@ def _page_texts(asset: str, pdf: bytes) -> tuple[str, ...]:
 
 def _pages(crawl: Crawl) -> pl.LazyFrame:
     """Every page of every PDF, blank ones too: ``asset_id``, ``page_no`` from 1 and ``text``."""
-    media: pl.DataFrame = read_raw(crawl, RAW["accounts_media"]).select("id", "content")
+    media: pl.DataFrame = read_raw(crawl, RAW.accounts_media).select("id", "content")
     return pl.LazyFrame(
         [
             (asset, page_no, text)
@@ -340,7 +260,7 @@ def _attachments(crawl: Crawl) -> pl.LazyFrame:
     """
     pdf: pl.Expr = (pl.col("content_type") == "application/pdf").fill_null(value=False)
     return (
-        read_raw(crawl, RAW["accounts_content"])
+        read_raw(crawl, RAW.accounts_content)
         .lazy()
         .sort("base_path")
         .select(
@@ -391,7 +311,7 @@ _IN_WORDS: Final[Mapping[float, tuple[str, ...]]] = {
     2: ("two",), 3: ("three",), 4: ("four",), 5: ("five",), 6: ("six",), 7: ("seven",),
     8: ("eight",), 9: ("nine",), 10: ("ten",),
 }  # fmt: skip
-"""How a statement may say a small number, beside the number itself."""
+"""Statements spell small numbers out, and a figure must be found in its quote."""
 
 
 def _figures() -> pl.LazyFrame:
@@ -443,16 +363,16 @@ def _quoted(text: str, words: str) -> pl.Expr:
 
 def _lineage(crawl: Crawl) -> pl.LazyFrame:
     """The lineage of each PDF, by ``asset_id``."""
-    return read_raw(crawl, RAW["accounts_media"]).lazy().select(*LINEAGE, asset_id="id")
+    return read_raw(crawl, RAW.accounts_media).lazy().select(*LINEAGE, asset_id="id")
 
 
 def build_accounts_years(crawl: Crawl) -> pl.LazyFrame:
-    """One row per financial year of ``FIGURES``, sorted by ``ACCOUNTS_YEARS.key``.
+    """One row per financial year of ``FIGURES``.
 
     ``stated_in``, whose PDF gives the lineage, is the first statement that ends no earlier than the
     year: its own, or the next where GOV.UK has none for it.
     """
-    dtypes: pl.Schema = nw.Schema(ACCOUNTS_YEARS.schema).to_polars()
+    dtypes: pl.Schema = ACCOUNTS_YEARS.schema.to_polars()
     return (
         _figures()
         .group_by("financial_year")
@@ -477,18 +397,15 @@ def build_accounts_years(crawl: Crawl) -> pl.LazyFrame:
             strategy="forward",
         )
         .join(_lineage(crawl), on="asset_id", how="left")
-        .select(list(ACCOUNTS_YEARS.schema))
-        .sort(ACCOUNTS_YEARS.key)
     )
 
 
 def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
     """``AssertionError`` naming the first invariant ``FIGURES`` or ``built`` breaks, in order."""
-    name: str = ACCOUNTS_YEARS.name
     attachments: pl.LazyFrame = _attachments(crawl)
-    _refuse_untold(name, attachments)
+    _refuse_untold(ACCOUNTS_YEARS.name, attachments)
     refuse(
-        name,
+        ACCOUNTS_YEARS.name,
         "figures read for every statement",
         "each statement's year has a row. Read the statement: add its figures to FIGURES and any "
         "firm it names as fined to PENALTIES (_accounts_figures), each with its page and words.",
@@ -499,7 +416,7 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
     )
     figures: pl.LazyFrame = _figures()
     refuse(
-        name,
+        ACCOUNTS_YEARS.name,
         "figure in its quote",
         "each figure is printed in its own words: as a number with thousands commas (from 100 "
         "up a footnote mark may be fused to its end), or up to ten in words. The figure or the "
@@ -512,7 +429,7 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        ACCOUNTS_YEARS.name,
         "figure on its page",
         "each figure's page has its words or, from 100 up, its number. Read the page again and "
         "correct FIGURES (_accounts_figures).",
@@ -530,7 +447,7 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        ACCOUNTS_YEARS.name,
         "one figure a cell",
         "FIGURES has a figure of a year once: of two readings keep the one first stated.",
         figures.group_by("financial_year", "figure")
@@ -539,7 +456,7 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
         .sort("financial_year", "figure"),
     )
     refuse(
-        name,
+        ACCOUNTS_YEARS.name,
         "years without a gap",
         "each year ends a year after the one before, and financial_year is the year year_end ends.",
         built.lazy()
@@ -551,44 +468,34 @@ def accounts_years_checks(built: AccountsYearsRows, crawl: Crawl) -> None:
         )
         .select("financial_year", "year_end", "previous"),
     )
-    table_checks(ACCOUNTS_YEARS, ACCOUNTS_YEARS_NULLABLE, built)
+    table_checks(ACCOUNTS_YEARS, built)
 
 
 def build_civil_penalties(shared: Shared) -> pl.LazyFrame:
-    """One row per firm of each of ``PENALTIES``, sorted by ``CIVIL_PENALTIES.key``.
+    """One row per firm of each of ``PENALTIES``.
 
     The firm's entry is one that has had its name (``ENTRY_NAMES``, but for a tie by date alone);
     failing any, one whose name is the same less a closing Limited, Ltd, LLP or plc. An entry
     registered after the penalty is none, and where two fit neither is taken.
     """
-    penalties: pl.LazyFrame = pl.LazyFrame(
-        [
-            (
-                asset,
-                firm,
-                penalty.issued_on,
-                penalty.amount_gbp,
-                penalty.reason,
-                penalty.return_quarter_start,
-                penalty.page_no,
-                penalty.words,
-            )
-            for asset, held in PENALTIES.items()
-            for penalty in held
-            for firm in penalty.firms
-        ],
-        schema={
-            "asset_id": pl.String(),
-            "firm_name": pl.String(),
-            "issued_on": pl.Date(),
-            "amount_gbp": pl.Int64(),
-            "reason": pl.String(),
-            "return_quarter_start": pl.Date(),
-            "page_no": pl.Int32(),
-            "quote": pl.String(),
-        },
-        orient="row",
-    ).with_columns(name_key=fold(pl.col("firm_name")))
+    penalties: pl.LazyFrame = (
+        pl.LazyFrame(
+            [(asset, *penalty) for asset, held in PENALTIES.items() for penalty in held],
+            schema={  # the fields of Penalty, in its order
+                "asset_id": pl.String(),
+                "page_no": pl.Int32(),
+                "quote": pl.String(),
+                "firm_name": pl.List(pl.String()),
+                "issued_on": pl.Date(),
+                "amount_gbp": pl.Int64(),
+                "reason": pl.String(),
+                "return_quarter_start": pl.Date(),
+            },
+            orient="row",
+        )
+        .explode("firm_name")
+        .with_columns(name_key=fold(pl.col("firm_name")))
+    )
     entries: pl.LazyFrame = shared.entries.lazy().with_columns(
         present=fold(pl.col("registrant_name"))
     )
@@ -639,8 +546,6 @@ def build_civil_penalties(shared: Shared) -> pl.LazyFrame:
         )
         .join(_lineage(shared.crawl), on="asset_id", how="left")
         .with_columns(pl.col("registrant_match").fill_null("none"))
-        .select(list(CIVIL_PENALTIES.schema))
-        .sort(CIVIL_PENALTIES.key)
     )
 
 
@@ -681,22 +586,24 @@ def civil_penalties_checks(built: CivilPenaltiesRows, shared: Shared) -> None:
         .select(*CIVIL_PENALTIES.key, "financial_year", "page_no", "quote"),
         raises=UndecidedError,
     )
+    # no registration_date: a day in common is too weak a tie to call a firm fined
+    matches: Final = ("name", "record", "settled", "short_name", "none")
     refuse(
         CIVIL_PENALTIES.name,
         "registrant_match fits its id",
-        f"registrant_match is one of {PENALTY_MATCHES}, none exactly where registrant_id is null.",
+        f"registrant_match is one of {matches}, none exactly where registrant_id is null.",
         built.lazy()
         .filter(
-            ~pl.col("registrant_match").is_in(PENALTY_MATCHES)
+            ~pl.col("registrant_match").is_in(matches)
             | ((pl.col("registrant_match") == "none") != pl.col("registrant_id").is_null())
         )
         .select(*CIVIL_PENALTIES.key, "registrant_id", "registrant_match"),
     )
-    column_checks(CIVIL_PENALTIES, CIVIL_PENALTIES_NULLABLE, built, shared)
+    column_checks(CIVIL_PENALTIES, built, shared)
 
 
 def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
-    """One row per attachment of a statement, sorted by ``ACCOUNTS_DOCUMENTS.key``.
+    """One row per attachment of a statement.
 
     A paper number or ISBN GOV.UK leaves blank is read from the PDF: the first ``HC`` number on its
     first page, the ISBN on any. The Commons session is only in the page's own listing of the
@@ -736,7 +643,6 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
         )
         .select(
             "financial_year",
-            "url",
             "asset_id",
             "commons_session",
             "unique_reference",
@@ -748,13 +654,14 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
             document_format=pl.when(pl.col("attachment_type") == "html")
             .then(pl.lit("html"))
             .otherwise(pl.col("content_type").replace(DOCUMENT_FORMATS).fill_null("")),
+            url=pl.col("url").str.replace("^/", "https://www.gov.uk/"),
             document_title=pl.col("title").str.strip_chars(" "),
             file_name="filename",
             file_bytes="file_size",
             pages="number_of_pages",
             commons_paper_number=pl.coalesce("hoc_paper_number", "cover_number"),
             isbn=pl.coalesce("isbn", "printed_isbn").str.replace_all("-", "", literal=True),
-            statement_url=pl.lit(_GOVUK) + pl.col("base_path"),
+            statement_url=pl.lit("https://www.gov.uk") + pl.col("base_path"),
             statement_description="description",
             statement_body="body",
             statement_content_id="content_id",
@@ -768,43 +675,34 @@ def build_accounts_documents(crawl: Crawl) -> pl.LazyFrame:
                 "%Y-%m-%dT%H:%M:%S%z", time_unit="us"
             ),
         )
-        .with_columns(
-            pl.when(pl.col("url").str.starts_with("/"))
-            .then(pl.lit(_GOVUK) + pl.col("url"))
-            .otherwise("url")
-            .alias("url")
-        )
-        .select(list(ACCOUNTS_DOCUMENTS.schema))
-        .sort(ACCOUNTS_DOCUMENTS.key)
     )
 
 
 def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order."""
-    name: str = ACCOUNTS_DOCUMENTS.name
     lf: pl.LazyFrame = built.lazy()
     formats: list[str] = ["html", *DOCUMENT_FORMATS.values()]
     refuse(
-        name,
+        ACCOUNTS_DOCUMENTS.name,
         "document_format known",
         f"document_format is one of {formats}. A new kind of attachment: name it in "
         "DOCUMENT_FORMATS (_accounts) and in the column's comment.",
         lf.filter(~pl.col("document_format").is_in(formats)).select("url", "document_format"),
         raises=UndecidedError,
     )
-    _refuse_untold(name, _attachments(crawl))
+    _refuse_untold(ACCOUNTS_DOCUMENTS.name, _attachments(crawl))
     refuse(
-        name,
+        ACCOUNTS_DOCUMENTS.name,
         "accounts_search redundant",
         "GOV.UK's search lists the statements accounts_content has, and no other (in: the one that "
         "has it).",
-        read_raw(crawl, RAW["accounts_search"])
+        read_raw(crawl, RAW.accounts_search)
         .lazy()
         .select("results")
         .explode("results")
         .select(base_path=pl.col("results").struct.field("link"), listed=pl.lit(value=True))
         .join(
-            read_raw(crawl, RAW["accounts_content"])
+            read_raw(crawl, RAW.accounts_content)
             .lazy()
             .select("base_path", held=pl.lit(value=True)),
             on="base_path",
@@ -814,16 +712,16 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         .filter(pl.any_horizontal(pl.col("listed", "held").is_null())),
     )
     content: duckdb.DuckDBPyRelation = verified(
-        crawl.con, RAW["accounts_content"], version=crawl.version
+        crawl.con, RAW.accounts_content, version=crawl.version
     )
     refuse(
-        name,
+        ACCOUNTS_DOCUMENTS.name,
         "accounts attachments = accounts_documents",
         "each statement has as many rows as its page has attachments.",
         pl.DataFrame(
             content.query(
                 "content",
-                f"select '{_GOVUK}' || base_path as statement_url, "  # noqa: S608 a constant, never input
+                "select 'https://www.gov.uk' || base_path as statement_url, "
                 "json_array_length(details::json, '$.attachments')::bigint as attached "
                 "from content",
             )
@@ -838,10 +736,10 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         .filter(pl.col("attached").fill_null(0) != pl.col("rows").fill_null(0)),
     )
     refuse(
-        name,
+        ACCOUNTS_DOCUMENTS.name,
         "accounts_media all described",
         "the PDFs of accounts_media are those of accounts_documents, each of file_bytes bytes.",
-        read_raw(crawl, RAW["accounts_media"])
+        read_raw(crawl, RAW.accounts_media)
         .lazy()
         .select(asset_id="id", bytes_held=pl.col("content").bin.size().cast(pl.Int64))
         .join(
@@ -853,7 +751,7 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         .filter(pl.col("bytes_held").ne_missing(pl.col("file_bytes"))),
     )
     refuse(
-        name,
+        ACCOUNTS_DOCUMENTS.name,
         "a printed ISBN is read",
         "isbn is null for no PDF that prints the word ISBN: the build reads it in one form only.",
         lf.filter(pl.col("isbn").is_null())
@@ -862,11 +760,11 @@ def accounts_documents_checks(built: AccountsDocumentsRows, crawl: Crawl) -> Non
         .select("url", "page_no"),
     )
     day_check(ACCOUNTS_DOCUMENTS, built, "published_at")
-    table_checks(ACCOUNTS_DOCUMENTS, ACCOUNTS_DOCUMENTS_NULLABLE, built)
+    table_checks(ACCOUNTS_DOCUMENTS, built)
 
 
 def build_accounts_pages(crawl: Crawl) -> pl.LazyFrame:
-    """One row per page with text of each ``text_held`` PDF, sorted by ``ACCOUNTS_PAGES.key``.
+    """One row per page with text of each ``text_held`` PDF.
 
     The text is pypdf's, but for the spaces and line ends around it and the bullets of the Symbol
     and Wingdings fonts, which it leaves as private characters.
@@ -884,20 +782,17 @@ def build_accounts_pages(crawl: Crawl) -> pl.LazyFrame:
             .str.strip_chars("\n\r ")
             .str.replace_all(r"[\x{F0B7}\x{F0A7}]", "\u2022")
         )
-        .select(list(ACCOUNTS_PAGES.schema))
-        .sort(ACCOUNTS_PAGES.key)
     )
 
 
 def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
     """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order."""
-    name: str = ACCOUNTS_PAGES.name
     pages: pl.LazyFrame = _pages(crawl)
     attachments: pl.LazyFrame = _attachments(crawl)
-    _refuse_untold(name, attachments)
+    _refuse_untold(ACCOUNTS_PAGES.name, attachments)
     pdfs: pl.LazyFrame = attachments.filter(pl.col("content_type") == "application/pdf")
     refuse(
-        name,
+        ACCOUNTS_PAGES.name,
         "PDF pages = GOV.UK's count",
         "each PDF has the pages GOV.UK says (stated): all of it is read.",
         pages.group_by("asset_id")
@@ -911,7 +806,7 @@ def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
         .filter(pl.col("read").ne_missing(pl.col("stated"))),
     )
     refuse(
-        name,
+        ACCOUNTS_PAGES.name,
         "every word kept",
         "each page with text of a statement's PDF is a row, whose page_text has all the page's "
         "characters in its order, whitespace and the glyph of a bullet apart.",
@@ -927,7 +822,7 @@ def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
         .select("asset_id", "page_no", "text", "page_text"),
     )
     refuse(
-        name,
+        ACCOUNTS_PAGES.name,
         "a second PDF of a year has the same characters",
         "the PDFs of one statement hold the same characters, spaced and ordered as they may be: "
         "else the second has words accounts_pages lacks.",
@@ -949,4 +844,4 @@ def accounts_pages_checks(built: AccountsPagesRows, crawl: Crawl) -> None:
         )
         .filter(pl.col("different") > 1),
     )
-    table_checks(ACCOUNTS_PAGES, ACCOUNTS_PAGES_NULLABLE, built)
+    table_checks(ACCOUNTS_PAGES, built)

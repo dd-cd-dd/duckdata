@@ -14,7 +14,7 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._run import Landed, Listed, Mode, Run
+from dd_scrape._run import Landed, Listed, Mode, RawFile, Run
 from dd_scrape.bls import _common
 from dd_scrape.ffiec.hmda import DATASET, _files, _lake
 from dd_scrape.ffiec.hmda._schemas import LAR_COLUMNS, TS_COLUMNS
@@ -45,8 +45,7 @@ TS: Final = (
     + "02842|2\n"
     + "2025|4|254900KXU3FHXTSV7Z07||9|A\\C Aibonite\u00f1a Cr\ufffddito|PR||66086-0219|0\n"
 )
-"""A transmittal sheet: an RFC-quoted name (2021 has one), a backslash and U+FFFD in a name, empty
-tax id and city, and zips with leading zeros and ZIP+4."""
+"""What parsing could mangle: a quoted name, a backslash, U+FFFD, empty fields, leading zeros."""
 
 
 def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
@@ -58,7 +57,7 @@ def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
 
     def sink(name: str, text: str, at: datetime = AT) -> int:
         (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
-        return _lake.sink_file(name, src, as_at=MODIFIED, sourced_at=at).rows
+        return _lake.sink_file(name, RawFile(src, MODIFIED), at).rows
 
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(dynamic, lar({}, {}, {})) == 3
@@ -120,7 +119,9 @@ def test_each_mode_downloads_what_it_should(
         monkeypatch.setitem(
             _files.SESSION.adapters, "https://", _common.SESSION.adapters["https://"]
         )
-        return _lake.scrape(TS_2025, run, mode), [method for method, *_ in sent]
+        return _lake.scrape(_files.HmdaFile.parse(TS_2025), run, mode), [
+            method for method, *_ in sent
+        ]
 
     newer = datetime(2026, 7, 1, tzinfo=UTC)
     three = [Landed(TS_TABLE, 3)]
@@ -141,9 +142,9 @@ def test_a_subset_is_file_names_years_and_products(monkeypatch: pytest.MonkeyPat
     what is published."""
     asked: list[str] = []
 
-    def head(name: str) -> Listed | None:
-        asked.append(name)
-        return Listed(name, 1, MODIFIED) if _files.HmdaFile.parse(name).year <= 2019 else None
+    def head(file: _files.HmdaFile) -> Listed | None:
+        asked.append(file.name)
+        return Listed(file.name, 1, MODIFIED) if file.year <= 2019 else None
 
     monkeypatch.setattr(_files, "head", head)
 

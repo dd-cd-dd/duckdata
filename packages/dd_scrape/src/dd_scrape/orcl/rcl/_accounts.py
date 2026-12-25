@@ -17,9 +17,6 @@ SEARCH: Final = (
     "https://www.gov.uk/api/search.json?filter_organisations=office-of-the-registrar-of-consultant"
     "-lobbyists&filter_format=corporate_report&fields=link&fields=title&count=100"
 )
-CONTENT: Final = "https://www.gov.uk/api/content"
-PDF: Final = re.compile(rb'https://assets\.publishing\.service\.gov\.uk/media/(\w+)/[^/"]+\.pdf')
-"""An attachment in a content item, named by its media id."""
 
 
 def accounts(into: Path) -> int:
@@ -50,7 +47,9 @@ def accounts(into: Path) -> int:
         .to_list()
     )
     for link in links:
-        item: bytes = take(f"{CONTENT}{link}", link.rsplit("/", 1)[-1], b"}")
-        for pdf in PDF.finditer(item):
+        item: bytes = take(f"https://www.gov.uk/api/content{link}", link.rsplit("/", 1)[-1], b"}")
+        for pdf in re.finditer(
+            rb'https://assets\.publishing\.service\.gov\.uk/media/(\w+)/[^/"]+\.pdf', item
+        ):
             take(pdf[0].decode(), pdf[1].decode(), b"%%EOF")
     return len(links)

@@ -53,7 +53,6 @@ DTYPES: Final[dict[str, pl.DataType]] = {
     "effective": pl.Date(),
     "as_at": pl.Datetime("us", "UTC"),
 }
-"""The dtype of every page-table column that is not ``pl.String``, by name."""
 COLUMNS: Final[dict[Table, tuple[str, ...]]] = {
     "annual_returns_downloads": ("row_no", "register", "download", "href"),
     "search": ("listing", "page_no", "displaying"),
@@ -76,19 +75,7 @@ COLUMNS: Final[dict[Table, tuple[str, ...]]] = {
     "client_profile_lobbyists": ("id", "list_no", "row_no", "lobbyist", "effective"),
     "client_profile_withheld": ("id", "location"),
 }
-"""The columns of the tables built from the pages, before ``as_at``. ``effective`` is the date of
-``as_at`` where it is not one of them."""
 
-_DUE: Final = {
-    "January to March": 4,
-    "April to June": 7,
-    "July to September": 10,
-    "October to December": 1,
-    "Quarter One": 4,
-    "Quarter Two": 7,
-    "Quarter Three": 10,
-    "Quarter Four": 1,
-}
 _CONTENT: Final = {
     "analytics_identifier": "VARCHAR",
     "base_path": "VARCHAR",
@@ -111,7 +98,7 @@ _CONTENT: Final = {
     "updated_at": "VARCHAR",
     "withdrawn_notice": "JSON",
 }
-"""A GOV.UK content item's keys in the order sent, typed as V28 declares ``accounts_content``."""
+"""As V28 declares ``accounts_content``; ``accounts`` refuses other keys, as DuckDB drops them."""
 _RESULT: Final = {
     "link": "VARCHAR",
     "title": "VARCHAR",
@@ -130,7 +117,7 @@ _LISTING: Final = {
     "suggested_autocomplete": "JSON",
     "es_cluster": "VARCHAR",
 }
-"""GOV.UK's search response, likewise: ``accounts_search``."""
+"""As V28 declares ``accounts_search``."""
 
 
 def due(quarter: str) -> date:
@@ -138,8 +125,12 @@ def due(quarter: str) -> date:
 
     ``quarter`` is a profile's ``July to September 2026`` or a CSV's ``Quarter Three 2026``.
     """
-    name, year = quarter.rsplit(" ", 1)
-    return date(int(year) + (_DUE[name] == 1), _DUE[name], 1)
+    *_, last, year = quarter.split()
+    month: int = (
+        {"March": 4, "June": 7, "September": 10, "December": 1}
+        | {"One": 4, "Two": 7, "Three": 10, "Four": 1}
+    )[last]
+    return date(int(year) + (month == 1), month, 1)
 
 
 def csvs(files: dict[str, RawFile]) -> dict[Table, pl.DataFrame]:
@@ -248,10 +239,6 @@ def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tup
     An earlier list's quarter is the label of its link on the profile.
     """
     rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
-    later: dict[str, list[str]] = defaultdict(list)
-    for name in files:
-        if name.startswith("postbacks/"):
-            later[name.removeprefix("postbacks/").split("_")[0]].append(name)
     for i in ids:
         body, as_at = take(files, f"lobbyists/{i}")
         page: _pages.LobbyistPage = _pages.lobbyist(body)
@@ -263,7 +250,7 @@ def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tup
         lists: list[tuple[int, str, list[tuple[_pages.ClientList, datetime]]]] = []
         if page.current is not None:
             lists.append((0, page.current[0], [(page.current[1], as_at)]))
-        for name in later[i]:
+        for name in [k for k in files if k.startswith(f"postbacks/{i}_")]:
             body, as_at = take(files, name)
             match _pages.postback(body):
                 case _pages.OfficerList() as answer:
@@ -278,8 +265,8 @@ def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tup
             lists.append((list_no, quarter, answers))
         _pages.chained(f"{i} officers", [o.displaying for o, _ in officers])
         for page_no, (listed, as_at) in enumerate(officers, 1):
-            for o in listed.officers:
-                rows["public_profile_officers"].append((i, page_no, *o, as_at))
+            for n, o in enumerate(listed.officers, 1):
+                rows["public_profile_officers"].append((i, page_no, n, *o, as_at))
         for list_no, quarter, answers in lists:
             _pages.chained(f"{i} {quarter}", [a.displaying for a, _ in answers])
             first, as_at = answers[0]
@@ -287,9 +274,9 @@ def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tup
                 (i, list_no, quarter, first.statement, first.displaying, due(quarter), as_at)
             )
             for page_no, (answer, as_at) in enumerate(answers, 1):
-                for c in answer.clients:
+                for n, c in enumerate(answer.clients, 1):
                     rows["public_profile_clients"].append(
-                        (i, list_no, page_no, *c, due(quarter), as_at)
+                        (i, list_no, page_no, n, *c, due(quarter), as_at)
                     )
     return rows
 
@@ -325,16 +312,14 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
             shown.append(counted)
             page_no: int = len(shown)
             rows["search"].append((listing, page_no, counted, as_at))
-            for r in drawn:
+            for n, r in enumerate(drawn, 1):
                 found.append(r.id)
                 if listing == "lobbyists":
                     rows["search_lobbyists"].append(
-                        (page_no, r.row_no, r.name, r.deactivated, r.id, as_at)
+                        (page_no, n, r.name, r.deactivated, r.id, as_at)
                     )
                 else:
-                    rows["search_clients"].append(
-                        (page_no, r.row_no, r.name, r.funded_by, r.id, as_at)
-                    )
+                    rows["search_clients"].append((page_no, n, r.name, r.funded_by, r.id, as_at))
         _pages.chained(f"search {listing}", shown)
 
     rows |= lobbyists(ids["lobbyists"], files)
@@ -351,9 +336,9 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
             rows["client_profile_quarters"].append(
                 (i, list_no, quarter, drawn_list.displaying, due(quarter), as_at)
             )
-            for c in drawn_list.clients:
+            for n, (lobbyist, _) in enumerate(drawn_list.clients, 1):
                 rows["client_profile_lobbyists"].append(
-                    (i, list_no, c.row_no, c.client, due(quarter), as_at)
+                    (i, list_no, n, lobbyist, due(quarter), as_at)
                 )
 
     built: dict[Table, pl.DataFrame] = csvs(bulk)
@@ -363,7 +348,7 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
             schema=[(c, DTYPES.get(c, pl.String())) for c in (*columns, "as_at")],
             orient="row",
         )
-        if "effective" not in columns:
+        if "effective" not in columns:  # the source dates nothing here: the day it was fetched
             frame = frame.insert_column(-1, frame.get_column("as_at").dt.date().alias("effective"))
         built[table_name] = frame
     built |= accounts(

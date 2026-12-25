@@ -22,11 +22,9 @@ from duckdata import AS_AT_DATE, open_lake
 from duckdata.registry import KnownDatasetName
 
 CACHE_ROOT: Final = Path(".cache")
-"""The default ``Run.cache``, relative to the working directory: untrusted data that only polars
-ever reads."""
+"""Relative to the working directory; untrusted data that only polars ever reads."""
 RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
-"""ISO 8601 basic format, UTC, whole seconds: run directories and raw files sort by time and carry
-no ``:``."""
+"""ISO 8601 basic, UTC: run directories and raw files sort by time and carry no ``:``."""
 
 
 class Run(NamedTuple):
@@ -64,10 +62,7 @@ class RawFile(NamedTuple):
 
 
 type Mode = Literal["from-scratch", "if-changed"]
-"""How a scrape treats what the lake holds: ``from-scratch`` lands everything it is asked for and
-reads no file of the lake, ``if-changed`` leaves out what the lake holds already, as well as the
-source lets it tell."""
-MODES: Final[tuple[Mode, ...]] = ("from-scratch", "if-changed")
+"""``from-scratch`` reads no file of the lake; ``if-changed`` must, to leave out what it holds."""
 
 
 class Landed(NamedTuple):
@@ -114,7 +109,7 @@ class Dataset(NamedTuple):
     scrape. The one place that may ask the source what it publishes."""
     subset: Subset | None = None
     """``None`` where the dataset is only ever scraped whole."""
-    modes: tuple[Mode, ...] = MODES
+    modes: tuple[Mode, ...] = ("from-scratch", "if-changed")
     clean: bool = True
     """Whether ``lake.data`` has tables built from it."""
     discover: Callable[[], Iterable[Listed]] | None = None
@@ -134,8 +129,7 @@ FAILURES: Final = (
     pl.exceptions.PolarsError,
     zipfile.BadZipFile,
 )
-"""What a task can fail with: HTTP and network (niquests' errors are ``OSError``s), disk, an answer
-of another shape, a parse or cast, or the lake refusing the write."""
+"""What one task can fail with and the next still run; niquests' errors are ``OSError``s."""
 
 
 def refused(e: BaseException) -> bool:
@@ -169,26 +163,24 @@ def insert(con: duckdb.DuckDBPyConnection, name: str, frame: pl.LazyFrame, rows:
     return Landed(name, rows)
 
 
-def uploads(name: str, /, **unit: str) -> frozenset[datetime]:
+def uploads(mode: Mode, name: str, /, **unit: str) -> frozenset[datetime]:
     """The ``dd_as_at_date`` of every upload the lake holds of one file.
 
-    ``unit`` names the file in a table that holds several. Empty where the table is not there: a
-    BLS file never landed. Read as ``epoch_us``, which skips DuckDB's pytz round trip.
+    ``unit`` names the file in a table that holds several. Empty for ``from-scratch``, which reads
+    no file of the lake, and where the table is not there: a BLS file never landed. Read as
+    ``epoch_us``, which skips DuckDB's pytz round trip.
     """
+    if mode == "from-scratch":
+        return frozenset()
     with open_lake() as con:
         try:
-            found: list[tuple[object, ...]] = con.execute(
+            found: list[tuple[int]] = con.execute(
                 f"select distinct epoch_us({AS_AT_DATE}) from {name} "  # noqa: S608
                 f"where {' and '.join(['true', *(f'{column} = ?' for column in unit)])}",
                 [*unit.values()],
             ).fetchall()
         except duckdb.CatalogException:
             return frozenset()
-    held: set[datetime] = set()
-    for row in found:
-        match row:
-            case (int(us),):
-                held.add(datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us))
-            case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
-    return frozenset(held)
+    return frozenset(
+        datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us) for (us,) in found
+    )

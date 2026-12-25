@@ -139,5 +139,6 @@ def test_a_crawl_lands_whole_beside_the_last_whose_files_are_elsewhere(
     with pytest.raises(duckdb.ConstraintException):
         _lake.land(third)
     for target in targets.values():
-        stamps = lake(f"from {target} select {SOURCED_AT}, {current(target)} order by all")
-        assert stamps.rows() == [(first.sourced_at, False), (second.sourced_at, True)]
+        assert lake(f"from {target}").height == 2
+        stamps = lake(f"select {SOURCED_AT} from {current(target)}")  # noqa: S608
+        assert stamps.rows() == [(second.sourced_at,)]

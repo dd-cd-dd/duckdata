@@ -92,7 +92,7 @@ where (filename, dd_sourced_at) in (
 
 | Quirk | Detail | Handling |
 |---|---|---|
-| 2018 snapshot header | Column 23 is named `loan_to_value_ratio`; every other file (including the 2018 dynamic) says `combined_loan_to_value_ratio` | Renamed to `combined_loan_to_value_ratio` at the sink; any other header difference is refused |
+| 2018 snapshot header | Column 23 is named `loan_to_value_ratio`; every other file (including the 2018 dynamic) says `combined_loan_to_value_ratio` | Renamed to `combined_loan_to_value_ratio` at the sink; any other header difference is refused. The md5 of its header line, newline included, is `7d4d025e977167916d2ae6b59b2043fb`, of every other 2018-2025 LAR's `9ff21ad929e77eff917d560c7becce88` |
 | `""` for empty | 2018 and 2019 snapshot LAR, `discount_points` and `lender_credits` only | Read as empty string by the quote-aware parser |
 | Number formatting | Not canonical across products and years: 2020 snapshot writes `loan_amount` as `275000.0`; 2020/2021 snapshot write some values as `90.0`; dynamic files carry trailing zeros (`10.50000`) and long decimals; 2018 has float noise (`36.2800000000000011`, `9.9999999999989E-4`) and a CLTV of `1.4E8` | Kept as text; cast before comparing |
 | Case drift in sentinels | 4 `census_tract` values in the 2025 snapshot are `na` / `Na`, not `NA` | Kept verbatim |

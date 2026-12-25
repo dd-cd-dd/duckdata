@@ -37,8 +37,7 @@ FIRST: Final = "1776-07-04"
 LAST: Final = "9999-12-31"
 """The whole realtime range: FRED's earliest vintage date and its "still current"."""
 VINTAGES: Final = 1999
-"""The vintage dates one ``observations`` request may span: FRED allows 2,000 and counts one more
-where a bound of the range is a date that is not a vintage."""
+"""FRED allows a request 2,000 vintage dates, and counts a bound that is not one as one more."""
 
 
 class Endpoint(NamedTuple):
@@ -83,9 +82,12 @@ class Request(NamedTuple):
 
 
 ITEMS: Final[Mapping[Table, pl.Struct]] = {
+    # not realtime_end: the next row's start says it
     "observations": pl.Struct({"realtime_start": pl.String, "date": pl.String, "value": pl.String}),
+    # this endpoint does not send group_popularity
     "series": pl.Struct([f for f in SERIES.fields if f.name != "group_popularity"]),
     "release": RELEASE,
+    # not series_count, which is not about the series
     "tags": pl.Struct(
         {
             "name": pl.String,
@@ -96,9 +98,7 @@ ITEMS: Final[Mapping[Table, pl.Struct]] = {
         }
     ),
 }
-"""The fields landed of each endpoint's item. ``series`` is the catalog's item without the field
-this endpoint does not send; an observation's ``realtime_end`` says only what the next row says
-and a tag's ``series_count`` is not about the series."""
+"""A field left out here is not lost: it stays in the held file."""
 ENDPOINTS: Final[Mapping[Name, Endpoint]] = {
     "vintagedates": Endpoint(
         "series/vintagedates", "vintage_dates", pl.String(), 10000, b"does not exist in ALFRED"
@@ -111,6 +111,7 @@ ENDPOINTS: Final[Mapping[Name, Endpoint]] = {
 COLUMNS: Final[Mapping[Table, pl.Schema]] = {
     name: pl.Schema(
         {
+            # the id asked for, where the item does not carry it
             **({} if name == "series" else {"series_id": pl.String}),
             **item.to_schema(),
             **LINEAGE_SCHEMA,
@@ -118,8 +119,7 @@ COLUMNS: Final[Mapping[Table, pl.Schema]] = {
     )
     for name, item in ITEMS.items()
 }
-"""Each table as it lands and as ``incubator/V16__raw_fred_series.sql`` declares it: the series is
-its first column, the id asked for where the item does not carry it."""
+"""To match ``incubator/V16__raw_fred_series.sql``, which creates the tables."""
 
 
 def fetch(api: _api.Api, r: Request) -> list[Request]:
@@ -177,8 +177,8 @@ def changed(run: Run, ids: list[str]) -> list[str]:
         held = pl.DataFrame(
             con.sql(
                 "select s.id, s.last_updated, r.id as release "  # noqa: S608
-                f"from (from {metadata} where {current(metadata)}) as s "
-                f"join (from {release} where {current(release)}) as r on r.series_id = s.id "
+                f"from (from {current(metadata)}) as s "
+                f"join (from {current(release)}) as r on r.series_id = s.id "
                 f"where coalesce(s.realtime_end, '{LAST}') = '{LAST}' "
                 f"and coalesce(r.realtime_end, '{LAST}') = '{LAST}' and list_contains(?, s.id)",
                 params=[ids],

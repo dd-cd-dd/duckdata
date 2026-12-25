@@ -59,7 +59,7 @@ def test_a_name_in_a_file_leads_to_the_entry_that_had_it_then() -> None:
 
 @pytest.mark.usefixtures("lake")
 def test_a_profile_that_came_later_or_a_day_two_share_ties_no_name() -> None:
-    profiles, files = RAW["public_profile"], RAW["currentregister"]
+    profiles, files = RAW.public_profile, RAW.currentregister
     row: pl.Expr = pl.col("id")
     with open_lake() as con:
         crawl: Crawl = latest_crawl(con)
@@ -111,7 +111,7 @@ def test_a_client_has_one_name_and_a_firms_returns_say_whether_they_show_it() ->
     # no record has the name: the spelling on two lines, though the other is first in byte order
     with open_lake() as con:
         lines: Crawl = retold(
-            latest_crawl(con), RAW["quarter"], pl.col("client_name") == "Nettle Ltd",
+            latest_crawl(con), RAW.quarter, pl.col("client_name") == "Nettle Ltd",
             client_name="A TEST",
         )  # fmt: skip
         names: pl.DataFrame = read_shared(lines).client_spellings
@@ -156,9 +156,9 @@ def test_column_checks_name_the_column_that_is_wrong() -> None:
         "lake.data.orcl.rcl.dd_scratch",
         nw.Schema.from_polars(good.schema),
         ("registrant_id", "client_name"),
+        frozenset({"client_id"}),
     )
-    nullable: frozenset[str] = frozenset({"client_id"})
-    column_checks(target, nullable, good, shared)
+    column_checks(target, good, shared)
     for broken, check in (
         (pl.concat([good, good]), "unique_key dd_scratch"),
         (good.with_columns(quarter_start=pl.lit(None, pl.Date)), "no null but where documented"),
@@ -182,7 +182,7 @@ def test_column_checks_name_the_column_that_is_wrong() -> None:
         ),
     ):
         with pytest.raises(AssertionError, match=f"failed check {check}: "):
-            column_checks(target, nullable, broken, shared)
+            column_checks(target, broken, shared)
 
 
 @pytest.mark.usefixtures("lake")

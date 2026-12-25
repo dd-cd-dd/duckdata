@@ -5,7 +5,6 @@ from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Final
 
-import narwhals as nw
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -41,8 +40,7 @@ _SP500: Final = (  # FRED's Last-Modified of each SP500 response: the index has 
     datetime(2026, 12, 4, 23, 1, 33, tzinfo=UTC),
 )
 type Row = tuple[str, str, tuple[str, str], float | None, bool, str, datetime, datetime]
-"""series_id, date, (units, seasonal_adjustment_short), value, latest, as_at_basis, dd_as_at_date,
-dd_sourced_at: the row's ``dd_effective_date`` is its ``date``."""
+"""Named where the test unpacks it; the row's ``dd_effective_date`` is its ``date``."""
 EXPECTED: Final[tuple[Row, ...]] = (
     ("DFEDTARU", "2008-12-16", _RATE, 0.25, True, "first_vintage", _at("2008-12-17", _CST),
      _RUN[0]),
@@ -77,7 +75,7 @@ EXPECTED: Final[tuple[Row, ...]] = (
 @pytest.mark.usefixtures("lake")
 def test_write_dates_each_value_by_its_vintage_and_its_period() -> None:
     with open_lake("write") as con:
-        assert fred.write_observations(con) == len(EXPECTED)
+        assert fred.WRITERS["series.observations"](con) == len(EXPECTED)
         held: pl.DataFrame = pl.DataFrame(
             con.sql(f"from {fred.OBSERVATIONS.name} order by series_id, date, dd_as_at_date")
         )
@@ -98,7 +96,7 @@ def test_write_dates_each_value_by_its_vintage_and_its_period() -> None:
                 )
                 for s, d, labels, v, latest, basis, at, src in EXPECTED
             ],
-            schema=nw.Schema(fred.OBSERVATIONS.schema).to_polars(),
+            schema=fred.OBSERVATIONS.schema.to_polars(),
             orient="row",
         ),
     )
@@ -107,7 +105,7 @@ def test_write_dates_each_value_by_its_vintage_and_its_period() -> None:
 def test_a_series_is_read_with_vintages_or_without_as_its_current_landing_states_it(
     lake: Execute,
 ) -> None:
-    observations, metadata = RAW["observations"].name, RAW["series"].name
+    observations, metadata = RAW.observations.name, RAW.series.name
 
     def land(table: str, changed: str) -> None:
         """Land SP500's last rows of ``table`` again, an hour on, with ``changed`` in them."""
@@ -122,8 +120,8 @@ def test_a_series_is_read_with_vintages_or_without_as_its_current_landing_states
     def built() -> list[tuple[object, ...]]:
         """SP500's versions, once both tables that restate them have passed their checks."""
         with open_lake("write") as con:
-            fred.write_observations(con)
-            fred.write_series(con)
+            fred.WRITERS["series.observations"](con)
+            fred.WRITERS["series.series"](con)
             return con.sql(
                 f"select value, latest, as_at_basis from {fred.OBSERVATIONS.name} "  # noqa: S608
                 f"where series_id = 'SP500' order by {AS_AT_DATE}"

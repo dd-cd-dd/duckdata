@@ -28,15 +28,15 @@ OLDEST, FIRST, SECOND = (datetime(2025, month, 5, 13, 0, 0, tzinfo=UTC) for mont
 def singlefile(*quarters: str, year: str = "2024", named: bool = False) -> bytes:
     """The CSV of one row per quarter, every cell of its column's type; ``named`` as ``download``
     stores it, with ``NAME`` in each row."""
-    cols: list[str] = [c for c in qcew.QCEW_QTRLY_SCHEMA if named or c != qcew.FILENAME]
+    cols: list[str] = [c for c in qcew.DATA_SCHEMAS["qtrly"] if named or c != "filename"]
 
     def cell(c: str, q: str) -> str:
-        match c, qcew.QCEW_QTRLY_SCHEMA[c]:
+        match c, qcew.DATA_SCHEMAS["qtrly"][c]:
             case ("qtr", _):
                 return f'"{q}"'
             case ("year", _):
                 return year
-            case (qcew.FILENAME, _):
+            case ("filename", _):
                 return f'"{NAME}"'
             case (_, pl.String):
                 return '""' if c.endswith("disclosure_code") else '"x"'
@@ -69,8 +69,8 @@ def test_a_file_lands_whole_beside_the_uploads_held(
 
     def read() -> list[tuple[object, ...]]:
         return lake(
-            f"select qtr, {AS_AT_DATE}, {SOURCED_AT} from {TABLE} "  # noqa: S608
-            f"where {current(TABLE, filename=NAME)} order by qtr"
+            f"select qtr, {AS_AT_DATE}, {SOURCED_AT} from "  # noqa: S608
+            f"{current(TABLE, filename=NAME)} order by qtr"
         ).rows()
 
     one, two, three, four, five = runs
@@ -114,7 +114,7 @@ def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
         sent = serve(200, {}, page)
         return [t.name for t in qcew.DATASET.tasks(subset)], len(sent)
 
-    assert names() == ([*qcew.QCEW_SCHEMAS, *data], 1)
+    assert names() == ([*qcew.TITLES, *data], 1)
     assert names("2024") == (data[2:], 1)
     assert names("2024", "qcew.area_titles", data[2]) == ([*["qcew.area_titles"], *data[2:]], 1)
     assert names("qcew.size_titles") == (["qcew.size_titles"], 0)

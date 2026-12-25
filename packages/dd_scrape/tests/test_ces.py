@@ -75,7 +75,7 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     sent = serve(200, newer, short)
     assert ces.scrape(SM, "sm.footnote", three, "if-changed") == [Landed(table, 1)]
     assert [m for m, *_ in sent] == ["HEAD", "GET"]
-    read: str = f"select {SOURCED_AT} from {table} where {current(table)}"  # noqa: S608
+    read: str = f"select {SOURCED_AT} from {current(table)}"  # noqa: S608
     assert lake(read).rows() == [(THIRD,)]
     # BLS rolls back to an upload the lake holds: nothing new, the newer still current
     sent = serve(200, size | LM, BODY)
@@ -133,3 +133,20 @@ def test_a_scrape_without_a_subset_takes_the_supersets_and_a_subset_the_files_na
         assert dataset.subset is not None
         with pytest.raises(ValueError, match=r"not a (ce|sm|oe) file"):
             dataset.subset.check(stray)
+
+
+def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
+    """``discover`` prints ``modified`` with a ``Z``: BLS's 9:00 AM is ``Last-Modified: 14:00 GMT``,
+    in summer too. A directory is not a file."""
+    href = '<A HREF="/pub/time.series/ce/'
+    page = (
+        f' 5/15/2026  9:00 AM         2193 {href}ce.series">ce.series</A><br>'
+        f' 1/16/2026 10:30 PM        &lt;dir&gt; {href}old/">old</A><br>'
+        f' 1/16/2026 10:30 PM           12 {href}ce.txt">ce.txt</A><br>'
+    )
+    sent = serve(200, {}, page.encode())
+    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.discover()] == [
+        ("ce.series", 2193, "2026-05-15T14:00:00+00:00", "table"),
+        ("ce.txt", 12, "2026-01-17T03:30:00+00:00", "doc"),
+    ]
+    assert [(m, u) for m, u, _ in sent] == [("GET", f"{URL}/ce/")]

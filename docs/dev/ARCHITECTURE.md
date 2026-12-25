@@ -192,8 +192,8 @@ flowchart LR
   why to use the table (`incubator/V20`, `V21`): `duckdb_columns().comment` and `duckdb_tables().comment`.
 - **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
   `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and `data.bls.oews` look the same
-  there. `duckdata.tables` walks the schema tree by oid and is the only catalog query in the
-  workspace's source.
+  there. `duckdata.tables` walks the schema tree by oid; `dd_flock.lakes.compare` walks two
+  whole lakes the same way.
 - **Migrations.** `incubator/V1__lake.sql` makes the layers and the sources under them; each
   dataset's schema in each layer, and its tables where they are declared, is one file
   (`V2__raw_bls_oews.sql`, `V7__data_bls_oews.sql`), and a later schema change is a later file
@@ -252,8 +252,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 
 The names are defined once, in `duckdata` (`EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT`, and
 `LINEAGE`, the three in order); the frame dtypes (`LINEAGE_SCHEMA`) and the one function that
-appends the columns (`stamp`) are in `dd_scrape._lineage`. Every sink calls `stamp`, and nothing
-else spells the strings.
+appends the columns (`stamp`) are in `dd_scrape._lineage`. Every sink calls `stamp`.
 
 Never null is a constraint, not a convention. Tables declared in a migration (every data table,
 and most raw ones) declare the three `not null`. A table its first landing creates (one per BLS
@@ -386,8 +385,9 @@ A file is dated by its upload, so an older upload that lands after a newer one i
 pages are stamped one by one, and a newer crawl's latest stamp can be the earlier one: only `dd_sourced_at` orders
 crawls.
 
-`duckdata.unit_key` and `duckdata.current` are these rules in code: `current(name)` is a predicate for the `where` of a
-query, and every clean build reads raw through it. In SQL by hand, for a table of files and a crawled one:
+`duckdata.unit_key` and `duckdata.current` are these rules in code: `current(name)` is what a query reads `from`, the
+table and the predicate on it, and every clean build reads raw through it. In SQL by hand, for a table of files and a
+crawled one:
 
 ```sql
 from duckdata.raw.ffiec.hmda.ts

@@ -1,5 +1,5 @@
 """Landings on one real lake: ``unit_key`` and ``current``, which pick the one a raw table's readers
-take, and ``exclusive`` and ``claim``, which keep two from reading as one."""
+take, and ``claim``, which keeps two from reading as one."""
 
 import re
 import shutil
@@ -10,7 +10,7 @@ from typing import Final
 import duckdb
 import pytest
 
-from duckdata import claim, current, exclusive, open_lake, tables, transaction, unit_key
+from duckdata import claim, current, open_lake, tables, transaction, unit_key
 from duckdata.registry import DATASETS, table
 
 AT: Final = [datetime(2026, 12, d, 14, 0, tzinfo=UTC) for d in range(1, 4)]
@@ -54,7 +54,7 @@ def test_every_raw_table_of_the_migrated_lake_has_a_unit(
             if unit_key(name) is None:
                 rowwise.append(name)
             # binds: the key's columns are the table's
-            assert con.sql(f"from {name} where {current(name)}").fetchall() == []
+            assert con.sql(f"from {current(name)}").fetchall() == []
     assert rowwise == ["lake.raw.fred.series.observations"]
     # the first scrape of a BLS file creates its table
     assert unit_key("lake.raw.bls.oews.oesm24all") == ()
@@ -95,27 +95,26 @@ def test_current_reads_one_landing_of_each_unit_whole() -> None:
     assert isinstance(pinned, int)
     with open_lake() as con:
 
-        def read(name: str, where: str) -> list[object]:
-            rows = con.sql(f"select x from {name} where {where} order by all").fetchall()  # noqa: S608
+        def read(landings: str) -> list[object]:
+            rows = con.sql(f"select x from {landings} order by all").fetchall()  # noqa: S608
             return [x for (x,) in rows]
 
-        then: str = f"{FILES} at (version => {pinned})"
-        assert read(then, current(FILES, version=pinned)) == [
+        assert read(current(FILES, version=pinned)) == [
             "again",
             "latest as-at",
             "new",
             "page 1",
             "page 2",
         ]
-        assert read(FILES, current(FILES, filename="a")) == ["newest"]
-        assert read(FILES, current(FILES, filename="it's none")) == []
-        # its columns are unqualified, so an alias is fine
-        assert read(f"{FILE} as t", f"t.x <> '' and {current(FILE)}") == ["latest as-at"]
-        assert read(SERIES, current(SERIES)) == ["again", "latest run", "new", "page 1", "page 2"]
-        assert read(FILE, current(FILE)) == ["latest as-at"]
-        assert read(CRAWL, current(CRAWL)) == ["latest run"]
-    assert current("lake.data.bls.ces.monthly") == "true"
-    assert current("lake.raw.fred.series.observations") == "true"
+        assert read(current(FILES, filename="a")) == ["newest"]
+        assert read(current(FILES, filename="it's none")) == []
+        assert read(f"{current(FILE)} and x <> ''") == ["latest as-at"]
+        assert read(current(SERIES)) == ["again", "latest run", "new", "page 1", "page 2"]
+        assert read(current(FILE)) == ["latest as-at"]
+        assert read(current(CRAWL)) == ["latest run"]
+    assert current("lake.data.bls.ces.monthly") == "lake.data.bls.ces.monthly where true"
+    observations: str = "lake.raw.fred.series.observations"
+    assert current(observations) == f"{observations} where true"
     with pytest.raises(ValueError, match=r"\['x'\] are not of its unit's key \('filename',\)"):
         current(FILES, x="new")
     with pytest.raises(ValueError, match=r"\['filename'\] are not of its unit's key \(\)"):
@@ -153,7 +152,7 @@ def test_of_two_landings_in_one_table_at_once_one_commits() -> None:
     with open_lake("write") as con:
         snapshots: int = count(con, "lake.snapshots()")
         with transaction(con):
-            exclusive(con, FILES)
+            claim(con, FILES, RUN[3], filename="a")
         assert count(con, "lake.snapshots()") == snapshots
         deletes: str = "__ducklake_metadata_lake.ducklake_delete_file"
         held: int = count(con, deletes)
@@ -185,6 +184,6 @@ def test_a_run_lands_a_unit_once_and_needs_no_file_of_another_landing() -> None:
             land(CRAWL, run)
             land(FILES, run, filename="a")
         shutil.copytree(away, "duckdata", dirs_exist_ok=True)
-        assert con.sql(f"select dd_sourced_at from {CRAWL} where {current(CRAWL)}").fetchall() == [  # noqa: S608
+        assert con.sql(f"select dd_sourced_at from {current(CRAWL)}").fetchall() == [  # noqa: S608
             (RUN[3],)
         ]

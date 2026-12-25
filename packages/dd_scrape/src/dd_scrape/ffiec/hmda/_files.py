@@ -8,6 +8,7 @@ patterns and their existence is established by HEAD. See
 
 import importlib.metadata
 import os
+import re
 import struct
 import tempfile
 import time
@@ -27,21 +28,13 @@ from dd_scrape._run import RUN_STAMP, Listed, RawFile, Run
 from dd_scrape.ffiec.hmda._schemas import Kind, Product
 from duckdata.registry import table
 
-CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
-"""Sent in the User-Agent: set ``DD_SCRAPE_CONTACT`` to whoever is running this."""
-USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONTACT})"
-BASE: Final = "https://files.ffiec.cfpb.gov"
+USER_AGENT: Final = (
+    f"dd-scrape/{importlib.metadata.version('dd-scrape')} "
+    f"({os.environ.get('DD_SCRAPE_CONTACT', 'cd@mallard.fish')})"
+)
 FIRST_YEAR: Final = 2018
-"""The first year of the 99-column public LAR with a header row; 2017 and earlier are other
-schemas (and the 2017 pipe zips are 404 anyway), so a name before it is refused."""
-LAST_YEAR: Final = 2099
-"""The last year the name grammar admits (``20[0-9]{2}``): where discovery would give up."""
+"""Files of earlier years have another schema."""
 PRODUCTS: Final[tuple[Product, ...]] = ("snapshot", "dynamic")
-KINDS: Final[tuple[Kind, ...]] = ("ts", "lar")
-"""Scraping order within a year: the ~200 KB TS before the ~0.7-1.5 GB LAR, so a broken setup fails
-in a second, not after a gigabyte."""
-POLITE_DELAY_S: Final = 0.25
-"""Seconds ``SESSION`` waits before each request (no rate limit was observed in ~130 HEADs)."""
 CHUNK_BYTES: Final = 1 << 20
 
 
@@ -57,27 +50,17 @@ class HmdaFile(NamedTuple):
 
     @classmethod
     def parse(cls, name: str) -> Self:
-        r"""``hmda.snapshot_2025_lar`` -> ``HmdaFile("snapshot", 2025, "lar")``, or ``ValueError``.
-
-        The grammar is ``hmda\.(snapshot|dynamic)_(20[0-9]{2})_(lar|ts)``, matched whole: the
-        name is rebuilt from its parts and compared, so ``/``, ``..``, padding, a trailing newline
-        and non-ASCII digits all fail, and so does a year before ``FIRST_YEAR``.
-        """
-        product, _, rest = name.removeprefix("hmda.").partition("_")
-        year, _, kind = rest.partition("_")
-        match product, kind:
-            case ("snapshot" | "dynamic") as p, ("lar" | "ts") as k if (
-                len(year) == 4
-                and year.isascii()
-                and year.isdigit()
-                and FIRST_YEAR <= int(year) <= LAST_YEAR
-                and name == f"hmda.{p}_{year}_{k}"
+        """``hmda.snapshot_2025_lar`` -> ``("snapshot", 2025, "lar")``, or ``ValueError``."""
+        m = re.fullmatch(r"hmda\.(snapshot|dynamic)_(20[0-9]{2})_(lar|ts)", name)
+        match m and m.groups():
+            case ("snapshot" | "dynamic") as product, str(year), ("lar" | "ts") as kind if (
+                int(year) >= FIRST_YEAR
             ):
-                return cls(p, int(year), k)
+                return cls(product, int(year), kind)
             case _:
                 raise ValueError(
-                    f"not an hmda file (hmda.<snapshot|dynamic>_<{FIRST_YEAR}..{LAST_YEAR}>_"
-                    f"<lar|ts>): {name!r}"
+                    f"not an hmda file (hmda.<snapshot|dynamic>_<{FIRST_YEAR}..2099>_<lar|ts>): "
+                    f"{name!r}"
                 )
 
     @property
@@ -88,14 +71,12 @@ class HmdaFile(NamedTuple):
     @property
     def url(self) -> str:
         """The zip's URL: pipe-delimited, never ``_csv`` (dynamic is pipe only)."""
-        match self.product:
-            case "snapshot":
-                return (
-                    f"{BASE}/static-data/snapshot/{self.year}/"
-                    f"{self.year}_public_{self.kind}_pipe.zip"
-                )
-            case "dynamic":
-                return f"{BASE}/dynamic-data/{self.year}/{self.year}_{self.kind}.zip"
+        stem = (
+            f"static-data/snapshot/{self.year}/{self.year}_public_{self.kind}_pipe"
+            if self.product == "snapshot"
+            else f"dynamic-data/{self.year}/{self.year}_{self.kind}"
+        )
+        return f"https://files.ffiec.cfpb.gov/{stem}.zip"
 
     @property
     def table(self) -> str:
@@ -104,6 +85,7 @@ class HmdaFile(NamedTuple):
 
 
 SESSION: Final = niquests.Session(
+    # identity: Content-Length must be the size of the bytes iter_content yields
     headers={"User-Agent": USER_AGENT, "Accept-Encoding": "identity"},
     timeout=120.0,
     retries=Retry(
@@ -111,20 +93,15 @@ SESSION: Final = niquests.Session(
         backoff_factor=2,
         backoff_max=120,
         status_forcelist=(408, 429, 500, 502, 503, 504),
-        raise_on_status=False,
+        raise_on_status=False,  # a 429 that outlasts the retries is returned, so refused sees it
     ),
     hooks={
         "pre_request": [
-            lambda _: time.sleep(POLITE_DELAY_S),
+            lambda _: time.sleep(0.25),
             lambda req: logger.info(f"{req.method} {req.url}"),
         ]
     },
 )
-"""HMDA's own keep-alive session. ``Accept-Encoding: identity`` so ``Content-Length`` is the size
-of the bytes ``iter_content`` yields (the server never encodes, but this makes it a contract). Its
-urllib3 ``Retry`` covers connection failures and 408/429/5xx, honouring ``Retry-After``, and
-returns a status that outlasts it, so a 429 reads as a refusal (``dd_scrape._run.refused``); a 404
-is returned at once."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
@@ -138,28 +115,28 @@ RETRY: Final = retry(
     ),
     reraise=True,
 )
-"""Repeats a whole request whose body broke mid-stream (or whose connection ``Retry`` gave up on),
-up to 4 times with jittered back-off. No Range resume: a file is about a minute."""
+"""``SESSION`` cannot retry a body that broke mid-stream; a file is a minute, so no Range resume."""
 
 
 @RETRY
-def head(name: str) -> Listed | None:
-    """One HEAD of the HMDA file ``name``: its size and ``Last-Modified``, or ``None`` on a 404.
+def head(file: HmdaFile) -> Listed | None:
+    """One HEAD of ``file``: its size and ``Last-Modified``, or ``None`` on a 404.
 
     A 404 means "not published"; its own ``Last-Modified`` and ``ETag`` belong to the error page
     and are never read. Any other non-2xx raises; a 2xx without ``Content-Length`` or
-    ``Last-Modified`` is a ``ValueError``. The name is checked before any request.
+    ``Last-Modified`` is a ``ValueError``.
     """
-    url: str = HmdaFile.parse(name).url
-    resp: niquests.Response = SESSION.head(url, allow_redirects=True)
+    resp: niquests.Response = SESSION.head(file.url, allow_redirects=True)
     if resp.status_code == 404:
         return None
     resp.raise_for_status()
     size: str | None = resp.headers.get("Content-Length")
     modified: str | None = resp.headers.get("Last-Modified")
     if size is None or modified is None:
-        raise ValueError(f"{name}: HEAD {resp.status_code} without Content-Length or Last-Modified")
-    return Listed(name, int(size), parsedate_to_datetime(modified).astimezone(UTC))
+        raise ValueError(
+            f"{file.name}: HEAD {resp.status_code} without Content-Length or Last-Modified"
+        )
+    return Listed(file.name, int(size), parsedate_to_datetime(modified).astimezone(UTC))
 
 
 def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
@@ -169,12 +146,13 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
     neither. Today 2018-2025 for both products: 18 HEADs each (16 files plus the two 404s). The
     order (product, year, TS before LAR) is the order ``scrape`` works in.
     """
-    for product in dict.fromkeys(products):
-        for year in range(FIRST_YEAR, LAST_YEAR + 1):
+    for product in products:
+        for year in range(FIRST_YEAR, 2100):
             published: list[Listed] = [
                 entry
-                for kind in KINDS
-                if (entry := head(HmdaFile(product, year, kind).name)) is not None
+                # the ~200 KB TS first, so a broken setup fails in a second
+                for kind in ("ts", "lar")
+                if (entry := head(HmdaFile(product, year, kind))) is not None
             ]
             if not published:
                 break
@@ -182,8 +160,8 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
 
 
 @RETRY
-def download(name: str, run: Run) -> RawFile:
-    """GET the zip of ``name`` and rewrap its one member's deflate stream as a gzip in the run dir.
+def download(file: HmdaFile, run: Run) -> RawFile:
+    """GET the zip of ``file`` and rewrap its one member's deflate stream as a gzip in the run dir.
 
     That directory is ``run.dir("ffiec.hmda")``, which must exist. The body is spooled in
     ``CHUNK_BYTES`` chunks into an anonymous ``TemporaryFile`` there (up to ~1.52 GB of disk, no
@@ -203,20 +181,19 @@ def download(name: str, run: Run) -> RawFile:
     sink's line pass (polars checks the deflate stream and the CRC) before the lake is opened. On
     any exception the partial ``.gz`` is deleted: the member is never on disk un-gzipped.
     """
-    url: str = HmdaFile.parse(name).url
     run_dir: Path = run.dir("ffiec.hmda")
     with tempfile.TemporaryFile(dir=run_dir) as spool:
-        with SESSION.get(url, stream=True).raise_for_status() as resp:
+        with SESSION.get(file.url, stream=True).raise_for_status() as resp:
             modified: str | None = resp.headers.get("Last-Modified")
             size: str | None = resp.headers.get("Content-Length")
             if modified is None or size is None:
                 raise ValueError(
-                    f"{name}: HTTP {resp.status_code} without Last-Modified or Content-Length"
+                    f"{file.name}: HTTP {resp.status_code} without Last-Modified or Content-Length"
                 )
             as_at: datetime = parsedate_to_datetime(modified).astimezone(UTC)
             spooled: int = sum(spool.write(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         if spooled != int(size):
-            raise ValueError(f"{name}: body {spooled:,} B, Content-Length {int(size):,} B")
+            raise ValueError(f"{file.name}: body {spooled:,} B, Content-Length {int(size):,} B")
         spool.seek(0)
         with zipfile.ZipFile(spool) as zf:
             match [
@@ -230,12 +207,13 @@ def download(name: str, run: Run) -> RawFile:
                     pass
                 case [member]:
                     raise ValueError(
-                        f"{name}: {member.filename} is not plain deflate (method "
+                        f"{file.name}: {member.filename} is not plain deflate (method "
                         f"{member.compress_type}, flags {member.flag_bits:#x})"
                     )
                 case members:
                     raise ValueError(
-                        f"{name}: expected one data member, got {[m.filename for m in members]}"
+                        f"{file.name}: expected one data member, "
+                        f"got {[m.filename for m in members]}"
                     )
         spool.seek(member.header_offset)
         local: bytes = spool.read(30)
@@ -243,8 +221,10 @@ def download(name: str, run: Run) -> RawFile:
             case (b"PK\x03\x04", int(name_len), int(extra_len)):
                 spool.seek(name_len + extra_len, os.SEEK_CUR)
             case _:
-                raise ValueError(f"{name}: no local header at {member.header_offset}: {local!r}")
-        dest: Path = run_dir / f"{name}_{as_at:{RUN_STAMP}}.gz"
+                raise ValueError(
+                    f"{file.name}: no local header at {member.header_offset}: {local!r}"
+                )
+        dest: Path = run_dir / f"{file.name}_{as_at:{RUN_STAMP}}.gz"
         try:
             with dest.open("wb") as gz:
                 gz.write(

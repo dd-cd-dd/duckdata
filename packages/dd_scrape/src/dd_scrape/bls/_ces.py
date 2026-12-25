@@ -4,32 +4,13 @@ They share mapping layouts and the series tail, so every function takes the data
 ``docs/sourcing/bls/CES_current_employment_statistics_national.md`` and its SAE sibling.
 """
 
-from datetime import UTC, datetime
-from email.utils import parsedate_to_datetime
 from functools import partial
-from typing import Final, Literal
+from typing import Final
 
 import polars as pl
 
-from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task, uploads
-from dd_scrape.bls._common import (
-    CHUNK_BYTES,
-    LISTING_RE,
-    LISTING_TZ,
-    RETRY,
-    SESSION,
-    bls_table,
-    file_schema,
-    file_url,
-    is_data_file,
-    page,
-    served_modified,
-    sink_raw_table,
-    store_raw,
-)
-from dd_scrape.bls._schemas import BlsDatabase
-
-# Shared by both CES databases
+from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task, uploads
+from dd_scrape.bls._common import BlsDatabase, bls_table, download, head, sink_raw_table
 
 _SERIES_COLUMNS_TAIL: Final = {
     "begin_year": pl.Int16,
@@ -37,27 +18,14 @@ _SERIES_COLUMNS_TAIL: Final = {
     "end_year": pl.Int16,
     "end_period": pl.String,
 }
-# Mapping files with the same layout in ``ce`` and ``sm`` (``ce.datatype`` and ``sm.data_type``
-# share a schema).
-FOOTNOTE_SCHEMA: Final = pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String})
-PERIOD_SCHEMA: Final = pl.Schema(
-    {"period": pl.String, "mm": pl.String, "month": pl.String}
-)  # LF-only, space-padded
-SEASONAL_SCHEMA: Final = pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String})
-SUPERSECTOR_SCHEMA: Final = pl.Schema(
-    {"supersector_code": pl.String, "supersector_name": pl.String}
-)
-DATA_TYPE_SCHEMA: Final = pl.Schema({"data_type_code": pl.String, "data_type_text": pl.String})
-
-# ce: CES National
 
 CE: Final = BlsDatabase(
     prefix="ce",
     # every fixed tabular file in /pub/time.series/ce/, in the order to scrape (mappings, then the
     # series file); the 55 ce.data.* files use DATA_SCHEMA
     schemas={
-        "ce.datatype": DATA_TYPE_SCHEMA,
-        "ce.footnote": FOOTNOTE_SCHEMA,
+        "ce.datatype": pl.Schema({"data_type_code": pl.String, "data_type_text": pl.String}),
+        "ce.footnote": pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String}),
         "ce.industry": pl.Schema(
             {
                 "industry_code": pl.String,
@@ -70,9 +38,9 @@ CE: Final = BlsDatabase(
                 "sort_sequence": pl.Int16,
             }
         ),
-        "ce.period": PERIOD_SCHEMA,
-        "ce.seasonal": SEASONAL_SCHEMA,
-        "ce.supersector": SUPERSECTOR_SCHEMA,
+        "ce.period": pl.Schema({"period": pl.String, "mm": pl.String, "month": pl.String}),
+        "ce.seasonal": pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String}),
+        "ce.supersector": pl.Schema({"supersector_code": pl.String, "supersector_name": pl.String}),
         "ce.series": pl.Schema(
             {
                 "series_id": pl.String,
@@ -90,9 +58,6 @@ CE: Final = BlsDatabase(
     all_data=("ce.data.0.AllCESSeries",),
     docs=frozenset({"ce.txt", "ce.contacts"}),
 )
-"""CES National, ``/pub/time.series/ce/``: 13-char ids, monthly from 1939."""
-
-# sm: CES State and Metro Area
 
 SM: Final = BlsDatabase(
     prefix="sm",
@@ -100,13 +65,13 @@ SM: Final = BlsDatabase(
     # series file); the 86 sm.data.* files use DATA_SCHEMA
     schemas={
         "sm.area": pl.Schema({"area_code": pl.String, "area_name": pl.String}),
-        "sm.data_type": DATA_TYPE_SCHEMA,
-        "sm.footnote": FOOTNOTE_SCHEMA,
+        "sm.data_type": pl.Schema({"data_type_code": pl.String, "data_type_text": pl.String}),
+        "sm.footnote": pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String}),
         "sm.industry": pl.Schema({"industry_code": pl.String, "industry_name": pl.String}),
-        "sm.period": PERIOD_SCHEMA,
-        "sm.seasonal": SEASONAL_SCHEMA,
+        "sm.period": pl.Schema({"period": pl.String, "mm": pl.String, "month": pl.String}),
+        "sm.seasonal": pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String}),
         "sm.state": pl.Schema({"state_code": pl.String, "state_name": pl.String}),
-        "sm.supersector": SUPERSECTOR_SCHEMA,
+        "sm.supersector": pl.Schema({"supersector_code": pl.String, "supersector_name": pl.String}),
         "sm.series": pl.Schema(
             {
                 "series_id": pl.String,
@@ -126,61 +91,13 @@ SM: Final = BlsDatabase(
     all_data=("sm.data.1.AllData",),
     docs=frozenset({"sm.txt", "sm.contacts"}),
 )
-"""CES State and Metro Area, ``/pub/time.series/sm/``: 20-char ids, monthly, mostly from 1990.
-
-The number in a state file name is an index, not the FIPS code (``40.PuertoRico`` is state ``72``).
-"""
-
-# Both
-
-
-def discover(db: BlsDatabase) -> list[Listed]:
-    """List every file of ``/pub/time.series/<prefix>/`` as table, data, doc or unknown.
-
-    The listing is the IIS ``<pre>`` index of the directory (the trailing slash matters: without it
-    the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
-    ``LISTING_TZ``.
-    """
-    entries: list[Listed] = []
-    for m in LISTING_RE.finditer(page(f"https://download.bls.gov/pub/time.series/{db.prefix}/")):
-        match m.groups():
-            case (str(day), str(clock), str(size), str(name)):
-                modified: datetime = datetime.strptime(
-                    f"{day} {clock}", "%m/%d/%Y %I:%M %p"
-                ).replace(tzinfo=LISTING_TZ)
-                kind: Literal["table", "data", "doc", "unknown"] = "unknown"
-                if name in db.schemas:
-                    kind = "table"
-                elif is_data_file(name, db):
-                    kind = "data"
-                elif name in db.docs:
-                    kind = "doc"
-                entries.append(Listed(name, int(size), modified, kind))
-    return entries
-
-
-@RETRY
-def download(db: BlsDatabase, name: str, run: Run) -> RawFile:
-    """GET one ``db`` file into its run directory, named by its ``Last-Modified``; unconditional."""
-    with SESSION.get(file_url(db, name), stream=True).raise_for_status() as resp:
-        if (last_modified := resp.headers.get("Last-Modified")) is None:
-            raise ValueError(f"{name}: HTTP {resp.status_code} without a Last-Modified header")
-        as_at: datetime = parsedate_to_datetime(last_modified).astimezone(UTC)
-        return RawFile(store_raw(run, name, as_at, resp.iter_content(CHUNK_BYTES)), as_at)
 
 
 def scrape(db: BlsDatabase, name: str, run: Run, mode: Mode) -> list[Landed]:
     """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held."""
-    if (
-        mode == "if-changed"
-        and (held := uploads(bls_table(name)))
-        and served_modified(db, name) in held
-    ):
+    if (held := uploads(mode, bls_table(name))) and head(db.url(name))[0] in held:
         return []
-    raw: RawFile = download(db, name, run)
-    return [
-        sink_raw_table(db, name, raw.path, quoted=False, as_at=raw.as_at, sourced_at=run.sourced_at)
-    ]
+    return [sink_raw_table(db, name, download(name, db.url(name), run), run.sourced_at)]
 
 
 def tasks(db: BlsDatabase, subset: tuple[str, ...]) -> list[Task]:
@@ -192,8 +109,8 @@ NATIONAL, STATE = (
     Dataset(
         about,
         partial(tasks, db),
-        Subset(f"file names, e.g. {db.prefix}.series {db.all_data[0]}", partial(file_schema, db)),
-        discover=partial(discover, db),
+        Subset(f"file names, e.g. {db.prefix}.series {db.all_data[0]}", db.schema),
+        discover=db.discover,
     )
     for db, about in (
         (CE, "CES national employment, hours and earnings (8 files)"),

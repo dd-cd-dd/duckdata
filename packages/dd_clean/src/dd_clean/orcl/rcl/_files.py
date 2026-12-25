@@ -16,7 +16,7 @@ from typing import Annotated, Final, TypedDict
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
+from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw
 from dd_clean.orcl.rcl._shared import (
@@ -74,50 +74,23 @@ class BulkFiles(TypedDict, closed=True):
 type QuarterlyFileClientsRows = Annotated[pl.DataFrame, QuarterlyFileClients]
 type BulkFilesRows = Annotated[pl.DataFrame, BulkFiles]
 
-QUARTERLY_FILE_CLIENTS: Final = Table[QuarterlyFileClients, LakeFrame, QuarterlyFileClientsRows](
+QUARTERLY_FILE_CLIENTS: Final = Table[LakeFrame, QuarterlyFileClientsRows](
     table("data", "orcl.rcl", "quarterly_file_clients"),
-    {
-        "quarter_start": nw.Date(),
-        "year": nw.Int16(),
-        "quarter": nw.Int8(),
-        "name_in_file": nw.String(),
-        "registrant_id": nw.String(),
-        "registrant_match": nw.String(),
-        "client_name": nw.String(),
-        "client_name_as_listed": nw.String(),
-        "client_id": nw.String(),
-        "return_shows": nw.String(),
-        "partial_file": nw.Boolean(),
-        "times_listed": nw.Int32(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(QuarterlyFileClients),
     ("quarter_start", "name_in_file", "client_name"),
+    # no single client record has the name
+    nullable=frozenset({"client_id"}),
 )
-QUARTERLY_FILE_CLIENTS_NULLABLE: Final[frozenset[str]] = frozenset({"client_id"})
-"""The column where null is an answer: no client record, or no single one, bears the name."""
 
-BULK_FILES: Final = Table[BulkFiles, LakeFrame, BulkFilesRows](
+BULK_FILES: Final = Table[LakeFrame, BulkFilesRows](
     table("data", "orcl.rcl", "bulk_files"),
-    {
-        "file_name": nw.String(),
-        "register_year": nw.Int16(),
-        "quarter_start": nw.Date(),
-        "contents": nw.String(),
-        "url": nw.String(),
-        "file_version_id": nw.String(),
-        "rows_held": nw.Int64(),
-        "registrants_in_file": nw.Int64(),
-        "registrants_with_clients": nw.Int64(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(BulkFiles),
     ("file_name",),
+    # of a whole-year file, of a link without a version, of a file the lake does not hold
+    nullable=frozenset(
+        {"quarter_start", "file_version_id", "registrants_in_file", "registrants_with_clients"}
+    ),
 )
-BULK_FILES_NULLABLE: Final[frozenset[str]] = frozenset(
-    {"quarter_start", "file_version_id", "registrants_in_file", "registrants_with_clients"}
-)
-"""The columns where null is an answer: ``quarter_start`` and ``registrants_with_clients`` of a
-whole-year file, ``file_version_id`` of a link without one (2015 to 2022), ``registrants_in_file``
-of a file the lake does not hold."""
 
 _QUARTERS: Final[Mapping[str, int]] = {
     "Quarter One": 1,
@@ -125,11 +98,7 @@ _QUARTERS: Final[Mapping[str, int]] = {
     "Quarter Three": 3,
     "Quarter Four": 4,
 }
-"""The quarters as the index's links and the files' names word them."""
-
-
-_SETTLE: Final = "SETTLED_NAMES (dd_clean/orcl/rcl/_shared.py)"
-"""Where a person writes down whose a name is, in the words of the checks that ask."""
+"""Links and file names word a quarter so; ``index links read`` refuses any other wording."""
 
 
 def _firms_with_clients(shared: Shared) -> pl.LazyFrame:
@@ -143,7 +112,7 @@ def _firms_with_clients(shared: Shared) -> pl.LazyFrame:
 
 
 def build_quarterly_file_clients(shared: Shared) -> pl.LazyFrame:
-    """One row per client name of a firm in a quarterly file, by ``QUARTERLY_FILE_CLIENTS.key``.
+    """One row per client name of a firm in a quarterly file.
 
     Lines of one file and firm whose clients fold to one name are one row: ``times_listed`` counts
     them, ``client_name_as_listed`` is the first line's text, ``client_id`` the first any of them
@@ -165,7 +134,7 @@ def build_quarterly_file_clients(shared: Shared) -> pl.LazyFrame:
         .select("filename", partial_file=pl.col("firms") * 2 < pl.col("registrants_with_clients"))
     )
     merged: pl.LazyFrame = (
-        read_raw(shared.crawl, RAW["quarter"])
+        read_raw(shared.crawl, RAW.quarter)
         .lazy()
         .rename({"consultancy_name": "name_in_file", "client_name": "client_name_as_listed"})
         .join(shared.file_firms.lazy(), on=["filename", "name_in_file"])
@@ -187,15 +156,11 @@ def build_quarterly_file_clients(shared: Shared) -> pl.LazyFrame:
         )
         .with_columns(**QUARTER_PARTS)
     )
-    return (
-        return_shows(merged, shared)
-        .select(list(QUARTERLY_FILE_CLIENTS.schema))
-        .sort(QUARTERLY_FILE_CLIENTS.key)
-    )
+    return return_shows(merged, shared)
 
 
 def build_bulk_files(shared: Shared) -> pl.LazyFrame:
-    """One row per link of the index page, sorted by ``BULK_FILES.key``.
+    """One row per link of the index page.
 
     A link's words and the year heading it make ``file_name``, the ``filename`` its rows have in
     ``raw.orcl.rcl.quarter`` or ``yearly_report``: ``Quarter One 2023``, ``2023 yearly report``. A
@@ -203,16 +168,14 @@ def build_bulk_files(shared: Shared) -> pl.LazyFrame:
     """
     held: pl.LazyFrame = pl.concat(
         [
-            read_raw(shared.crawl, RAW["quarter"])
-            .lazy()
-            .select("filename", firm="consultancy_name"),
-            read_raw(shared.crawl, RAW["yearly_report"]).lazy().select("filename", firm="name"),
+            read_raw(shared.crawl, RAW.quarter).lazy().select("filename", firm="consultancy_name"),
+            read_raw(shared.crawl, RAW.yearly_report).lazy().select("filename", firm="name"),
         ]
     )
     label: pl.Expr = pl.col("label")
     year: pl.Expr = pl.col("register_year")
     return (
-        read_raw(shared.crawl, RAW["annual_returns_downloads"])
+        read_raw(shared.crawl, RAW.annual_returns_downloads)
         .lazy()
         .with_columns(
             register_year=pl.col("register").str.extract("([0-9]{4})").cast(pl.Int16),
@@ -248,29 +211,20 @@ def build_bulk_files(shared: Shared) -> pl.LazyFrame:
                 pl.col("registrants_with_clients").fill_null(0)
             ),
         )
-        .select(list(BULK_FILES.schema))
-        .sort(BULK_FILES.key)
     )
 
 
 def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    First what a person decides, each settled in ``SETTLED_NAMES``: ``a lost firm is no profile
-    renamed``, ``a dated link shares a client``, ``one firm per entry and file``, ``one profile per
-    file name``. Then the faults: ``quarter = quarterly_file_clients`` (every line of raw is in one
-    row, and each row's text is one of its lines'), ``partial_file follows bulk_files``, and
-    ``column_checks``.
-    """
-    target: str = QUARTERLY_FILE_CLIENTS.name
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
+    settle: str = "SETTLED_NAMES (dd_clean/orcl/rcl/_shared.py)"
     lf: pl.LazyFrame = built.lazy()
     match: pl.Expr = pl.col("registrant_match")
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "a lost firm is no profile renamed",
         "no firm without a profile has its whole client list in a file on the return of a profile "
         "that file lacks (one client is too few to tell in a partial file). It may be that "
-        f"profile's old name: add name_in_file to {_SETTLE} with that registrant_id, or with None "
+        f"profile's old name: add name_in_file to {settle} with that registrant_id, or with None "
         "if they are two firms.",
         lf.with_columns(clients=pl.len().over("quarter_start", "name_in_file"))
         .filter(match == "none", ~pl.col("name_in_file").is_in(list(SETTLED_NAMES)))
@@ -296,12 +250,12 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         raises=UndecidedError,
     )
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "a dated link shares a client",
         "a register record tied to a profile by the day of registration alone has, in some "
         "quarterly file, a client in common with that profile's returns. This one has none, or "
         "there is no file or return to compare: find out if the two are one firm, then add "
-        f"last_name to {_SETTLE} with that registrant_id, or with None if they are two.",
+        f"last_name to {settle} with that registrant_id, or with None if they are two.",
         shared.records.lazy()
         .filter(match == "registration_date")
         .join(
@@ -315,10 +269,10 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         raises=UndecidedError,
     )
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "one firm per entry and file",
         "no file has an entry under two names: they are two firms, so add the one of names_in_file "
-        f"that is not this entry's to {_SETTLE}, with its own registrant_id or with None if it "
+        f"that is not this entry's to {settle}, with its own registrant_id or with None if it "
         "has no profile.",
         lf.group_by("quarter_start", "registrant_id")
         .agg(
@@ -330,10 +284,10 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         raises=UndecidedError,
     )
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "one profile per file name",
         "of the profiles that have had a file's name, one at most has a return for the quarter. "
-        f"Find out which filed this one, then add name_in_file to {_SETTLE} with its id.",
+        f"Find out which filed this one, then add name_in_file to {settle} with its id.",
         shared.file_firms.lazy()
         .filter(pl.col("profiles_filing") > 1)
         .select("filename", "name_in_file", "quarter_start", name_key=fold(pl.col("name_in_file")))
@@ -345,12 +299,12 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         raises=UndecidedError,
     )
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "quarter = quarterly_file_clients",
-        f"the rows are the lines of {RAW['quarter'].name}, merged by file, firm and folded client: "
+        f"the rows are the lines of {RAW.quarter.name}, merged by file, firm and folded client: "
         "times_listed counts the lines, client_name_as_listed is the text of one, and the filename "
         "is the quarter's. Find which build step lost, doubled or misdated a line.",
-        read_raw(shared.crawl, RAW["quarter"])
+        read_raw(shared.crawl, RAW.quarter)
         .lazy()
         .group_by(
             "filename",
@@ -384,7 +338,7 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         .select("filename", "quarter_start", "name_in_file", "client", "lines", "times_listed"),
     )
     refuse(
-        target,
+        QUARTERLY_FILE_CLIENTS.name,
         "partial_file follows bulk_files",
         "partial_file is true exactly if registrants_in_file of bulk_files is under half of the "
         "most registrants_with_clients it has for the quarter or one before (fullest).",
@@ -403,21 +357,15 @@ def quarterly_file_clients_checks(built: QuarterlyFileClientsRows, shared: Share
         )
         .select("file_name", "partial_file", "registrants_in_file", "fullest"),
     )
-    column_checks(QUARTERLY_FILE_CLIENTS, QUARTERLY_FILE_CLIENTS_NULLABLE, built, shared)
+    column_checks(QUARTERLY_FILE_CLIENTS, built, shared)
 
 
 def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    First what a person decides: ``index links read`` and ``every file held is linked``. Then the
-    faults: ``unique_url bulk_files``, ``annual_returns_downloads = bulk_files``, ``effective = the
-    day read or published`` and ``column_checks``.
-    """
-    target: str = BULK_FILES.name
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
     lf: pl.LazyFrame = built.lazy()
-    links: pl.LazyFrame = read_raw(shared.crawl, RAW["annual_returns_downloads"]).lazy()
+    links: pl.LazyFrame = read_raw(shared.crawl, RAW.annual_returns_downloads).lazy()
     refuse(
-        target,
+        BULK_FILES.name,
         "index links read",
         f"every link of the index is a Whole year download or one of {list(_QUARTERS)} and its "
         "months. This one is worded in a new way: teach build_bulk_files its quarter.",
@@ -427,15 +375,15 @@ def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        target,
+        BULK_FILES.name,
         "every file held is linked",
         "each filename of raw.orcl.rcl.quarter and yearly_report is the file_name of a link, with "
         "all its rows_held. The current crawl holds a file that its index links under another "
         "name: find out which link, then teach build_bulk_files the name.",
         pl.concat(
             [
-                read_raw(shared.crawl, RAW["quarter"]).lazy().select("filename"),
-                read_raw(shared.crawl, RAW["yearly_report"]).lazy().select("filename"),
+                read_raw(shared.crawl, RAW.quarter).lazy().select("filename"),
+                read_raw(shared.crawl, RAW.yearly_report).lazy().select("filename"),
             ]
         )
         .group_by("filename")
@@ -447,13 +395,13 @@ def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        target,
+        BULK_FILES.name,
         "unique_url bulk_files",
         "one row per url: two links of the index lead to one file, so one of them is mislabelled.",
         lf.group_by("url").agg("file_name", rows=pl.len()).filter(pl.col("rows") > 1).sort("url"),
     )
     refuse(
-        target,
+        BULK_FILES.name,
         "annual_returns_downloads = bulk_files",
         "the rows are the links of the index, each under the year that heads it.",
         links.select(url="href", heading="register")
@@ -466,4 +414,4 @@ def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
         .select("url", "heading", "file_name", "register_year"),
     )
     day_check(BULK_FILES, built)
-    column_checks(BULK_FILES, BULK_FILES_NULLABLE, built, shared)
+    column_checks(BULK_FILES, built, shared)

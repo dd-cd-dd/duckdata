@@ -25,20 +25,12 @@ from dd_clean._lake import LINEAGE_COLUMNS, Table
 from dd_clean.ffiec.hmda._codes import (
     ACS_VINTAGES,
     ACTION_TAKEN,
-    AGE,
     AGE_62,
     AGENCY,
     AUS,
     AUS_STATES,
-    CO_AGE,
-    CO_CREDIT_SCORE_MODEL,
-    CO_ETHNICITY_STATES,
-    CO_OBSERVED,
-    CO_RACE_STATES,
-    CO_SEX,
     CONFORMING_LOAN_LIMIT,
     CONSTRUCTION_METHOD,
-    CREDIT_SCORE_MODEL,
     DEBT_TO_INCOME,
     DEBT_TO_INCOME_PERCENTS,
     DENIAL_REASON,
@@ -47,12 +39,10 @@ from dd_clean.ffiec.hmda._codes import (
     DERIVED_RACE,
     DERIVED_SEX,
     ETHNICITY,
-    ETHNICITY_STATES,
     EXEMPT,
     EXEMPT_CODE,
     HOEPA_STATUS,
     INITIALLY_PAYABLE,
-    ISLAND_STATES,
     LIEN_STATUS,
     LOAN_PURPOSE,
     LOAN_TYPE,
@@ -60,22 +50,20 @@ from dd_clean.ffiec.hmda._codes import (
     MANUFACTURED_SECURED,
     NA,
     NO_CO_APPLICANT,
-    OBSERVED,
     OCCUPANCY_TYPE,
     ORIGINATED_OR_PURCHASED,
+    PEOPLE,
     PURCHASER_TYPE,
     RACE,
-    RACE_STATES,
-    SEX,
     SUBMISSION_OF_APPLICATION,
-    TAX_ID_PLACEHOLDER,
     TOKENS,
     TOP_CODED,
     TOTAL_UNITS,
     TOTAL_UNITS_EXACT,
     TRACT_VINTAGES,
     YES_NO,
-    ZIP_PLACEHOLDER,
+    Person,
+    Role,
 )
 from dd_scrape.ffiec.hmda import SCHEMAS
 from duckdata import LINEAGE
@@ -92,15 +80,15 @@ type HmdaTable = Literal[
     "hmda.census_tracts",
 ]
 """A table of ``lake.data.ffiec``, as ``<dataset>.<table>``."""
-type Role = Literal["applicant", "co_applicant"]
-"""``applicants.applicant_role``: whose fields a row decodes."""
 type Source = Literal["lar", "ts"]
 """The raw table a clean table is built from."""
 
-LAR: Final[Table] = Table(table("raw", "ffiec.hmda", "lar"), nw.Schema.from_polars(SCHEMAS["lar"]))
-TS: Final[Table] = Table(table("raw", "ffiec.hmda", "ts"), nw.Schema.from_polars(SCHEMAS["ts"]))
+RAW: Final[Mapping[Source, Table]] = {
+    source: Table(table("raw", "ffiec.hmda", source), nw.Schema.from_polars(schema))
+    for source, schema in SCHEMAS.items()
+}
 LOAN_ID: Final = "loan_id"
-"""The loan key: the raw row's DuckLake ``rowid``, named so in every read."""
+"""The raw row's DuckLake ``rowid``: the public file identifies no loan or application."""
 
 
 class Target(NamedTuple):
@@ -115,23 +103,22 @@ class Target(NamedTuple):
     nullable: frozenset[str]
     """The columns V22 leaves nullable; ``labels_found`` refuses a null anywhere else."""
     source: Source
-    reads: tuple[str, ...]
-    """The raw columns the build reads, beside ``loan_id`` (LAR only), ``activity_year`` and the
-    lineage."""
+    verbatim: tuple[str, ...]
+    """The raw columns read that hold neither a code nor a number."""
     domains: Mapping[str, frozenset[str]]
     """Raw column -> every value its rules decode: ``labels_found`` refuses any other."""
+    numbers: Mapping[str, tuple[tuple[str, ...], bool]]
+    """Raw column -> the tokens that are no number, and whether one must be whole."""
 
-
-def _keys(*, role: bool = False) -> dict[str, nw.dtypes.DType]:
-    return {
-        LOAN_ID: nw.Int64(),
-        "activity_year": nw.Int16(),
-        **({"applicant_role": nw.String()} if role else {}),
-    }
+    @property
+    def reads(self) -> tuple[str, ...]:
+        """The raw columns the build reads, beside the keys and the lineage."""
+        return *self.verbatim, *self.domains, *self.numbers
 
 
 _S, _I, _F, _B = nw.String(), nw.Int64(), nw.Float64(), nw.Boolean()
 _L: Final = nw.List(nw.String())
+_KEYS: Final = {LOAN_ID: _I, "activity_year": nw.Int16()}
 
 
 def _slots(prefix: str, n: int) -> tuple[str, ...]:
@@ -151,25 +138,6 @@ def _slot_domains(
         for i, s in enumerate(_slots(prefix, n))
     }
 
-
-class _Person(NamedTuple):
-    """The code lists of one role's fields: a co-applicant field can also say there is none."""
-
-    ethnicity_states: Mapping[str, str]
-    race_states: Mapping[str, str]
-    observed: Mapping[str, bool | None]
-    sex: Mapping[str, str]
-    age: Mapping[str, str]
-    credit_score_model: Mapping[str, str]
-
-
-_PEOPLE: Final[Mapping[Role, _Person]] = {
-    "applicant": _Person(ETHNICITY_STATES, RACE_STATES, OBSERVED, SEX, AGE, CREDIT_SCORE_MODEL),
-    "co_applicant": _Person(
-        CO_ETHNICITY_STATES, CO_RACE_STATES, CO_OBSERVED, CO_SEX, CO_AGE, CO_CREDIT_SCORE_MODEL
-    ),
-}
-"""Each role's own code lists."""
 
 TABLES: Final[Mapping[HmdaTable, Target]] = {
     "hmda.filers": Target(
@@ -194,20 +162,20 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
         (
             "lei",
             "respondent_name",
-            "agency_code",
-            "tax_id",
             "respondent_state",
             "respondent_city",
             "respondent_zip_code",
+            "tax_id",
             "lar_count",
         ),
         {"agency_code": _domain(AGENCY)},
+        {},
     ),
     "hmda.loans": Target(
         table("data", "ffiec.hmda", "loans"),
         nw.Schema(
             {
-                **_keys(),
+                **_KEYS,
                 "lei": _S,
                 "action_taken": _S,
                 "purchaser_type": _S,
@@ -239,26 +207,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             }
         ),
         "lar",
-        (
-            "lei",
-            "action_taken",
-            "purchaser_type",
-            "preapproval",
-            "loan_type",
-            "loan_purpose",
-            "lien_status",
-            "reverse_mortgage",
-            "open_end_line_of_credit",
-            "business_or_commercial_purpose",
-            "loan_amount",
-            "conforming_loan_limit",
-            "hoepa_status",
-            "submission_of_application",
-            "initially_payable_to_institution",
-            "derived_ethnicity",
-            "derived_race",
-            "derived_sex",
-        ),
+        ("lei",),
         {
             "action_taken": _domain(ACTION_TAKEN),
             "purchaser_type": _domain(PURCHASER_TYPE, ("0",)),
@@ -282,12 +231,14 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             "derived_race": _domain(DERIVED_RACE),
             "derived_sex": _domain(DERIVED_SEX),
         },
+        {"loan_amount": ((), True)},
     ),
     "hmda.applicants": Target(
         table("data", "ffiec.hmda", "applicants"),
         nw.Schema(
             {
-                **_keys(role=True),
+                **_KEYS,
+                "applicant_role": _S,
                 "ethnicities": _L,
                 "ethnicity_status": _S,
                 "ethnicity_observed": _B,
@@ -305,24 +256,10 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
         (LOAN_ID, "applicant_role"),
         frozenset({"ethnicity_observed", "race_observed", "sex_observed", "age_62_or_older"}),
         "lar",
-        tuple(
-            c
-            for p in ("applicant", "co_applicant")
-            for c in (
-                *_slots(f"{p}_ethnicity", 5),
-                f"{p}_ethnicity_observed",
-                *_slots(f"{p}_race", 5),
-                f"{p}_race_observed",
-                f"{p}_sex",
-                f"{p}_sex_observed",
-                f"{p}_age",
-                f"{p}_age_above_62",
-                f"{p}_credit_score_type",
-            )
-        ),
+        (),
         {
             c: d
-            for role, codes in _PEOPLE.items()
+            for role, codes in PEOPLE.items()
             for c, d in {
                 **_slot_domains(f"{role}_ethnicity", 5, ETHNICITY, codes.ethnicity_states),
                 **_slot_domains(f"{role}_race", 5, RACE, codes.race_states),
@@ -336,12 +273,13 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 f"{role}_credit_score_type": _domain(codes.credit_score_model),
             }.items()
         },
+        {},
     ),
     "hmda.underwriting": Target(
         table("data", "ffiec.hmda", "underwriting"),
         nw.Schema(
             {
-                **_keys(),
+                **_KEYS,
                 "income_dollars": _I,
                 "debt_to_income_band": _S,
                 "debt_to_income_percent": _I,
@@ -357,24 +295,22 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
         (LOAN_ID,),
         frozenset({"income_dollars", "debt_to_income_percent", "combined_loan_to_value_ratio"}),
         "lar",
-        (
-            "income",
-            "debt_to_income_ratio",
-            "combined_loan_to_value_ratio",
-            *_slots("aus", 5),
-            *_slots("denial_reason", 4),
-        ),
+        (),
         {
             "debt_to_income_ratio": _domain(DEBT_TO_INCOME),
             **_slot_domains("aus", 5, AUS, AUS_STATES),
             **_slot_domains("denial_reason", 4, DENIAL_REASON, DENIAL_STATES),
+        },
+        {
+            "income": ((NA,), True),
+            "combined_loan_to_value_ratio": (TOKENS, False),
         },
     ),
     "hmda.repayment_terms": Target(
         table("data", "ffiec.hmda", "repayment_terms"),
         nw.Schema(
             {
-                **_keys(),
+                **_KEYS,
                 "interest_rate": _F,
                 "interest_rate_status": _S,
                 "rate_spread": _F,
@@ -407,17 +343,7 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             }
         ),
         "lar",
-        (
-            "interest_rate",
-            "rate_spread",
-            "loan_term",
-            "intro_rate_period",
-            "prepayment_penalty_term",
-            "negative_amortization",
-            "interest_only_payment",
-            "balloon_payment",
-            "other_nonamortizing_features",
-        ),
+        (),
         {
             c: _domain(YES_NO, (EXEMPT_CODE,))
             for c in (
@@ -427,12 +353,19 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
                 "other_nonamortizing_features",
             )
         },
+        {
+            "interest_rate": (TOKENS, False),
+            "rate_spread": (TOKENS, False),
+            "loan_term": (TOKENS, True),
+            "intro_rate_period": (TOKENS, True),
+            "prepayment_penalty_term": (TOKENS, True),
+        },
     ),
     "hmda.origination_fees": Target(
         table("data", "ffiec.hmda", "origination_fees"),
         nw.Schema(
             {
-                **_keys(),
+                **_KEYS,
                 "total_loan_costs": _F,
                 "total_points_and_fees": _F,
                 "fee_total_status": _S,
@@ -456,21 +389,21 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             }
         ),
         "lar",
-        (
-            "action_taken",
-            "total_loan_costs",
-            "total_points_and_fees",
-            "origination_charges",
-            "discount_points",
-            "lender_credits",
-        ),
+        (),
         {"action_taken": _domain(ACTION_TAKEN)},
+        {
+            "total_loan_costs": (TOKENS, False),
+            "total_points_and_fees": (TOKENS, False),
+            "origination_charges": (TOKENS, False),
+            "discount_points": ((*TOKENS, ""), False),
+            "lender_credits": ((*TOKENS, ""), False),
+        },
     ),
     "hmda.subject_properties": Target(
         table("data", "ffiec.hmda", "subject_properties"),
         nw.Schema(
             {
-                **_keys(),
+                **_KEYS,
                 "state_code": _S,
                 "county_code": _S,
                 "census_tract": _S,
@@ -504,26 +437,18 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             }
         ),
         "lar",
-        (
-            "state_code",
-            "county_code",
-            "census_tract",
-            "derived_msa_md",
-            "ffiec_msa_md_median_family_income",
-            "construction_method",
-            "occupancy_type",
-            "total_units",
-            "property_value",
-            "manufactured_home_secured_property_type",
-            "manufactured_home_land_property_interest",
-            "multifamily_affordable_units",
-        ),
+        ("state_code", "county_code", "census_tract", "derived_msa_md"),
         {
             "construction_method": _domain(CONSTRUCTION_METHOD),
             "occupancy_type": _domain(OCCUPANCY_TYPE),
             "total_units": _domain(TOTAL_UNITS),
             "manufactured_home_secured_property_type": _domain(MANUFACTURED_SECURED),
             "manufactured_home_land_property_interest": _domain(MANUFACTURED_INTEREST),
+        },
+        {
+            "ffiec_msa_md_median_family_income": ((), True),
+            "property_value": (TOKENS, True),
+            "multifamily_affordable_units": (TOKENS, True),
         },
     ),
     "hmda.census_tracts": Target(
@@ -556,61 +481,20 @@ TABLES: Final[Mapping[HmdaTable, Target]] = {
             }
         ),
         "lar",
-        (
-            "census_tract",
-            "ffiec_msa_md_median_family_income",
-            "tract_population",
-            "tract_minority_population_percent",
-            "tract_to_msa_income_percentage",
-            "tract_owner_occupied_units",
-            "tract_one_to_four_family_homes",
-            "tract_median_age_of_housing_units",
-        ),
+        ("census_tract",),
         {},
+        {
+            "ffiec_msa_md_median_family_income": ((), True),
+            "tract_population": ((), True),
+            "tract_minority_population_percent": ((), False),
+            "tract_to_msa_income_percentage": ((), False),
+            "tract_owner_occupied_units": ((), True),
+            "tract_one_to_four_family_homes": ((), True),
+            "tract_median_age_of_housing_units": ((), True),
+        },
     ),
 }
-"""Every ``HmdaTable``, in build order (``filers`` and ``loans`` first: the others check against
-``loans``) -> its table, which ``incubator/V22__data_ffiec_hmda.sql`` must declare as given."""
-
-NUMBERS: Final[Mapping[HmdaTable, Mapping[str, tuple[tuple[str, ...], bool]]]] = {
-    "hmda.filers": {},
-    "hmda.loans": {"loan_amount": ((), True)},
-    "hmda.applicants": {},
-    "hmda.underwriting": {
-        "income": ((NA,), True),
-        "combined_loan_to_value_ratio": (TOKENS, False),
-    },
-    "hmda.repayment_terms": {
-        "interest_rate": (TOKENS, False),
-        "rate_spread": (TOKENS, False),
-        "loan_term": (TOKENS, True),
-        "intro_rate_period": (TOKENS, True),
-        "prepayment_penalty_term": (TOKENS, True),
-    },
-    "hmda.origination_fees": {
-        "total_loan_costs": (TOKENS, False),
-        "total_points_and_fees": (TOKENS, False),
-        "origination_charges": (TOKENS, False),
-        "discount_points": ((*TOKENS, ""), False),
-        "lender_credits": ((*TOKENS, ""), False),
-    },
-    "hmda.subject_properties": {
-        "ffiec_msa_md_median_family_income": ((), True),
-        "property_value": (TOKENS, True),
-        "multifamily_affordable_units": (TOKENS, True),
-    },
-    "hmda.census_tracts": {
-        "ffiec_msa_md_median_family_income": ((), True),
-        "tract_population": ((), True),
-        "tract_minority_population_percent": ((), False),
-        "tract_to_msa_income_percentage": ((), False),
-        "tract_owner_occupied_units": ((), True),
-        "tract_one_to_four_family_homes": ((), True),
-        "tract_median_age_of_housing_units": ((), True),
-    },
-}
-"""Each table's free-value raw columns -> (the tokens that are not numbers, whether the number
-must be whole): every other value must parse as a finite number (``values_numeric``)."""
+"""In build order: ``filers`` and ``loans`` first, as the others check against ``loans``."""
 
 
 def number(column: str, tokens: tuple[str, ...] = TOKENS) -> pl.Expr:
@@ -658,7 +542,7 @@ def _list(
 
 def _person(role: Role) -> dict[str, pl.Expr]:
     """``applicants``' columns of ``role`` between the key and the lineage, from its own fields."""
-    codes: _Person = _PEOPLE[role]
+    codes: Person = PEOPLE[role]
     ethnicities, ethnicity_status = _list(f"{role}_ethnicity", 5, ETHNICITY, codes.ethnicity_states)
     races, race_status = _list(f"{role}_race", 5, RACE, codes.race_states)
     return {
@@ -685,8 +569,7 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
     (``tract_rows``), ``filers`` the TS rows.
     """
     target: Target = TABLES[name]
-    keys: dict[str, pl.Expr] = {LOAN_ID: pl.col(LOAN_ID), "activity_year": pl.col("activity_year")}
-    lineage: dict[str, pl.Expr] = {c: pl.col(c) for c in LINEAGE}
+    carried: Final = (LOAN_ID, "activity_year", *LINEAGE)
     tract_vintage: pl.Expr = pl.col("activity_year").replace_strict(
         TRACT_VINTAGES, default=None, return_dtype=pl.Int16
     )
@@ -695,29 +578,33 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
         case "hmda.filers":
             zip_code: pl.Expr = pl.col("respondent_zip_code")
             built = raw.select(
-                activity_year=pl.col("activity_year"),
+                "activity_year",
+                "respondent_name",
+                "respondent_state",
+                "respondent_city",
+                "lar_count",
+                *LINEAGE,
                 lei=pl.col("lei").str.to_uppercase(),
-                respondent_name=pl.col("respondent_name"),
                 agency=_label("agency_code", AGENCY),
-                tax_id=pl.when(pl.col("tax_id") != TAX_ID_PLACEHOLDER).then(pl.col("tax_id")),
-                respondent_state=pl.col("respondent_state"),
-                respondent_city=pl.col("respondent_city"),
+                # the FIG's format example, and below an all-zero ZIP: one 2025 filer filed each
+                tax_id=pl.when(pl.col("tax_id") != "99-9999999").then(pl.col("tax_id")),
                 # 537 rows of the 2018 snapshot lost their leading zeros; +4 is left in raw; any
                 # other form fails codes_formed
-                respondent_zip_code=pl.when(zip_code == ZIP_PLACEHOLDER)
+                respondent_zip_code=pl.when(zip_code == "00000")
                 .then(None)
                 .when(zip_code.str.contains(r"^[0-9]{5}(-[0-9]{4})?$"))
                 .then(zip_code.str.slice(0, 5))
                 .when(zip_code.str.contains(r"^[0-9]{3,4}$"))
                 .then(zip_code.str.zfill(5)),
-                lar_count=pl.col("lar_count"),
-                **lineage,
             )
         case "hmda.loans":
             amount: pl.Expr = number("loan_amount", ())
             built = raw.select(
-                **keys,
-                lei=pl.col("lei"),
+                *carried,
+                "lei",
+                "derived_ethnicity",  # labels_found holds the three to their lists
+                "derived_race",
+                "derived_sex",
                 action_taken=_label("action_taken", ACTION_TAKEN),
                 purchaser_type=pl.when(pl.col("purchaser_type") != "0")
                 .then(_label("purchaser_type", PURCHASER_TYPE))
@@ -743,30 +630,16 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 initially_payable_to_institution=_label(
                     "initially_payable_to_institution", INITIALLY_PAYABLE
                 ),
-                # verbatim; labels_found holds them to their lists
-                derived_ethnicity=pl.col("derived_ethnicity"),
-                derived_race=pl.col("derived_race"),
-                derived_sex=pl.col("derived_sex"),
-                **lineage,
             )
         case "hmda.applicants":
             # a co-applicant row unless all three fields say there is none
+            nobody: pl.Expr = pl.all_horizontal(pl.col(c) == v for c, v in NO_CO_APPLICANT.items())
             built = pl.concat(
                 [
-                    raw.select(
-                        **keys,
-                        applicant_role=pl.lit("applicant"),
-                        **_person("applicant"),
-                        **lineage,
-                    ),
-                    raw.filter(
-                        ~pl.all_horizontal(pl.col(c) == v for c, v in NO_CO_APPLICANT.items())
-                    ).select(
-                        **keys,
-                        applicant_role=pl.lit("co_applicant"),
-                        **_person("co_applicant"),
-                        **lineage,
-                    ),
+                    (raw.filter(~nobody) if role == "co_applicant" else raw).select(
+                        *carried, applicant_role=pl.lit(role), **_person(role)
+                    )
+                    for role in PEOPLE
                 ]
             )
         case "hmda.underwriting":
@@ -775,7 +648,7 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
             denials, denials_status = _list("denial_reason", 4, DENIAL_REASON, DENIAL_STATES)
             dti: pl.Expr = pl.col("debt_to_income_ratio")
             built = raw.select(
-                **keys,
+                *carried,
                 # filed in thousands and whole, which values_numeric asserts
                 income_dollars=(number("income", (NA,)) * 1000).cast(pl.Int64),
                 debt_to_income_band=_label("debt_to_income_ratio", DEBT_TO_INCOME),
@@ -788,11 +661,10 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 aus_status=aus_status,
                 denial_reasons=denials,
                 denial_reasons_status=denials_status,
-                **lineage,
             )
         case "hmda.repayment_terms":
             built = raw.select(
-                **keys,
+                *carried,
                 interest_rate=number("interest_rate"),
                 interest_rate_status=_status("interest_rate"),
                 rate_spread=number("rate_spread"),
@@ -807,12 +679,11 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 interest_only_payment=_flag("interest_only_payment"),
                 balloon_payment=_flag("balloon_payment"),
                 other_nonamortizing_features=_flag("other_nonamortizing_features"),
-                **lineage,
             )
         case "hmda.origination_fees":
             costs, points = pl.col("total_loan_costs"), pl.col("total_points_and_fees")
             built = raw.filter(pl.col("action_taken").is_in(ORIGINATED_OR_PURCHASED)).select(
-                **keys,
+                *carried,
                 total_loan_costs=number("total_loan_costs"),
                 total_points_and_fees=number("total_points_and_fees"),
                 # one data point, exempt together; one of the two is a number (fee_total_one_basis)
@@ -832,14 +703,13 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                         (f"{c}_status", _status(c)),
                     )
                 },
-                **lineage,
             )
         case "hmda.subject_properties":
             income: pl.Expr = number("ffiec_msa_md_median_family_income", ())
             value: pl.Expr = number("property_value")
             units: pl.Expr = pl.col("total_units")
             built = raw.select(
-                **keys,
+                *carried,
                 state_code=pl.when(pl.col("state_code") != NA).then(pl.col("state_code")),
                 county_code=pl.when(pl.col("county_code").str.contains(r"^[0-9]{5}$")).then(
                     pl.col("county_code")
@@ -873,10 +743,11 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                     pl.Int64
                 ),
                 multifamily_affordable_units_status=_status("multifamily_affordable_units"),
-                **lineage,
             )
         case "hmda.census_tracts":
-            island: pl.Expr = pl.col("census_tract").str.slice(0, 2).is_in(ISLAND_STATES)
+            # American Samoa, Guam, the Northern Marianas and the Virgin Islands: the publisher
+            # zero-fills the tract fields its census source leaves empty
+            island: pl.Expr = pl.col("census_tract").str.contains("^(60|66|69|78)")
             population: pl.Expr = number("tract_population", ())
             age: pl.Expr = number("tract_median_age_of_housing_units", ())
             acs: pl.Expr = pl.col("activity_year").replace_strict(
@@ -913,8 +784,9 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
             minority: pl.Expr = number("tract_minority_population_percent", ())
             ratio: pl.Expr = number("tract_to_msa_income_percentage", ())
             built = raw.select(
-                activity_year=pl.col("activity_year"),
-                census_tract=pl.col("census_tract"),
+                "activity_year",
+                "census_tract",
+                *LINEAGE,
                 tract_vintage=tract_vintage,
                 acs_vintage=acs,
                 population=count("tract_population"),
@@ -927,7 +799,6 @@ def rows(name: HmdaTable, raw: pl.LazyFrame) -> pl.LazyFrame:
                 one_to_four_family_homes=count("tract_one_to_four_family_homes"),
                 median_housing_age_years=pl.when(age_status == "reported").then(age).cast(pl.Int64),
                 median_housing_age_status=age_status,
-                **lineage,
             )
     return built.select(target.schema.names()).sort(target.key)
 
@@ -937,7 +808,7 @@ TRACT_COLUMNS: Final = (
     "census_tract",
     *(c for c in TABLES["hmda.census_tracts"].reads if c.startswith("tract_")),
 )
-"""A raw tract row of ``census_tracts``: its tract and the values the CFPB appended for it."""
+"""With the values, so that a tract filed with two keeps two rows, which ``unique_key`` refuses."""
 
 
 def tract_rows(raw: pl.LazyFrame, *, merge: bool = False) -> pl.LazyFrame:

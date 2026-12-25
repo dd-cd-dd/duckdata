@@ -40,8 +40,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
-from dd_clean._polars import read, refuse, replace, verified
+from dd_clean._lake import LINEAGE_COLUMNS, Table, landed, verified
+from dd_clean._polars import read, refuse, replace, unique_key
 from dd_flock.staging import transaction
 from dd_scrape.bls import bls_table, qcew
 from duckdata import EFFECTIVE_DATE, LINEAGE
@@ -52,19 +52,13 @@ type QcewFile = Literal[
     "qcew.annual_singlefile",
     "qcew.area_titles",
     "qcew.industry_titles",
-    "qcew.ownership_titles",
+    "qcew.ownership_titles",  # describe only: _OWNERSHIPS spells the labels
 ]
-"""A ``lake.raw.bls.qcew`` table ``dd-clean bls describe`` verifies, named as its BLS file without
-the year: every ``qcew.<year>_qtrly_singlefile`` lands in the one table ``qcew.qtrly_singlefile``
-names, a yearly file's rows being those of its ``year``. The builds read the two single files and
-the area and industry titles; ownership is a ``QcewOwnership`` label, so
-``qcew.ownership_titles`` is described only. ``qcew.size_titles`` and ``qcew.agglevel_titles`` are
-neither: size is constant and ``QCEW_LEVELS`` spells the levels."""
+"""Named without the year: every ``qcew.<year>_qtrly_singlefile`` lands in one raw table."""
 type QcewGeography = Literal["national", "state", "county", "msa", "microsa", "csa"]
-"""The area type of a table. ``county`` includes each state's ``SS999`` "unknown or undefined"
-row, which a state's counties need to add up to it. ``microsa`` and ``csa`` are totals only."""
+"""``county`` holds each state's ``SS999`` (unknown) row: its counties add up only with it."""
 type QcewGrain = Literal["quarterly", "annual"]
-"""Which single file a table is built from: the quarterly levels or BLS's annual averages."""
+"""Two sets of tables: annual cells have their own disclosure and are not four quarters."""
 type QcewTable = Literal[
     "qcew.national_quarterly",
     "qcew.state_quarterly",
@@ -79,38 +73,30 @@ type QcewTable = Literal[
     "qcew.microsa_annual",
     "qcew.csa_annual",
 ]
-"""A QCEW table of ``lake.data.bls``, as ``<dataset>.<table>``: ``<geography>_<grain>``."""
 type QcewOwnership = Literal["all", "federal", "state", "local", "private"]
-"""Who owns the establishments of a row: ``all`` is the all-ownership total (``own_code`` 0)."""
-type AggregationLevel = Literal[
-    "total",
-    "ownership_total",
-    "domain",
-    "supersector",
-    "sector",
-    "naics3",
-    "naics4",
-    "naics5",
-    "naics6",
-]
-"""How deep in BLS's chain of levels a row is: the area's total over every ownership and industry
-(``x0``), one ownership's total (``x1``), then that ownership's domains, supersectors, sectors and
-3- to 6-digit NAICS industries (``x2``-``x8``). Each level partitions the one above."""
-type Qtr = Literal["1", "2", "3", "4", "A"]
-"""A single file's ``qtr``: a quarter, or ``A`` on every row of an annual file."""
 
 
 class QcewPeriod(NamedTuple):
     """One period of one yearly file: what a build reads and a write replaces."""
 
     year: int
-    qtr: Qtr
+    qtr: Literal["1", "2", "3", "4", "A"]
     """``1``-``4`` for a quarterly table, ``A`` for an annual one."""
 
     @property
     def label(self) -> str:
         """As the CLI prints it: ``2025 Q1``, or ``2025`` for an annual period."""
         return f"{self.year}" if self.qtr == "A" else f"{self.year} Q{self.qtr}"
+
+    @property
+    def file(self) -> str:
+        """The yearly file that holds it: ``qcew.2024_qtrly_singlefile``."""
+        return f"qcew.{self.year}_{'annual' if self.qtr == 'A' else 'qtrly'}_singlefile"
+
+    @property
+    def where(self) -> str:
+        """The rows of a data table that are its, as a SQL predicate."""
+        return f"year = {self.year:d}" + ("" if self.qtr == "A" else f" and quarter = {self.qtr}")
 
 
 class QcewDataTable(NamedTuple):
@@ -128,29 +114,19 @@ class QcewDataTable(NamedTuple):
 
 
 QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(schema),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-    )
+    name: landed(bls_table(name), schema)
     for name, schema in (
-        ("qcew.qtrly_singlefile", qcew.QCEW_QTRLY_SCHEMA),
-        ("qcew.annual_singlefile", qcew.QCEW_ANNUAL_SCHEMA),
-        ("qcew.area_titles", qcew.QCEW_SCHEMAS["qcew.area_titles"]),
-        ("qcew.industry_titles", qcew.QCEW_SCHEMAS["qcew.industry_titles"]),
-        ("qcew.ownership_titles", qcew.QCEW_SCHEMAS["qcew.ownership_titles"]),
+        ("qcew.qtrly_singlefile", qcew.DATA_SCHEMAS["qtrly"]),
+        ("qcew.annual_singlefile", qcew.DATA_SCHEMAS["annual"]),
+        ("qcew.area_titles", qcew.file_schema("qcew.area_titles")),
+        ("qcew.industry_titles", qcew.file_schema("qcew.industry_titles")),
+        ("qcew.ownership_titles", qcew.file_schema("qcew.ownership_titles")),
     )
 }
-"""Every ``QcewFile`` -> its ``lake.raw.bls.qcew`` table (``incubator/V5__raw_bls_qcew.sql``)."""
 QCEW_SOURCES: Final[Mapping[QcewGrain, QcewFile]] = {
     "quarterly": "qcew.qtrly_singlefile",
     "annual": "qcew.annual_singlefile",
 }
-"""Each grain -> the raw table its rows come from, one period of one yearly file at a time."""
 QCEW_MEASURES: Final[Mapping[QcewGrain, Mapping[str, str]]] = {
     "quarterly": {
         "establishments": "qtrly_estabs",
@@ -172,59 +148,26 @@ QCEW_MEASURES: Final[Mapping[QcewGrain, Mapping[str, str]]] = {
         "avg_annual_pay": "avg_annual_pay",
     },
 }
-"""Each grain's measure columns, in schema order -> the raw column each is read from. All whole
-numbers (Int64): counts of establishments and jobs, whole U.S. dollars. A null is "BLS published
-no number", never a 0. Nullable in every table but ``csa_*``: no CSA total of the 1990-2026 files is
-suppressed, but a MicroSA total is (Safford, AZ, ``C4094``, 2001 Q1-2003 Q4 but 2003 Q1). BLS's
-``lq_*`` and ``oty_*`` columns are left in ``lake.raw.bls.qcew``: each is recomputable from
-these."""
-QCEW_RATIOS: Final[Mapping[QcewGrain, tuple[str, ...]]] = {
-    "quarterly": ("avg_weekly_wage",),
-    "annual": ("avg_weekly_wage", "avg_annual_pay"),
-}
-"""The measures that are wages divided by employment. BLS writes 0 for a division by zero; these
-are also null on a published row with no employment."""
+"""``lq_*`` and ``oty_*`` are left in raw: each is recomputable from these."""
 ESTABLISHMENTS_DISCLOSED_FROM: Final = 2004
-"""The first year BLS discloses the establishment count of a suppressed cell. Before it the count
-is zero-filled with every other measure of the row (every suppressed row of the 2001-2003 annual
-and 2003 quarterly files), so it is null there; from it on, a suppressed row keeps its real count
-(2,140,574 of the 2,179,369 suppressed rows of the 2004 annual file are above 0)."""
-_DEPTHS: Final[tuple[AggregationLevel, ...]] = (
-    "total",
-    "ownership_total",
-    "domain",
-    "supersector",
-    "sector",
-    "naics3",
-    "naics4",
-    "naics5",
-    "naics6",
-)
-"""``aggregation_level`` by the second digit of an ``agglvl_code`` with industry detail."""
-_DETAILED: Final[tuple[tuple[str, QcewGeography], ...]] = (
-    ("1", "national"),
-    ("5", "state"),
-    ("7", "county"),
-    ("4", "msa"),
-)
-"""The first digit of an ``agglvl_code`` with industry detail -> its geography."""
-QCEW_LEVELS: Final[Mapping[str, tuple[QcewGeography, AggregationLevel]]] = {
+"""Before it BLS zero-fills a suppressed row's establishments too, so a 0 there is no count."""
+QCEW_LEVELS: Final[Mapping[str, tuple[QcewGeography, str]]] = {
     **{
         f"{digit}{depth}": (geography, level)
-        for digit, geography in _DETAILED
-        for depth, level in enumerate(_DEPTHS)
+        for digit, geography in (("1", "national"), ("5", "state"), ("7", "county"), ("4", "msa"))
+        for depth, level in enumerate(
+            (
+                *("total", "ownership_total", "domain", "supersector", "sector"),
+                *("naics3", "naics4", "naics5", "naics6"),
+            )
+        )
     },
     "80": ("microsa", "total"),
     "30": ("csa", "total"),
 }
-"""``agglvl_code`` -> the table's geography and the row's ``aggregation_level``: the 38 levels the
-tables hold. Looked up whole, never by digit or code length: ``industry_code`` ``10`` is the
-total and ``11`` a sector, and a ``C`` area code is an MSA or a MicroSA."""
+"""By ``agglvl_code``: an ``industry_code`` does not tell its level (``10`` is at two)."""
 QCEW_LEFT_OUT: Final = ("91", "92", "93", "94", "95", "96")
-"""The ``agglvl_code``s of the single files no table holds: USMSA, USCMS and USNMS, ownership 9 at
-US000 and ownership 8 at US000 and by state. Each is a sum of rows the tables hold (recipes:
-``docs/knowledge-base/bls/qcew/clean_tables.md#what-is-not-carried-and-how-to-recompute-it``);
-kept, they would be a second chain beside ``aggregation_level``."""
+"""Sums of rows the tables hold: kept, they would be a second chain beside ``aggregation_level``."""
 _OWNERSHIPS: Final[Mapping[str, QcewOwnership]] = {
     "0": "all",
     "1": "federal",
@@ -232,17 +175,7 @@ _OWNERSHIPS: Final[Mapping[str, QcewOwnership]] = {
     "3": "local",
     "5": "private",
 }
-"""``own_code`` -> ``ownership``. The rollups ``8`` and ``9`` are only at the left-out levels."""
-_PERIOD: Final[Mapping[QcewGrain, Columns]] = {
-    "quarterly": {
-        "year": nw.Int16(),
-        "quarter": nw.Int8(),
-        "date": nw.Date(),
-        "preliminary": nw.Boolean(),
-    },
-    "annual": {"year": nw.Int16(), "preliminary": nw.Boolean()},
-}
-"""The columns every table of a grain starts with."""
+"""Without the rollups ``8`` and ``9``, which are only at the left-out levels."""
 _TABLES: Final[Mapping[QcewTable, tuple[QcewGeography, QcewGrain]]] = {
     "qcew.national_quarterly": ("national", "quarterly"),
     "qcew.state_quarterly": ("state", "quarterly"),
@@ -257,13 +190,14 @@ _TABLES: Final[Mapping[QcewTable, tuple[QcewGeography, QcewGrain]]] = {
     "qcew.microsa_annual": ("microsa", "annual"),
     "qcew.csa_annual": ("csa", "annual"),
 }
-"""Every ``QcewTable``, in build order -> its geography and grain."""
 QCEW_TABLES: Final[Mapping[QcewTable, QcewDataTable]] = {
     name: QcewDataTable(
         table("data", "bls.qcew", name.removeprefix("qcew.")),
         nw.Schema(
             {
-                **_PERIOD[grain],
+                "year": nw.Int16(),
+                **({"quarter": nw.Int8(), "date": nw.Date()} if grain == "quarterly" else {}),
+                "preliminary": nw.Boolean(),
                 **(
                     {}
                     if geography == "national"
@@ -301,9 +235,7 @@ QCEW_TABLES: Final[Mapping[QcewTable, QcewDataTable]] = {
     )
     for name, (geography, grain) in _TABLES.items()
 }
-"""Every ``QcewTable``, in build order -> its ``lake.data.bls.qcew`` table, which
-``incubator/V14__data_bls_qcew_by_geography.sql`` must also declare: NOT NULL on all but the
-measures, and on every column of ``csa_*``."""
+"""``incubator/V14__data_bls_qcew_by_geography.sql`` must declare the same columns."""
 
 
 def qcew_periods(con: duckdb.DuckDBPyConnection, grain: QcewGrain) -> list[QcewPeriod]:
@@ -350,11 +282,6 @@ def _latest(con: duckdb.DuckDBPyConnection, target: QcewDataTable) -> int:
         ) from e
 
 
-def _file(period: QcewPeriod) -> str:
-    """The yearly file that holds ``period``: ``qcew.2024_qtrly_singlefile``."""
-    return f"qcew.{period.year}_{'annual' if period.qtr == 'A' else 'qtrly'}_singlefile"
-
-
 def _cells(
     con: duckdb.DuckDBPyConnection,
     table: QcewDataTable,
@@ -377,13 +304,8 @@ def _cells(
         source,
         columns=columns,
         where=f"qtr = '{period.qtr}' and agglvl_code in ({levels}) and {where}",
-        files={"filename": _file(period)},
+        files={"filename": period.file},
     )
-
-
-def _titles(con: duckdb.DuckDBPyConnection, name: QcewFile, columns: list[str]) -> pl.LazyFrame:
-    """The ``columns`` of every row of the title file ``name``."""
-    return read(con, QCEW_FILES[name], columns=columns)
 
 
 def build_qcew(
@@ -411,23 +333,23 @@ def build_qcew(
     2.9 GB RSS (3.3 GB when the 25 built columns were sorted and the names decoded per row).
     """
     target: QcewDataTable = QCEW_TABLES[table]
-    geography: QcewGeography = target.geography
-    grain: QcewGrain = target.grain
-    if (period.qtr == "A") != (grain == "annual"):
-        raise ValueError(f"{target.name}: {period} is not a period of its {grain} single file")
-    measures: Mapping[str, str] = QCEW_MEASURES[grain]
+    if (period.qtr == "A") != (target.grain == "annual"):
+        raise ValueError(
+            f"{target.name}: {period} is not a period of its {target.grain} single file"
+        )
+    measures: Mapping[str, str] = QCEW_MEASURES[target.grain]
     latest: int = _latest(con, target)
     published: pl.Expr = pl.col("disclosure_code").is_null()
     area: pl.Expr = pl.col("area_fips")
     quarter: pl.Expr = pl.col("qtr").cast(pl.Int8)
     has_jobs: pl.Expr = (
         pl.sum_horizontal("month1_emplvl", "month2_emplvl", "month3_emplvl") != 0
-        if grain == "quarterly"
+        if target.grain == "quarterly"
         # no 12-month sum in the annual file, and pay is real where the rounded average is 0
         else (pl.col("annual_avg_emplvl") != 0) | (pl.col("avg_annual_pay") != 0)
     )
     # a state's or county's place in the U.S. total is in its code, a CBSA's or CSA's in its title
-    by_code: bool = geography in ("state", "county")
+    by_code: bool = target.geography in ("state", "county")
     cells: Mapping[str, pl.Expr] = {  # a row's columns from its own raw cell
         "year": pl.col("year"),
         "quarter": quarter,
@@ -445,14 +367,15 @@ def build_qcew(
         ),
         "industry_code": pl.col("industry_code"),
         "aggregation_level": pl.col("agglvl_code").replace_strict(
-            {c: level for c, (g, level) in QCEW_LEVELS.items() if g == geography},
+            {c: level for c, (g, level) in QCEW_LEVELS.items() if g == target.geography},
             default=None,
             return_dtype=pl.String,
         ),
         "agglvl_code": pl.col("agglvl_code"),
         **{
             measure: pl.when(published, has_jobs).then(pl.col(raw))
-            if measure in QCEW_RATIOS[grain]
+            # BLS writes 0 for a division by zero
+            if measure in ("avg_weekly_wage", "avg_annual_pay")
             # BLS zero-fills a suppressed row, its establishment count too before 2004
             else pl.col(raw)
             if raw.endswith("_estabs") and period.year >= ESTABLISHMENTS_DISCLOSED_FROM
@@ -498,7 +421,7 @@ def build_qcew(
     return (
         (
             rows.filter(~(published & pl.all_horizontal(pl.col(*measures.values()) == 0)))
-            if grain == "quarterly"
+            if target.grain == "quarterly"
             else rows
         )
         # every table keeps the joins' keys to the last select, national and CSA tables too
@@ -511,7 +434,7 @@ def build_qcew(
         )
         .sort(target.key)
         .join(
-            _titles(con, "qcew.area_titles", ["area_fips", "area_title"]).select(
+            read(con, QCEW_FILES["qcew.area_titles"], columns=["area_fips", "area_title"]).select(
                 area_code=area, **{c: e for c, e in titled.items() if c in target.schema}
             ),
             on="area_code",
@@ -519,7 +442,9 @@ def build_qcew(
             maintain_order="left",
         )
         .join(
-            _titles(con, "qcew.industry_titles", ["industry_code", "industry_title"]).select(
+            read(
+                con, QCEW_FILES["qcew.industry_titles"], columns=["industry_code", "industry_title"]
+            ).select(
                 "industry_code",
                 # "10 Total, all industries", "NAICS 31-33 Manufacturing", "NAICS12 21111 Oil ..."
                 industry_name=pl.col("industry_title").str.replace_all(
@@ -558,12 +483,7 @@ def qcew_checks(
     measures: Mapping[str, str] = QCEW_MEASURES[grain]
     required: list[str] = [c for c in schema if geography == "csa" or c not in measures]
     employment: list[str] = [c for c in measures if "employment" in c]
-    refuse(
-        target,
-        "unique_key",
-        f"one row per {key}.",
-        built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-    )
+    unique_key(target, key, built.lazy())
     refuse(
         target,
         "labels_found",
@@ -658,7 +578,7 @@ def qcew_checks(
             source,
             columns=["agglvl_code"],
             where=f"qtr = '{period.qtr}' and agglvl_code not in ({every})",
-            files={"filename": _file(period)},
+            files={"filename": period.file},
         ).unique(),
     )
     refuse(
@@ -694,34 +614,19 @@ def qcew_checks(
     )
 
 
-def write_qcew(
-    con: duckdb.DuckDBPyConnection, table: QcewTable, period: QcewPeriod, built: pl.LazyFrame
-) -> int:
-    """Collect ``built`` once, check it, then replace ``period`` in ``table``; return its rows.
+def write_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable, period: QcewPeriod) -> int:
+    """Build ``period`` of ``table``, check it, then replace it; return its rows.
 
     The delete and the insert are one transaction: other periods stay, re-runs are idempotent and
     a failure keeps the previous rows. One period at a time is what bounds the memory (the module
     docstring). ``AssertionError`` is a failed ``qcew_checks`` invariant, ``ValueError`` a
     drifted schema or an empty build.
     """
-    target, schema, _, _, grain = QCEW_TABLES[table]
-    # the migration is applied and agrees with schema: before work
-    verified(con, QCEW_TABLES[table])
-    if (got := built.collect_schema()) != schema.to_polars():
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = built.collect()
-    if staged.is_empty():
-        raise ValueError(
-            f"{target}: nothing to write, raw.bls.qcew holds no cell of {period} for it"
-        )
+    target: QcewDataTable = QCEW_TABLES[table]
+    verified(con, target)  # the migration is applied and agrees with schema: before work
+    staged: pl.DataFrame = build_qcew(con, table, period).collect()
     qcew_checks(con, table, period, staged)
-    return replace(
-        con,
-        QCEW_TABLES[table],
-        staged,
-        where="year = ? and quarter = ?" if grain == "quarterly" else "year = ?",
-        parameters=[period.year, int(period.qtr)] if grain == "quarterly" else [period.year],
-    )
+    return replace(con, target, staged, where=period.where)
 
 
 def settle_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[tuple[str, int]]:
@@ -753,9 +658,7 @@ def settle_qcew(con: duckdb.DuckDBPyConnection, table: QcewTable) -> list[tuple[
     with transaction(con):
         for period in [p for p in held if p not in raw]:
             ((rows,),) = con.execute(
-                f"delete from {target.name} where "  # noqa: S608
-                + ("year = ? and quarter = ?" if target.grain == "quarterly" else "year = ?"),
-                [period.year, int(period.qtr)] if target.grain == "quarterly" else [period.year],
+                f"delete from {target.name} where {period.where}"  # noqa: S608
             ).fetchall()
             changed.append((f"{target.name} {period.label} deleted", rows))
         for other in QCEW_TABLES.values():

@@ -11,61 +11,35 @@ which ``codes_in_force`` asserts.
 """
 
 from collections.abc import Mapping
-from datetime import date
-from typing import Final, Literal
+from typing import Final, Literal, NamedTuple
 
-type Status = Literal["reported", "not_applicable", "exempt"]
-"""Why a free value is or is not a number: ``reported`` (a number, or for ``discount_points`` and
-``lender_credits`` the blank the FIG asks for when none), ``not_applicable`` (``NA``: the data
-point does not apply to the record) or ``exempt`` (``Exempt``: a partially exempt filer left it
-out). ``property_value_status`` adds ``top_coded``."""
-STATUSES: Final[tuple[Status, ...]] = ("reported", "not_applicable", "exempt")
+type Role = Literal["applicant", "co_applicant"]
+"""``applicants.applicant_role``: whose fields a row decodes."""
+
 NA: Final = "NA"
-"""The token of a free value, and of some bands, that does not apply to the record."""
 EXEMPT: Final = "Exempt"
-"""The token of a free value a partially exempt filer did not report."""
+"""What a partially exempt filer has in place of a free value."""
 EXEMPT_CODE: Final = "1111"
-"""The code of a coded column a partially exempt filer did not report."""
+"""``EXEMPT`` in a coded column."""
 TOKENS: Final = (NA, EXEMPT)
-"""The two non-value tokens of a free-value column."""
 TOP_CODED: Final = 2147483647
-"""``property_value`` and ``loan_amount`` at the 32-bit maximum: the publisher's overflow, not a
-value."""
-OVERFLOW_LAST_YEAR: Final = 2020
-"""The last activity year whose ``loan_amount`` may hold the publisher's 32-bit overflows (negative,
-or ``TOP_CODED``): 5 rows of 2018-2020; the publisher fixed it in May 2021."""
-ISLAND_STATES: Final = ("60", "66", "69", "78")
-"""The state FIPS of American Samoa, Guam, the Northern Mariana Islands and the Virgin Islands,
-where the publisher zero-fills the tract fields its census source leaves empty."""
-
-
-def effective_date(year: int) -> date:
-    """March 1 of ``year`` + 1, the LAR filing deadline: every row's ``dd_effective_date``."""
-    return date(year + 1, 3, 1)
-
+"""The publisher's 32-bit overflow, so neither a ``property_value`` nor a ``loan_amount``."""
 
 TRACT_VINTAGES: Final[Mapping[int, int]] = {
     **dict.fromkeys(range(2018, 2022), 2010),
     **dict.fromkeys(range(2022, 2026), 2020),
 }
-"""Activity year -> the decennial census whose tract boundaries its tract codes use. Hand-kept: a
-year that is not here leaves ``tract_vintage`` null, which ``labels_found`` refuses, until a person
-checks the FFIEC census file of the year and adds it."""
+"""Hand-kept: an activity year not here fails the build until a person checks its census file."""
 ACS_VINTAGES: Final[Mapping[int, str]] = {
     **dict.fromkeys(range(2018, 2022), "2011-2015"),
     **dict.fromkeys(range(2022, 2026), "2016-2020"),
 }
-"""Activity year -> the ACS sample of the FFIEC census file the CFPB appended (its next one is
-due in 2027). Hand-kept as ``TRACT_VINTAGES``."""
+"""Hand-kept as ``TRACT_VINTAGES``: the FFIEC's next census data is due in 2027."""
 
 YES_NO: Final[Mapping[str, bool]] = {"1": True, "2": False}
-"""A yes/no code; ``1111`` (exempt) is the only other code a nullable flag accepts."""
-OBSERVED: Final[Mapping[str, bool | None]] = {"1": True, "2": False, "3": None}
-"""``*_observed``: collected by visual observation or surname; ``3`` is not applicable."""
-CO_OBSERVED: Final[Mapping[str, bool | None]] = {**OBSERVED, "4": None}
-"""As ``OBSERVED`` on a co-applicant field, where ``4`` says there is no co-applicant."""
+"""Without ``1111`` (exempt), the one other code: a flag's null then has one meaning."""
 AGE_62: Final[Mapping[str, bool | None]] = {"Yes": True, "No": False, "NA": None}
-"""``*_age_above_62``: true from 62, despite the name; ``NA`` where there is no age."""
+"""True from 62, despite the raw name ``*_age_above_62``; ``NA`` where there is no age."""
 
 ACTION_TAKEN: Final[Mapping[str, str]] = {
     "1": "originated",
@@ -78,9 +52,7 @@ ACTION_TAKEN: Final[Mapping[str, str]] = {
     "8": "preapproval_approved_not_accepted",
 }
 ORIGINATED_OR_PURCHASED: Final = ("1", "6")
-"""The ``action_taken`` codes of a loan: the only records with fees or ``not_sold_in_year``."""
-DENIED: Final = ("3", "7")
-"""The ``action_taken`` codes of a denial: the only records with denial reasons."""
+"""The only records with fees, or that can be ``not_sold_in_year``."""
 PURCHASER_TYPE: Final[Mapping[str, str]] = {
     "1": "fannie_mae",
     "2": "ginnie_mae",
@@ -93,8 +65,7 @@ PURCHASER_TYPE: Final[Mapping[str, str]] = {
     "8": "affiliate",
     "9": "other",
 }
-"""``purchaser_type`` but ``0``, which is ``not_sold_in_year`` on a loan and ``not_applicable``
-on any other record."""
+"""Without ``0``, whose label depends on ``action_taken``."""
 LOAN_TYPE: Final[Mapping[str, str]] = {
     "1": "conventional",
     "2": "fha",
@@ -140,7 +111,7 @@ DERIVED_ETHNICITY: Final = (
     "Ethnicity Not Available",
     "Free Form Text Only",
 )
-"""The CFPB's record-level ethnicity labels, kept verbatim."""
+"""The CFPB's own labels for a record, which the clean table keeps verbatim."""
 DERIVED_RACE: Final = (
     "American Indian or Alaska Native",
     "Asian",
@@ -162,22 +133,6 @@ ETHNICITY: Final[Mapping[str, str]] = {
     "14": "other_hispanic_or_latino",
     "2": "not_hispanic_or_latino",
 }
-"""The selection codes of an ethnicity slot: the elements of ``ethnicities``."""
-ETHNICITY_STATES: Final[Mapping[str, str]] = {
-    "": "free_form_only",
-    "3": "not_provided",
-    "4": "not_applicable",
-    "5": "invalid",  # the applicant's own field cannot say "no co-applicant": 2018, 2019
-    "24": "invalid",  # a race code in the ethnicity field: 2020
-}
-"""``ethnicity_status`` of an applicant row with no selection, by its first slot."""
-CO_ETHNICITY_STATES: Final[Mapping[str, str]] = {
-    "": "free_form_only",
-    "3": "not_provided",
-    "4": "not_applicable",
-    "5": "no_co_applicant",
-    "8": "invalid",  # race's "no co-applicant" code in the ethnicity field: 2023
-}
 RACE: Final[Mapping[str, str]] = {
     "1": "american_indian_or_alaska_native",
     "2": "asian",
@@ -196,62 +151,98 @@ RACE: Final[Mapping[str, str]] = {
     "44": "other_pacific_islander",
     "5": "white",
 }
-RACE_STATES: Final[Mapping[str, str]] = {
-    "": "free_form_only",
-    "6": "not_provided",
-    "7": "not_applicable",
-    "-1": "invalid",  # 2018
-}
-CO_RACE_STATES: Final[Mapping[str, str]] = {
-    "": "free_form_only",
-    "6": "not_provided",
-    "7": "not_applicable",
-    "8": "no_co_applicant",
-}
-SEX: Final[Mapping[str, str]] = {
-    "1": "male",
-    "2": "female",
-    "6": "both",
-    "3": "not_provided",
-    "4": "not_applicable",
-}
-CO_SEX: Final[Mapping[str, str]] = {**SEX, "5": "no_co_applicant"}
 AGE_BANDS: Final = ("<25", "25-34", "35-44", "45-54", "55-64", "65-74", ">74")
-"""The public age bands, kept verbatim, in order."""
-AGE: Final[Mapping[str, str]] = {
-    **{b: b for b in AGE_BANDS},
-    "8888": "not_applicable",
-    "9999": "invalid",  # the applicant's own age cannot say "no co-applicant": 2018-2021
+
+
+class Person(NamedTuple):
+    """The code tables of one role's fields: a co-applicant's can also say there is none."""
+
+    ethnicity_states: Mapping[str, str]
+    """``ethnicity_status`` where no slot holds a selection, by the first slot."""
+    race_states: Mapping[str, str]
+    observed: Mapping[str, bool | None]
+    """Whether the filer noted it by sight or surname."""
+    sex: Mapping[str, str]
+    age: Mapping[str, str]
+    credit_score_model: Mapping[str, str]
+
+
+_APPLICANT: Final = Person(
+    ethnicity_states={
+        "": "free_form_only",
+        "3": "not_provided",
+        "4": "not_applicable",
+        "5": "invalid",  # the applicant's own field cannot say "no co-applicant": 2018, 2019
+        "24": "invalid",  # a race code in the ethnicity field: 2020
+    },
+    race_states={
+        "": "free_form_only",
+        "6": "not_provided",
+        "7": "not_applicable",
+        "-1": "invalid",  # 2018
+    },
+    observed={"1": True, "2": False, "3": None},  # 3: not applicable
+    sex={
+        "1": "male",
+        "2": "female",
+        "6": "both",
+        "3": "not_provided",
+        "4": "not_applicable",
+    },
+    age={
+        **{b: b for b in AGE_BANDS},
+        "8888": "not_applicable",
+        "9999": "invalid",  # the applicant's own age cannot say "no co-applicant": 2018-2021
+    },
+    credit_score_model={
+        "1": "equifax_beacon_5",
+        "2": "experian_fair_isaac_v2",
+        "3": "transunion_fico_classic_04",
+        "4": "transunion_fico_classic_98",
+        "5": "vantagescore_2",
+        "6": "vantagescore_3",
+        "7": "more_than_one",
+        "8": "other",
+        "11": "fico_9",
+        "12": "fico_8",
+        "13": "fico_10",
+        "14": "fico_10t",
+        "15": "vantagescore_4",
+        "9": "not_applicable",
+        EXEMPT_CODE: "exempt",
+    },
+)
+PEOPLE: Final[Mapping[Role, Person]] = {
+    "applicant": _APPLICANT,
+    "co_applicant": Person(
+        ethnicity_states={
+            "": "free_form_only",
+            "3": "not_provided",
+            "4": "not_applicable",
+            "5": "no_co_applicant",
+            "8": "invalid",  # race's "no co-applicant" code in the ethnicity field: 2023
+        },
+        race_states={
+            "": "free_form_only",
+            "6": "not_provided",
+            "7": "not_applicable",
+            "8": "no_co_applicant",
+        },
+        observed={**_APPLICANT.observed, "4": None},  # 4: no co-applicant
+        sex={**_APPLICANT.sex, "5": "no_co_applicant"},
+        age={**_APPLICANT.age, "9999": "no_co_applicant"},
+        credit_score_model={**_APPLICANT.credit_score_model, "10": "no_co_applicant"},
+    ),
 }
-CO_AGE: Final[Mapping[str, str]] = {**AGE, "9999": "no_co_applicant"}
-CREDIT_SCORE_MODEL: Final[Mapping[str, str]] = {
-    "1": "equifax_beacon_5",
-    "2": "experian_fair_isaac_v2",
-    "3": "transunion_fico_classic_04",
-    "4": "transunion_fico_classic_98",
-    "5": "vantagescore_2",
-    "6": "vantagescore_3",
-    "7": "more_than_one",
-    "8": "other",
-    "11": "fico_9",
-    "12": "fico_8",
-    "13": "fico_10",
-    "14": "fico_10t",
-    "15": "vantagescore_4",
-    "9": "not_applicable",
-    EXEMPT_CODE: "exempt",
-}
-CO_CREDIT_SCORE_MODEL: Final[Mapping[str, str]] = {**CREDIT_SCORE_MODEL, "10": "no_co_applicant"}
 NO_CO_APPLICANT: Final[Mapping[str, str]] = {
     "co_applicant_ethnicity_1": "5",
     "co_applicant_race_1": "8",
     "co_applicant_sex": "5",
 }
-"""The one combination the FIG calls "no co-applicant" (edits V680, V705): a record has no
-co-applicant row exactly when all three fields hold their code."""
+"""The only combination the FIG itself calls no co-applicant (edits V680, V705)."""
 
 DEBT_TO_INCOME_PERCENTS: Final = tuple(str(p) for p in range(36, 50))
-"""The ``debt_to_income_ratio`` values that are a whole percent, each its own band."""
+"""The public file gives these as whole percents, any other ratio as a band."""
 DEBT_TO_INCOME: Final[Mapping[str, str]] = {
     "<20%": "<20%",
     "20%-<30%": "20%-<30%",
@@ -262,7 +253,6 @@ DEBT_TO_INCOME: Final[Mapping[str, str]] = {
     NA: "not_applicable",
     EXEMPT: "exempt",
 }
-"""``debt_to_income_ratio``: the band verbatim (whole percents 36 to 49 are their own band)."""
 AUS: Final[Mapping[str, str]] = {
     "1": "desktop_underwriter",
     "2": "loan_prospector_or_product_advisor",
@@ -271,8 +261,7 @@ AUS: Final[Mapping[str, str]] = {
     "5": "other",
     "7": "internal_proprietary_system",
 }
-AUS_STATES: Final[Mapping[str, Status]] = {"6": "not_applicable", EXEMPT_CODE: "exempt"}
-"""The first AUS slot's non-values, alone in the record's slots (``states_alone``)."""
+AUS_STATES: Final[Mapping[str, str]] = {"6": "not_applicable", EXEMPT_CODE: "exempt"}
 DENIAL_REASON: Final[Mapping[str, str]] = {
     "1": "debt_to_income_ratio",
     "2": "employment_history",
@@ -284,7 +273,7 @@ DENIAL_REASON: Final[Mapping[str, str]] = {
     "8": "mortgage_insurance_denied",
     "9": "other",
 }
-DENIAL_STATES: Final[Mapping[str, Status]] = {"10": "not_applicable", EXEMPT_CODE: "exempt"}
+DENIAL_STATES: Final[Mapping[str, str]] = {"10": "not_applicable", EXEMPT_CODE: "exempt"}
 
 CONSTRUCTION_METHOD: Final[Mapping[str, str]] = {"1": "site_built", "2": "manufactured"}
 OCCUPANCY_TYPE: Final[Mapping[str, str]] = {
@@ -320,16 +309,12 @@ AGENCY: Final[Mapping[str, str]] = {
     "7": "hud",
     "9": "cfpb",
 }
-TAX_ID_PLACEHOLDER: Final = "99-9999999"
-"""The FIG's format example, filed as a tax id by one 2025 filer: no tax id."""
-ZIP_PLACEHOLDER: Final = "00000"
-"""An all-zero ZIP, filed by one 2025 filer whose ZIP is 25414 in every other year: no ZIP."""
 
 CODES_FROM: Final[Mapping[str, Mapping[str, int]]] = {
     **{
         f"{p}_credit_score_type": {"11": 2022, **dict.fromkeys(("12", "13", "14", "15"), 2024)}
-        for p in ("applicant", "co_applicant")
+        for p in PEOPLE
     },
     **{f"aus_{i}": {"7": 2021} for i in range(1, 6)},
 }
-"""Raw column -> its codes the FIG added later -> the first activity year it allows them in."""
+"""Code -> first year, for those the FIG added later: before it, such a code is an error."""

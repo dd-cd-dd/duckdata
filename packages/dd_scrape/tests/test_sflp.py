@@ -19,7 +19,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._run import Landed, Run
+from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.fanniemae.sflp import COLUMNS, DATASET, _lake, _source
 from dd_scrape.fanniemae.sflp._source import Quarter
 from duckdata import AS_AT_DATE, SOURCED_AT
@@ -130,11 +130,11 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
     ]
     # another quarter is another unit, which the same run may land
     (src := tmp_path / "member.csv").write_bytes(MEMBER)
-    assert [_lake.sink_file("2020Q2", src, as_at=FIRST, sourced_at=one.sourced_at)] == landed
+    assert [_lake.sink_file("2020Q2", RawFile(src, FIRST), one.sourced_at)] == landed
     # a row short of a field lands nothing: polars alone would pad it
     src.write_bytes(MEMBER + MEMBER[1:])
     with pytest.raises(ValueError, match=r"of 4 rows, 1 have not 114 fields"):
-        _lake.sink_file("2020Q1", src, as_at=SECOND, sourced_at=three.sourced_at)
+        _lake.sink_file("2020Q1", RawFile(src, SECOND), three.sourced_at)
 
 
 def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
@@ -149,7 +149,8 @@ def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
             _lake.scrape(Quarter.parse(name), run, "from-scratch")
     walked = [t.name for t in DATASET.tasks(())]
     assert walked[:5] == ["2000Q1", "2000Q2", "2000Q3", "2000Q4", "2001Q1"]
-    assert walked[-1] == Quarter.of(datetime.now(UTC)).name
+    now = datetime.now(UTC)
+    assert walked[-1] == f"{now.year}Q{(now.month + 2) // 3}"
     assert DATASET.subset is not None
     for token in ("1999Q4", "2020q1", "2020Q5", "2020", "../2020Q1"):
         with pytest.raises(ValueError, match="not an acquisition quarter"):
@@ -177,7 +178,7 @@ def test_a_failure_quotes_no_secret_and_a_refusal_is_asked_once(
     portal.failing = failing
     into: Path = started(RUNS[0], tmp_path).dir("fanniemae.sflp")
     with pytest.raises(OSError, match=str(failing[1])) as e:
-        _source.download("2020Q1", into, held=frozenset())
+        _source.download(Quarter(2020, 1), into, held=frozenset())
     assert type(e.value) is error
     assert len(portal.asked) == requests
     assert not list(into.iterdir())

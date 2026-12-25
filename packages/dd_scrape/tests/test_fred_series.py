@@ -38,15 +38,13 @@ type Item = dict[str, object]
 type Held = set[tuple[str, str, str | None, str]]
 """``(series_id, date, realtime_start, value)`` of every row of ``observations``."""
 type Version = tuple[str, str, str]
-"""``(date, realtime_start, value)``: one value an observation has held, from that vintage until
-the day before the next of its date."""
+"""``(date, realtime_start, value)``, held until the day before its date's next vintage."""
 
 KEY: Final = "0123456789abcdef0123456789abcdef"
 IDS: Final = ["REVISED", "SNAP"]
 TODAY: Final = "2026-12-04"
 CAP: Final = 3
-"""The vintage dates the fake allows one ``observations`` request: ``VINTAGES`` (2 here) and the
-one FRED counts more for a bound that is not a vintage."""
+"""``VINTAGES`` (2 here) and the one FRED counts more for a bound that is not a vintage."""
 REVISED: Final[list[Version]] = [
     ("2019-12-01", "2020-01-10", "1.0"),
     ("2019-12-01", "2020-02-10", "1.5"),
@@ -58,8 +56,7 @@ REVISED: Final[list[Version]] = [
     ("2020-03-01", "2020-04-10", "4.0"),
     ("2020-04-01", "2020-05-10", "5.0"),
 ]
-"""A monthly series of five vintages: three ranges of ``VINTAGES``, each value clipped into every
-range it spans."""
+"""Five vintages are three ranges of ``VINTAGES``: a value is clipped into every one it spans."""
 SNAP: Final[list[tuple[str, str]]] = [
     ("2026-11-30", "10.5"),
     ("2026-12-01", "."),
@@ -272,7 +269,7 @@ def read(lake: Lake, name: series.Table) -> dict[str, int]:
     """The day of December of each series' current landing in ``name``."""
     target, key = f"lake.raw.fred.series.{name}", "id" if name == "series" else "series_id"
     rows: list[tuple[str, int]] = lake(
-        f"from {target} select distinct {key}, day({SOURCED_AT}) where {current(target)}"
+        f"select distinct {key}, day({SOURCED_AT}) from {current(target)}"  # noqa: S608
     ).rows()
     assert len(rows) == len(dict(rows))
     return dict(rows)

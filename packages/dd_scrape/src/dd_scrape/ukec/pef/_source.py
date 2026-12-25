@@ -53,22 +53,20 @@ SESSION: Final = niquests.Session(
         "User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"
         + (f" ({CONTACT})" if CONTACT else "")
     },
-    timeout=200.0,
+    timeout=200.0,  # past the edge's cutoff
     retries=Retry(
         total=None,
         connect=0,
         read=0,
         status=3,
         backoff_factor=5,
+        # not 524, the edge's own 125 s cutoff: asking again costs the origin as much
         status_forcelist=(408, 429, 500, 502, 503, 504),
-        raise_on_status=False,
+        raise_on_status=False,  # the last is returned: ``download`` tells a refusal by its status
     ),
     hooks={"pre_request": [lambda req: logger.info(f"{req.method} {req.url}")]},
 )
-"""One keep-alive session for every worker. It repeats the statuses listed up to 3 times, after
-``Retry-After`` where sent, and returns the last; ``download`` repeats a broken connection or body.
-A 524 is the edge's own 125 s cutoff (hence the longer timeout) and is final: asking again costs the
-origin as much."""
+"""Every worker's; ``download`` repeats what ``Retry`` does not, a broken connection or body."""
 
 
 class SourceFile(NamedTuple):

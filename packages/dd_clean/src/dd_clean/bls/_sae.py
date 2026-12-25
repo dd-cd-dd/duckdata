@@ -21,15 +21,15 @@ whole, to be written in one transaction. What bounds a build is in ``write_sae``
 """
 
 from collections.abc import Mapping
-from typing import Final, Literal
+from typing import Final, Literal, get_args
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Table
-from dd_clean._polars import read, refuse, replace, verified
-from dd_scrape.bls import LINEAGE_SCHEMA, SM, bls_table, file_schema
+from dd_clean._lake import LINEAGE_COLUMNS, Table, landed, verified
+from dd_clean._polars import read, refuse, replace, unique_key
+from dd_scrape.bls import SM, bls_table
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
 from duckdata.registry import table
 
@@ -45,8 +45,7 @@ type SaeFile = Literal[
     "sm.series",
     "sm.data.1.AllData",
 ]
-"""A BLS SAE file ``dd-scrape`` lands, one ``lake.raw.bls.sae`` table each.
-The other 85 ``sm.data.*`` files are not: each is a subset of ``sm.data.1.AllData``."""
+"""In landing order, less the other 85 ``sm.data.*`` files: each is a subset of the last."""
 type SaeTable = Literal[
     "sae.state_monthly",
     "sae.state_annual",
@@ -58,11 +57,9 @@ type SaeTable = Literal[
     "sae.new_york_city_annual",
     "sae.diffusion_index",
 ]
-"""An SAE table of ``lake.data.bls``, as ``dd-clean bls build`` names it."""
 type SaeRoute = Literal["state", "metro", "metro_division", "new_york_city", "diffusion"]
-"""Which table family a series feeds: a pure function of its ``series_id``."""
 type SaeGrain = Literal["monthly", "annual"]
-"""``M01``-``M12`` (a ``date``) or ``M13`` (BLS's annual average, a ``year``)."""
+"""``annual`` is BLS's ``M13``, which the months do not give: it is weighted and rounded."""
 type SaeIndustryLevel = Literal[
     "total",
     "aggregate",
@@ -75,38 +72,11 @@ type SaeIndustryLevel = Literal[
     "naics4",
     "naics5_6",
 ]
-"""What an ``industry_code`` is, which says which rows add up: within one area and period the
-rows of ``supersector`` sum to ``total`` and those of ``government_ownership`` to ``90000000``
-(each where all its parts are published), those of ``supersector_part`` and the four NAICS
-levels to less than their parent, and ``aggregate`` and ``government_detail`` rows nest and are
-never summed."""
-type Universe = Literal["states", "msas"]
-"""What a diffusion index is computed over: the 50 states + DC, or the 387 U.S. MSAs."""
+"""Which rows add up: ``supersector`` to ``total``, ``government_ownership`` to government."""
 
 SAE_FILES: Final[Mapping[SaeFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(file_schema(SM, name)),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-    )
-    for name in (
-        "sm.area",
-        "sm.data_type",
-        "sm.footnote",
-        "sm.industry",
-        "sm.period",
-        "sm.seasonal",
-        "sm.state",
-        "sm.supersector",
-        "sm.series",
-        "sm.data.1.AllData",
-    )
+    name: landed(bls_table(name), SM.schema(name)) for name in get_args(SaeFile.__value__)
 }
-"""Every ``SaeFile``, in landing order -> its ``lake.raw.bls.sae`` table."""
 SAE_MEASURES: Final[Mapping[str, str]] = {
     "employment_not_seasonally_adjusted": "U01",
     "employment_seasonally_adjusted": "S01",
@@ -118,10 +88,7 @@ SAE_MEASURES: Final[Mapping[str, str]] = {
     "production_avg_hourly_earnings": "U08",
     "production_avg_weekly_earnings": "U30",
 }
-"""Measure column of an area table -> the seasonal code and data type of the series it is read
-from, in column order. Only type ``01`` is ever seasonally adjusted; an annual table has no
-``S01`` column (BLS averages unadjusted series only). Type ``26`` stays in raw: it recomputes
-exactly from ``S01``."""
+"""Seasonal code and data type. Not type ``26``: it recomputes exactly from ``S01``."""
 SAE_COUNTS: Final[frozenset[str]] = frozenset(
     {
         "employment_not_seasonally_adjusted",
@@ -129,17 +96,9 @@ SAE_COUNTS: Final[frozenset[str]] = frozenset(
         "production_employment",
     }
 )
-"""The ``SAE_MEASURES`` BLS publishes in thousands of jobs, stored as whole jobs:
-``round(value * 1000)`` as ``Int64``, exact because no value has more than one decimal."""
-SAE_NULLABLE: Final[frozenset[str]] = frozenset(SAE_MEASURES) - {
-    "employment_not_seasonally_adjusted"
-}
-"""The only nullable columns of any table: a measure BLS did not publish for the cell (or, on
-an annual row, averaged over fewer than 12 months)."""
+"""Published in thousands, stored whole: exact, as no value has more than one decimal."""
 _SPANS: Final[Mapping[str, int]] = {"21": 1, "22": 3, "23": 6, "24": 12}
-"""Data type of a diffusion index -> its span in months."""
-_UNIVERSES: Final[Mapping[str, Universe]] = {"00": "states", "99": "msas"}
-"""``state_code`` of a diffusion index series -> ``universe``."""
+"""In months, by the data type of the diffusion index."""
 _ROUTES: Final[Mapping[SaeRoute, str]] = {
     "state": "substr(series_id, 4, 2) not in ('00', '99') and substr(series_id, 6, 5) = '00000'",
     "metro": "substr(series_id, 4, 2) not in ('00', '99') and substr(series_id, 6, 5) <> '00000' "
@@ -150,8 +109,7 @@ _ROUTES: Final[Mapping[SaeRoute, str]] = {
     "and substr(series_id, 6, 5) = '93561'",
     "diffusion": "substr(series_id, 4, 2) in ('00', '99')",
 }
-"""Route -> the DuckDB predicate over ``series_id`` that selects its series. ``routed`` asserts
-that every series of ``sm.series`` and ``sm.data.1.AllData`` passes exactly one."""
+"""DuckDB predicates on ``series_id``: ``routed`` asserts that every series passes just one."""
 _SHAPES: Final[Mapping[SaeTable, tuple[SaeRoute, SaeGrain]]] = {
     "sae.state_monthly": ("state", "monthly"),
     "sae.state_annual": ("state", "annual"),
@@ -163,7 +121,6 @@ _SHAPES: Final[Mapping[SaeTable, tuple[SaeRoute, SaeGrain]]] = {
     "sae.new_york_city_annual": ("new_york_city", "annual"),
     "sae.diffusion_index": ("diffusion", "monthly"),
 }
-"""Table -> the route its series come from and the periods it holds."""
 _AREAS: Final[Mapping[SaeRoute, tuple[str, ...]]] = {
     "state": ("state_fips", "state_name"),
     "metro": ("metro_code", "metro_name"),
@@ -171,8 +128,7 @@ _AREAS: Final[Mapping[SaeRoute, tuple[str, ...]]] = {
     "new_york_city": (),
     "diffusion": (),
 }
-"""Route -> its area code and name columns: none where the table holds one area (or none). A
-state is named by ``sm.state``, a metro or a division by ``sm.area``."""
+"""Code and name columns: none where the table holds one area, or none."""
 SAE_TABLES: Final[Mapping[SaeTable, Table]] = {
     **{
         name: Table(
@@ -217,9 +173,7 @@ SAE_TABLES: Final[Mapping[SaeTable, Table]] = {
         ("date", "universe", "span_months"),
     ),
 }
-"""Every ``SaeTable``, in build order -> its ``lake.data.bls.sae`` table, which
-``incubator/V13__data_bls_sae_by_question.sql`` must also declare (NOT NULL on all but
-``SAE_NULLABLE``). Every key starts with the period, so a year of rows is a slice of the key."""
+"""In build order. Every key starts with the period, so a slice of years is a slice of the key."""
 _SUPERSECTOR_PARENTS: Final[Mapping[str, str]] = {
     "10": "15",
     "20": "15",
@@ -229,51 +183,26 @@ _SUPERSECTOR_PARENTS: Final[Mapping[str, str]] = {
     "42": "40",
     "43": "40",
 }
-"""The first two digits of an industry code that are not one of the ten summing supersectors ->
-the supersector it falls under; any other two digits are their own ``supersector_code``."""
+"""Code prefixes that are not one of the ten supersectors that sum to the total."""
 _LEVELS: Final[Mapping[str, SaeIndustryLevel]] = {
     "00000000": "total",
-    "05000000": "aggregate",
-    "06000000": "aggregate",
-    "07000000": "aggregate",
-    "08000000": "aggregate",
-    "15000000": "supersector",
-    "30000000": "supersector",
-    "40000000": "supersector",
-    "50000000": "supersector",
-    "55000000": "supersector",
-    "60000000": "supersector",
-    "65000000": "supersector",
-    "70000000": "supersector",
-    "80000000": "supersector",
-    "90000000": "supersector",
-    "10000000": "supersector_part",  # under 15
-    "20000000": "supersector_part",  # under 15
-    "31000000": "supersector_part",  # under 30
-    "32000000": "supersector_part",  # under 30
-    "41000000": "supersector_part",  # under 40
-    "42000000": "supersector_part",  # under 40
-    "43000000": "supersector_part",  # under 40
-    "90910000": "government_ownership",
-    "90920000": "government_ownership",
-    "90930000": "government_ownership",
-    "90940000": "government_ownership",
+    **dict.fromkeys(("05000000", "06000000", "07000000", "08000000"), "aggregate"),
+    **dict.fromkeys(
+        (
+            *("15000000", "30000000", "40000000", "50000000", "55000000"),
+            *("60000000", "65000000", "70000000", "80000000", "90000000"),
+        ),
+        "supersector",
+    ),
+    **dict.fromkeys((f"{part}000000" for part in _SUPERSECTOR_PARENTS), "supersector_part"),
+    **dict.fromkeys(("90910000", "90920000", "90930000", "90940000"), "government_ownership"),
     "43400089": "sector",  # Transportation and Warehousing, NAICS 48-49
 }
-"""``industry_code`` -> ``industry_level``, for the codes that are not levelled by shape."""
-_BAND: Final = 150_000
-"""About how many raw observations of its grain a slice of ``sae_bands`` holds: a year of metro
-months, 15 years of metro annual averages. A pivot peaks at about 1 KB per row it builds,
-measured on ``metro_monthly`` (2026-11-15): 0.12 GB for one year (119,724 rows), 1.2 GB for 16
-(1,915,584), 2.2 GB for the whole table at once. In ``dd-clean bls build``, slices of 50k
-observations peaked as high as 150k, 300k 1.2 GB higher. An annual slice also holds its years'
-monthly observations, to count them: counted by those, its slices took 30% longer and peaked
-0.5 GB lower, still under ``metro_monthly``'s peak."""
+"""The codes whose shape does not say their level."""
 _PRELIMINARY: Final = (
     pl.col("footnote_codes").str.contains("P", literal=True).fill_null(value=False)
 )
-"""Whether an observation carries BLS's footnote ``P``: the latest month, preliminary. A row is
-preliminary when any of its observations is, which ``footnote_whole_row`` makes all of them."""
+"""The latest month, which the next release revises."""
 
 
 def industry_level(code: pl.Expr) -> pl.Expr:
@@ -301,21 +230,13 @@ def industry_level(code: pl.Expr) -> pl.Expr:
     )
 
 
-def supersector_code(code: pl.Expr) -> pl.Expr:
-    """The ``supersector_code`` of an 8-digit SAE ``industry_code``: one of the ten that sum.
-
-    Its first two digits, mapped by ``_SUPERSECTOR_PARENTS``; totals and aggregates keep theirs.
-    """
-    return code.str.slice(0, 2).replace(_SUPERSECTOR_PARENTS)
-
-
 def sae_bands(con: duckdb.DuckDBPyConnection, name: SaeTable) -> list[tuple[int, int]]:
     """Spans of years ``(first, last)`` that ``write_sae`` builds and checks ``name`` in, in order.
 
-    Each starts at a year of ``name``'s route in ``raw.bls.sae`` and holds about ``_BAND``
-    observations of its grain (``M13`` on an annual table, any other period on a monthly one):
-    those of the years before it reached ``_BAND`` when it started. Together the spans cover
-    every ``Int16`` year, so no row of a frame falls between two.
+    Each starts at a year of ``name``'s route in ``raw.bls.sae``, the first that has another
+    150,000 observations of its grain before it (``M13`` on an annual table, any other period on
+    a monthly one). Together the spans cover every ``Int16`` year, so no row of a frame falls
+    between two.
     """
     route, grain = _SHAPES[name]
     starts: list[int] = (
@@ -328,7 +249,8 @@ def sae_bands(con: duckdb.DuckDBPyConnection, name: SaeTable) -> list[tuple[int,
         .group_by("year")
         .len()
         .sort("year")
-        .filter(((pl.col("len").cum_sum() - pl.col("len")) // _BAND).is_first_distinct())
+        # slices of 300,000 peaked 1.2 GB higher, of 50,000 no lower
+        .filter(((pl.col("len").cum_sum() - pl.col("len")) // 150_000).is_first_distinct())
         .collect()["year"]
         .to_list()
     )
@@ -416,7 +338,7 @@ def build_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
                 "year",
                 date=date,
                 universe=pl.col("state_code").replace_strict(
-                    _UNIVERSES, default=None, return_dtype=pl.String
+                    {"00": "states", "99": "msas"}, default=None, return_dtype=pl.String
                 ),
                 span_months=pl.col("data_type_code").replace_strict(
                     _SPANS, default=None, return_dtype=pl.Int64
@@ -459,7 +381,7 @@ def build_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> pl.LazyFrame:
             # thousands to whole jobs; value * 1000 is integral only to within float error
             *((pl.col(m) * 1000).round().cast(pl.Int64) for m in measures if m in SAE_COUNTS),
             industry_level=industry_level(pl.col("industry_code")),
-            supersector_code=supersector_code(pl.col("industry_code")),
+            supersector_code=pl.col("industry_code").str.slice(0, 2).replace(_SUPERSECTOR_PARENTS),
             **({"date": date} if grain == "monthly" else {}),
         )
     )
@@ -494,7 +416,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
     ``one_vintage``: one ``dd_as_at_date`` over every observation read (each upload restates
     every series, so two would mix revisions).
     """
-    target, schema, key = SAE_TABLES[name]
+    target, schema, key = SAE_TABLES[name].name, SAE_TABLES[name].schema, SAE_TABLES[name].key
     route, grain = _SHAPES[name]
     routes: str = " + ".join(f"coalesce(({p})::integer, 0)" for p in _ROUTES.values())
     refuse(
@@ -550,7 +472,9 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
             )
             .select(problem=pl.format("{} nests {}", "industry_code", "industry_code_other")),
         )
-    required: list[str] = [c for c in schema if c not in SAE_NULLABLE]
+    required: list[str] = [
+        c for c in schema if c not in SAE_MEASURES or c == "employment_not_seasonally_adjusted"
+    ]
     measures: list[str] = [c for c in schema if c in SAE_MEASURES or c == "diffusion_index"]
     area_key: list[str] = [c for c in key if c != "industry_code"]
     thousands: pl.Expr = pl.col("value") * 1000
@@ -561,12 +485,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         observed: pl.LazyFrame = (
             published.filter(pl.col("year").is_between(first, last)).collect().lazy()
         )
-        refuse(
-            target,
-            "unique_key",
-            f"one row per {key} (a label table that repeats a code repeats rows).",
-            frame.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-        )
+        unique_key(target, key, frame, " (a label table that repeats a code repeats rows)")
         refuse(
             target,
             "labels_found",
@@ -688,11 +607,7 @@ def sae_checks(con: duckdb.DuckDBPyConnection, name: SaeTable, built: pl.DataFra
         "one_vintage",
         "every observation read is from one upload of sm.data.1.AllData (each upload restates "
         "every series, so two would mix revisions).",
-        pl.concat([pl.DataFrame(schema={AS_AT_DATE: LINEAGE_SCHEMA[AS_AT_DATE]}), *vintages])
-        .lazy()
-        .unique()
-        .filter(pl.len() > 1)
-        .sort(AS_AT_DATE),
+        pl.concat(vintages).lazy().unique().filter(pl.len() > 1).sort(AS_AT_DATE),
     )
 
 
@@ -718,11 +633,8 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     2.8-3.2 GB in 7-8 s, every other table 1.9 GB or less (one run of all nine: 3.3 GB, 19 s,
     against 4.5 GB, 18.5 s).
     """
-    target, schema, _ = SAE_TABLES[name]
     verified(con, SAE_TABLES[name])  # the migration is applied and agrees with schema: before work
     built: pl.LazyFrame = build_sae(con, name)
-    if (got := built.collect_schema()) != schema.to_polars():
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
     bands: list[pl.DataFrame] = [
         built.filter(pl.col("year").is_between(first, last)).collect()
         for first, last in sae_bands(con, name)
@@ -730,7 +642,5 @@ def write_sae(con: duckdb.DuckDBPyConnection, name: SaeTable) -> int:
     del built  # and the raw rows it holds, before the copy into one chunk
     rows: pl.DataFrame = pl.concat(bands, rechunk=True)
     del bands
-    if rows.is_empty():
-        raise ValueError(f"{target}: nothing to write, raw.bls.sae holds no observations for it")
     sae_checks(con, name, rows)
     return replace(con, SAE_TABLES[name], rows)

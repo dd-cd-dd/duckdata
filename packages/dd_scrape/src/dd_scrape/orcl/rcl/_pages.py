@@ -18,28 +18,13 @@ VOID: Final = frozenset(
 )
 """Elements with no end tag: never a parent."""
 BR: Final = "\x00"
-"""Stands for a ``<br>`` in raw text."""
+"""Stands for a ``<br>`` in raw text: HTML forbids U+0000, so no page has one of its own."""
 TRIM: Final = " \t\n\r\f"
-"""HTML whitespace: trimmed from each line. U+00A0 and U+2060 are text."""
+"""HTML's whitespace, not Python's: U+00A0 and U+2060 are text."""
 QUARTER: Final = (
     r"(?:January to March|April to June|July to September|October to December) [0-9]{4}"
 )
-"""A quarter as the register writes it: ``July to September 2026``."""
-FIXED: Final = frozenset(
-    {
-        ("label", "Company Number"),
-        ("label", "Website"),
-        ("h2", "Key registration information"),
-        ("h2", "Clients"),
-        ("h2", "Relevant code of conduct details"),
-        ("h3", "Previous client lists"),
-        ("h4", "There are currently no published returns for this Consultant Lobbyist"),
-        ("h4", "This organisation has submitted no previous quarterly returns."),
-    }
-)
-"""A lobbyist profile's fixed headings: no column holds them (the values are read by id)."""
 COUNTER: Final = re.compile(r"Displaying ([0-9]+)-([0-9]+) of ([0-9]+)\.|No records to display")
-"""A list's counter as written: ``Displaying 21-33 of 33.``, or the empty list's sentence."""
 
 
 def chained(what: str, shown: Sequence[str | None]) -> None:
@@ -265,23 +250,12 @@ def downloads(body: bytes) -> list[Download]:
     ]
 
 
-class Officer(NamedTuple):
-    row_no: int
-    person: str
-    role: str | None
-
-
 class OfficerList(NamedTuple):
     """One page of a lobbyist's officers: the counter, if there is one, and the rows drawn."""
 
     displaying: str | None
-    officers: list[Officer]
-
-
-class Client(NamedTuple):
-    row_no: int
-    client: str
-    funded_by: str | None
+    officers: list[tuple[str, str | None]]
+    """Person and role."""
 
 
 class ClientList(NamedTuple):
@@ -290,15 +264,19 @@ class ClientList(NamedTuple):
     statement: str | None
     """A nil return's sentence, whitespace runs single spaces; ``None`` where there is a counter."""
     displaying: str | None
-    clients: list[Client]
+    clients: list[tuple[str, str | None]]
+    """Name and funders, as ``cell`` reads them."""
 
 
 def officer_list(scope: Element) -> OfficerList:
     """The officers (``Person``, ``Role``) drawn below ``scope``."""
-    found: list[Officer] = []
-    for n, (person, role) in enumerate(halves(scope, "affiliates"), 1):
-        found.append(Officer(n, need(person.line(), f"officer {n}"), role.line()))
-    return OfficerList(counter(scope, "affiliateRecordCount"), found)
+    return OfficerList(
+        counter(scope, "affiliateRecordCount"),
+        [
+            (need(person.line(), "an officer"), role.line())
+            for person, role in halves(scope, "affiliates")
+        ],
+    )
 
 
 def client_list(scope: Element, without: Element | None = None) -> ClientList:
@@ -306,9 +284,8 @@ def client_list(scope: Element, without: Element | None = None) -> ClientList:
 
     ``without`` (a heading) is left out of the statement.
     """
-    drawn: list[Client] = [
-        Client(n, *cell(one(tds, f"cells in client row {n}")))
-        for n, tds in enumerate(halves(scope, "clients"), 1)
+    drawn: list[tuple[str, str | None]] = [
+        cell(one(tds, "cells in a client row")) for tds in halves(scope, "clients")
     ]
     shown: str | None = counter(scope, "clientRecordCount")
     statement: str | None = scope.words(without) if shown is None else None
@@ -318,7 +295,6 @@ def client_list(scope: Element, without: Element | None = None) -> ClientList:
 
 
 class SearchRow(NamedTuple):
-    row_no: int
     name: str
     funded_by: str | None
     deactivated: bool
@@ -353,7 +329,7 @@ def search(body: bytes, listing: Listing) -> tuple[str, list[SearchRow]]:
             or (ceased and listing == "clients")
         ):  # the last two: no column would hold it
             raise ValueError(f"{listing} row {n}: {href!r}, {funded_by=}, {ceased=}")
-        rows.append(SearchRow(n, who, funded_by, ceased, href.removeprefix(profile)))
+        rows.append(SearchRow(who, funded_by, ceased, href.removeprefix(profile)))
     return need(counter(panel, name), f"{listing} counter"), rows
 
 
@@ -406,8 +382,6 @@ def lobbyist(body: bytes) -> LobbyistPage:
             match e.tag, h.tag, h.words():
                 case "span", "label", "Ceased the business of consultant lobbying on":
                     found["ceased"] = e.line(h)
-                case _, "label", "Company Number" | "Website" if "for" in h.attrs:
-                    pass  # the value is the span named by its for
                 case "span", "h3", "Alternative trading names":
                     found["alternative_trading_names"] = e.text(h)
                 case "span", "h3", "Registered since":
@@ -433,7 +407,18 @@ def lobbyist(body: bytes) -> LobbyistPage:
                     )
                 case "span", "h2", "Notes":
                     found["notes"] = e.text(h)
-                case _, tag, label if (tag, label) in FIXED:
+                case (
+                    (_, "label", "Company Number" | "Website")  # their values are read by id, below
+                    | (_, "h2", "Key registration information" | "Clients")
+                    | (_, "h2", "Relevant code of conduct details")
+                    | (_, "h3", "Previous client lists")
+                    | (_, "h4", "This organisation has submitted no previous quarterly returns.")
+                    | (
+                        _,
+                        "h4",
+                        "There are currently no published returns for this Consultant Lobbyist",
+                    )
+                ):
                     pass
                 case _, "h2", label if "officers_heading" not in found:
                     found["officers_heading"] = label or None
@@ -473,8 +458,6 @@ def earlier_list(body: bytes, index: int) -> ClientList:
 
 
 class ClientPage(NamedTuple):
-    """A client profile (``CLR_Client_Profile``): name, funders, Notes, and each quarter listed."""
-
     name: str
     funded_by: str | None
     """The ``h4`` under the name, as typed (often ``Funded by ...``); ``""`` where drawn empty."""
@@ -484,7 +467,7 @@ class ClientPage(NamedTuple):
 
 
 def client(body: bytes) -> ClientPage:
-    """A client profile: its name, funders, each quarter's lobbyists, and Notes.
+    """A client profile (``CLR_Client_Profile``): name, funders, each quarter's lobbyists, Notes.
 
     The ``h1`` name, the funders in an ``h4.heading-small`` under it, the ``Consultant lobbyists
     engaged in <quarter>`` list, one ``<details>`` per earlier quarter under ``Previous consultant

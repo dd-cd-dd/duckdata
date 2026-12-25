@@ -14,25 +14,22 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
 
-import narwhals as nw
 import polars as pl
 import pytest
 
 from dd_clean._lake import Declared
 from dd_clean.orcl.rcl._raw import RAW as RCL
-from dd_scrape.bls import CE, bls_table, effective_date, file_schema, stamp
+from dd_scrape._lineage import stamp
+from dd_scrape.bls import CE, bls_table, effective_date
 from dd_scrape.fred import catalog, series
 from dd_scrape.orcl.rcl._lake import due
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, transaction
 from duckdata.registry import table
 
 type Execute = Callable[[str], object]
-"""The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as
-``lake``."""
+"""The ``lake`` fixture: ``lake(sql)`` runs one statement on a writable lake."""
 SOURCED: Final = datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC)
-"""Every seeded row's ``dd_sourced_at``: the start of the run that downloaded it."""
 AS_AT: Final = datetime(2026, 5, 15, 14, 0, 0, tzinfo=UTC)
-"""Every seeded row's ``dd_as_at_date``: the ``Last-Modified`` of the file that delivered it."""
 
 
 CES_MANUFACTURING: Final[Mapping[str, float]] = {
@@ -42,9 +39,7 @@ CES_MANUFACTURING: Final[Mapping[str, float]] = {
     "56": 513549.0, "57": 18965365.0, "58": 39212.0, "81": 366001.0, "82": 11119110.0,
     "83": 35900.0,
 }  # fmt: skip
-"""``data_type_code`` -> value of manufacturing, seasonally adjusted, August 2026: the real
-numbers, every one of the 27 ``CES_MEASURES`` data types, no two equal, so a swapped entry moves a
-value the tests see."""
+"""Real, by data type: no two are equal, so a swapped ``CES_MEASURES`` entry moves a value."""
 CES_DATA: Final = pl.DataFrame(
     [
         # total private, October 2025: no CPI, so BLS printed - for real earnings (footnote A)
@@ -110,13 +105,10 @@ CES_DATA: Final = pl.DataFrame(
         ("CEU0500000057", 2025, "M13", 168530592.0, None),
         ("CEU6562110001", 2025, "M13", 3008.8, None),
     ],
-    schema=file_schema(CE, "ce.data.0.AllCESSeries"),
+    schema=CE.schema("ce.data.0.AllCESSeries"),
     orient="row",
 )
-"""Real CES observations (all but the lone ``26``): every kind of row the four
-``lake.data.bls.ces`` tables have, both adjustments, the footnotes A, B, D, E, F and P, and a
-data type (26) and a period (the rates' M13) no table takes. ``ce.series`` stays empty: the build
-never reads it."""
+"""Real but for the lone ``26``: every kind of row the tables have, and some that none takes."""
 CES_INDUSTRY: Final = pl.DataFrame(
     [
         ("00000000", "-", "B", "Total nonfarm", 0, True, 1),
@@ -137,40 +129,33 @@ CES_INDUSTRY: Final = pl.DataFrame(
         ("65000000", "-", "A", "Private education and health services", 2, True, 665),
         ("65621100", "6211", "A", "Offices of physicians", 5, True, 686),
     ],
-    schema=file_schema(CE, "ce.industry"),
+    schema=CE.schema("ce.industry"),
     orient="row",
 )
-"""Real ``ce.industry`` rows: the level-0 and -1 aggregates, five supersectors (level 2) and
-industries below them whose code prefix is not their supersector's (31, 41), with every shape of
-BLS NAICS text the build translates."""
+"""Real: every shape of BLS NAICS text, and code prefixes that are not the supersector's."""
 RAW: Final[Mapping[str, pl.DataFrame]] = {
     name: stamp(
         df.lazy(), effective_date=effective_date(name, AS_AT), as_at=AS_AT, sourced_at=SOURCED
     ).collect()
     for name, df in (
-        {name: pl.DataFrame(schema=file_schema(CE, name)) for name in CE.defaults}
+        {name: pl.DataFrame(schema=CE.schema(name)) for name in CE.defaults}
         | {"ce.data.0.AllCESSeries": CES_DATA, "ce.industry": CES_INDUSTRY}
     ).items()
 }
-"""Every raw CES table of the seeded lake, keyed by its real file name and stamped as the sink
-stamps it (``dd_effective_date`` from the production ``effective_date`` of that name, then
-``AS_AT`` and ``SOURCED``); those nothing here fills are empty, with their exact schema."""
+"""By source file name, stamped as the sink does; those no build reads are empty."""
 
 
 FRED_RUNS: Final = (SOURCED, datetime(2026, 12, 5, 12, 0, 0, tzinfo=UTC))
-"""The ``dd_sourced_at`` of the two seeded FRED series runs."""
 _FRED_LANDED: Final = (
     datetime(2026, 11, 7, 16, 51, 30, tzinfo=UTC),
     datetime(2026, 12, 5, 12, 0, 40, tzinfo=UTC),
 )
-"""FRED's ``Last-Modified`` of each run's responses about the series ALFRED holds: generated on
-request, so after the run began."""
+"""After each run began: FRED generates the responses ALFRED has vintages for on request."""
 SP500_MODIFIED: Final = (
     datetime(2026, 11, 6, 21, 5, 0, tzinfo=UTC),
     datetime(2026, 12, 4, 23, 1, 33, tzinfo=UTC),
 )
-"""FRED's ``Last-Modified`` of each run's SP500 response: when the index last changed, before the
-run."""
+"""Before each run began: FRED's ``Last-Modified`` is when the index last changed."""
 
 
 def _observation(
@@ -206,8 +191,7 @@ FRED_RELEASES: Final[Mapping[str, int]] = {
     "DFEDTARU": 18, "FYFSD": 86, "GDP": 53, "ICSA": 180, "IORB": 18, "PAYEMS": 50,
     "REITMIQ027S": 52, "SP500": 321, "UNRATE": 50,
 }  # fmt: skip
-"""The release carrying each catalog series today: every seeded series, and UNRATE, which the
-catalog lists and nothing scrapes."""
+"""UNRATE is in the catalog alone: nothing scrapes it."""
 RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
     "observations": pl.DataFrame(
         [
@@ -283,18 +267,10 @@ RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
         orient="row",
     ),
 }  # fmt: skip
-"""``raw.fred.series``'s observations and metadata versions, one real quirk each: PAYEMS' value
-changed under one vintage between the two runs, revised, then withdrawn (``.``) and rebased
-between its two versions; GDP's vintages either side of the end of daylight saving time; a fiscal
-year dated its last day (FYFSD); a week dated its ending Saturday (ICSA); a series whose versions
-differ only in their ``frequency`` text (REITMIQ027S); a rate published the day before it applies
-(IORB); DFEDTARU's vintage older than its one version; and SP500, which ALFRED does not hold,
-scraped twice with a changed value. Each series' current release row, from ``FRED_RELEASES``, and
-two tags."""
+"""One real quirk a series, marked on its rows."""
 type _Cell = str | int | bool | date | datetime | None
 FRED_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
-"""The seeded catalog crawl, before the second series run: every catalog row's ``dd_as_at_date``
-and ``dd_sourced_at``."""
+"""Before the second series run: a build must not need the catalog to be the newer."""
 _LISTED: Final[Mapping[str, _Cell]] = {
     "realtime_start": "2026-12-01", "realtime_end": "2026-12-01", "press_release": True,
     "observation_start": "1776-07-04", "observation_end": "2026-11-30", "frequency": "Monthly",
@@ -372,15 +348,12 @@ RAW_FRED_CATALOG: Final[Mapping[catalog.Table, pl.DataFrame]] = {
         ],
     ),
 }  # fmt: skip
-"""``raw.fred.catalog`` as one crawl lands it: each series of ``FRED_RELEASES`` on its release, the
-releases' sources (Z.1 with two, S&P with no link), and a category tree two levels deep with every
-series filed in it."""
+"""One crawl: Z.1 has two sources, S&P no link, and the category tree is two levels deep."""
 
 
 RCL_SOURCED: Final = datetime(2026, 12, 21, 17, 27, 31, tzinfo=UTC)
-"""The seeded RCL crawl: every row's ``dd_sourced_at``."""
 RCL_AS_AT: Final = datetime(2026, 12, 21, 17, 37, 32, tzinfo=UTC)
-"""When every page and file of the register was served."""
+"""After the crawl began: the register renders each page on request."""
 ACCOUNTS_AS_AT: Final = datetime(2026, 7, 20, 11, 34, 56, tzinfo=UTC)
 """When GOV.UK last changed each statement's page and PDFs."""
 MILLTOWN: Final = "0014J000008kw6XQAQ"
@@ -457,8 +430,7 @@ RCL_RETURNS: Final[Mapping[str, Sequence[tuple[str, Sequence[tuple[str, str | No
     ],
     "001FIR": [("July to September 2026", None)],
 }
-"""Each profile's client lists, the latest first: a quarter and its clients with their funders,
-``None`` for the nil sentence, none for a list drawn blank."""
+"""The latest first; ``None`` is the nil sentence, an empty list one drawn blank."""
 RCL_CLIENTS: Final[Mapping[str, tuple[str, str | None, str | None, bool]]] = {
     "a08TICKET1": ("Ticketmaster", None, None, False),
     "a08TICKET2": ("TicketMaster", None, None, False),
@@ -467,8 +439,7 @@ RCL_CLIENTS: Final[Mapping[str, tuple[str, str | None, str | None, bool]]] = {
     "a08ELDER": ("Elder Foods", None, None, True),
     "a08YEW": ("Yew Bank", "", None, False),
 }
-"""The seeded client records by id: name, funders, notes, and whether the page is withheld. Rowan
-Group and Adobe have none."""
+"""Name, funders, notes, page withheld. Rowan Group and Adobe have no record."""
 RCL_CLIENT_PAGES: Final[Mapping[str, Sequence[tuple[str, Sequence[str]]]]] = {
     "a08OAK": [
         ("July to September 2026", ["Alder Public Affairs Ltd"]),  # on its return
@@ -649,7 +620,7 @@ def _rcl(
     days: Sequence[date] = effective or [as_at.date()] * len(rows)
     return raw.name, pl.DataFrame(
         [(*r, day, as_at, RCL_SOURCED) for r, day in zip(rows, days, strict=True)],
-        schema=nw.Schema(raw.schema).to_polars(),
+        schema=raw.schema.to_polars(),
         orient="row",
     )
 
@@ -697,32 +668,32 @@ _LINKS: Final = [  # the files of 2022 are not held: their links have no ids
 RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
     (
         _rcl(
-            RCL["annual_returns_downloads"],
+            RCL.annual_returns_downloads,
             [(n, f"The {year} Register", *link) for n, (year, *link) in enumerate(_LINKS, 1)],
         ),
-        _rcl(RCL["quarter"], [r for _, r in _FILED], [day for day, _ in _FILED]),
-        _rcl(RCL["yearly_report"], [r for _, r in _YEARLY], [day for day, _ in _YEARLY]),
+        _rcl(RCL.quarter, [r for _, r in _FILED], [day for day, _ in _FILED]),
+        _rcl(RCL.yearly_report, [r for _, r in _YEARLY], [day for day, _ in _YEARLY]),
         _rcl(
-            RCL["currentregister"],
+            RCL.currentregister,
             [(_CURRENT, n, *line) for n, line in enumerate(RCL_REGISTERS[_CURRENT], 1)],
         ),
         _rcl(
-            RCL["search_lobbyists"],
+            RCL.search_lobbyists,
             [
                 (1, n, name, ceased is not None, i)
                 for n, (i, (name, ceased, *_)) in enumerate(RCL_PROFILES.items(), 1)
             ],
         ),
         _rcl(
-            RCL["search_clients"],
+            RCL.search_clients,
             [
                 (1, n, name, funded_by, i)
                 for n, (i, (name, funded_by, _, _)) in enumerate(RCL_CLIENTS.items(), 1)
             ],
         ),
-        _rcl(RCL["public_profile"], [(i, *profile) for i, profile in RCL_PROFILES.items()]),
+        _rcl(RCL.public_profile, [(i, *profile) for i, profile in RCL_PROFILES.items()]),
         _rcl(
-            RCL["public_profile_officers"],
+            RCL.public_profile_officers,
             [
                 ("001ALDER", 1, 1, "Ann Alder", "Director"),
                 ("001ALDER", 1, 2, "Ann Alder", "Director"),  # drawn twice
@@ -732,7 +703,7 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
             ],
         ),
         _rcl(
-            RCL["public_profile_returns"],
+            RCL.public_profile_returns,
             [
                 (i, n, quarter, _NIL.format(RCL_PROFILES[i][0]), None)
                 if clients is None
@@ -741,9 +712,9 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
             ],
             [due(quarter) for _, _, quarter, _ in _LISTS],
         ),
-        _rcl(RCL["public_profile_clients"], [r for _, r in _LINES], [day for day, _ in _LINES]),
+        _rcl(RCL.public_profile_clients, [r for _, r in _LINES], [day for day, _ in _LINES]),
         _rcl(
-            RCL["client_profile"],
+            RCL.client_profile,
             [
                 (i, name, funded_by, notes)
                 for i, (name, funded_by, notes, withheld) in RCL_CLIENTS.items()
@@ -751,17 +722,17 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
             ],
         ),
         _rcl(
-            RCL["client_profile_quarters"],
+            RCL.client_profile_quarters,
             [(i, n, quarter, _displaying(firms)) for i, n, quarter, firms in _PAGES],
             [due(quarter) for _, _, quarter, _ in _PAGES],
         ),
-        _rcl(RCL["client_profile_lobbyists"], [r for _, r in _FIRMS], [day for day, _ in _FIRMS]),
+        _rcl(RCL.client_profile_lobbyists, [r for _, r in _FIRMS], [day for day, _ in _FIRMS]),
         _rcl(
-            RCL["client_profile_withheld"],
+            RCL.client_profile_withheld,
             [(i, "/CLR_Login_Page") for i, (_, _, _, withheld) in RCL_CLIENTS.items() if withheld],
         ),
         _rcl(
-            RCL["accounts_search"],
+            RCL.accounts_search,
             [
                 (
                     [{"link": f"{_STATEMENT}{year - 1}-to-{year}"} for year in RCL_STATEMENTS],
@@ -770,7 +741,7 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
             ],
         ),
         _rcl(
-            RCL["accounts_content"],
+            RCL.accounts_content,
             [
                 (
                     None, f"{_STATEMENT}{year - 1}-to-{year}", f"content-{year}",
@@ -786,15 +757,14 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
             ACCOUNTS_AS_AT,
         ),
         _rcl(
-            RCL["accounts_media"],
+            RCL.accounts_media,
             list(RCL_PDFS.items()),
             [date(int(asset[5:9]), 7, 15) for asset in RCL_PDFS],
             ACCOUNTS_AS_AT,
         ),
     )
 )  # fmt: skip
-"""``raw.orcl.rcl`` as one crawl lands it, each table the clean builds read by its lake name:
-made-up firms, one quirk of the real register each, agreeing with one another as its pages do."""
+"""Made-up firms, one quirk of the real register each, agreeing as its pages do."""
 
 
 @pytest.fixture(scope="session")

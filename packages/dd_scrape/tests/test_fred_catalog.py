@@ -136,7 +136,7 @@ def test_a_crawl_lands_beside_the_last_whose_files_are_elsewhere(
     shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
     for name, rows in ROWS.items():
         target = table("raw", "fred.catalog", name)
-        stamps = lake(f"from {target} select {SOURCED_AT} where {current(target)}")
+        stamps = lake(f"select {SOURCED_AT} from {current(target)}")  # noqa: S608
         assert stamps.rows() == [(second.sourced_at,)] * rows
     assert held(lake) == {name: 2 * rows for name, rows in ROWS.items()}
     with pytest.raises(ValueError, match="the run of 2026-12-05T00:00:00Z has landed already"):

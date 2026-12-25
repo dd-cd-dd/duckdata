@@ -15,7 +15,7 @@ import pytest
 
 import dd_flock
 from dd_scrape import cli
-from dd_scrape._run import Dataset, Landed, Listed, Mode, Run, Subset, Task
+from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task
 from dd_scrape.bls import SM, sink_raw_table
 from duckdata import open_lake, registry, tables
 
@@ -300,7 +300,7 @@ def test_if_changed_needs_the_raw_files_whatever_the_subset(
     (src := tmp_path / "footnote.gz").write_bytes(
         gzip.compress(b"footnote_code\tfootnote_text\r\nA\tNo data.\r\n")
     )
-    sink_raw_table(SM, "sm.footnote", src, quoted=False, as_at=MODIFIED, sourced_at=MODIFIED)
+    sink_raw_table(SM, "sm.footnote", RawFile(src, MODIFIED), MODIFIED)
     for p in Path("duckdata").rglob("*.parquet"):
         p.unlink()
     assert status("scrape --if-changed bls sae sm.series") == 2

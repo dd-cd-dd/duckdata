@@ -14,13 +14,9 @@ import polars as pl
 from dd_scrape._lineage import LINEAGE_SCHEMA
 
 type Product = Literal["snapshot", "dynamic"]
-"""The two national products in scope: the frozen yearly ``snapshot`` and the weekly ``dynamic``."""
+"""Both, as each captures the same filings at its own time: yearly and then frozen, or weekly."""
 type Kind = Literal["lar", "ts"]
-"""The loan/application register (one row per loan or application) or the transmittal sheet (one
-row per filer)."""
-
-FILENAME: Final = "filename"
-"""The partition column the sink adds to every row: the file's name (``hmda.snapshot_2025_lar``)."""
+"""The loan/application register, a row per application, or the transmittal sheet, one per filer."""
 
 LAR_COLUMNS: Final[tuple[str, ...]] = (
     "activity_year",
@@ -100,15 +96,7 @@ LAR_COLUMNS: Final[tuple[str, ...]] = (
     "tract_one_to_four_family_homes",
     "tract_median_age_of_housing_units",
 )
-"""The 99 columns of every 2018-2025 snapshot and dynamic LAR, in file order: the header line
-``"|".join(LAR_COLUMNS) + "\\n"`` has the md5 ``9ff21ad929e77eff917d560c7becce88`` observed in
-every one of them but the 2018 snapshot (``LAR_2018_COLUMNS``)."""
-LAR_2018_COLUMNS: Final[tuple[str, ...]] = tuple(
-    "loan_to_value_ratio" if c == "combined_loan_to_value_ratio" else c for c in LAR_COLUMNS
-)
-"""The 2018 snapshot's header (md5 ``7d4d025e977167916d2ae6b59b2043fb``): column 23 is named
-``loan_to_value_ratio``. The same field (the 2018 dynamic file calls it
-``combined_loan_to_value_ratio``), so the sink renames it; any other header is refused."""
+
 TS_COLUMNS: Final[tuple[str, ...]] = (
     "activity_year",
     "calendar_quarter",
@@ -121,20 +109,14 @@ TS_COLUMNS: Final[tuple[str, ...]] = (
     "respondent_zip_code",
     "lar_count",
 )
-"""The 10 columns of every 2018-2025 snapshot and dynamic TS, in file order."""
 COLUMNS: Final[Mapping[Kind, tuple[str, ...]]] = {"lar": LAR_COLUMNS, "ts": TS_COLUMNS}
-"""Each kind's source header, the one the sink checks (after the 2018 rename)."""
-TYPED: Final[Mapping[str, type[pl.DataType]]] = {"activity_year": pl.Int16, "lar_count": pl.Int64}
-"""The only source columns that are not String: the year (strict, and only the name's year) and
-the TS row count. Everything else is a code, a sentinel, a range or an unnormalised number and stays
-text: typing it is ``dd_clean``'s job."""
 SCHEMAS: Final[Mapping[Kind, pl.Schema]] = {
     kind: pl.Schema(
-        {c: TYPED.get(c, pl.String) for c in columns} | {FILENAME: pl.String} | LINEAGE_SCHEMA
+        # every other column is a code, a range or a sentinel: text, for dd_clean to type
+        {c: {"activity_year": pl.Int16, "lar_count": pl.Int64}.get(c, pl.String) for c in columns}
+        | {"filename": pl.String}
+        | LINEAGE_SCHEMA
     )
     for kind, columns in COLUMNS.items()
 }
-"""The exact frame the sink writes, and so the exact columns of ``lake.raw.ffiec.hmda.<kind>``
-(``incubator/V6__raw_ffiec_hmda.sql``): the source columns, then ``filename`` and the three lineage
-columns (``dd_scrape._lineage.LINEAGE_SCHEMA``). Every column is NOT NULL in the lake and never
-null in the frame."""
+"""Spares ``dd_clean`` a read of the lake, whose tables have exactly these columns."""

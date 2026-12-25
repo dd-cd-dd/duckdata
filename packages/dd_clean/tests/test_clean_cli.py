@@ -118,10 +118,8 @@ def test_a_yearly_table_builds_each_year_it_can(  # noqa: PLR0917
 
     for module, name, fake in (
         (bls, "oews_years", gives([2016] if "division" in argv else [2016, 2017, 2024])),
-        (bls, "build_oews", gives(None)),
         (bls, "write_oews", write),
         (bls, "qcew_periods", gives([bls.QcewPeriod(year, "A") for year in (2016, 2017)])),
-        (bls, "build_qcew", gives(None)),
         (bls, "write_qcew", write),
         (bls, "settle_qcew", gives([("settled", 1)])),
         (hmda, "years", gives([2017, 2024])),

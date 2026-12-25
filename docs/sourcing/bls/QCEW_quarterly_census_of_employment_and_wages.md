@@ -77,7 +77,7 @@ Nothing relates a data row's effective date to its as-at date: the zips are stam
 
 BLS does not document delimiter, quoting or encoding; the table is observed. Column definitions: [quarterly layout](https://www.bls.gov/cew/about-data/downloadable-file-layouts/quarterly/naics-based-quarterly-layout.htm), [annual layout](https://www.bls.gov/cew/about-data/downloadable-file-layouts/annual/naics-based-annual-layout.htm). The singlefiles omit the layouts' five `*_title` fields.
 
-Columns and types as landed (`QCEW_QTRLY_SCHEMA`, `QCEW_ANNUAL_SCHEMA`; the V5 migration declares the same):
+Columns and types as landed (`DATA_SCHEMAS`; the V5 migration declares the same):
 
 | Block | Quarterly (42 BLS columns) | Annual (38 BLS columns) | Lake type |
 |---|---|---|---|

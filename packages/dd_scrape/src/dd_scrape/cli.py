@@ -41,7 +41,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }
-"""Every dataset of the raw layer, in the order a source's are scraped."""
+"""In the order a source's datasets are scraped."""
 
 app: Final = App(
     name="dd-scrape",

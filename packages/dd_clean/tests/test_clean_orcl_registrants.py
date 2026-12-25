@@ -21,7 +21,7 @@ from dd_clean.orcl.rcl._registrants import (
     register_editions_checks,
     registrants_checks,
 )
-from dd_clean.orcl.rcl._shared import Shared, read_shared
+from dd_clean.orcl.rcl._shared import Shared, held, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
@@ -114,7 +114,7 @@ def test_every_entry_has_a_row_and_every_line_of_a_file_its_entry(lake: Execute)
 
 @pytest.mark.usefixtures("lake")
 def test_what_a_person_must_decide_is_refused_the_first_question_first() -> None:
-    profiles: Final = RAW["public_profile"]
+    profiles: Final = RAW.public_profile
     row: pl.Expr = pl.col("id")
     with open_lake() as con:
         # a file has Gorse beside Alder: two firms then, whatever Alder's notes say of it
@@ -124,11 +124,11 @@ def test_what_a_person_must_decide_is_refused_the_first_question_first() -> None
         REGISTER["rcl.registrants"](con, read_shared(crawl))
         # each question is asked before the ones still open from the lines above it
         for name, raw, where, told, check, named in (
-            ("rcl.officers", RAW["public_profile_officers"], pl.col("row_no") == 3, GONE,
+            ("rcl.officers", RAW.public_profile_officers, pl.col("row_no") == 3, GONE,
              "officers_displaying redundant", "Displaying 1-2 of 2."),
             ("rcl.registrants", profiles, row == "001FIR", {"code_of_conduct": "Perhaps"},
              "a profile has its fixed facts", "001FIR"),
-            ("rcl.registrants", RAW["search_lobbyists"], row == "001SWAN", GONE,
+            ("rcl.registrants", RAW.search_lobbyists, row == "001SWAN", GONE,
              "search list = profiles", "001SWAN"),
             ("rcl.registrants", profiles, row == "001FIR", {"notes": "Once gorse, limited"},
              "a lost firm is no trading name of a profile", "Gorse Limited"),
@@ -136,7 +136,7 @@ def test_what_a_person_must_decide_is_refused_the_first_question_first() -> None
              "registrant_type known", "Members"),
             ("rcl.register_editions", profiles, row == "001FIR", {"ceased": "1 July 2026"},
              "current register = profiles not ceased", "Jane Fir"),
-            ("rcl.register_editions", RAW["yearly_report"], pl.col("row_no") == 1, {"type": "LLP"},
+            ("rcl.register_editions", RAW.yearly_report, pl.col("row_no") == 1, {"type": "LLP"},
              "registrant_type known", "LLP"),
             ("rcl.registrants", profiles, row == "001KREAB", {"name": "Jane Fir"},
              "one profile per name", "001KREAB"),
@@ -154,9 +154,9 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
     next_day: pl.Expr = pl.col("dd_effective_date").dt.offset_by("1d")
     with open_lake() as con:
         shared: Shared = read_shared(latest_crawl(con))
-        rows: pl.DataFrame = build_registrants(shared).collect()
-        editions: pl.DataFrame = build_register_editions(shared).collect()
-        officers: pl.DataFrame = build_officers(shared).collect()
+        rows: pl.DataFrame = held(REGISTRANTS, build_registrants(shared))
+        editions: pl.DataFrame = held(REGISTER_EDITIONS, build_register_editions(shared))
+        officers: pl.DataFrame = held(OFFICERS, build_officers(shared))
         for broken, check in (
             (rows.with_columns(town=pl.when(files).then(pl.lit("Leeds")).otherwise("town")),
              "status fits its row"),
@@ -177,7 +177,7 @@ def test_a_row_that_is_not_raws_is_refused_by_the_check_of_its_fault() -> None:
             register_editions_checks(
                 editions,
                 shared._replace(
-                    crawl=retold(crawl, RAW["yearly_report"], pl.col("row_no") == 1, row_no=9)
+                    crawl=retold(crawl, RAW.yearly_report, pl.col("row_no") == 1, row_no=9)
                 ),
             )
         named: pl.Expr = pl.when(files).then(pl.lit("name")).otherwise("registrant_match")

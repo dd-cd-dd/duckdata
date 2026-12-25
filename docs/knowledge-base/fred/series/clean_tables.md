@@ -39,7 +39,7 @@ The metadata tables follow two rules ([ARCHITECTURE.md](../../../dev/ARCHITECTUR
 | Today's values | **`latest`, the one filter**: true on the greatest `dd_as_at_date` of each (`series_id`, `date`) | Without it every reader writes `arg_max(value, dd_as_at_date) ... group by`, and a query that forgets double counts revisions. Never tied: the key holds |
 | `dd_as_at_date` | **The vintage at 00:00 America/Chicago, stored as UTC** | ALFRED vintages are US Central dates ([as_at_dates.md](as_at_dates.md#alfred-is-where-vintages-live)), so the Chicago date of the column is the vintage. Rejected: midnight UTC (the previous Chicago day), `last_updated` (the series', not the value's), `dd_sourced_at` (our clock) and the observation date ([patterns](../../../dev/clean-table-patterns.md)) |
 | No vintage (SP500, DJIA, 57 series in all) | **FRED's `Last-Modified` of the response that first brought the value**, as raw holds it | The only date FRED states for those values; `as_at_basis = 'last_modified'` marks it |
-| `as_at_basis` | **A `Literal` of three values** (above), chosen over an `in_alfred` boolean | It subsumes `in_alfred` (`as_at_basis <> 'last_modified'`) and also marks `first_vintage`, a bound rather than a publication date |
+| `as_at_basis` | **One of three values** (above), chosen over an `in_alfred` boolean | It subsumes `in_alfred` (`as_at_basis <> 'last_modified'`) and also marks `first_vintage`, a bound rather than a publication date |
 | `dd_effective_date` | **`= date`**, FRED's own period label | FRED's label, the project's day-1 convention for month, quarter, half and year, and weekly labels contradict their own dates (42 of the 61 "Ending Thursday" series were dated Fridays until a later re-dating, from a probe, not in the lake: unverified here), so no start or end derives from them ([patterns](../../../dev/clean-table-patterns.md)). "Series-appropriate" is asserted by `effective_matches_period`, not recomputed. Exception: an `Annual, Fiscal Year` series is dated at its fiscal year's last day (FYFSD 1976-06-30, 2025-09-30, in the test seed), not its start |
 | Labels | **`units` and `seasonal_adjustment_short` as of the row's vintage**: the metadata version in force then, by an as-of join on its start; a series' earliest version also covers older vintages (DFEDTARU has 1,327 distinct vintages, 1,933 rows, before its first version) | Today's label on an old vintage mislabels it: HHMSDODNS 1945-10-01 is 18.71 in "Billions of Dollars" at vintage 2015-09-18 and 18706 in "Millions of U.S. Dollars" today |
 | `value` | **`double`, null exactly where FRED sent `.`**; those rows are kept | A withdrawal is a revision like any other (GDP 1946-01-01 has read `199.7`, `.`, `210.4` and `.`: [as_at_dates.md](as_at_dates.md#how-a-row-reads)): 57,940 rows, 55,317 of them `latest` |
@@ -115,7 +115,7 @@ A publication is a distinct America/Chicago date of a series' `as_at_basis = 'vi
 ## Null policy
 
 - **`observations`**: only `value` is nullable: 57,940 rows, exactly raw's `.` rows. A null is a holiday, a period never published, or a value FRED withdrew (CSUSHPINSA 1975-01 to 1986-12: 144 `latest` rows, all null since vintage 2018-01-30). Nothing is filled or imputed.
-- **The metadata tables**: a column is nullable only where FRED states nothing, and each module exports the set (`SERIES_NULLABLE` and so on) that `nulls_where_documented` holds the frame to. Live nulls:
+- **The metadata tables**: a column is nullable only where FRED states nothing, and `Table.nullable` of each table is the set that `nulls_where_documented` holds the frame to. Live nulls:
 
 | Table | Nullable column | Null when | Null rows |
 |---|---|---|---:|
@@ -150,7 +150,7 @@ A publication is a distinct America/Chicago date of a series' `as_at_basis = 'vi
 | `rows_reconcile` | `observations` | The build's keys are those of raw's value versions, each once, restated in DuckDB SQL |
 | `values_reconcile` | `observations` | Each `latest` value is raw's last published value of its date, ranked in DuckDB SQL as the build ranks (vintage in Chicago, or raw `dd_as_at_date` where none, then `dd_sourced_at`): a second formulation, so a rule the build gets wrong is not checked against itself |
 | `catalog_found` | `series` | Each series has exactly one catalog `release_series` row, the source of `group_popularity`: scrape the catalog first |
-| `nulls_where_documented` | `series` | Nulls only in `last_publication` and `notes`; `last_publication` null exactly where `publications = 0`; no `''`; `as_at_basis` and `publication_periodicity` in their `Literal`s |
+| `nulls_where_documented` | `series` | Nulls only in `last_publication` and `notes`; `last_publication` null exactly where `publications = 0`; no `''`; `as_at_basis` and `publication_periodicity` are ones the build can give |
 | `effective_matches_period` | `series` | `dd_effective_date` is no earlier than `last_date` |
 | `lineage_reconcile` | `series` | Each series' lineage and `as_at_basis` restated from raw observations in SQL, and the series exactly raw's: an `observations` built before the latest scrape fails |
 | `coverage_reconcile`, `publications_reconcile` | `series` | Coverage and cadence restated in SQL over `observations`; the cadence with `quantile_disc`, a second formulation of the build's rank-based median and the guard of its UTC-date shortcut |

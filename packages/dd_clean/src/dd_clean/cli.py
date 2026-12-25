@@ -46,16 +46,6 @@ orcl_app: Final = App(
 )
 app.command(orcl_app)
 
-_FAILURES: Final = (
-    ValueError,
-    AssertionError,
-    OSError,
-    duckdb.Error,
-    pl.exceptions.PolarsError,
-)
-"""What one table can fail with and the run still goes on. ``OSError`` is a write that could not be
-staged (``dd_flock.pages.CloudflareError``, niquests' own), which the lake then does not hold."""
-
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
     bls.OewsYearTable | bls.OewsSeriesTable | bls.CesTable | bls.SaeTable | bls.QcewTable
@@ -97,7 +87,8 @@ def _tried[T](what: str, todo: Mapping[str, T], run: Callable[[T], None], of: st
     for name, one in todo.items():
         try:
             run(one)
-        except _FAILURES as e:
+        # OSError: a write that could not be staged on Cloudflare, so not in the lake
+        except (ValueError, AssertionError, OSError, duckdb.Error, pl.exceptions.PolarsError) as e:
             logger.error(f"{of}{name}: {type(e).__name__}: {e}")
             failed.append(name)
     if failed:
@@ -176,13 +167,12 @@ def _qcew(con: duckdb.DuckDBPyConnection, table: bls.QcewTable, wanted: Sequence
 
     Then ``bls.settle_qcew``, whatever failed: a period raw lacks, a stale ``preliminary``.
     """
-    name, _, _, _, grain = bls.QCEW_TABLES[table]
-    periods: list[bls.QcewPeriod] = bls.qcew_periods(con, grain)
+    target = bls.QCEW_TABLES[table]
+    periods: list[bls.QcewPeriod] = bls.qcew_periods(con, target.grain)
     available: list[int] = sorted({p.year for p in periods})
 
     def write(period: bls.QcewPeriod) -> None:
-        built = bls.build_qcew(con, table, period)
-        _wrote(f"{name} {period.label}", bls.write_qcew(con, table, period, built))
+        _wrote(f"{target.name} {period.label}", bls.write_qcew(con, table, period))
 
     def write_year(y: int) -> None:
         _tried("periods", {p.label: p for p in periods if p.year == y}, write, f"{table} ")
@@ -251,7 +241,7 @@ def build(
 
     def one(con: duckdb.DuckDBPyConnection, table: BlsTable) -> None:
         if table == "oews.series":
-            _wrote(bls.OEWS_SERIES.name, bls.write_oews_series(con, bls.build_oews_series(con)))
+            _wrote(bls.OEWS_SERIES.name, bls.write_oews_series(con))
         elif table in bls.OEWS_TABLES:
             available: list[int] = bls.oews_years(con, table)
             years: list[int] = [
@@ -261,12 +251,11 @@ def build(
             ]
 
             def write_year(y: int) -> None:
-                built = bls.build_oews(con, table, y)
-                _wrote(f"{bls.OEWS_TABLES[table].name} {y}", bls.write_oews(con, table, y, built))
+                _wrote(f"{bls.OEWS_TABLES[table].name} {y}", bls.write_oews(con, table, y))
 
             _yearly(table, years, available, write_year)
         elif table in bls.CES_TABLES:
-            _wrote(bls.CES_TABLES[table].name, bls.write_ces(con, table, bls.build_ces(con, table)))
+            _wrote(bls.CES_TABLES[table].name, bls.write_ces(con, table))
         elif table in bls.SAE_TABLES:
             _wrote(bls.SAE_TABLES[table].name, bls.write_sae(con, table))
         elif table in bls.QCEW_TABLES:
@@ -351,20 +340,11 @@ def fred_build(*tables: fred.FredTable | Literal["series"]) -> None:
         series._fred_tags. Built in that order whatever order they are named in (the series tables
         are checked against observations). Defaults to all.
     """
-    writers: Mapping[fred.FredTable, Callable[[duckdb.DuckDBPyConnection], int]] = {
-        "series.observations": fred.write_observations,
-        "series.series": fred.write_series,
-        "series._releases": fred.write_releases,
-        "series._catalog": fred.write_series_catalog,
-        "series._categories": fred.write_categories,
-        "series._sources": fred.write_sources,
-        "series._fred_tags": fred.write_fred_tags,
-    }
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
-        _wrote(f"lake.data.fred.{table}", writers[table](con))
+        _wrote(f"lake.data.fred.{table}", fred.WRITERS[table](con))
 
-    todo: list[fred.FredTable] = chosen(tables, list(writers))
+    todo: list[fred.FredTable] = chosen(tables, list(fred.WRITERS))
     _each("write", [*_needs("fred", todo), "lake.raw.fred.catalog"], todo, one)
 
 

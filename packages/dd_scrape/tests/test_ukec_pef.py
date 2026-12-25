@@ -185,7 +185,8 @@ def test_a_crawl_lands_whole_beside_the_last_whose_files_are_elsewhere(
     assert not [*into.glob("*_Loans_*_*")]  # --resume asks for the register again, and no other
     assert [*into.glob("*_Accounts_*")]
     for target in targets:
-        stamps = lake(f"from {target} select distinct {SOURCED_AT}, {current(target)} order by all")
-        assert stamps.rows() == [(first.sourced_at, False), (second.sourced_at, True)]
+        assert lake(f"from {target} select distinct {SOURCED_AT}").height == 2
+        stamps = lake(f"select distinct {SOURCED_AT} from {current(target)}")  # noqa: S608
+        assert stamps.rows() == [(second.sourced_at,)]
     days = lake(f"from {table('raw', 'ukec.pef', 'csv_loans')} select distinct {EFFECTIVE_DATE}")
     assert days.to_series().to_list() == [date(2026, 7, 1)]

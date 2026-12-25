@@ -4,8 +4,8 @@ See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
 
 import gzip
+import os
 import re
-from collections.abc import Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -25,9 +25,8 @@ from tenacity import (
 from dd_scrape._run import RUN_STAMP
 
 SITE: Final = "https://orcl.my.site.com"
-"""The Registrar's Salesforce site: index page, current register, search directory, profiles."""
 FILE_HOST: Final = "https://orcl.file.force.com/"
-"""The host of the bulk CSVs: the only index links downloaded."""
+"""The index's links to any other host, the 2015-2022 workbooks, answer 403."""
 LOGIN: Final = f"{SITE}/CLR_Login_Page?".encode()
 """Where a listed client whose profile is not public redirects to."""
 INDEX: Final = "CLR_Annual_Returns_Downloads"
@@ -36,15 +35,14 @@ CSV_NAME: Final = re.compile(
     r"(?:(Quarter (?:One|Two|Three|Four) [0-9]{4})|([0-9]{4} yearly report)"
     r"|ORCL-CurrentRegister[0-9]{4})"
 )
-"""A bulk CSV's name without ``.csv``: a quarter's returns, a yearly register file or the current
-register. The response names the file, so nothing else may become a path."""
+"""The response names the file, so nothing but a bulk CSV's known names may become a path."""
 
 SESSION: Final = niquests.Session(
     headers={"Accept-Encoding": "identity"},
     timeout=90.0,
     hooks={"pre_request": [lambda req: logger.debug(f"{req.method} {req.url}")]},
 )
-"""Shared by every thread, with niquests' own User-Agent. ``request`` does the retrying."""
+"""Without ``retries``: ``request`` does them, as only it can tell a page cut short."""
 
 
 class Response(NamedTuple):
@@ -86,7 +84,7 @@ class ThrottledError(TransientError, PermissionError):
     ),
     reraise=True,
 )
-def request(url: str, form: Mapping[str, str] | None = None) -> Response:
+def request(url: str, form: dict[str, str] | None = None) -> Response:
     """GET ``url``, or POST ``form`` to it: a 200, or a redirect to ``LOGIN``.
 
     A 403, or a 429 that lasts, is a ``PermissionError``, any other status a ``ValueError``; both
@@ -96,7 +94,7 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     resp: niquests.Response = SESSION.request(
         "GET" if form is None else "POST",
         url,
-        data=None if form is None else dict(form),
+        data=form,
         allow_redirects=False,
     )
     status: int = resp.status_code or 0
@@ -131,5 +129,8 @@ def hold(into: Path, name: str, resp: Response) -> None:
     dest: Path = into / f"{name}_{resp.as_at:{RUN_STAMP}}.gz"
     dest.parent.mkdir(exist_ok=True)
     part: Path = dest.with_name(f"{dest.name}.part")
-    part.write_bytes(gzip.compress(resp.body, 1))
+    with part.open("wb") as f:
+        f.write(gzip.compress(resp.body, 1))
+        f.flush()
+        os.fsync(f.fileno())  # or a power loss could leave an empty file that a resumed run keeps
     part.replace(dest)

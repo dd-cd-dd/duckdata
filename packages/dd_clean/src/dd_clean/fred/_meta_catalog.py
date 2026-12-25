@@ -24,10 +24,10 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
-from dd_clean._polars import read, refuse, verified
+from dd_clean._lake import LakeFrame, Table, columns, scan, verified
+from dd_clean._polars import read, refuse
 from dd_clean.fred._raw import CATALOG, RAW, current_rows
-from dd_clean.fred._series import OBSERVATIONS, write_built
+from dd_clean.fred._series import OBSERVATIONS, carried_checks
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 from duckdata.registry import table
@@ -58,36 +58,14 @@ class SeriesCatalog(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
-type SeriesCatalogLake = Annotated[LakeFrame, SeriesCatalog]
-type SeriesCatalogLazy = Annotated[pl.LazyFrame, SeriesCatalog]
 type SeriesCatalogRows = Annotated[pl.DataFrame, SeriesCatalog]
 
-SERIES_CATALOG: Final = Table[SeriesCatalog, SeriesCatalogLake, SeriesCatalogRows](
+SERIES_CATALOG: Final = Table[Annotated[LakeFrame, SeriesCatalog], SeriesCatalogRows](
     table("data", "fred.series", "_catalog"),
-    {
-        "series_id": nw.String(),
-        "scraped": nw.Boolean(),
-        "title": nw.String(),
-        "units": nw.String(),
-        "units_short": nw.String(),
-        "frequency": nw.String(),
-        "frequency_short": nw.String(),
-        "seasonal_adjustment": nw.String(),
-        "seasonal_adjustment_short": nw.String(),
-        "observation_start": nw.Date(),
-        "observation_end": nw.Date(),
-        "last_updated": nw.Datetime("us", "UTC"),
-        "popularity": nw.Int64(),
-        "group_popularity": nw.Int64(),
-        "notes": nw.String(),
-        "release_id": nw.Int64(),
-        "release_name": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(SeriesCatalog, last_updated=nw.Datetime("us", "UTC")),
     ("series_id",),
+    nullable=frozenset({"notes"}),
 )
-SERIES_CATALOG_NULLABLE: Final[frozenset[str]] = frozenset({"notes"})
-"""The column where null is FRED's silence: no notes (FRED's empty text is read as null)."""
 
 
 def build_series_catalog(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
@@ -101,7 +79,7 @@ def build_series_catalog(con: duckdb.DuckDBPyConnection, version: int) -> LakeFr
     Every read is pinned to ``version``; nothing runs until the frame is collected.
     """
     return (
-        scan(con, CATALOG["release_series"], version=version)
+        scan(con, CATALOG.release_series, version=version)
         .join(
             scan(con, OBSERVATIONS, version=version)
             .select("series_id")
@@ -112,7 +90,7 @@ def build_series_catalog(con: duckdb.DuckDBPyConnection, version: int) -> LakeFr
             how="left",
         )
         .join(
-            scan(con, CATALOG["releases"], version=version).select(
+            scan(con, CATALOG.releases, version=version).select(
                 release_id="id", release_name="name"
             ),
             on="release_id",
@@ -144,57 +122,20 @@ def build_series_catalog(con: duckdb.DuckDBPyConnection, version: int) -> LakeFr
     )
 
 
-def series_catalog_checks(
-    con: duckdb.DuckDBPyConnection, built: SeriesCatalogRows, version: int
+def release_agrees(
+    con: duckdb.DuckDBPyConnection, target: str, stated: pl.LazyFrame, version: int
 ) -> None:
-    """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
-
-    First what the build relies on: ``series_found`` (each series of ``observations`` has a
-    ``release_series`` row: crawl the catalog). Then the build: ``scraped_exact`` (``scraped`` is
-    true exactly on the series of ``observations``), ``release_agrees`` (a scraped series' release
-    is the one its current ``raw.fred.series.release`` row names: the crawl and the series scrape
-    agree on today's release, else crawl again), ``unique_key``, ``nulls_where_documented`` (no null
-    but in ``SERIES_CATALOG_NULLABLE``, so every release is named in ``releases``; no text is
-    ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of
-    ``dd_as_at_date``). Last, against DuckDB SQL restating the build, ``rows_reconcile``.
-    """
-    target, _, key = SERIES_CATALOG
-    lf: SeriesCatalogLazy = built.lazy()
-    observed: pl.LazyFrame = read(
-        con, OBSERVATIONS, columns=["series_id"], version=version
-    ).unique()
-    refuse(
-        target,
-        "series_found",
-        "each series of lake.data.fred.series.observations is listed in "
-        "lake.raw.fred.catalog.release_series. Crawl it: just scrape --from-scratch fred catalog.",
-        observed.join(lf.select("series_id"), on="series_id", how="anti").sort("series_id"),
-    )
-    refuse(
-        target,
-        "scraped_exact",
-        "scraped is true exactly where lake.data.fred.series.observations holds the series.",
-        pl.concat(
-            [
-                lf.filter("scraped").join(observed, on="series_id", how="anti"),
-                lf.filter(~pl.col("scraped")).join(observed, on="series_id", how="semi"),
-            ]
-        )
-        .select("series_id", "scraped")
-        .sort("series_id"),
-    )
+    """``refuse`` a scraped series whose ``release_id`` the series scrape no longer has it on."""
     refuse(
         target,
         "release_agrees",
-        "each scraped series' release_id is the id of its current row in "
-        f"lake.raw.fred.series.release (realtime_end {series.LAST} or null): the catalog crawl "
-        "and the series scrape disagree on today's release, as FRED moved the series between them. "
-        "Crawl the catalog again (just scrape --from-scratch fred catalog), then "
+        "each scraped series' release in lake.raw.fred.catalog.release_series is the id of its "
+        f"current row in lake.raw.fred.series.release (realtime_end {series.LAST} or null): the "
+        "catalog crawl and the series scrape disagree on today's release, as FRED moved the series "
+        "between them. Crawl the catalog again (just scrape --from-scratch fred catalog), then "
         "rebuild: just build fred series._catalog series._sources.",
-        lf.filter("scraped")
-        .select("series_id", "release_id")
-        .join(
-            read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
+        stated.join(
+            read(con, RAW.release, columns=["series_id", "id", "realtime_end"], version=version)
             .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
             .select("series_id", scraped_release_id="id"),
             on="series_id",
@@ -202,75 +143,44 @@ def series_catalog_checks(
         .filter(pl.col("release_id") != pl.col("scraped_release_id"))
         .sort("series_id"),
     )
+
+
+def series_catalog_checks(
+    con: duckdb.DuckDBPyConnection, built: SeriesCatalogRows, version: int
+) -> None:
+    """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
+
+    Its own: ``series_found`` and ``release_agrees``, for both of which crawl the catalog again.
+    """
+    lf: Annotated[pl.LazyFrame, SeriesCatalog] = built.lazy()
+    observed: pl.LazyFrame = read(
+        con, OBSERVATIONS, columns=["series_id"], version=version
+    ).unique()
     refuse(
-        target,
-        "unique_key",
-        f"one row per {key} (release_series lists a series once and releases names a release "
-        "once).",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
+        SERIES_CATALOG.name,
+        "series_found",
+        "each series of lake.data.fred.series.observations is listed in "
+        "lake.raw.fred.catalog.release_series. Crawl it: just scrape --from-scratch fred catalog.",
+        observed.join(lf.select("series_id"), on="series_id", how="anti").sort("series_id"),
     )
-    refuse(
-        target,
-        "nulls_where_documented",
-        f"no column is null but {sorted(SERIES_CATALOG_NULLABLE)}: a null release_name is a "
-        "release release_series lists and releases lacks (crawl the catalog); no text is ''.",
-        lf.filter(
-            pl.any_horizontal(
-                pl.exclude(SERIES_CATALOG_NULLABLE).is_null(), pl.col(pl.String) == ""
-            )
-        ).select(*key, "release_id", "release_name"),
-    )
-    refuse(
-        target,
-        "effective_matches_period",
-        f"{EFFECTIVE_DATE}, which dates no period, is the UTC day of {AS_AT_DATE}.",
-        lf.filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(AS_AT_DATE).dt.date())).select(
-            *key, EFFECTIVE_DATE, AS_AT_DATE
-        ),
+    release_agrees(
+        con, SERIES_CATALOG.name, lf.filter("scraped").select("series_id", "release_id"), version
     )
     at: str = f"at (version => {version:d})"
-    for raw in (CATALOG["release_series"], CATALOG["releases"]):
+    for raw in (CATALOG.release_series, CATALOG.releases):
         verified(con, raw, version=version)
-    restated: pl.LazyFrame = pl.DataFrame(
-        con.sql(
-            "select r.id as series_id, r.id in (select series_id from "  # noqa: S608
-            f"{OBSERVATIONS.name} {at}) as scraped, r.title, r.units, r.units_short, r.frequency, "
-            "r.frequency_short, r.seasonal_adjustment, r.seasonal_adjustment_short, "
-            "r.observation_start::date as observation_start, r.observation_end::date as "
-            "observation_end, strptime(r.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
-            "r.popularity, r.group_popularity, nullif(r.notes, '') as notes, r.release_id, "
-            f"c.name as release_name, r.{EFFECTIVE_DATE}, r.{AS_AT_DATE}, r.{SOURCED_AT} "
-            f"from {current_rows(CATALOG['release_series'], version)} as r "
-            f"left join {current_rows(CATALOG['releases'], version)} as c on c.id = r.release_id"
-        )
-    ).lazy()
-    compared: list[str] = restated.collect_schema().names()
-    refuse(
-        target,
-        "rows_reconcile",
-        "the rows are those of lake.raw.fred.catalog.release_series, one for one, each with its "
-        "release's name from releases and scraped where observations holds the series, joined on "
-        f"{key} (side: where the row is).",
-        lf.select(compared)
-        .join(restated, on=key, how="full", nulls_equal=True, suffix="_restated")
-        .filter(pl.any_horizontal(pl.col(c).ne_missing(pl.col(f"{c}_restated")) for c in compared))
-        .with_columns(
-            side=pl.when(pl.col("series_id").is_null())
-            .then(pl.lit("raw"))
-            .when(pl.col("series_id_restated").is_null())
-            .then(pl.lit("build"))
-            .otherwise(pl.lit("both"))
-        )
-        .sort("series_id", "series_id_restated"),
+    carried_checks(
+        con,
+        SERIES_CATALOG,
+        built,
+        version,
+        "select r.id as series_id, r.id in (select series_id from "  # noqa: S608
+        f"{OBSERVATIONS.name} {at}) as scraped, r.title, r.units, r.units_short, r.frequency, "
+        "r.frequency_short, r.seasonal_adjustment, r.seasonal_adjustment_short, "
+        "r.observation_start::date as observation_start, r.observation_end::date as "
+        "observation_end, strptime(r.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
+        "r.popularity, r.group_popularity, nullif(r.notes, '') as notes, r.release_id, "
+        f"c.name as release_name, r.{EFFECTIVE_DATE}, r.{AS_AT_DATE}, r.{SOURCED_AT} "
+        f"from {current_rows(CATALOG.release_series, version)} as r "
+        f"left join {current_rows(CATALOG.releases, version)} as c on c.id = r.release_id",
     )
-
-
-def write_series_catalog(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``SERIES_CATALOG``; return the rows written.
-
-    ``write_built`` of ``build_series_catalog`` and ``series_catalog_checks``: one transaction,
-    from one lake snapshot every read is pinned to; a failure keeps the previous rows.
-    ``AssertionError`` is a failed ``series_catalog_checks`` invariant, ``ValueError`` a drifted
-    schema or an empty build (build ``series.observations`` first).
-    """
-    return write_built(con, SERIES_CATALOG, build_series_catalog, series_catalog_checks)

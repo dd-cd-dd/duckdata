@@ -54,7 +54,7 @@ def test_replace_swaps_the_rows_passing_where_or_refuses_and_keeps_them_all() ->
             (  # another year's row would land beside the rows it never deleted
                 _rows((2011, "c", 2.0), (2012, "d", 3.0)),
                 "year = 2011",
-                r"after the write, \[\(1,\)\] rows pass `year = 2011` with \[\], the build holds 2",
+                r"after the write, \[\(1,\)\] rows pass `year = 2011`, the build holds 2",
             ),
             (
                 swap.with_columns(pl.col("value").cast(pl.Float32)),
@@ -66,7 +66,7 @@ def test_replace_swaps_the_rows_passing_where_or_refuses_and_keeps_them_all() ->
                 replace(con, SCRATCH, rows, where=where)
             assert_frame_equal(held(), seeded)
         # the connection is still usable: no transaction left open, the rows unregistered
-        assert replace(con, SCRATCH, swap, where="year = ?", parameters=[2011]) == 2
+        assert replace(con, SCRATCH, swap, where="year = 2011") == 2
         assert_frame_equal(held(), pl.concat([swap, seeded.filter(year=2012)]))
         assert replace(con, SCRATCH, _rows((2013, "e", 3.0))) == 1  # without where, every row
         assert_frame_equal(held(), _rows((2013, "e", 3.0)))

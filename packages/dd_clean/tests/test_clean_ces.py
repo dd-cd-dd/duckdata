@@ -9,7 +9,7 @@ import polars as pl
 import pytest
 
 from dd_clean import cli
-from dd_clean._polars import verified
+from dd_clean._lake import verified
 from dd_clean.bls import CES_MEASURES, CES_TABLES, CesTable
 from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 
@@ -50,8 +50,7 @@ MANUFACTURING: Final[dict[str, object]] = {
     "production_aggregate_weekly_hours_index_2002": 84.0,  # 34
     "production_aggregate_weekly_payrolls_index_2002": 166.9,  # 35
 }
-"""Manufacturing, adjusted, August 2026: every measure, no two values equal, so two
-``CES_MEASURES`` entries swapped move a value this sees."""
+"""Every measure, no two values equal, so a swapped ``CES_MEASURES`` entry moves a value."""
 
 
 def test_build_reads_the_latest_upload_and_a_refused_build_keeps_the_previous_rows(

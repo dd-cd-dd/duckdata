@@ -19,8 +19,7 @@ from dd_scrape.orcl.rcl._pages import LISTINGS, Listed, Listing
 from dd_scrape.orcl.rcl._source import LOGIN, SITE, Response, hold, request
 
 WORKERS: Final = 8
-"""Profiles asked for at once: the only limit on the request rate, within ``SESSION``'s pool of 10
-connections a host. The source states none."""
+"""The only limit on the request rate, as the source states none: ``SESSION`` pools 10 a host."""
 _COUNTER: Final = re.compile(
     r'id="(?P<form>[^"]+):(?P<name>\w+RecordCount(?:Top)?)" class="clrPageCount">'
     r"Displaying (?P<first>\d+)-(?P<last>\d+) of (?P<of>\d+)\."
@@ -29,7 +28,7 @@ _QUARTER: Final = re.compile(
     r'<a href="#" id="(?P<id>[^"]+)" name="[^"]+" onclick="A4J\.AJAX\.Submit\(\'(?P<form>[^\']+)\''
     rf",event,[^>]*>(?P<label>{_pages.QUARTER})</a>"
 )
-"""A link to one of a lobbyist's earlier client lists: ``April to June 2026``."""
+"""An earlier client list is linked by script alone: its postback needs the link's id and form."""
 _VIEW_STATE: Final = re.compile(
     rb'name="(com\.salesforce\.visualforce\.[A-Za-z]+)" value="([^"]*)"'
 )

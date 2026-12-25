@@ -15,11 +15,10 @@ from typing import Annotated, Final, TypedDict
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
+from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw
 from dd_clean.orcl.rcl._shared import (
-    OUTCOMES,
     QUARTER_PARTS,
     Shared,
     UndecidedError,
@@ -35,9 +34,7 @@ NIL_SENTENCE: Final = (
     "of consultant lobbying as defined by the Transparency of Lobbying, Non-Party Campaigning and "
     "Trade Union Administration Act."
 )
-"""The one ``statement`` a profile gives in place of a list, its own name in the braces."""
-_PAGE: Final = 20
-"""The clients a page of a list draws, so the most its counter says are displayed."""
+"""What every ``statement`` must be, the firm's name in the braces: other words may not mean nil."""
 
 
 class Returns(TypedDict, closed=True):
@@ -79,62 +76,34 @@ class ReturnClients(TypedDict, closed=True):
 type ReturnsRows = Annotated[pl.DataFrame, Returns]
 type ReturnClientsRows = Annotated[pl.DataFrame, ReturnClients]
 
-RETURNS: Final = Table[Returns, LakeFrame, ReturnsRows](
+RETURNS: Final = Table[LakeFrame, ReturnsRows](
     table("data", "orcl.rcl", "returns"),
-    {
-        "registrant_id": nw.String(),
-        "registrant_name": nw.String(),
-        "quarter_start": nw.Date(),
-        "year": nw.Int16(),
-        "quarter": nw.Int8(),
-        "return_no": nw.Int32(),
-        "outcome": nw.String(),
-        "clients_named": nw.Int32(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Returns),
     ("registrant_id", "quarter_start", "return_no"),
 )
-RETURN_CLIENTS: Final = Table[ReturnClients, LakeFrame, ReturnClientsRows](
+RETURN_CLIENTS: Final = Table[LakeFrame, ReturnClientsRows](
     table("data", "orcl.rcl", "return_clients"),
-    {
-        "registrant_id": nw.String(),
-        "registrant_name": nw.String(),
-        "quarter_start": nw.Date(),
-        "year": nw.Int16(),
-        "quarter": nw.Int8(),
-        "return_no": nw.Int32(),
-        "client_name": nw.String(),
-        "client_name_as_listed": nw.String(),
-        "client_id": nw.String(),
-        "funders_shown": nw.Boolean(),
-        "funded_by": nw.String(),
-        "times_listed": nw.Int32(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(ReturnClients),
     ("registrant_id", "quarter_start", "return_no", "client_name"),
+    # no single record has the name; no funder's text (funders_shown: the block is there)
+    nullable=frozenset({"client_id", "funded_by"}),
 )
-RETURNS_NULLABLE: Final[frozenset[str]] = frozenset()
-"""No column: every return has a quarter and an outcome."""
-RETURN_CLIENTS_NULLABLE: Final[frozenset[str]] = frozenset({"client_id", "funded_by"})
-"""The columns where null has a meaning: no client record has the name, or several do and none is
-listed exactly so (``client_id``); the return gives no funder's text, which is not to say there was
-no funder (``funded_by``: ``funders_shown`` says whether the block was drawn, empty)."""
 
 
 def build_returns(shared: Shared) -> pl.LazyFrame:
-    """One row per return of a profile, sorted by ``RETURNS.key``.
+    """One row per return of a profile.
 
-    ``clients_named`` counts the distinct folded names of the list. An ``outcome`` that is none of
-    ``OUTCOMES`` is the page's own text, which ``returns_checks`` refuses.
+    ``clients_named`` counts the distinct folded names of the list. An ``outcome`` not known is the
+    page's own text, which ``returns_checks`` refuses.
     """
     return (
-        read_raw(shared.crawl, RAW["public_profile_returns"])
+        read_raw(shared.crawl, RAW.public_profile_returns)
         .lazy()
         .select("list_no", *LINEAGE, registrant_id="id")
         .join(shared.return_lists.lazy(), on=["registrant_id", "list_no"])
         .join(shared.entries.lazy(), on="registrant_id")
         .join(
-            read_raw(shared.crawl, RAW["public_profile_clients"])
+            read_raw(shared.crawl, RAW.public_profile_clients)
             .lazy()
             .group_by("list_no", registrant_id="id")
             .agg(clients_named=fold(pl.col("client")).n_unique().cast(pl.Int32)),
@@ -142,13 +111,11 @@ def build_returns(shared: Shared) -> pl.LazyFrame:
             how="left",
         )
         .with_columns(pl.col("clients_named").fill_null(0), **QUARTER_PARTS)
-        .select(list(RETURNS.schema))
-        .sort(RETURNS.key)
     )
 
 
 def build_return_clients(shared: Shared) -> pl.LazyFrame:
-    """One row per client name of a return, sorted by ``RETURN_CLIENTS.key``.
+    """One row per client name of a return.
 
     The lines of one name on one list merge, in line order: the first text, the first id any of
     them leads to, each distinct funders' text once. Every lineage column is the lines' latest;
@@ -156,7 +123,7 @@ def build_return_clients(shared: Shared) -> pl.LazyFrame:
     """
     line: Final = ("page_no", "row_no")
     return (
-        read_raw(shared.crawl, RAW["public_profile_clients"])
+        read_raw(shared.crawl, RAW.public_profile_clients)
         .lazy()
         .select(
             "list_no",
@@ -184,37 +151,31 @@ def build_return_clients(shared: Shared) -> pl.LazyFrame:
         )
         .join(shared.entries.lazy(), on="registrant_id")
         .with_columns(funded_by=pl.when(pl.col("funders") != "").then("funders"), **QUARTER_PARTS)
-        .select(list(RETURN_CLIENTS.schema))
-        .sort(RETURN_CLIENTS.key)
     )
 
 
 def returns_checks(built: ReturnsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    What a person must decide: ``outcome known`` and ``nil sentence known``. Then against raw:
-    ``returns = raw``, which writes each quarter's label back from its date; ``returns displaying
-    redundant`` and ``list_no redundant``, that the two raw columns no table has say nothing more;
-    and ``clients_named = return_clients``. Last, ``column_checks``.
-    """
-    name, _, key = RETURNS
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
     lf: pl.LazyFrame = built.lazy()
     raw: pl.LazyFrame = (
-        read_raw(shared.crawl, RAW["public_profile_returns"])
+        read_raw(shared.crawl, RAW.public_profile_returns)
         .lazy()
         .select("list_no", "statement", "displaying", *LINEAGE, label="quarter", registrant_id="id")
     )
+    outcomes: Final = ("clients", "nil", "blank")
     refuse(
-        name,
+        RETURNS.name,
         "outcome known",
-        f"every list is one of {OUTCOMES}: it draws clients, gives the nil sentence or says there "
-        "are no records. This one does neither: read the page and name the outcome "
-        "(dd_clean.orcl.rcl._shared.Outcome, and the column's comment).",
-        lf.filter(~pl.col("outcome").is_in(OUTCOMES)).select(*key, "registrant_name", "outcome"),
+        f"every list is one of {outcomes}: it draws clients, gives the nil sentence or says there "
+        "are no records. This one does neither: read the page and name the outcome in "
+        "dd_clean.orcl.rcl._shared.read_shared, in returns_checks and in the column's comment.",
+        lf.filter(~pl.col("outcome").is_in(outcomes)).select(
+            *RETURNS.key, "registrant_name", "outcome"
+        ),
         raises=UndecidedError,
     )
     refuse(
-        name,
+        RETURNS.name,
         "nil sentence known",
         f"every statement is '{NIL_SENTENCE}'. This one has other words: read it, then widen "
         "dd_clean.orcl.rcl._returns.NIL_SENTENCE if it still says nil, or name a new outcome.",
@@ -226,7 +187,7 @@ def returns_checks(built: ReturnsRows, shared: Shared) -> None:
     )
     start: pl.Expr = pl.col("quarter_start")
     refuse(
-        name,
+        RETURNS.name,
         "returns = raw",
         "each list of lake.raw.orcl.rcl.public_profile_returns is one row, with its quarter and "
         "its lineage, and no row is anything else (over: raw's rows less the table's). Over 0: its "
@@ -251,14 +212,14 @@ def returns_checks(built: ReturnsRows, shared: Shared) -> None:
     )
     lists: pl.LazyFrame = shared.return_lists.lazy().drop("outcome")
     refuse(
-        name,
+        RETURNS.name,
         "returns displaying redundant",
         "the counter above a list says what outcome and the lines held say (expected): if not, "
         "the crawl missed lines or drew some twice.",
         raw.join(lists, on=["registrant_id", "list_no"])
-        .join(lf.select(*key, "outcome"), on=key)
+        .join(lf.select(*RETURNS.key, "outcome"), on=RETURNS.key)
         .join(
-            read_raw(shared.crawl, RAW["public_profile_clients"])
+            read_raw(shared.crawl, RAW.public_profile_clients)
             .lazy()
             .group_by("list_no", registrant_id="id")
             .agg(lines=pl.len()),
@@ -270,18 +231,16 @@ def returns_checks(built: ReturnsRows, shared: Shared) -> None:
             expected=pl.when(pl.col("outcome") == "blank")
             .then(pl.lit("No records to display"))
             .when(pl.col("outcome") != "nil")
-            .then(
-                pl.format(
-                    "Displaying 1-{} of {}.", pl.min_horizontal("lines", pl.lit(_PAGE)), "lines"
-                )
+            .then(  # a profile draws 20 clients of a list to a page
+                pl.format("Displaying 1-{} of {}.", pl.min_horizontal("lines", pl.lit(20)), "lines")
             )
         )
         .filter(pl.col("displaying").ne_missing(pl.col("expected")))
-        .select(*key, "displaying", "expected")
-        .sort(key),
+        .select(*RETURNS.key, "displaying", "expected")
+        .sort(RETURNS.key),
     )
     refuse(
-        name,
+        RETURNS.name,
         "list_no redundant",
         "list_no counts a profile's lists from 0, the latest quarter first, so it tells no more "
         "than quarter_start and return_no (expected: the list_no they give). If not, the page has "
@@ -289,18 +248,18 @@ def returns_checks(built: ReturnsRows, shared: Shared) -> None:
         lists.sort("quarter_start", "return_no", descending=[True, False])
         .with_columns(expected=pl.int_range(pl.len()).over("registrant_id"))
         .filter(pl.col("list_no") != pl.col("expected"))
-        .select(*key, "list_no", "expected")
-        .sort(key),
+        .select(*RETURNS.key, "list_no", "expected")
+        .sort(RETURNS.key),
     )
     refuse(
-        name,
+        RETURNS.name,
         "clients_named = return_clients",
         "clients_named is the number of rows return_clients has for the return, over 0 exactly "
         "where outcome is clients (named: those rows).",
-        lf.select(*key, "outcome", "clients_named")
+        lf.select(*RETURNS.key, "outcome", "clients_named")
         .join(
-            build_return_clients(shared).group_by(key).agg(named=pl.len()),
-            on=key,
+            build_return_clients(shared).group_by(RETURNS.key).agg(named=pl.len()),
+            on=RETURNS.key,
             how="full",
             coalesce=True,
         )
@@ -309,19 +268,14 @@ def returns_checks(built: ReturnsRows, shared: Shared) -> None:
             pl.col("clients_named").ne_missing(pl.col("named"))
             | ((pl.col("outcome") == "clients") != (pl.col("named") > 0))
         )
-        .sort(key),
+        .sort(RETURNS.key),
     )
-    column_checks(RETURNS, RETURNS_NULLABLE, built, shared)
+    column_checks(RETURNS, built, shared)
 
 
 def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    ``public_profile_clients = return_clients`` sets each raw line beside the row it merged into:
-    the row counts its lines, spells the client as one of them does, says whether any drew a block
-    of funders and has the text of every one. Then ``column_checks``. What a person must decide of
-    a return is refused by ``returns_checks``.
-    """
+    """``CheckError`` naming the first broken invariant."""
+    # what a person must decide of a return is refused by returns_checks
     merged: Final = ("registrant_id", "quarter_start", "return_no", "name_key")
     text: pl.Expr = funders(pl.col("funded_by_raw"))
     refuse(
@@ -331,7 +285,7 @@ def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
         "return and folded name, and each row is such lines and nothing else (client, "
         "funded_by_raw: the line's; no client: a row of no line; no times_listed: a line in no "
         "row, its list not in public_profile_returns or its profile not in public_profile).",
-        read_raw(shared.crawl, RAW["public_profile_clients"])
+        read_raw(shared.crawl, RAW.public_profile_clients)
         .lazy()
         .select(
             "list_no",
@@ -377,4 +331,4 @@ def return_clients_checks(built: ReturnClientsRows, shared: Shared) -> None:
         )
         .sort(merged),
     )
-    column_checks(RETURN_CLIENTS, RETURN_CLIENTS_NULLABLE, built, shared)
+    column_checks(RETURN_CLIENTS, built, shared)

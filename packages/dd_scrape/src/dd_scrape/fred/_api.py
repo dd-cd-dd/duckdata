@@ -27,24 +27,12 @@ from loguru import logger
 BASE: Final = "https://api.stlouisfed.org/fred"
 SESSION: Final = niquests.Session(timeout=60)
 WORKERS: Final = 8
-PER_WINDOW: Final = 118
-WINDOW_S: Final = 60.0
-"""At most ``PER_WINDOW`` requests start in any ``WINDOW_S``, retries included: FRED allows 120 a
-UTC minute and blocks a client that keeps going over."""
-STARTS: Final[deque[float]] = deque(maxlen=PER_WINDOW)
-"""When the last ``PER_WINDOW`` requests of this process started, in whichever crawl: one scrape can
-crawl several times, and FRED counts them together."""
+STARTS: Final[deque[float]] = deque(maxlen=118)
+"""FRED blocks a client that keeps passing 120 a UTC minute, all of a process's crawls together."""
 LOCK: Final = Lock()
-"""Held to read or add to ``STARTS``, and while a request waits for its turn."""
-RETRIES: Final = 5
+"""Held while a request waits too, so that no two take the same turn."""
 BACKOFF_S: Final = 1.0
-"""A transient failure is retried ``RETRIES`` times, ``BACKOFF_S`` doubling before each: 62 s in
-all."""
-SKEW_S: Final = 1.0
-"""A 429 is pacing, not a failure: it spends no retry and waits until ``SKEW_S`` into the next UTC
-minute, since FRED counts a request 0.1-0.2 s after it is sent and our clock may run ahead."""
 AS_AT: Final = pl.col("last_modified").str.to_datetime("%a, %d %b %Y %H:%M:%S GMT", time_zone="UTC")
-"""A held response's ``Last-Modified``: the ``dd_as_at_date`` of the rows it carried."""
 
 
 class Api(NamedTuple):
@@ -92,9 +80,9 @@ class Api(NamedTuple):
         """
         path, ident, retries = self.dir / held, json.dumps(asked).encode(), 0
         while not path.exists():
-            with LOCK:  # the limiter: wait until the PER_WINDOW-th last start is WINDOW_S old
-                full = len(STARTS) == PER_WINDOW
-                if self.stop.wait(STARTS[0] + WINDOW_S - time.monotonic() if full else 0):
+            with LOCK:  # the limiter: wait until the 118th last start is a minute old
+                full = len(STARTS) == STARTS.maxlen
+                if self.stop.wait(STARTS[0] + 60 - time.monotonic() if full else 0):
                     raise OSError(f"{what}: the crawl stopped")
                 STARTS.append(time.monotonic())
             try:
@@ -124,12 +112,14 @@ class Api(NamedTuple):
                 status, body, problem = 0, b"", repr(e)
             problem = f"{what}: {problem}".replace(self.key, "***")
             if status == 429:
-                delay = 60 + SKEW_S - time.time() % 60
-            elif retries < RETRIES and (
+                # pacing, not a failure, so no retry is spent: a second into the next UTC minute, as
+                # our clock may run ahead
+                delay = 61 - time.time() % 60
+            elif retries < 5 and (
                 status in (0, 200, 502) or (status == 500 and b'"Internal Server Error"' in body)
             ):
                 retries += 1
-                delay = BACKOFF_S * 2**retries
+                delay = BACKOFF_S * 2**retries  # 62 s in all
             else:
                 raise (PermissionError if status == 403 else OSError)(problem)
             logger.warning(f"{problem}; again in {delay:.0f} s")

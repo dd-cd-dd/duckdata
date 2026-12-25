@@ -13,12 +13,12 @@ page states no other. That of ``register_editions`` is the register file's. The 
 """
 
 from collections.abc import Mapping
-from typing import Annotated, Final, Literal, TypedDict
+from typing import Annotated, Final, TypedDict
 
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
+from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import refuse
 from dd_clean.orcl.rcl._raw import RAW, read_raw, read_register_files
 from dd_clean.orcl.rcl._shared import (
@@ -35,17 +35,13 @@ from dd_clean.orcl.rcl._shared import (
 from duckdata import AS_AT_DATE, LINEAGE
 from duckdata.registry import table
 
-type RegistrantType = Literal["Company", "Partnership", "Individual", "Other"]
-"""The kind of registrant, in the words of the register files."""
-REGISTRANT_TYPES: Final[tuple[RegistrantType, ...]] = (
-    "Company", "Partnership", "Individual", "Other",
-)  # fmt: skip
-OFFICERS_HEADINGS: Final[Mapping[str, RegistrantType]] = {
+REGISTRANT_TYPES: Final = ("Company", "Partnership", "Individual", "Other")
+OFFICERS_HEADINGS: Final[Mapping[str, str]] = {
     "Directors": "Company",
     "Partners": "Partnership",
     "Executives": "Other",
 }
-"""What a profile calls its officers -> the ``registrant_type`` it is; an individual has none."""
+"""Profiles state no type: the heading over the officers tells it, and an individual has none."""
 UNITED_KINGDOM: Final[frozenset[str]] = frozenset(
     {
         "United Kingdom", "UK", "Uk", "U.K.", "UNITED KINGDOM", "United Kingdom,",
@@ -53,7 +49,7 @@ UNITED_KINGDOM: Final[frozenset[str]] = frozenset(
         "Wales",
     }
 )  # fmt: skip
-"""The country lines that read ``United Kingdom``; any other is kept as typed."""
+"""Typed by hand, so spelt many ways: these read ``United Kingdom``, any other stays as typed."""
 
 
 class Registrants(TypedDict, closed=True):
@@ -114,76 +110,34 @@ type RegistrantsRows = Annotated[pl.DataFrame, Registrants]
 type RegisterEditionsRows = Annotated[pl.DataFrame, RegisterEditions]
 type OfficersRows = Annotated[pl.DataFrame, Officers]
 
-REGISTRANTS: Final = Table[Registrants, LakeFrame, RegistrantsRows](
+REGISTRANTS: Final = Table[LakeFrame, RegistrantsRows](
     table("data", "orcl.rcl", "registrants"),
-    {
-        "registrant_id": nw.String(),
-        "registrant_name": nw.String(),
-        "status": nw.String(),
-        "registrant_type": nw.String(),
-        "registered_since": nw.Date(),
-        "ceased_on": nw.Date(),
-        "company_number": nw.String(),
-        "company_number_as_typed": nw.String(),
-        "alternative_trading_names": nw.String(),
-        "address": nw.String(),
-        "town": nw.String(),
-        "postcode": nw.String(),
-        "country": nw.String(),
-        "website": nw.String(),
-        "code_of_conduct_declared": nw.Boolean(),
-        "code_of_conduct_named": nw.String(),
-        "code_of_conduct_details": nw.String(),
-        "notes": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Registrants),
     ("registrant_id",),
+    # all that only a profile states, and the type where a quarterly file alone names the firm
+    nullable=frozenset(columns(Registrants))
+    - {"registrant_id", "registrant_name", "status", *LINEAGE},
 )
-REGISTRANTS_NULLABLE: Final[frozenset[str]] = frozenset(REGISTRANTS.schema) - {
-    "registrant_id", "registrant_name", "status", *LINEAGE,
-}  # fmt: skip
-"""The columns a ``no_profile`` row has null: all that only a profile states, and
-``registrant_type`` where a quarterly file alone names the firm. On a profile null is the page's: a
-line left blank, "none", or a ``company_number`` that is none; never ``registrant_type``,
-``registered_since``, ``address`` or ``code_of_conduct_declared``."""
-REGISTER_EDITIONS: Final = Table[RegisterEditions, LakeFrame, RegisterEditionsRows](
+REGISTER_EDITIONS: Final = Table[LakeFrame, RegisterEditionsRows](
     table("data", "orcl.rcl", "register_editions"),
-    {
-        "edition": nw.String(),
-        "register_year": nw.Int16(),
-        "registrant_name": nw.String(),
-        "registrant_type": nw.String(),
-        "record_created_at": nw.Datetime("us"),
-        "registrant_id": nw.String(),
-        "registrant_match": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(RegisterEditions),
     ("edition", "registrant_name"),
 )
-REGISTER_EDITIONS_NULLABLE: Final[frozenset[str]] = frozenset()
-"""None: a register file fills every field, and every line has its entry."""
-OFFICERS: Final = Table[Officers, LakeFrame, OfficersRows](
+OFFICERS: Final = Table[LakeFrame, OfficersRows](
     table("data", "orcl.rcl", "officers"),
-    {
-        "registrant_id": nw.String(),
-        "registrant_name": nw.String(),
-        "line_no": nw.Int32(),
-        "officer_name": nw.String(),
-        "officer_role": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Officers),
     ("registrant_id", "line_no"),
+    # a role the page leaves blank
+    nullable=frozenset({"officer_role"}),
 )
-OFFICERS_NULLABLE: Final[frozenset[str]] = frozenset({"officer_role"})
-"""The column where null is the page's: a role left blank."""
 
 
 _PAGE: Final = 50
-"""The officers a profile lists on a page: ``line_no`` counts on over the pages."""
+"""A profile lists its officers 50 to a page, so ``line_no`` must count on over the pages."""
 
 
 def build_register_editions(shared: Shared) -> pl.LazyFrame:
-    """One row per line of a register file, sorted by ``REGISTER_EDITIONS.key``.
+    """One row per line of a register file.
 
     ``registrant_match`` is the line's own: ``name`` where it has the name the profile has now,
     else how its record was tied to the profile.
@@ -207,13 +161,11 @@ def build_register_editions(shared: Shared) -> pl.LazyFrame:
             .otherwise("registrant_match"),
             registrant_name="name",
         )
-        .select(list(REGISTER_EDITIONS.schema))
-        .sort(REGISTER_EDITIONS.key)
     )
 
 
 def build_registrants(shared: Shared) -> pl.LazyFrame:
-    """One row per entry, sorted by ``REGISTRANTS.key``: each profile, then who has none.
+    """One row per entry: each profile, then who has none.
 
     A heading or a date the build does not know goes through, as its text or as null, for
     ``registrants_checks`` to name. An entry with no profile takes the type of its register record
@@ -225,7 +177,7 @@ def build_registrants(shared: Shared) -> pl.LazyFrame:
     code: pl.Expr = postcode.str.to_uppercase().str.replace_all(r"[^A-Z0-9]", "")
     number: pl.Expr = pl.col("company_number")
     profiles: pl.LazyFrame = (
-        read_raw(shared.crawl, RAW["public_profile"])
+        read_raw(shared.crawl, RAW.public_profile)
         .lazy()
         .select(
             "code_of_conduct_details",
@@ -272,7 +224,7 @@ def build_registrants(shared: Shared) -> pl.LazyFrame:
             build_register_editions(shared).select(
                 "registrant_id", "registrant_match", AS_AT_DATE, "dd_sourced_at"
             ),
-            read_raw(shared.crawl, RAW["quarter"])
+            read_raw(shared.crawl, RAW.quarter)
             .lazy()
             .join(
                 shared.file_firms.lazy(),
@@ -293,17 +245,13 @@ def build_registrants(shared: Shared) -> pl.LazyFrame:
         )
         .with_columns(status=pl.lit("no_profile"), dd_effective_date=pl.col(AS_AT_DATE).dt.date())
     )
-    return (
-        pl.concat([profiles, no_profiles], how="diagonal")
-        .select(list(REGISTRANTS.schema))
-        .sort(REGISTRANTS.key)
-    )
+    return pl.concat([profiles, no_profiles], how="diagonal")
 
 
 def build_officers(shared: Shared) -> pl.LazyFrame:
-    """One row per line of an entry's officer list, sorted by ``OFFICERS.key``."""
+    """One row per line of an entry's officer list."""
     return (
-        read_raw(shared.crawl, RAW["public_profile_officers"])
+        read_raw(shared.crawl, RAW.public_profile_officers)
         .lazy()
         .join(shared.entries.lazy(), left_on="id", right_on="registrant_id")
         .select(
@@ -314,26 +262,16 @@ def build_officers(shared: Shared) -> pl.LazyFrame:
             officer_name="person",
             officer_role="role",
         )
-        .select(list(OFFICERS.schema))
-        .sort(OFFICERS.key)
     )
 
 
 def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    First what a person must decide: ``one profile per name``, ``registrant_type known``, ``a lost
-    firm is no trading name of a profile``, ``search list = profiles``, ``a profile has its fixed
-    facts``. Then the faults: ``status fits its row``, ``public_profile = registrants``, ``every
-    entry of the files is a registrant``, ``effective = the day read or published`` and those of
-    ``column_checks``.
-    """
-    name: str = REGISTRANTS.name
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
     lf: pl.LazyFrame = built.lazy()
     profiles: pl.LazyFrame = lf.filter(pl.col("status") != "no_profile")
-    raw: pl.LazyFrame = read_raw(shared.crawl, RAW["public_profile"]).lazy()
+    raw: pl.LazyFrame = read_raw(shared.crawl, RAW.public_profile).lazy()
     refuse(
-        name,
+        REGISTRANTS.name,
         "one profile per name",
         "no two profiles have one name. Client pages and files give a firm by name only, so the "
         "build needs a rule for which of the two a quarter means: write one (by the dates of "
@@ -344,7 +282,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTRANTS.name,
         "registrant_type known",
         f"registrant_type is one of {REGISTRANT_TYPES}. A kind of registrant not seen before: give "
         "it a word in registrant_type (OFFICERS_HEADINGS) and in its comment.",
@@ -370,7 +308,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
     words: str = r"[^a-z0-9&]+"
     beside: pl.LazyFrame = in_files.select("registrant_id", "file").unique()
     refuse(
-        name,
+        REGISTRANTS.name,
         "a lost firm is no trading name of a profile",
         "a profile prints this name among its trading names or notes, and no file has the two side "
         "by side: compare their client lists, then add the name, as the files have it, to "
@@ -419,11 +357,11 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTRANTS.name,
         "search list = profiles",
         "the search lists every profile, by its name and as deactivated if it has ceased, and no "
         "other. The register changed while the crawl ran: crawl again.",
-        read_raw(shared.crawl, RAW["search_lobbyists"])
+        read_raw(shared.crawl, RAW.search_lobbyists)
         .lazy()
         .select("name", "deactivated", listed_id="id")
         .join(profiles, left_on="listed_id", right_on="registrant_id", how="full", coalesce=False)
@@ -435,7 +373,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTRANTS.name,
         "a profile has its fixed facts",
         "every profile states its type, the day it registered, an address and yes or no to a code "
         "of conduct. Read the page, then the parser.",
@@ -450,7 +388,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTRANTS.name,
         "status fits its row",
         f"status is no_profile exactly where the id starts {NO_PROFILE!r}, and then all but "
         "registrant_type that only a profile states is null; else current without ceased_on, "
@@ -467,7 +405,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
             | (
                 (pl.col("status") == "no_profile")
                 & pl.any_horizontal(
-                    pl.col(REGISTRANTS_NULLABLE - {"registrant_type"}).is_not_null()
+                    pl.col(REGISTRANTS.nullable - {"registrant_type"}).is_not_null()
                 )
             )
         ).select("registrant_id", "registrant_name", "status", "ceased_on"),
@@ -478,7 +416,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         return code.fill_null("").str.replace_all("[^A-Za-z0-9]", "").str.to_uppercase()
 
     refuse(
-        name,
+        REGISTRANTS.name,
         "public_profile = registrants",
         "every profile is a row and every other row no_profile; written back as the page has them, "
         "its name, dates, company number, address, postcode (its letters and digits, whatever "
@@ -537,7 +475,7 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         .filter(pl.col("differs").list.len() > 0),
     )
     refuse(
-        name,
+        REGISTRANTS.name,
         "every entry of the files is a registrant",
         "the no_profile rows are the entries the register files and the quarterly files name that "
         "no profile claims, one for one.",
@@ -554,27 +492,19 @@ def registrants_checks(built: RegistrantsRows, shared: Shared) -> None:
         .filter(pl.col("file_id").is_null() | pl.col("registrant_id").is_null()),
     )
     day_check(REGISTRANTS, built)
-    column_checks(REGISTRANTS, REGISTRANTS_NULLABLE, built, shared)
+    column_checks(REGISTRANTS, built, shared)
 
 
 def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    First what a person must decide: ``registrant_type known`` and ``current register = profiles not
-    ceased``. Then the faults: ``unique_record register_editions``, ``yearly_report +
-    currentregister = register_editions``, ``register row_no redundant`` (it is the order of
-    ``record_created_at``, the last made first), ``one record per profile`` and those of
-    ``column_checks``.
-    """
-    name: str = REGISTER_EDITIONS.name
+    """``CheckError`` naming the first broken invariant: first those a person must decide."""
     lf: pl.LazyFrame = built.lazy()
-    current: pl.LazyFrame = read_raw(shared.crawl, RAW["currentregister"]).lazy()
+    current: pl.LazyFrame = read_raw(shared.crawl, RAW.currentregister).lazy()
     raw: pl.LazyFrame = read_register_files(shared.crawl)
     profiles: pl.LazyFrame = (
         build_registrants(shared).filter(pl.col("status") != "no_profile").collect().lazy()
     )
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "registrant_type known",
         f"registrant_type is one of {REGISTRANT_TYPES}. A kind of registrant not seen before: give "
         "it a word in registrant_type (REGISTRANT_TYPES) and in its comment.",
@@ -584,7 +514,7 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "current register = profiles not ceased",
         "the current register file has the profiles that have not ceased, one for one, each by the "
         "same name and type. The register changed while the crawl ran: crawl again.",
@@ -615,7 +545,7 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
         raises=UndecidedError,
     )
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "unique_record register_editions",
         "no register file has two lines of one record_created_at: it tells the records apart.",
         lf.filter(pl.len().over("edition", "record_created_at") > 1).select(
@@ -624,7 +554,7 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
     )
     written: list[str] = ["filename", "name", "type", "created_date"]
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "yearly_report + currentregister = register_editions",
         "every line of the register files is a row and every row a line (name_built null: the row "
         "is missing or differs; name null: no line has it).",
@@ -645,7 +575,7 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
         .filter(pl.col("filename").is_null() | pl.col("filename_built").is_null()),
     )
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "register row_no redundant",
         "a register file lists its records by created_date, the last made first, so row_no says "
         "nothing register_editions does not. If the order is now another, decide whether to keep "
@@ -659,28 +589,22 @@ def register_editions_checks(built: RegisterEditionsRows, shared: Shared) -> Non
         ).filter(pl.col("row_no") != pl.col("place")),
     )
     refuse(
-        name,
+        REGISTER_EDITIONS.name,
         "one record per profile",
         "an entry is one register record in every file, whatever name it has there.",
         lf.group_by("registrant_id")
         .agg(pl.col("record_created_at").unique().sort(), pl.col("registrant_name").unique().sort())
         .filter(pl.col("record_created_at").list.len() > 1),
     )
-    column_checks(REGISTER_EDITIONS, REGISTER_EDITIONS_NULLABLE, built, shared)
+    column_checks(REGISTER_EDITIONS, built, shared)
 
 
 def officers_checks(built: OfficersRows, shared: Shared) -> None:
-    """``AssertionError`` naming the first invariant raw or ``built`` breaks, in order.
-
-    ``officers = raw``, ``officers_displaying redundant`` (the counter above a list says what its
-    rows do, so the crawl read every page of it), ``effective = the day read or published`` and
-    those of ``column_checks``.
-    """
-    name: str = OFFICERS.name
+    """``CheckError`` naming the first broken invariant."""
     lf: pl.LazyFrame = built.lazy()
-    lines: pl.LazyFrame = read_raw(shared.crawl, RAW["public_profile_officers"]).lazy()
+    lines: pl.LazyFrame = read_raw(shared.crawl, RAW.public_profile_officers).lazy()
     refuse(
-        name,
+        OFFICERS.name,
         "officers = raw",
         "every line of an officer list is a row and every row a line, with its name and role.",
         lines.select(
@@ -711,12 +635,12 @@ def officers_checks(built: OfficersRows, shared: Shared) -> None:
         ),
     )
     refuse(
-        name,
+        OFFICERS.name,
         "officers_displaying redundant",
         f"the counter above each officer list is the number of its rows, {_PAGE} to a page, and an "
         "individual has neither. A page of the list was not read, or its page size has changed: "
         "crawl again, then read the parser.",
-        read_raw(shared.crawl, RAW["public_profile"])
+        read_raw(shared.crawl, RAW.public_profile)
         .lazy()
         .select("id", "name", "officers_heading", "officers_displaying")
         .join(
@@ -738,4 +662,4 @@ def officers_checks(built: OfficersRows, shared: Shared) -> None:
         .filter(pl.col("officers_displaying").ne_missing(pl.col("expected"))),
     )
     day_check(OFFICERS, built)
-    column_checks(OFFICERS, OFFICERS_NULLABLE, built, shared)
+    column_checks(OFFICERS, built, shared)

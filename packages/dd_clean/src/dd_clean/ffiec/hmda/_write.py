@@ -25,13 +25,13 @@ import duckdb
 import polars as pl
 from polars.io.plugins import register_io_source
 
-from dd_clean._polars import read, replace, snapshot, verified
+from dd_clean._lake import verified
+from dd_clean._polars import read, replace, snapshot
 from dd_clean.ffiec.hmda._checks import band_checks, partition, raw_checks, written_checks
 from dd_clean.ffiec.hmda._tables import (
-    LAR,
     LOAN_ID,
+    RAW,
     TABLES,
-    TS,
     HmdaTable,
     Source,
     Target,
@@ -42,10 +42,7 @@ from dd_flock.staging import transaction
 from duckdata import LINEAGE, current, open_lake
 
 BAND: Final = 1_000_000
-"""``rowid``\\s per band: 27 bands for 2021. Bands of 2M peaked at 5.0 GB on ``applicants`` 2021,
-against 4.3 GB (both at ``open_lake``'s defaults, the insert unsorted)."""
-_STREAM: Final = "dd_clean_hmda_rows"
-"""The name the band stream is registered under on the write connection."""
+"""Bands of 2M ``rowid`` peaked at 5.0 GB on ``applicants`` 2021, against 4.3 GB."""
 
 
 def years(con: duckdb.DuckDBPyConnection, name: HmdaTable) -> list[int]:
@@ -56,25 +53,12 @@ def years(con: duckdb.DuckDBPyConnection, name: HmdaTable) -> list[int]:
     """
     source: Source = TABLES[name].source
     found: list[int] = []
-    raw: str = LAR.name if source == "lar" else TS.name
     for (filename,) in con.sql(
-        f"select distinct filename from {raw} where {current(raw)} order by all"  # noqa: S608
+        f"select distinct filename from {current(RAW[source].name)} order by all"  # noqa: S608
     ).fetchall():
         if m := re.fullmatch(rf"hmda\.snapshot_([0-9]{{4}})_{source}", str(filename)):
             found.append(int(m.group(1)))
     return found
-
-
-def _range(con: duckdb.DuckDBPyConnection, year: int, version: int) -> tuple[int, int] | None:
-    """The first and last ``rowid`` of ``year``'s snapshot LAR at ``version``; ``None`` if empty."""
-    match con.sql(
-        f"select min(rowid), max(rowid) from {LAR.name} at (version => {version:d}) "  # noqa: S608
-        f"where {current(LAR.name, version=version, filename=partition('lar', year))}"
-    ).fetchall():
-        case [(int() as first, int() as last)]:
-            return first, last
-        case _:
-            return None
 
 
 def _bands(
@@ -94,7 +78,7 @@ def _bands(
     for start in range(first, last + 1, BAND):
         yield read(
             con,
-            LAR,
+            RAW["lar"],
             columns=["activity_year", *target.reads, *LINEAGE],
             where=f"{LOAN_ID} between {start:d} and {min(start + BAND - 1, last):d}",
             version=version,
@@ -121,7 +105,7 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
     if name == "hmda.filers":
         ts: pl.DataFrame = read(
             con,
-            TS,
+            RAW["ts"],
             columns=["activity_year", *target.reads, *LINEAGE],
             version=version,
             files={"filename": partition("ts", year)},
@@ -132,10 +116,15 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
         built: pl.DataFrame = rows(name, ts.lazy()).collect()
         band_checks(name, year, ts, built)
         written_checks(con, name, year, version, built.height)
-        return replace(con, target, built, where="activity_year = ?", parameters=[year])
-    span: tuple[int, int] | None = _range(con, year, version)
-    if span is None:
-        raise ValueError(f"{target.name}: raw holds no {partition('lar', year)}")
+        return replace(con, target, built, where=f"activity_year = {year:d}")
+    match con.sql(
+        f"select min(rowid), max(rowid) from "  # noqa: S608
+        f"{current(RAW['lar'].name, version=version, filename=partition('lar', year))}"
+    ).fetchall():
+        case [(int() as first, int() as last)]:
+            span: tuple[int, int] = (first, last)
+        case _:
+            raise ValueError(f"{target.name}: raw holds no {partition('lar', year)}")
     raw_checks(con, name, year, version)
     if name == "hmda.census_tracts":
         merged: pl.DataFrame = rows(
@@ -149,7 +138,7 @@ def write(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int) -> int:
         ).collect()
         band_checks(name, year, None, merged)
         written_checks(con, name, year, version, merged.height)
-        return replace(con, target, merged, where="activity_year = ?", parameters=[year])
+        return replace(con, target, merged, where=f"activity_year = {year:d}")
     return _stream(con, name, year, version, span)
 
 
@@ -201,7 +190,7 @@ def _stream(
                 raise
 
         con.register(
-            _STREAM,
+            "dd_clean_hmda_rows",
             register_io_source(
                 source,
                 schema=target.schema.to_polars(),
@@ -212,7 +201,9 @@ def _stream(
         try:
             with transaction(con):
                 con.execute(f"delete from {target.name} where activity_year = ?", [year])  # noqa: S608
-                match con.execute(f"insert into {target.name} by name from {_STREAM}").fetchall():
+                match con.execute(
+                    f"insert into {target.name} by name from dd_clean_hmda_rows"
+                ).fetchall():
                     case [(int() as wrote,)]:
                         written_checks(con, name, year, version, wrote)
                     case other:
@@ -222,5 +213,5 @@ def _stream(
                 raise failed[0] from e
             raise
         finally:
-            con.unregister(_STREAM)
+            con.unregister("dd_clean_hmda_rows")
     return wrote

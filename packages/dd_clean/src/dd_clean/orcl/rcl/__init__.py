@@ -17,7 +17,7 @@ What the tables mean, and what a person does when a check refuses:
 ``docs/knowledge-base/orcl/rcl/clean_tables.md``.
 """
 
-from dd_clean.orcl.rcl._accounts_figures import Penalty, Quote
-from dd_clean.orcl.rcl._write import REGISTER, STATEMENTS, TABLES, RclTable, Written, write
+from dd_clean.orcl.rcl._accounts_figures import Penalty
+from dd_clean.orcl.rcl._write import REGISTER, TABLES, RclTable, Written, write
 
-__all__ = ["REGISTER", "STATEMENTS", "TABLES", "Penalty", "Quote", "RclTable", "Written", "write"]
+__all__ = ["REGISTER", "TABLES", "Penalty", "RclTable", "Written", "write"]

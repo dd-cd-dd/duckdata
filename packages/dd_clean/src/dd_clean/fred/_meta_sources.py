@@ -25,12 +25,12 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
-from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW, current_rows
-from dd_clean.fred._series import OBSERVATIONS, write_built
-from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
+from dd_clean._lake import LakeFrame, Table, columns, scan, verified
+from dd_clean._polars import read, refuse
+from dd_clean.fred._meta_catalog import release_agrees
+from dd_clean.fred._raw import CATALOG, current_rows
+from dd_clean.fred._series import OBSERVATIONS, carried_checks
+from duckdata import LINEAGE
 from duckdata.registry import table
 
 
@@ -47,25 +47,14 @@ class Sources(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
-type SourcesLake = Annotated[LakeFrame, Sources]
-type SourcesLazy = Annotated[pl.LazyFrame, Sources]
 type SourcesRows = Annotated[pl.DataFrame, Sources]
 
-SOURCES: Final = Table[Sources, SourcesLake, SourcesRows](
+SOURCES: Final = Table[Annotated[LakeFrame, Sources], SourcesRows](
     table("data", "fred.series", "_sources"),
-    {
-        "series_id": nw.String(),
-        "source_id": nw.Int64(),
-        "scraped": nw.Boolean(),
-        "source_name": nw.String(),
-        "source_link": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Sources),
     ("series_id", "source_id"),
+    nullable=frozenset({"source_link"}),
 )
-SOURCES_NULLABLE: Final[frozenset[str]] = frozenset({"source_link"})
-"""The column where null is FRED's silence: no link for the source (FRED's empty text is read as
-null)."""
 
 
 def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
@@ -81,17 +70,15 @@ def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     ``version``; nothing runs until the frame is collected.
     """
     return (
-        scan(con, CATALOG["release_series"], version=version)
+        scan(con, CATALOG.release_series, version=version)
         .select(*LINEAGE, series_id="id", id="release_id")
         .join(
-            scan(con, CATALOG["source_releases"], version=version).select(
-                "source_id", "id", *LINEAGE
-            ),
+            scan(con, CATALOG.source_releases, version=version).select("source_id", "id", *LINEAGE),
             on="id",
             suffix="_listed",
         )
         .join(
-            scan(con, CATALOG["sources"], version=version).select(
+            scan(con, CATALOG.sources, version=version).select(
                 "link",
                 source_id="id",
                 source_name="name",
@@ -123,26 +110,16 @@ def build_sources(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
 def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
-    First what the build relies on: ``series_found`` (each series of ``observations`` has a row:
-    its catalog release has a source in ``source_releases``; crawl the catalog),
-    ``catalog_complete`` (the series are exactly those ``release_series`` lists: every release has
-    a source) and ``release_agrees`` (a scraped series' catalog release is the one its current
-    ``raw.fred.series.release`` row names, so its sources are those of the ``current`` release of
-    ``_releases``: else crawl again). Then the build: ``scraped_exact`` (``scraped`` is true
-    exactly on the series of ``observations``), ``unique_key``, ``nulls_where_documented`` (no null
-    but in ``SOURCES_NULLABLE``, so every source the catalog lists for a release is named in
-    ``sources``; no text is ``''``) and ``effective_matches_period`` (``dd_effective_date`` is the
-    UTC day of ``dd_as_at_date``). Last, against DuckDB SQL restating the build,
-    ``rows_reconcile``.
+    Its own: ``series_found``, ``catalog_complete`` and ``release_agrees``, for each of which crawl
+    the catalog again.
     """
-    target, _, key = SOURCES
-    lf: SourcesLazy = built.lazy()
+    lf: Annotated[pl.LazyFrame, Sources] = built.lazy()
     observed: pl.LazyFrame = read(
         con, OBSERVATIONS, columns=["series_id"], version=version
     ).unique()
     sourced: pl.LazyFrame = lf.select("series_id").unique()
     refuse(
-        target,
+        SOURCES.name,
         "series_found",
         "the catalog release of each series of lake.data.fred.series.observations has a source "
         "in lake.raw.fred.catalog.source_releases. Crawl it: just scrape --from-scratch fred "
@@ -150,10 +127,10 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         observed.join(sourced, on="series_id", how="anti").sort("series_id"),
     )
     listed: pl.LazyFrame = read(
-        con, CATALOG["release_series"], columns=["id", "release_id"], version=version
+        con, CATALOG.release_series, columns=["id", "release_id"], version=version
     ).select(series_id="id", release_id="release_id")
     refuse(
-        target,
+        SOURCES.name,
         "catalog_complete",
         "the series are exactly those lake.raw.fred.catalog.release_series lists: the release of "
         "every catalog series has a source in source_releases (a crawl cut short; crawl the "
@@ -167,102 +144,19 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
             ]
         ).sort("series_id"),
     )
-    refuse(
-        target,
-        "release_agrees",
-        "each scraped series' release in lake.raw.fred.catalog.release_series is the id of its "
-        f"current row in lake.raw.fred.series.release (realtime_end {series.LAST} or null): the "
-        "catalog crawl and the series scrape disagree on today's release, as FRED moved the series "
-        "between them. Crawl the catalog again (just scrape --from-scratch fred catalog), then "
-        "rebuild: just build fred series._catalog series._sources.",
-        listed.join(observed, on="series_id", how="semi")
-        .join(
-            read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
-            .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
-            .select("series_id", scraped_release_id="id"),
-            on="series_id",
-        )
-        .filter(pl.col("release_id") != pl.col("scraped_release_id"))
-        .sort("series_id"),
-    )
-    refuse(
-        target,
-        "scraped_exact",
-        "scraped is true exactly where lake.data.fred.series.observations holds the series.",
-        pl.concat(
-            [
-                lf.filter("scraped").join(observed, on="series_id", how="anti"),
-                lf.filter(~pl.col("scraped")).join(observed, on="series_id", how="semi"),
-            ]
-        )
-        .select(*key, "scraped")
-        .sort(key),
-    )
-    refuse(
-        target,
-        "unique_key",
-        f"one row per {key} (source_releases lists a source of a release once and sources names "
-        "a source once).",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-    )
-    refuse(
-        target,
-        "nulls_where_documented",
-        f"no column is null but {sorted(SOURCES_NULLABLE)}: a null source_name is a source "
-        "source_releases lists and sources lacks (crawl the catalog); no text is ''.",
-        lf.filter(
-            pl.any_horizontal(pl.exclude(SOURCES_NULLABLE).is_null(), pl.col(pl.String) == "")
-        ).select(*key, "source_name", "source_link"),
-    )
-    refuse(
-        target,
-        "effective_matches_period",
-        f"{EFFECTIVE_DATE}, which dates no period, is the UTC day of {AS_AT_DATE}.",
-        lf.filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(AS_AT_DATE).dt.date())).select(
-            *key, EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
+    release_agrees(con, SOURCES.name, listed.join(observed, on="series_id", how="semi"), version)
     at: str = f"at (version => {version:d})"
-    for raw in (CATALOG["source_releases"], CATALOG["sources"]):
+    for raw in (CATALOG.source_releases, CATALOG.sources):
         verified(con, raw, version=version)
-    restated: pl.LazyFrame = pl.DataFrame(
-        con.sql(
-            "select r.id as series_id, l.source_id, r.id in (select series_id from "  # noqa: S608
-            f"{OBSERVATIONS.name} {at}) as scraped, s.name as source_name, nullif(s.link, '') as "
-            f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
-            f"from {current_rows(CATALOG['release_series'], version)} as r "
-            f"join {current_rows(CATALOG['source_releases'], version)} as l on l.id = r.release_id "
-            f"left join {current_rows(CATALOG['sources'], version)} as s on s.id = l.source_id"
-        )
-    ).lazy()
-    compared: list[str] = restated.collect_schema().names()
-    refuse(
-        target,
-        "rows_reconcile",
-        "the rows are the sources of the release of each series of "
-        "lake.raw.fred.catalog.release_series (joined to source_releases and sources), one for "
-        f"one, each with scraped where observations holds the series, joined on {key} (side: "
-        "where the row is).",
-        lf.select(compared)
-        .join(restated, on=key, how="full", nulls_equal=True, suffix="_restated")
-        .filter(pl.any_horizontal(pl.col(c).ne_missing(pl.col(f"{c}_restated")) for c in compared))
-        .with_columns(
-            side=pl.when(pl.col("series_id").is_null())
-            .then(pl.lit("raw"))
-            .when(pl.col("series_id_restated").is_null())
-            .then(pl.lit("build"))
-            .otherwise(pl.lit("both"))
-        )
-        .sort("series_id", "series_id_restated"),
+    carried_checks(
+        con,
+        SOURCES,
+        built,
+        version,
+        "select r.id as series_id, l.source_id, r.id in (select series_id from "  # noqa: S608
+        f"{OBSERVATIONS.name} {at}) as scraped, s.name as source_name, nullif(s.link, '') as "
+        f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
+        f"from {current_rows(CATALOG.release_series, version)} as r "
+        f"join {current_rows(CATALOG.source_releases, version)} as l on l.id = r.release_id "
+        f"left join {current_rows(CATALOG.sources, version)} as s on s.id = l.source_id",
     )
-
-
-def write_sources(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``SOURCES``; return the rows written.
-
-    ``write_built`` of ``build_sources`` and ``sources_checks``: one transaction, from one lake
-    snapshot every read is pinned to; a failure keeps the previous rows. ``AssertionError`` is a
-    failed ``sources_checks`` invariant, ``ValueError`` a drifted schema or an empty build (build
-    ``series.observations`` first).
-    """
-    return write_built(con, SOURCES, build_sources, sources_checks)

@@ -24,12 +24,12 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
-from dd_clean._polars import read, refuse, verified
+from dd_clean._lake import LakeFrame, Table, columns, scan, verified
+from dd_clean._polars import read, refuse
 from dd_clean.fred._raw import RAW, current_rows
-from dd_clean.fred._series import OBSERVATIONS, write_built
+from dd_clean.fred._series import OBSERVATIONS, carried_checks
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
+from duckdata import LINEAGE
 from duckdata.registry import table
 
 
@@ -49,30 +49,15 @@ class Releases(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
-type ReleasesLake = Annotated[LakeFrame, Releases]
-type ReleasesLazy = Annotated[pl.LazyFrame, Releases]
 type ReleasesRows = Annotated[pl.DataFrame, Releases]
 
-RELEASES: Final = Table[Releases, ReleasesLake, ReleasesRows](
+RELEASES: Final = Table[Annotated[LakeFrame, Releases], ReleasesRows](
     table("data", "fred.series", "_releases"),
-    {
-        "series_id": nw.String(),
-        "realtime_start": nw.Date(),
-        "realtime_end": nw.Date(),
-        "current": nw.Boolean(),
-        "release_id": nw.Int64(),
-        "release_name": nw.String(),
-        "release_link": nw.String(),
-        "release_notes": nw.String(),
-        **LINEAGE_COLUMNS,
-    },
+    columns(Releases),
     ("series_id", "realtime_start"),
+    # no realtime interval for a series ALFRED lacks; no link or notes
+    nullable=frozenset({"realtime_start", "realtime_end", "release_link", "release_notes"}),
 )
-RELEASES_NULLABLE: Final[frozenset[str]] = frozenset(
-    {"realtime_start", "realtime_end", "release_link", "release_notes"}
-)
-"""The columns where null is FRED's silence: no realtime interval for a series ALFRED lacks, no
-link or notes (FRED's empty text is read as null)."""
 
 
 def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
@@ -86,7 +71,7 @@ def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
     nothing runs until the frame is collected.
     """
     return (
-        scan(con, RAW["release"], version=version)
+        scan(con, RAW.release, version=version)
         .join(
             scan(con, OBSERVATIONS, version=version).select("series_id").unique(),
             on="series_id",
@@ -111,23 +96,15 @@ def build_releases(con: duckdb.DuckDBPyConnection, version: int) -> LakeFrame:
 def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version: int) -> None:
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
-    First what the build relies on: ``series_found`` (each series of ``observations`` has a
-    release row: scrape the series first). Then the build: ``unique_key``,
-    ``nulls_where_documented`` (no null but in ``RELEASES_NULLABLE``; ``realtime_start`` and
-    ``realtime_end`` null together, exactly on the series whose observations are all
-    ``last_modified``; ``realtime_start`` is no later than ``realtime_end``; no text is ``''``),
-    ``intervals_contiguous`` (over a series' dated rows each starts the day after the previous
-    one ends and the last ends ``series.LAST``), ``one_current`` (one ``current`` row per series)
-    and ``effective_matches_period`` (``dd_effective_date`` is the UTC day of ``dd_as_at_date``).
-    Last, against DuckDB SQL restating the build, ``rows_reconcile``.
+    Its own: ``series_found`` (scrape the series again), ``nulls_where_documented`` on the realtime
+    dates, ``intervals_contiguous`` and ``one_current``.
     """
-    target, _, key = RELEASES
-    lf: ReleasesLazy = built.lazy()
+    lf: Annotated[pl.LazyFrame, Releases] = built.lazy()
     observed: pl.LazyFrame = read(
         con, OBSERVATIONS, columns=["series_id", "as_at_basis"], version=version
     )
     refuse(
-        target,
+        RELEASES.name,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
         "lake.raw.fred.series.release. Scrape it: just scrape --from-scratch fred series <id>.",
@@ -137,19 +114,11 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         .sort("series_id"),
     )
     refuse(
-        target,
-        "unique_key",
-        f"one row per {key} (a series' release rows have distinct realtime_start).",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-    )
-    refuse(
-        target,
+        RELEASES.name,
         "nulls_where_documented",
-        f"no column is null but {sorted(RELEASES_NULLABLE)}; realtime_start and realtime_end are "
-        "null together, exactly on the series whose observations all have as_at_basis "
-        "last_modified (ALFRED holds no vintage), whose one row unique_key then guarantees "
-        "(a null is one value of the key); realtime_start is no later than realtime_end; no text "
-        "is ''.",
+        "realtime_start and realtime_end are null together, exactly on the series whose "
+        "observations all have as_at_basis last_modified (ALFRED holds no vintage), and "
+        "realtime_start is no later than realtime_end.",
         lf.join(
             observed.group_by("series_id").agg(
                 undated=(pl.col("as_at_basis") == "last_modified").all()
@@ -159,21 +128,19 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         )
         .filter(
             pl.any_horizontal(
-                pl.exclude(RELEASES_NULLABLE | {"undated"}).is_null(),
                 pl.col("realtime_start").is_null() != pl.col("realtime_end").is_null(),
                 pl.col("realtime_start").is_null() != pl.col("undated"),
                 pl.col("realtime_start") > pl.col("realtime_end"),
-                pl.col(pl.String) == "",
             )
         )
-        .select(*key, "realtime_end", "undated")
-        .sort(key),
+        .select(*RELEASES.key, "realtime_end", "undated")
+        .sort(RELEASES.key),
     )
     following: pl.Expr = (
         pl.col("realtime_start").shift(-1).over("series_id", order_by="realtime_start")
     )
     refuse(
-        target,
+        RELEASES.name,
         "intervals_contiguous",
         f"over a series' rows with a realtime, in order, each starts the day after the previous "
         f"one ends and the last ends {series.LAST}.",
@@ -183,11 +150,11 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
             .then(pl.col("realtime_end").ne_missing(pl.lit(date.fromisoformat(series.LAST))))
             .otherwise(following.ne_missing(pl.col("realtime_end").dt.offset_by("1d")))
         )
-        .select(*key, "realtime_end")
-        .sort(key),
+        .select(*RELEASES.key, "realtime_end")
+        .sort(RELEASES.key),
     )
     refuse(
-        target,
+        RELEASES.name,
         "one_current",
         "each series has exactly one current row, dated or not.",
         lf.group_by("series_id")
@@ -195,53 +162,17 @@ def releases_checks(con: duckdb.DuckDBPyConnection, built: ReleasesRows, version
         .filter(pl.col("current") != 1)
         .sort("series_id"),
     )
-    refuse(
-        target,
-        "effective_matches_period",
-        f"{EFFECTIVE_DATE}, which dates no period, is the UTC day of {AS_AT_DATE}.",
-        lf.filter(pl.col(EFFECTIVE_DATE).ne_missing(pl.col(AS_AT_DATE).dt.date())).select(
-            *key, EFFECTIVE_DATE, AS_AT_DATE
-        ),
-    )
     at: str = f"at (version => {version:d})"
-    held: str = current_rows(RAW["release"], version)
-    verified(con, RAW["release"], version=version)
-    restated: pl.LazyFrame = pl.DataFrame(
-        con.sql(
-            "select r.series_id, r.realtime_start::date as realtime_start, r.realtime_end::date "  # noqa: S608
-            f"as realtime_end, coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' as "
-            "current, r.id as release_id, r.name as release_name, nullif(r.link, '') as "
-            "release_link, nullif(r.notes, '') as release_notes, "
-            f"{', '.join(f'r.{c}' for c in LINEAGE)} from {held} as r "
-            f"where r.series_id in (select series_id from {OBSERVATIONS.name} {at})"
-        )
-    ).lazy()
-    compared: list[str] = restated.collect_schema().names()
-    refuse(
-        target,
-        "rows_reconcile",
-        "the rows are those of lake.raw.fred.series.release for the series of observations, "
-        f"one for one, joined on {key} (side: where the row is).",
-        lf.select(compared)
-        .join(restated, on=key, how="full", nulls_equal=True, suffix="_restated")
-        .filter(pl.any_horizontal(pl.col(c).ne_missing(pl.col(f"{c}_restated")) for c in compared))
-        .with_columns(
-            side=pl.when(pl.col("series_id").is_null())
-            .then(pl.lit("raw"))
-            .when(pl.col("series_id_restated").is_null())
-            .then(pl.lit("build"))
-            .otherwise(pl.lit("both"))
-        )
-        .sort("series_id", "series_id_restated"),
+    verified(con, RAW.release, version=version)
+    carried_checks(
+        con,
+        RELEASES,
+        built,
+        version,
+        "select r.series_id, r.realtime_start::date as realtime_start, r.realtime_end::date "  # noqa: S608
+        f"as realtime_end, coalesce(r.realtime_end, '{series.LAST}') = '{series.LAST}' as "
+        "current, r.id as release_id, r.name as release_name, nullif(r.link, '') as "
+        "release_link, nullif(r.notes, '') as release_notes, "
+        f"{', '.join(f'r.{c}' for c in LINEAGE)} from {current_rows(RAW.release, version)} as r "
+        f"where r.series_id in (select series_id from {OBSERVATIONS.name} {at})",
     )
-
-
-def write_releases(con: duckdb.DuckDBPyConnection) -> int:
-    """Build, check and replace every row of ``RELEASES``; return the rows written.
-
-    ``write_built`` of ``build_releases`` and ``releases_checks``: one transaction, from one lake
-    snapshot every read is pinned to; a failure keeps the previous rows. ``AssertionError`` is a
-    failed ``releases_checks`` invariant, ``ValueError`` a drifted schema or an empty build (build
-    ``series.observations`` first).
-    """
-    return write_built(con, RELEASES, build_releases, releases_checks)

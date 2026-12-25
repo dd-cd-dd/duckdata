@@ -29,15 +29,14 @@ LAST: Final = NAME.str.extract(r"_([^_]+)$")
 AS_AT: Final = (
     pl.col("path").str.extract(r"_(\d{8}T\d{6}Z)\.gz$").str.to_datetime(RUN_STAMP, time_zone="UTC")
 )
-"""A row's ``dd_as_at_date``: the stamp of the file that held it, the response's ``Date``."""
+"""The file's stamp, the response's ``Date``, as the source dates no version."""
 DATED_BY: Final[dict[Register, list[str]]] = {
     "Loans": ["PublishedDate"],
     "Accounts": ["PublishedDate", "SubmittedDate"],
     "Donations": ["PublishedDate", "ReportedDate"],
     "Spending": ["PublishedDate", "ReturnSubmittedDate"],
 }
-"""A row's date is the first usable one of these, else the end of its reporting period. The other
-registers have no periods: theirs is ``ApprovedDate``."""
+"""The first usable one dates a row, else its period's end: registers not here have no periods."""
 
 
 def london(text: str) -> pl.Expr:

@@ -14,54 +14,31 @@ each that has it. A check only a person can settle raises ``UndecidedError``.
 """
 
 from collections.abc import Mapping
-from typing import Annotated, Final, Literal, NamedTuple, TypedDict
+from typing import Annotated, Final, NamedTuple, TypedDict
 
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import Columns, LakeFrame, Table
-from dd_clean._polars import CheckError, refuse
+from dd_clean._lake import LakeFrame, Table, columns
+from dd_clean._polars import CheckError, refuse, unique_key
 from dd_clean.orcl.rcl._raw import RAW, Crawl, read_raw, read_register_files
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE
 
-type RegistrantMatch = Literal["name", "record", "registration_date", "settled", "none"]
-"""How a name in a file led to its entry: ``name``, it is the profile's own; ``record``, another
-name on the same register record; ``registration_date``, the record was tied to the profile by the
-day it was made; ``settled``, a person tied it (``SETTLED_NAMES``); ``none``, no profile."""
-REGISTRANT_MATCHES: Final[tuple[RegistrantMatch, ...]] = (
-    "name", "record", "registration_date", "settled", "none",
-)  # fmt: skip
-type Outcome = Literal["clients", "nil", "blank"]
-"""What a return shows: clients, the nil sentence, or neither."""
-OUTCOMES: Final[tuple[Outcome, ...]] = ("clients", "nil", "blank")
-type ReturnShows = Literal[
-    "this_client", "other_clients", "nil", "blank", "no_return", "no_profile"
-]
-"""What the firm's own returns for a quarter, all together, show of a client some other page or
-file gives it (``return_shows``)."""
-RETURN_SHOWS: Final[tuple[ReturnShows, ...]] = (
-    "this_client", "other_clients", "nil", "blank", "no_return", "no_profile",
-)  # fmt: skip
-
 NO_PROFILE: Final = "files:"
-"""What the id of an entry with no profile starts with: ``files:<name>``, an id of ours."""
+"""Marks an id as ours, ``files:<name>``: no id of the register has a colon."""
 WITHOUT_PROFILE: Final[pl.Expr] = pl.col("registrant_id").str.starts_with(NO_PROFILE)
-"""Whether a frame's ``registrant_id`` is of an entry with no profile."""
 SETTLED_NAMES: Final[Mapping[str, str | None]] = {
     # Milltown Partners GBR Limited: it prints Taso as its alternative trading name, and its return
     # for 2023 Q3 names the five clients that quarter's file, the only one with Taso, gives Taso
     "Taso Advisory Ltd": "0014J000008kw6XQAQ",
 }
-"""The names a person has settled: a name exactly as the files have it -> the id of the profile it
-belonged to, or ``None`` for a firm that is no profile. A check says when to add one. A name whose
-profile has since gone settles nothing."""
+"""Firms no rule can tie: a name as filed -> its profile's id, or ``None`` if it has no profile."""
 
 QUARTER_PARTS: Final[Mapping[str, pl.Expr]] = {
     "year": pl.col("quarter_start").dt.year().cast(pl.Int16),
     "quarter": pl.col("quarter_start").dt.quarter().cast(pl.Int8),
 }
-"""The ``year`` and ``quarter`` columns of a frame with ``quarter_start``:
-``with_columns(**QUARTER_PARTS)``."""
+"""Shared, so that ``year`` and ``quarter`` follow from ``quarter_start`` alike in every table."""
 
 
 def tidy(text: pl.Expr) -> pl.Expr:
@@ -187,77 +164,28 @@ type QuarterClientsRows = Annotated[pl.DataFrame, QuarterClients]
 type ClientSpellingsRows = Annotated[pl.DataFrame, ClientSpellings]
 type ClientRecordsRows = Annotated[pl.DataFrame, ClientRecords]
 
-ENTRIES: Final = Table[Entries, LakeFrame, EntriesRows](
-    "entries",
-    {"registrant_id": nw.String(), "registrant_name": nw.String(), "registered_since": nw.Date()},
-    ("registrant_id",),
+ENTRIES: Final = Table[LakeFrame, EntriesRows]("entries", columns(Entries), ("registrant_id",))
+ENTRY_NAMES: Final = Table[LakeFrame, EntryNamesRows](
+    "entry_names", columns(EntryNames), ("registrant_id", "name_key", "registrant_match")
 )
-ENTRY_NAMES: Final = Table[EntryNames, LakeFrame, EntryNamesRows](
-    "entry_names",
-    {"registrant_id": nw.String(), "name_key": nw.String(), "registrant_match": nw.String()},
-    ("registrant_id", "name_key", "registrant_match"),
+RECORDS: Final = Table[LakeFrame, RecordsRows]("records", columns(Records), ("record_created_at",))
+FILE_FIRMS: Final = Table[LakeFrame, FileFirmsRows](
+    "file_firms", columns(FileFirms), ("filename", "name_in_file")
 )
-RECORDS: Final = Table[Records, LakeFrame, RecordsRows](
-    "records",
-    {
-        "record_created_at": nw.Datetime("us"),
-        "last_name": nw.String(),
-        "last_type": nw.String(),
-        "registrant_id": nw.String(),
-        "registrant_match": nw.String(),
-    },
-    ("record_created_at",),
+RETURN_LISTS: Final = Table[LakeFrame, ReturnListsRows](
+    "return_lists", columns(ReturnLists), ("registrant_id", "list_no")
 )
-FILE_FIRMS: Final = Table[FileFirms, LakeFrame, FileFirmsRows](
-    "file_firms",
-    {
-        "filename": nw.String(),
-        "name_in_file": nw.String(),
-        "quarter_start": nw.Date(),
-        "registrant_id": nw.String(),
-        "registrant_match": nw.String(),
-        "profiles_filing": nw.Int64(),
-    },
-    ("filename", "name_in_file"),
+QUARTER_OUTCOMES: Final = Table[LakeFrame, QuarterOutcomesRows](
+    "quarter_outcomes", columns(QuarterOutcomes), ("registrant_id", "quarter_start")
 )
-RETURN_LISTS: Final = Table[ReturnLists, LakeFrame, ReturnListsRows](
-    "return_lists",
-    {
-        "registrant_id": nw.String(),
-        "list_no": nw.Int32(),
-        "quarter_start": nw.Date(),
-        "return_no": nw.Int32(),
-        "outcome": nw.String(),
-    },
-    ("registrant_id", "list_no"),
+QUARTER_CLIENTS: Final = Table[LakeFrame, QuarterClientsRows](
+    "quarter_clients", columns(QuarterClients), ("registrant_id", "quarter_start", "client_name")
 )
-QUARTER_OUTCOMES: Final = Table[QuarterOutcomes, LakeFrame, QuarterOutcomesRows](
-    "quarter_outcomes",
-    {"registrant_id": nw.String(), "quarter_start": nw.Date(), "outcome": nw.String()},
-    ("registrant_id", "quarter_start"),
+CLIENT_SPELLINGS: Final = Table[LakeFrame, ClientSpellingsRows](
+    "client_spellings", columns(ClientSpellings), ("client_name_as_listed",)
 )
-QUARTER_CLIENTS: Final = Table[QuarterClients, LakeFrame, QuarterClientsRows](
-    "quarter_clients",
-    {"registrant_id": nw.String(), "quarter_start": nw.Date(), "client_name": nw.String()},
-    ("registrant_id", "quarter_start", "client_name"),
-)
-CLIENT_SPELLINGS: Final = Table[ClientSpellings, LakeFrame, ClientSpellingsRows](
-    "client_spellings",
-    {
-        "client_name_as_listed": nw.String(),
-        "client_name": nw.String(),
-        "client_id": nw.String(),
-    },
-    ("client_name_as_listed",),
-)
-CLIENT_RECORDS: Final = Table[ClientRecords, LakeFrame, ClientRecordsRows](
-    "client_records",
-    {
-        "client_id": nw.String(),
-        "client_name": nw.String(),
-        "client_name_as_listed": nw.String(),
-    },
-    ("client_id",),
+CLIENT_RECORDS: Final = Table[LakeFrame, ClientRecordsRows](
+    "client_records", columns(ClientRecords), ("client_id",)
 )
 
 
@@ -282,7 +210,7 @@ class Shared(NamedTuple):
     does not say which is meant, and a person must."""
     return_lists: ReturnListsRows
     """Join ``raw.orcl.rcl.public_profile_returns`` and ``_clients`` on ``id`` and ``list_no``. An
-    ``outcome`` that is no ``Outcome`` is the page's own text, for a check to refuse."""
+    ``outcome`` not ``clients``, ``nil`` or ``blank`` is the page's text, for a check to refuse."""
     quarter_outcomes: QuarterOutcomesRows
     """``clients`` if any return of the quarter names one, else ``nil`` if any says so."""
     quarter_clients: QuarterClientsRows
@@ -294,11 +222,9 @@ class Shared(NamedTuple):
     Two records can share a ``client_name``."""
 
 
-def held[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    target: Table[S, F, D], built: pl.LazyFrame
-) -> D:
-    """``built`` collected, as the typed rows of ``target``; ``ValueError`` if it is another's."""
-    rows: pl.DataFrame = built.collect()
+def held[F: LakeFrame, D: pl.DataFrame](target: Table[F, D], built: pl.LazyFrame) -> D:
+    """``built`` in the columns and row order of ``target``; ``ValueError`` for other dtypes."""
+    rows: pl.DataFrame = built.select(list(target.schema)).sort(target.key).collect()
     if not target.staged(rows):
         raise ValueError(
             f"{target.name}: the rows have drifted from its schema: {dict(rows.schema)}"
@@ -331,9 +257,10 @@ def _find_firms(
     return for the quarter, then the one last seen latest. With none left it is an entry of the
     files alone.
     """
+    # a settled name whose profile has since gone settles nothing
     settled: pl.LazyFrame = (
         pl.LazyFrame(
-            [(name, i) for name, i in SETTLED_NAMES.items()],
+            list(SETTLED_NAMES.items()),
             schema={"last_name": pl.String(), "settled_id": pl.String()},
             orient="row",
         )
@@ -494,9 +421,7 @@ def _find_firms(
             pl.coalesce("registrant_id", pl.concat_str(pl.lit(NO_PROFILE), "latest")),
             pl.col("registrant_match").fill_null("none"),
             pl.col("profiles_filing").fill_null(0),
-        )
-        .select(list(FILE_FIRMS.schema))
-        .sort(FILE_FIRMS.key),
+        ),
     )
     no_profiles: pl.LazyFrame = pl.concat(  # a record's own last name before the files'
         [
@@ -510,17 +435,9 @@ def _find_firms(
         ]
     ).unique("registrant_id", keep="first", maintain_order=True)
     return (
-        held(
-            ENTRIES,
-            pl.concat(
-                [
-                    profiles.select(list(ENTRIES.schema)),
-                    no_profiles.with_columns(registered_since=pl.lit(None, pl.Date)),
-                ]
-            ).sort(ENTRIES.key),
-        ),
-        held(ENTRY_NAMES, names.select(list(ENTRY_NAMES.schema)).unique().sort(ENTRY_NAMES.key)),
-        held(RECORDS, entered.select(list(RECORDS.schema)).sort(RECORDS.key)),
+        held(ENTRIES, pl.concat([profiles, no_profiles], how="diagonal")),
+        held(ENTRY_NAMES, names.unique(ENTRY_NAMES.key)),
+        held(RECORDS, entered),
         file_firms,
     )
 
@@ -533,7 +450,7 @@ def read_shared(crawl: Crawl) -> Shared:
     lines, then the first in byte order. How a firm is found is ``_find_firms``.
     """
     profiles: pl.LazyFrame = (
-        read_raw(crawl, RAW["public_profile"])
+        read_raw(crawl, RAW.public_profile)
         .lazy()
         .select(
             pl.col("ceased").is_not_null(),
@@ -544,8 +461,8 @@ def read_shared(crawl: Crawl) -> Shared:
         .collect()
         .lazy()
     )
-    quarter: pl.LazyFrame = read_raw(crawl, RAW["quarter"]).lazy()
-    listed: pl.LazyFrame = read_raw(crawl, RAW["public_profile_clients"]).lazy()
+    quarter: pl.LazyFrame = read_raw(crawl, RAW.quarter).lazy()
+    listed: pl.LazyFrame = read_raw(crawl, RAW.public_profile_clients).lazy()
     lines: pl.LazyFrame = (
         read_register_files(crawl)
         .select("filename", "name", "type", "record_created_at", last_seen=EFFECTIVE_DATE)
@@ -555,7 +472,7 @@ def read_shared(crawl: Crawl) -> Shared:
 
     return_lists: ReturnListsRows = held(
         RETURN_LISTS,
-        read_raw(crawl, RAW["public_profile_returns"])
+        read_raw(crawl, RAW.public_profile_returns)
         .lazy()
         .select(
             "list_no",
@@ -569,9 +486,7 @@ def read_shared(crawl: Crawl) -> Shared:
             .when(pl.col("displaying").str.starts_with("Displaying "))
             .then(pl.lit("clients"))
             .otherwise(pl.col("displaying").fill_null("")),
-        )
-        .select(list(RETURN_LISTS.schema))
-        .sort(RETURN_LISTS.key),
+        ),
     )
     quarter_outcomes: QuarterOutcomesRows = held(
         QUARTER_OUTCOMES,
@@ -583,16 +498,15 @@ def read_shared(crawl: Crawl) -> Shared:
             .when((pl.col("outcome") == "nil").any())
             .then(pl.lit("nil"))
             .otherwise(pl.lit("blank"))
-        )
-        .sort(QUARTER_OUTCOMES.key),
+        ),
     )
 
     listings: pl.LazyFrame = (
-        read_raw(crawl, RAW["search_clients"])
+        read_raw(crawl, RAW.search_clients)
         .lazy()
         .select("id", "name")
         .join(
-            read_raw(crawl, RAW["client_profile"]).lazy().select("id", page="name"),
+            read_raw(crawl, RAW.client_profile).lazy().select("id", page="name"),
             on="id",
             how="left",
         )
@@ -639,28 +553,21 @@ def read_shared(crawl: Crawl) -> Shared:
             .then(pl.col("exact"))
             .when("one_folded")
             .then(pl.col("folded")),
-        )
-        .select(list(CLIENT_SPELLINGS.schema))
-        .sort(CLIENT_SPELLINGS.key),
+        ),
     )
     client_records: ClientRecordsRows = held(
         CLIENT_RECORDS,
-        listings.select("client_id", client_name_as_listed="text")
-        .join(
+        listings.select("client_id", client_name_as_listed="text").join(
             client_spellings.lazy().select("client_name_as_listed", "client_name"),
             on="client_name_as_listed",
-        )
-        .select(list(CLIENT_RECORDS.schema))
-        .sort(CLIENT_RECORDS.key),
+        ),
     )
     quarter_clients: QuarterClientsRows = held(
         QUARTER_CLIENTS,
         listed.select("list_no", registrant_id="id", client_name_as_listed="client")
         .join(return_lists.lazy(), on=["registrant_id", "list_no"])
         .join(client_spellings.lazy(), on="client_name_as_listed")
-        .select(list(QUARTER_CLIENTS.schema))
-        .unique()
-        .sort(QUARTER_CLIENTS.key),
+        .unique(QUARTER_CLIENTS.key),
     )
 
     entries, entry_names, records, file_firms = _find_firms(
@@ -690,7 +597,7 @@ def read_shared(crawl: Crawl) -> Shared:
 
 
 def return_shows(rows: pl.LazyFrame, shared: Shared) -> pl.LazyFrame:
-    """``rows`` with ``return_shows``, a ``ReturnShows``: what the firm's returns show of a client.
+    """``rows`` with ``return_shows``: what the firm's returns show of a client.
 
     ``rows`` names a firm, a quarter and a client (``registrant_id``, ``quarter_start``,
     ``client_name``). All returns of the firm for the quarter count together. ``other_clients`` says
@@ -731,38 +638,26 @@ class UndecidedError(CheckError):
     """
 
 
-def table_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    target: Table[S, F, D], nullable: frozenset[str], built: pl.DataFrame
-) -> None:
-    """``CheckError`` naming the first invariant of every table that ``built`` breaks.
-
-    ``unique_key <table>``, ``no null but where documented`` and ``no blank text``. What a person
-    must decide comes before these: call this last.
-    """
-    name, _, key = target
+def table_checks[F: LakeFrame, D: pl.DataFrame](target: Table[F, D], built: pl.DataFrame) -> None:
+    """The key, null and blank-text checks of every table: call this last."""
     lf: pl.LazyFrame = built.lazy()
+    unique_key(target.name, target.key, lf, check=f"unique_key {target.name.rpartition('.')[2]}")
     refuse(
-        name,
-        f"unique_key {name.rpartition('.')[2]}",
-        f"one row per {key}.",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-    )
-    refuse(
-        name,
+        target.name,
         "no null but where documented",
-        f"no column is null but {sorted(nullable)}.",
-        lf.filter(pl.any_horizontal(pl.exclude(nullable).is_null())),
+        f"no column is null but {sorted(target.nullable)}.",
+        lf.filter(pl.any_horizontal(pl.exclude(target.nullable).is_null())),
     )
     refuse(
-        name,
+        target.name,
         "no blank text",
         "no text is '': a blank at source is null, or its row is a fault of the parser.",
         lf.filter(pl.any_horizontal(pl.col(pl.String) == "")),
     )
 
 
-def day_check[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    target: Table[S, F, D], built: pl.DataFrame, moment: str = AS_AT_DATE
+def day_check[F: LakeFrame, D: pl.DataFrame](
+    target: Table[F, D], built: pl.DataFrame, moment: str = AS_AT_DATE
 ) -> None:
     """``CheckError`` by ``effective = the day read or published``: for a source that dates no row.
 
@@ -778,92 +673,82 @@ def day_check[S: Columns, F: LakeFrame, D: pl.DataFrame](
     )
 
 
-def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
-    target: Table[S, F, D], nullable: frozenset[str], built: pl.DataFrame, shared: Shared
+def column_checks[F: LakeFrame, D: pl.DataFrame](
+    target: Table[F, D], built: pl.DataFrame, shared: Shared
 ) -> None:
-    """``CheckError`` naming the first invariant a column of ``built`` breaks.
-
-    What holds in every table of the register that has the column, whoever builds it, under one name
-    in all of them. First ``table_checks``. ``registrant_id``: ``ids join registrants`` and, where
-    the ``registrant_name`` beside it is the entry's (not a file's own, so not beside
-    ``registrant_match``), ``registrant_name is the entry's``; with a ``registrant_match`` and never
-    null ``registrant_match fits its id``. ``quarter``: ``effective = the day
-    after the quarter``. ``client_name``: ``one spelling per client name``, ``client_name folds from
-    client_name_as_listed``, and with a ``client_id`` ``client_id bears the name`` and ``a name with
-    one record has its id``. ``return_shows``: ``return_shows this_client if and only if on the
-    return``. What a person must decide comes before these: call this last.
-    """
-    name, schema, key = target
+    """``table_checks``, then what holds in every table with the column: call this last."""
     lf: pl.LazyFrame = built.lazy()
     entries: pl.LazyFrame = shared.entries.lazy()
     records: pl.LazyFrame = shared.client_records.lazy()
-    table_checks(target, nullable, built)
-    if "registrant_id" in schema:
+    table_checks(target, built)
+    if "registrant_id" in target.schema:
         refuse(
-            name,
+            target.name,
             "ids join registrants",
             "every registrant_id is an entry of registrants.",
             lf.filter(pl.col("registrant_id").is_not_null())
             .join(entries, on="registrant_id", how="anti")
-            .select(key),
+            .select(target.key),
         )
-    if {"registrant_id", "registrant_name"} <= set(schema) and "registrant_match" not in schema:
+    # beside a registrant_match, registrant_name is the file's own name, not the profile's
+    if {"registrant_id", "registrant_name"} <= set(
+        target.schema
+    ) and "registrant_match" not in target.schema:
         refuse(
-            name,
+            target.name,
             "registrant_name is the entry's",
             "registrant_name is the name registrants has for the id.",
             lf.join(entries, on="registrant_id", suffix="_entry")
             .filter(pl.col("registrant_name") != pl.col("registrant_name_entry"))
-            .select(*key, "registrant_name", "registrant_name_entry"),
+            .select(*target.key, "registrant_name", "registrant_name_entry"),
         )
-    if "registrant_match" in schema and "registrant_id" not in nullable:
+    if "registrant_match" in target.schema and "registrant_id" not in target.nullable:
+        matches: Final = ("name", "record", "registration_date", "settled", "none")
         unmatched: pl.Expr = pl.col("registrant_match") == "none"
-        fits: pl.Expr = pl.col("registrant_match").is_in(REGISTRANT_MATCHES) & (
-            unmatched == WITHOUT_PROFILE
-        )
-        if "return_shows" in schema:
+        fits: pl.Expr = pl.col("registrant_match").is_in(matches) & (unmatched == WITHOUT_PROFILE)
+        if "return_shows" in target.schema:
             fits &= unmatched == (pl.col("return_shows") == "no_profile")
         refuse(
-            name,
+            target.name,
             "registrant_match fits its id",
-            f"registrant_match is one of {REGISTRANT_MATCHES}, none exactly where the id starts "
+            f"registrant_match is one of {matches}, none exactly where the id starts "
             f"with {NO_PROFILE} and exactly where return_shows, if there is one, is no_profile.",
-            lf.filter(~fits).select(*key, "registrant_id", "registrant_match"),
+            lf.filter(~fits).select(*target.key, "registrant_id", "registrant_match"),
         )
-    if "quarter" in schema:
+    if "quarter" in target.schema:
         start: pl.Expr = pl.col("quarter_start")
         refuse(
-            name,
+            target.name,
             "effective = the day after the quarter",
             f"quarter_start is the first day of quarter of year, {EFFECTIVE_DATE} the first after.",
             lf.filter(
                 (pl.col(EFFECTIVE_DATE) != start.dt.offset_by("3mo"))
                 | (start != pl.date("year", pl.col("quarter").cast(pl.Int16) * 3 - 2, 1))
-            ).select(*key, "year", "quarter", EFFECTIVE_DATE),
+            ).select(*target.key, "year", "quarter", EFFECTIVE_DATE),
         )
-    if "client_name" in schema:
+    if "client_name" in target.schema:
         refuse(
-            name,
+            target.name,
             "one spelling per client name",
             "client_name is the one spelling every table has for the folded name.",
             lf.select("client_name")
             .unique()
             .join(shared.client_spellings.lazy(), on="client_name", how="anti"),
         )
-    if "client_name_as_listed" in schema:
+    if "client_name_as_listed" in target.schema:
         listed: pl.Expr = pl.col("client_name_as_listed")
         refuse(
-            name,
+            target.name,
             "client_name folds from client_name_as_listed",
             "client_name is tidy, and the same name as the text listed.",
             lf.filter(
                 (pl.col("client_name") != tidy(pl.col("client_name")))
                 | (fold(pl.col("client_name")) != fold(listed))
-            ).select(*dict.fromkeys((*key, "client_name", "client_name_as_listed"))),
+            ).select(*dict.fromkeys((*target.key, "client_name", "client_name_as_listed"))),
         )
-    if {"client_id", "client_name"} <= set(schema):
+    if {"client_id", "client_name"} <= set(target.schema):
         refuse(
-            name,
+            target.name,
             "client_id bears the name",
             "the client record of the id has this client_name.",
             lf.filter(pl.col("client_id").is_not_null())
@@ -872,7 +757,7 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
             .unique(),
         )
         refuse(
-            name,
+            target.name,
             "a name with one record has its id",
             "client_id is null only where no client record has the client_name, or several do.",
             lf.filter(pl.col("client_id").is_null())
@@ -885,11 +770,12 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
                 on="client_name",
             ),
         )
-    if "return_shows" in schema:
+    if "return_shows" in target.schema:
+        shows: Final = ("this_client", "other_clients", "nil", "blank", "no_return", "no_profile")
         refuse(
-            name,
+            target.name,
             "return_shows this_client if and only if on the return",
-            f"return_shows is one of {RETURN_SHOWS}, and this_client exactly where a return of the "
+            f"return_shows is one of {shows}, and this_client exactly where a return of the "
             "firm for the quarter names the client.",
             lf.join(
                 shared.quarter_clients.lazy().with_columns(named=pl.lit(value=True)),
@@ -897,8 +783,8 @@ def column_checks[S: Columns, F: LakeFrame, D: pl.DataFrame](
                 how="left",
             )
             .filter(
-                ~pl.col("return_shows").is_in(RETURN_SHOWS)
+                ~pl.col("return_shows").is_in(shows)
                 | ((pl.col("return_shows") == "this_client") != pl.col("named").is_not_null())
             )
-            .select(*key, "return_shows", "named"),
+            .select(*target.key, "return_shows", "named"),
         )

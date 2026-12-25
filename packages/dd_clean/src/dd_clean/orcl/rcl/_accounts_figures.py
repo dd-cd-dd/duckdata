@@ -35,7 +35,7 @@ type Figure = Literal[
     "compliance_cost_gbp",
     "fees_deferred_gbp",
 ]
-"""A figure of a financial year: the column of ``accounts_years`` it goes in."""
+"""Closed, so that pyrefly catches a mistyped column, which the table would hold as null."""
 
 
 class Quote(NamedTuple):
@@ -408,7 +408,7 @@ FIGURES: Final[Mapping[str, tuple[Quote, ...]]] = {
         Quote(38, "Deferred income10 171,063 167,693", {("2025-26", "fees_deferred_gbp"): 171_063}),
     ),
 }  # fmt: skip
-"""The figures of every statement, by the asset id of the PDF they were read in."""
+"""By the asset id of the PDF, as a page number means nothing without its file."""
 
 PENALTIES: Final[Mapping[str, tuple[Penalty, ...]]] = {
     "5a8031f9e5274a2e87db8696": (  # 2015-16
@@ -519,4 +519,4 @@ PENALTIES: Final[Mapping[str, tuple[Penalty, ...]]] = {
         ),
     ),
 }  # fmt: skip
-"""The penalties a statement names a firm for, by the asset id of the PDF."""
+"""By the asset id of the PDF, as ``FIGURES``."""

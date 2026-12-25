@@ -19,7 +19,7 @@ from dd_clean.orcl.rcl._clients import (
     clients_checks,
 )
 from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
-from dd_clean.orcl.rcl._shared import Shared, read_shared
+from dd_clean.orcl.rcl._shared import Shared, held, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
@@ -82,8 +82,8 @@ def test_a_row_that_is_not_raws_is_refused_by_name() -> None:
     oak: pl.Expr = pl.col("client_id") == "a08OAK"
     with open_lake() as con:
         shared: Shared = read_shared(latest_crawl(con))
-        clients: pl.DataFrame = build_clients(shared).collect()
-        firms: pl.DataFrame = build_client_page_registrants(shared).collect()
+        clients: pl.DataFrame = held(CLIENTS, build_clients(shared))
+        firms: pl.DataFrame = held(CLIENT_PAGE_REGISTRANTS, build_client_page_registrants(shared))
         for broken, check in (
             (clients.filter(~oak), "search_clients = clients"),
             (clients.with_columns(notes=pl.lit("A remark")), "client_profile = clients"),
@@ -119,14 +119,14 @@ def test_pages_that_disagree_with_each_other_are_refused() -> None:
         for name, changes, refusal in (
             (
                 "rcl.clients",
-                ((RAW["search_clients"], row == "a08APPG", {"funded_by": "Hedge Trust"}),),
+                ((RAW.search_clients, row == "a08APPG", {"funded_by": "Hedge Trust"}),),
                 "listing funders = page funders: .*a08APPG",
             ),
             (  # the page has a second firm the crawl did not read
                 "rcl.client_page_registrants",
                 (
                     (
-                        RAW["client_profile_quarters"],
+                        RAW.client_profile_quarters,
                         (row == "a08OAK") & (place == 0),
                         {"displaying": "Displaying 1-1 of 2."},
                     ),
@@ -137,9 +137,9 @@ def test_pages_that_disagree_with_each_other_are_refused() -> None:
                 # a firm renamed while the crawl ran is told before what follows from it
                 "rcl.client_page_registrants",
                 (
-                    (RAW["public_profile"], row == "001KREAB", {"name": "Kreab UK"}),
+                    (RAW.public_profile, row == "001KREAB", {"name": "Kreab UK"}),
                     (
-                        RAW["client_profile_lobbyists"],
+                        RAW.client_profile_lobbyists,
                         (row == "a08YEW") & (place == 0),
                         {"lobbyist": "Kreab Limited"},
                     ),

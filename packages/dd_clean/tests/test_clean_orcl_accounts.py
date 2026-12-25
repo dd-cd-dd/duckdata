@@ -1,7 +1,7 @@
 """The statements of accounts over the seeded raw layer, whose PDFs print a few made-up figures:
 what is read of each document, and that a hand-read figure or fine stands only on its page."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Final, Literal
 
@@ -20,11 +20,9 @@ from dd_clean.orcl.rcl._accounts import (
 )
 from dd_clean.orcl.rcl._accounts_figures import Figure, Penalty, Quote
 from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl, read_raw
-from dd_clean.orcl.rcl._shared import Shared, read_shared
+from dd_clean.orcl.rcl._shared import Shared, held, read_shared
 from dd_clean.orcl.rcl._write import REGISTER, STATEMENTS, StatementsTable
 from duckdata import open_lake
-
-type Execute = Callable[[str], object]
 
 LEDGER: Final = (
     "Registrants 213, 240 and 247, penalties nil, fees 950 and 12.50, income one, receipts 2, "
@@ -218,23 +216,23 @@ def test_a_statement_that_is_not_as_expected_is_refused() -> None:
     web: pl.Expr = pl.col("id") == "asset2025web"
     with open_lake() as con:
         crawl: Crawl = latest_crawl(con)
-        media: pl.DataFrame = read_raw(crawl, RAW["accounts_media"])
+        media: pl.DataFrame = read_raw(crawl, RAW.accounts_media)
         other: bytes = media.filter(web)["content"].item().replace(b"had 240", b"had 249")
-        documents: pl.DataFrame = build_accounts_documents(crawl).collect()
-        pages: pl.DataFrame = build_accounts_pages(crawl).collect()
+        documents: pl.DataFrame = held(ACCOUNTS_DOCUMENTS, build_accounts_documents(crawl))
+        pages: pl.DataFrame = held(ACCOUNTS_PAGES, build_accounts_pages(crawl))
         for told, names, check in (
             (
-                retold(crawl, RAW["accounts_search"], pl.lit(value=True)),
+                retold(crawl, RAW.accounts_search, pl.lit(value=True)),
                 ("rcl.accounts_documents",),
                 "accounts_search redundant",
             ),
             (
-                retold(crawl, RAW["accounts_media"], pl.col("id") == "asset2025print"),
+                retold(crawl, RAW.accounts_media, pl.col("id") == "asset2025print"),
                 ("rcl.accounts_documents",),
                 "accounts_media all described",
             ),
             (  # one year's two PDFs differ: the one read may lack words of the other
-                retold(crawl, RAW["accounts_media"], web, content=pl.lit(other)),
+                retold(crawl, RAW.accounts_media, web, content=pl.lit(other)),
                 ("rcl.accounts_pages",),
                 "a second PDF of a year has the same characters",
             ),
@@ -242,7 +240,7 @@ def test_a_statement_that_is_not_as_expected_is_refused() -> None:
                 (
                     retold(
                         crawl,
-                        RAW["accounts_content"],
+                        RAW.accounts_content,
                         details.str.contains(old, literal=True),
                         details=details.str.replace_all(old, new, literal=True),
                     ),

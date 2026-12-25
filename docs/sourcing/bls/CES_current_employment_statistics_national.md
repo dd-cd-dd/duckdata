@@ -17,7 +17,7 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 | Host | `download.bls.gov` (HTTPS, Akamai in front of IIS) |
 | Directory | `https://download.bls.gov/pub/time.series/ce/` (requested with the trailing slash) |
 | File URL | directory + file name, e.g. `https://download.bls.gov/pub/time.series/ce/ce.series` |
-| Code | `packages/dd_scrape/src/dd_scrape/bls/_ces.py` (descriptor `CE`), `_common.py` (session, sink), `_schemas.py` |
+| Code | `packages/dd_scrape/src/dd_scrape/bls/_ces.py` (descriptor `CE`), `_common.py` (session, sink) |
 | Commands | `uv run dd-scrape discover bls ces`; `just scrape <--from-scratch\|--if-changed> bls ces [NAME...]` |
 
 ### Files scraped by default

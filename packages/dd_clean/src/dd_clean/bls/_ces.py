@@ -20,15 +20,15 @@ snapshot.
 """
 
 from collections.abc import Mapping
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, get_args
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
-from dd_clean._polars import read, refuse, replace, snapshot, verified
-from dd_scrape.bls import CE, bls_table, file_schema
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table, landed, verified
+from dd_clean._polars import read, refuse, replace, snapshot, unique_key
+from dd_scrape.bls import CE, bls_table
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 from duckdata.registry import table
 
@@ -42,42 +42,11 @@ type CesFile = Literal[
     "ce.series",
     "ce.data.0.AllCESSeries",
 ]
-"""A BLS CES national file ``dd-scrape`` lands, one ``lake.raw.bls.ces`` table each. The other 54
-``ce.data.*`` files are not: each is a subset of ``ce.data.0.AllCESSeries``."""
+"""In landing order, less the other 54 ``ce.data.*`` files: each is a subset of the last."""
 type CesTable = Literal["ces.monthly", "ces.annual", "ces.diffusion", "ces.collection_rates"]
-"""A CES table of ``lake.data.bls``, as ``dd-clean bls build`` names it."""
-type _RawCheck = Literal[
-    "fixed_adjustment",
-    "counts_whole",
-    "one_vintage",
-    "annual_unadjusted",
-    "footnote_b_scoped",
-    "preliminary_whole_row",
-]
-"""A ``ces_checks`` check that reads the table's raw observations band by band (``_Source``)."""
 CES_FILES: Final[Mapping[CesFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(file_schema(CE, name)),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-    )
-    for name in (
-        "ce.datatype",
-        "ce.footnote",
-        "ce.industry",
-        "ce.period",
-        "ce.seasonal",
-        "ce.supersector",
-        "ce.series",
-        "ce.data.0.AllCESSeries",
-    )
+    name: landed(bls_table(name), CE.schema(name)) for name in get_args(CesFile.__value__)
 }
-"""Every ``CesFile``, in landing order -> its ``lake.raw.bls.ces`` table, as ``dd-clean bls
-describe`` scans it."""
 CES_MEASURES: Final[Mapping[str, str]] = {
     # jobs
     "employment": "01",
@@ -110,16 +79,7 @@ CES_MEASURES: Final[Mapping[str, str]] = {
     "production_aggregate_weekly_hours_index_2002": "34",
     "production_aggregate_weekly_payrolls_index_2002": "35",
 }
-"""Measure column -> its CES ``data_type_code``, in column order: the 27 data types that are a
-monthly measure of one industry, in ``ces.monthly`` and ``ces.annual``. Null is "BLS published
-none". Of the other 14, ``CES_DIFFUSION`` and ``CES_RATES`` have tables of their own; the
-quarterly averages and the 3-month average change (``CES_RAW_ONLY``) recompute exactly from
-``ces.monthly`` and stay in ``raw.bls.ces``."""
-CES_RAW_ONLY: Final[frozenset[str]] = frozenset({"19", "20", "25", "26", "36", "37"})
-"""The data types no table takes: the quarterly averages (19, 20, 25, 36, 37) and the 3-month
-average change in employment (26), which recompute from ``ces.monthly``. With ``CES_MEASURES``,
-``CES_DIFFUSION`` and ``CES_RATES``, every data type ``data_0_allcesseries`` may hold
-(``known_data_types``)."""
+"""Not here: the types with a table of their own, and those that recompute from these."""
 CES_COUNTS: Final[frozenset[str]] = frozenset(
     {
         "employment",
@@ -133,43 +93,23 @@ CES_COUNTS: Final[frozenset[str]] = frozenset(
         "production_aggregate_weekly_payrolls",
     }
 )
-"""The ``CES_MEASURES`` BLS publishes in thousands (of jobs, hours, dollars). They are stored
-whole, ``round(value * 1000)`` as ``Int64``, which is exact: no value has more than one decimal
-(``counts_whole``). Every other measure is ``Float64`` as published."""
+"""Published in thousands, stored whole: exact, as no value has more than one decimal."""
 CES_REAL_EARNINGS: Final[frozenset[str]] = frozenset({"12", "13", "31", "32"})
-"""The data types of the four real-earnings measures: what footnote ``B`` may mark, and what
-``ces.annual.real_earnings_omit_october`` describes."""
+"""The only data types footnote ``B`` may mark: they need the CPI, which October 2025 lacks."""
 CES_DIFFUSION: Final[Mapping[str, tuple[str, Literal["S", "U"]]]] = {
     "diffusion_index_1_month": ("21", "S"),
     "diffusion_index_3_month": ("22", "S"),
     "diffusion_index_6_month": ("23", "S"),
     "diffusion_index_12_month": ("24", "U"),
 }
-"""``ces.diffusion`` column -> its data type and the one seasonal code BLS publishes it under."""
+"""With the seasonal code: BLS publishes each in one only, so the table has no such column."""
 CES_RATES: Final[Mapping[str, str]] = {
     "collection_rate_first_closing_pct": "CEU00000000C1",
     "collection_rate_second_closing_pct": "CEU00000000C2",
     "collection_rate_third_closing_pct": "CEU00000000C3",
     "private_response_rate_third_closing_pct": "CEU05000000RR",
 }
-"""``ces.collection_rates`` column -> the one series it is read from: the rates describe the
-survey, not the industry they are filed under, so the table has no industry."""
-CES_SUPERSECTORS: Final[frozenset[str]] = frozenset(
-    {
-        *("10000000", "20000000", "30000000", "40000000", "50000000", "55000000"),
-        *("60000000", "65000000", "70000000", "80000000", "90000000"),
-    }
-)
-"""The industry codes of the 11 supersectors, ``ce.industry``'s ``display_level`` 2 rows, which
-add up to total nonfarm: every ``supersector_industry_code`` is one. A new level-2 row fails
-``supersector_parent`` until it is added here."""
-_NAICS_SECTORS: Final[Mapping[str, str]] = {
-    "30000000": "31-33",  # manufacturing
-    "42000000": "44-45",  # retail trade
-    "43000000": "48-49",  # transportation and warehousing
-}
-"""``industry_code`` -> ``naics_code`` of the three CES industries that are a NAICS sector spanning
-several 2-digit codes, for which BLS prints ``-``."""
+"""Whole series: the rates describe the survey, not the industry they are filed under."""
 _INDUSTRY: Final[Columns] = {
     "industry_code": nw.String(),
     "industry_name": nw.String(),
@@ -179,73 +119,10 @@ _INDUSTRY: Final[Columns] = {
     "naics_code": nw.String(),
     "naics_text": nw.String(),
 }
-"""The industry columns of ``ces.monthly`` and ``ces.annual``, after their period."""
 _MEASURES: Final[Columns] = {
     measure: nw.Int64() if measure in CES_COUNTS else nw.Float64() for measure in CES_MEASURES
 }
-"""Every ``CES_MEASURES`` column with its dtype, in column order."""
-CES_TABLES: Final[Mapping[CesTable, Table]] = {
-    "ces.monthly": Table(
-        table("data", "bls.ces", "monthly"),
-        nw.Schema(
-            {
-                "year": nw.Int16(),
-                "date": nw.Date(),
-                **_INDUSTRY,
-                "seasonally_adjusted": nw.Boolean(),
-                **_MEASURES,
-                "preliminary": nw.Boolean(),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-        ("date", "industry_code", "seasonally_adjusted"),
-    ),
-    "ces.annual": Table(
-        table("data", "bls.ces", "annual"),
-        nw.Schema(
-            {
-                "year": nw.Int16(),
-                **_INDUSTRY,
-                "seasonally_adjusted": nw.Boolean(),
-                **_MEASURES,
-                "real_earnings_omit_october": nw.Boolean(),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-        ("year", "industry_code"),
-    ),
-    "ces.diffusion": Table(
-        table("data", "bls.ces", "diffusion"),
-        nw.Schema(
-            {
-                "year": nw.Int16(),
-                "date": nw.Date(),
-                "industry_code": nw.String(),
-                "industry_name": nw.String(),
-                **dict.fromkeys(CES_DIFFUSION, nw.Float64()),
-                "preliminary": nw.Boolean(),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-        ("date", "industry_code"),
-    ),
-    "ces.collection_rates": Table(
-        table("data", "bls.ces", "collection_rates"),
-        nw.Schema(
-            {
-                "year": nw.Int16(),
-                "date": nw.Date(),
-                **dict.fromkeys(CES_RATES, nw.Float64()),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-        ("date",),
-    ),
-}
-"""Every ``CesTable``, in build order -> its ``lake.data.bls.ces`` table, which
-``incubator/V12__data_bls_ces_by_question.sql`` must also declare (NOT NULL on all but
-``CES_NULLABLE``)."""
-_NULLABLE_LABELS: Final[frozenset[str]] = frozenset(
+_NULLABLE: Final[frozenset[str]] = frozenset(
     {
         *CES_MEASURES,
         "supersector_industry_code",
@@ -255,30 +132,27 @@ _NULLABLE_LABELS: Final[frozenset[str]] = frozenset(
     }
     - {"employment"}
 )
-CES_NULLABLE: Final[Mapping[CesTable, frozenset[str]]] = {
-    "ces.monthly": _NULLABLE_LABELS,
-    "ces.annual": _NULLABLE_LABELS,
-    "ces.diffusion": frozenset(),
-    "ces.collection_rates": frozenset(CES_RATES),
+"""Not ``employment``: BLS has published it for every row it published anything for."""
+_PER_TYPE: Final[Mapping[str, pl.Expr]] = {
+    m: pl.when(pl.col("data_type_code") == c).then(pl.col("value")) for m, c in CES_MEASURES.items()
 }
-"""Table -> its only nullable columns: a measure BLS did not publish (never ``employment`` or a
-diffusion span, which BLS has published for every row it published anything for), the supersector
-of the 5 industries at levels 0-1, which contain several, and the NAICS columns of an industry
-that has no single NAICS code."""
 _FOOTNOTE_B: Final = (
     pl.col("footnote_codes").str.split(",").list.contains("B").fill_null(value=False)
 )
-"""True when an observation's comma-separated ``footnote_codes`` hold ``B`` (a real-earnings
-annual average that omits October 2025); never null."""
+"""A real-earnings average that omits October 2025. Split, as an observation can have several."""
 _FOOTNOTE_P: Final = (
     pl.col("footnote_codes").str.split(",").list.contains("P").fill_null(value=False)
 )
-"""True when an observation's ``footnote_codes`` hold ``P`` (preliminary); never null."""
 
 
-class _Source(NamedTuple):
-    """How a ``CesTable`` is read from ``data_0_allcesseries`` and merged into its rows."""
+class CesDataTable(NamedTuple):
+    """A table of ``lake.data.bls.ces``, and how ``data_0_allcesseries`` is merged into its rows."""
 
+    name: str
+    schema: nw.Schema
+    key: tuple[str, ...]
+    nullable: frozenset[str]
+    """Its only nullable columns: ``labels_found`` refuses a null in any other."""
     data_types: tuple[str, ...]
     """The data types (``series_id`` characters 12-13) of the observations it is built from."""
     periods: str
@@ -301,64 +175,110 @@ class _Source(NamedTuple):
         return f"substr(series_id, 12, 2) in ({types}) and {self.periods}"
 
 
-_PER_TYPE: Final[Mapping[str, pl.Expr]] = {
-    m: pl.when(pl.col("data_type_code") == c).then(pl.col("value")) for m, c in CES_MEASURES.items()
-}
-"""Every ``CES_MEASURES`` column -> the observation's ``value`` where it is of that data type."""
-_SOURCES: Final[Mapping[CesTable, _Source]] = {
-    "ces.monthly": _Source(
-        tuple(CES_MEASURES.values()),
-        "period <> 'M13'",
-        (
+CES_TABLES: Final[Mapping[CesTable, CesDataTable]] = {
+    "ces.monthly": CesDataTable(
+        name=table("data", "bls.ces", "monthly"),
+        schema=nw.Schema(
+            {
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                **_INDUSTRY,
+                "seasonally_adjusted": nw.Boolean(),
+                **_MEASURES,
+                "preliminary": nw.Boolean(),
+                **LINEAGE_COLUMNS,
+            }
+        ),
+        key=("date", "industry_code", "seasonally_adjusted"),
+        nullable=_NULLABLE,
+        data_types=tuple(CES_MEASURES.values()),
+        periods="period <> 'M13'",
+        # one read of its 8,069,884 observations peaked at 4.0 GB RSS, these four at 2.2 GB
+        bands=(
             "year < 1990",
             "year between 1990 and 2005",
             "year between 2006 and 2015",
             "year >= 2016",
         ),
-        ("year", "period", "industry_code", "seasonally_adjusted"),
-        _PER_TYPE,
-        {"preliminary": _FOOTNOTE_P},
+        group=("year", "period", "industry_code", "seasonally_adjusted"),
+        measures=_PER_TYPE,
+        flags={"preliminary": _FOOTNOTE_P},
     ),
-    "ces.annual": _Source(
-        tuple(CES_MEASURES.values()),
-        "period = 'M13'",
-        ("true",),
+    "ces.annual": CesDataTable(
+        name=table("data", "bls.ces", "annual"),
+        schema=nw.Schema(
+            {
+                "year": nw.Int16(),
+                **_INDUSTRY,
+                "seasonally_adjusted": nw.Boolean(),
+                **_MEASURES,
+                "real_earnings_omit_october": nw.Boolean(),
+                **LINEAGE_COLUMNS,
+            }
+        ),
+        key=("year", "industry_code"),
+        nullable=_NULLABLE,
+        data_types=tuple(CES_MEASURES.values()),
+        periods="period = 'M13'",
+        bands=("true",),
         # period is always M13 and seasonally_adjusted false (annual_unadjusted)
-        ("year", "period", "industry_code", "seasonally_adjusted"),
-        _PER_TYPE,
-        {
+        group=("year", "period", "industry_code", "seasonally_adjusted"),
+        measures=_PER_TYPE,
+        flags={
             "real_earnings_omit_october": _FOOTNOTE_B
             & pl.col("data_type_code").is_in(CES_REAL_EARNINGS)
         },
     ),
-    "ces.diffusion": _Source(
-        tuple(code for code, _ in CES_DIFFUSION.values()),
-        "true",  # monthly only: an M13 would fail the date parse
-        ("true",),
-        ("year", "period", "industry_code"),
-        {
+    "ces.diffusion": CesDataTable(
+        name=table("data", "bls.ces", "diffusion"),
+        schema=nw.Schema(
+            {
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                "industry_code": nw.String(),
+                "industry_name": nw.String(),
+                **dict.fromkeys(CES_DIFFUSION, nw.Float64()),
+                "preliminary": nw.Boolean(),
+                **LINEAGE_COLUMNS,
+            }
+        ),
+        key=("date", "industry_code"),
+        nullable=frozenset(),
+        data_types=tuple(code for code, _ in CES_DIFFUSION.values()),
+        periods="true",  # monthly only: an M13 would fail the date parse
+        bands=("true",),
+        group=("year", "period", "industry_code"),
+        measures={
             m: pl.when((pl.col("data_type_code") == c) & (pl.col("seasonal") == s)).then(
                 pl.col("value")
             )
             for m, (c, s) in CES_DIFFUSION.items()
         },
-        {"preliminary": _FOOTNOTE_P},
+        flags={"preliminary": _FOOTNOTE_P},
     ),
-    "ces.collection_rates": _Source(
-        tuple(series[-2:] for series in CES_RATES.values()),
-        "period <> 'M13'",  # their annual averages stay in raw
-        ("true",),
-        ("year", "period"),
-        {m: pl.when(pl.col("series_id") == s).then(pl.col("value")) for m, s in CES_RATES.items()},
-        {},
+    "ces.collection_rates": CesDataTable(
+        name=table("data", "bls.ces", "collection_rates"),
+        schema=nw.Schema(
+            {
+                "year": nw.Int16(),
+                "date": nw.Date(),
+                **dict.fromkeys(CES_RATES, nw.Float64()),
+                **LINEAGE_COLUMNS,
+            }
+        ),
+        key=("date",),
+        nullable=frozenset(CES_RATES),
+        data_types=tuple(series[-2:] for series in CES_RATES.values()),
+        periods="period <> 'M13'",  # their annual averages stay in raw
+        bands=("true",),
+        group=("year", "period"),
+        measures={
+            m: pl.when(pl.col("series_id") == s).then(pl.col("value")) for m, s in CES_RATES.items()
+        },
+        flags={},
     ),
 }
-"""Every ``CesTable`` -> how it is read and merged. Only ``ces.monthly`` is read in year bands:
-its 8,069,884 observations are read as 356,802 / 2,247,888 / 2,622,264 / 2,842,930 rows, the
-last band, open-ended, growing by about 290,000 a year. Measured (2026-11-15, ``dd-clean bls
-build ces.monthly``, checks included, ``/usr/bin/time -v``): one read peaked at 4.0 GB RSS, the
-four bands at 2.2 GB. The other tables read at most 323,713 rows and are read whole: four reads
-of them cost 45 MB more than one."""
+"""In build order. V12 declares each again, in SQL: ``verified`` refuses a build if they differ."""
 
 
 def _observations(
@@ -366,8 +286,8 @@ def _observations(
 ) -> pl.LazyFrame:
     """The ``data_0_allcesseries`` rows of ``band`` ``table`` is built from, codes as columns.
 
-    DuckDB reads the rows of ``table``'s data types and periods (``_SOURCES``) in the years of
-    ``band`` (one of its ``bands``) at lake snapshot ``version`` when this is called. Added from
+    DuckDB reads the rows of ``table``'s data types and periods in the years of ``band`` (one of
+    its ``bands``) at lake snapshot ``version`` when this is called. Added from
     ``series_id``: ``seasonal`` (``S`` / ``U``), ``seasonally_adjusted`` (null for any other
     code, for ``labels_found``), ``industry_code`` and ``data_type_code``.
     """
@@ -377,7 +297,7 @@ def _observations(
         con,
         CES_FILES["ce.data.0.AllCESSeries"],
         columns=["series_id", "year", "period", "value", "footnote_codes", *LINEAGE],
-        where=f"{_SOURCES[table].where} and {band}",
+        where=f"{CES_TABLES[table].where} and {band}",
         version=version,
     ).with_columns(
         seasonal=seasonal,
@@ -398,12 +318,14 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     row at or before the industry in ``sort_sequence`` (its level-2 parent, itself on a level-2
     row), null on levels 0-1. ``naics_code`` is BLS's ``naics_code`` in the OEWS workbook form
     where it is one code: a 2-digit code as written, a 3- to 6-digit one right-padded with ``0`` to
-    6 characters, the three multi-code sectors of ``_NAICS_SECTORS``; null for a list
+    6 characters, the three sectors that span several as ``31-33``; null for a list
     (``3361,2,3``), a ``part`` code or ``-``. ``naics_text`` is BLS's text, null for ``-``.
     """
     code: pl.Expr = pl.col("industry_code")
     level: pl.Expr = pl.col("display_level")
     text: pl.Expr = pl.col("naics_code")
+    # manufacturing, retail trade, transportation and warehousing: BLS prints "-" for them
+    sectors: dict[str, str] = {"30000000": "31-33", "42000000": "44-45", "43000000": "48-49"}
     return (
         read(
             con,
@@ -428,8 +350,8 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
             supersector_industry_name=pl.when(level >= 2).then(
                 pl.when(level == 2).then(pl.col("industry_name")).forward_fill()
             ),
-            naics_code=pl.when(code.is_in(list(_NAICS_SECTORS)))
-            .then(code.replace_strict(_NAICS_SECTORS, default=None, return_dtype=pl.String))
+            naics_code=pl.when(code.is_in(list(sectors)))
+            .then(code.replace_strict(sectors, default=None, return_dtype=pl.String))
             .when(text.str.contains(r"^[0-9]{2}$"))
             .then(text)
             .when(text.str.contains(r"^[0-9]{3,6}$"))
@@ -439,22 +361,10 @@ def _industries(con: duckdb.DuckDBPyConnection, version: int) -> pl.LazyFrame:
     )
 
 
-class CesBuild(NamedTuple):
-    """What ``build_ces`` returns, ``write_ces`` takes: a ``CesTable``'s rows and their snapshot."""
-
-    rows: pl.LazyFrame
-    """The table's rows, lazily, with exactly its schema."""
-    version: int
-    """The lake snapshot every read of the build was of, which ``ces_checks`` reads raw at too."""
-
-
-def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
+def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable, version: int) -> pl.LazyFrame:
     """The rows of ``table``, lazily: its observations pivoted to one column per measure, labelled.
 
-    Every read is of the lake's latest snapshot when this is called (``CesBuild.version``), so a
-    landing that another process commits meanwhile cannot mix two uploads into the rows.
-
-    One row per ``group`` of observations (``_SOURCES``; in ``ces.monthly`` and ``ces.annual``
+    One row per ``group`` of observations (in ``ces.monthly`` and ``ces.annual``
     one per raw ``(seasonal, industry, year, period)``), each measure the ``value`` of its data
     type (and, in ``ces.diffusion``, seasonal code; in ``ces.collection_rates``, series) or null:
     each observation is spread to its measure's column, null in the others, and the ``max`` of
@@ -469,17 +379,16 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
     Labels are left-joined from ``_industries``, so an unknown industry keeps its row with null
     labels for ``labels_found``.
     """
-    source: _Source = _SOURCES[table]
-    version: int = snapshot(con)
+    target: CesDataTable = CES_TABLES[table]
     rows: pl.LazyFrame = (
         pl.concat(
             [  # each band merged and collected before the next is read
                 _observations(con, table, band, version)
-                .select(*source.group, *LINEAGE, **source.flags, **source.measures)
-                .group_by(source.group)
+                .select(*target.group, *LINEAGE, **target.flags, **target.measures)
+                .group_by(target.group)
                 .max()
                 .collect()
-                for band in source.bands
+                for band in target.bands
             ]
         )
         .lazy()
@@ -488,7 +397,7 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
             **{
                 c: pl.col(c).mul(1000).round().cast(pl.Int64)
                 for c in CES_COUNTS
-                if c in source.measures
+                if c in target.measures
             }
         )
     )
@@ -504,12 +413,10 @@ def build_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> CesBuild:
     )
     labelled: pl.LazyFrame = (
         dated.join(_industries(con, version), on="industry_code", how="left")
-        if "industry_code" in source.group
+        if "industry_code" in target.group
         else dated
     )
-    return CesBuild(
-        labelled.select(CES_TABLES[table].schema.names()).sort(CES_TABLES[table].key), version
-    )
+    return labelled.select(target.schema.names()).sort(target.key)
 
 
 def ces_checks(
@@ -519,7 +426,7 @@ def ces_checks(
 
     ``AssertionError`` names the first invariant broken with up to five offending rows:
     ``unique_key``, ``fixed_adjustment``, ``known_data_types``, ``labels_found`` (only
-    ``CES_NULLABLE`` is null), ``supersector_parent``, ``naics_code_unique``,
+    its ``nullable`` columns are null), ``supersector_parent``, ``naics_code_unique``,
     ``effective_matches_period``, ``values_reconcile`` (per year, the non-null measure cells are
     the non-null raw values of the table's data types and periods), ``counts_whole``,
     ``one_vintage`` (``built`` and raw hold one upload stamp), ``annual_unadjusted``,
@@ -528,19 +435,18 @@ def ces_checks(
     snapshot ``built`` was read at. ``known_data_types`` and the raw side of ``values_reconcile``
     read only the columns they count, in one read each, not the build's bands, so a year a band
     misses fails. ``fixed_adjustment`` and the checks from ``counts_whole`` on read the table's
-    observations again band by band (``_SOURCES``), each reduced to its offending rows (to its
+    observations again band by band, each reduced to its offending rows (to its
     upload stamps for ``one_vintage``) before the next is read; no group they are checked on spans
     two bands, as each holds ``year``. ``fixed_adjustment`` runs early, as a stray series would
     otherwise fail ``values_reconcile`` first, which names it less clearly.
     """
-    target, schema, key = CES_TABLES[table]
+    declared: CesDataTable = CES_TABLES[table]
     lf: pl.LazyFrame = built.lazy()
-    required: list[str] = [c for c in schema if c not in CES_NULLABLE[table]]
-    source: _Source = _SOURCES[table]
-    bands: list[dict[_RawCheck, pl.DataFrame]] = []
-    for band in source.bands:
+    required: list[str] = [c for c in declared.schema if c not in declared.nullable]
+    bands: list[dict[str, pl.DataFrame]] = []
+    for band in declared.bands:
         observed: pl.LazyFrame = _observations(con, table, band, version)
-        reduced: dict[_RawCheck, pl.LazyFrame] = {
+        reduced: dict[str, pl.LazyFrame] = {
             "one_vintage": observed.select(AS_AT_DATE, SOURCED_AT).unique()
         }
         if table == "ces.diffusion":
@@ -577,24 +483,23 @@ def ces_checks(
             )
         if table in ("ces.monthly", "ces.diffusion"):
             reduced["preliminary_whole_row"] = (
-                observed.group_by(source.group)
+                observed.group_by(declared.group)
                 .agg(some=_FOOTNOTE_P.any(), every=_FOOTNOTE_P.all())
                 .filter(pl.col("some") != pl.col("every"))
             )
         bands.append(dict(zip(reduced, pl.collect_all(reduced.values()), strict=True)))
-    raw: dict[_RawCheck, pl.LazyFrame] = {
+    raw: dict[str, pl.LazyFrame] = {
         check: pl.concat([band[check] for band in bands]).lazy() for check in bands[0]
     }
-    refuse(
-        target,
-        "unique_key",
-        f"one row per {key} (a duplicate key in ce.industry, or two bands sharing a year, repeats "
-        "rows).",
-        lf.group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
+    unique_key(
+        declared.name,
+        declared.key,
+        lf,
+        " (a duplicate key in ce.industry, or two bands sharing a year, repeats rows)",
     )
     if table == "ces.diffusion":
         refuse(
-            target,
+            declared.name,
             "fixed_adjustment",
             "the 1-, 3- and 6-month diffusion indexes (21-23) are published seasonally adjusted "
             "only and the 12-month one (24) not adjusted only: the table has no adjustment "
@@ -603,7 +508,7 @@ def ces_checks(
         )
     if table == "ces.collection_rates":
         refuse(
-            target,
+            declared.name,
             "fixed_adjustment",
             f"the collection and response rates are published only as {sorted(CES_RATES.values())}"
             ": the table has no industry or adjustment column for another series to land in.",
@@ -614,11 +519,12 @@ def ces_checks(
             *CES_MEASURES.values(),
             *(code for code, _ in CES_DIFFUSION.values()),
             *(series[-2:] for series in CES_RATES.values()),
-            *CES_RAW_ONLY,
+            # in no table: quarterly averages, 3-month average change (recompute from ces.monthly)
+            *("19", "20", "25", "26", "36", "37"),
         }
     )
     refuse(
-        target,
+        declared.name,
         "known_data_types",
         f"raw.bls.ces holds only the data types {known}: a new one would reach no table.",
         read(  # every observation of an unknown type, of any table's or none
@@ -633,28 +539,33 @@ def ces_checks(
         .sort("data_type_code"),
     )
     refuse(
-        target,
+        declared.name,
         "labels_found",
-        f"only {sorted(CES_NULLABLE[table])} are null (an industry missing from ce.industry, a "
+        f"only {sorted(declared.nullable)} are null (an industry missing from ce.industry, a "
         "seasonal code that is neither S nor U, or a row without its employment or a diffusion "
         "span leaves a required column null).",
         lf.filter(pl.any_horizontal(pl.col(required).is_null())).select(required),
     )
     if table in ("ces.monthly", "ces.annual"):
+        # they add up to total nonfarm; one that BLS adds fails the check until it is here
+        supersectors: list[str] = [
+            *("10000000", "20000000", "30000000", "40000000", "50000000", "55000000"),
+            *("60000000", "65000000", "70000000", "80000000", "90000000"),
+        ]
         level: pl.Expr = pl.col("display_level")
         parent: pl.Expr = pl.col("supersector_industry_code")
         prefix: pl.Expr = pl.col("industry_code").str.slice(0, 2)
         refuse(
-            target,
+            declared.name,
             "supersector_parent",
-            f"supersector_industry_code is one of {sorted(CES_SUPERSECTORS)} on every row at "
+            f"supersector_industry_code is one of {supersectors} on every row at "
             "display_level 2-7, the one whose code prefix the industry's has (30000000 takes "
             "30-32, 40000000 40-44, every other its own), and null, with its name, on levels 0-1 "
             "(a new level-2 row or a re-sorted ce.industry).",
             lf.filter(
                 pl.when(level >= 2)
                 .then(
-                    ~parent.is_in(CES_SUPERSECTORS).fill_null(value=False)
+                    ~parent.is_in(supersectors).fill_null(value=False)
                     | parent.ne_missing(
                         pl.when(prefix.is_in(["30", "31", "32"]))
                         .then(pl.lit("30000000"))
@@ -666,11 +577,16 @@ def ces_checks(
                 .otherwise(parent.is_not_null())
                 | (parent.is_null() != pl.col("supersector_industry_name").is_null())
             )
-            .select(*key, "display_level", "supersector_industry_code", "supersector_industry_name")
-            .sort(key),
+            .select(
+                *declared.key,
+                "display_level",
+                "supersector_industry_code",
+                "supersector_industry_name",
+            )
+            .sort(declared.key),
         )
         refuse(
-            target,
+            declared.name,
             "naics_code_unique",
             "at most one industry_code per non-null naics_code, so a join to OEWS or QCEW on it "
             "cannot fan out.",
@@ -681,7 +597,7 @@ def ces_checks(
             .sort("naics_code"),
         )
     refuse(
-        target,
+        declared.name,
         "effective_matches_period",
         f"{EFFECTIVE_DATE} is the first of the month after the row's reference month (January 1 "
         "of the next year for an annual average): the month BLS schedules its first release in.",
@@ -693,23 +609,23 @@ def ces_checks(
                 else pl.col("date").dt.offset_by("1mo")
             )
         )
-        .select(*key, EFFECTIVE_DATE)
-        .sort(key),
+        .select(*declared.key, EFFECTIVE_DATE)
+        .sort(declared.key),
     )
     refuse(
-        target,
+        declared.name,
         "values_reconcile",
         "each year holds as many measure values as raw.bls.ces publishes for the table's data "
         "types and periods (fewer: two observations of one cell, or one under a series or "
         "seasonal code the table does not take).",
         lf.group_by("year")
-        .agg(built=pl.sum_horizontal(pl.col(*source.measures).count()))
+        .agg(built=pl.sum_horizontal(pl.col(*declared.measures).count()))
         .join(
             read(  # unbanded: a year no band reads is still counted here
                 con,
                 CES_FILES["ce.data.0.AllCESSeries"],
                 columns=["year", "value"],
-                where=source.where,
+                where=declared.where,
                 version=version,
             )
             .group_by("year")
@@ -724,14 +640,14 @@ def ces_checks(
     )
     if table in ("ces.monthly", "ces.annual"):
         refuse(
-            target,
+            declared.name,
             "counts_whole",
             "every value BLS publishes in thousands is a whole number of jobs, hours or dollars, "
             "so storing it as a bigint loses nothing.",
             raw["counts_whole"].sort("year", "period", "industry_code", "data_type_code"),
         )
     refuse(
-        target,
+        declared.name,
         "one_vintage",
         "every observation, raw and built, is from one upload of ce.data.0.AllCESSeries (BLS "
         "restates every series at each upload, so two would mix revisions within a series).",
@@ -742,14 +658,14 @@ def ces_checks(
     )
     if table == "ces.annual":
         refuse(
-            target,
+            declared.name,
             "annual_unadjusted",
             "BLS publishes annual averages only of series that are not seasonally adjusted, "
             "which is what seasonally_adjusted = false on every row says.",
             raw["annual_unadjusted"].sort("year", "industry_code", "data_type_code"),
         )
         refuse(
-            target,
+            declared.name,
             "footnote_b_scoped",
             "footnote B is only on annual averages (M13) of the real-earnings data types 12, 13, "
             "31 and 32, and on all or none of a row's such observations, so "
@@ -779,16 +695,16 @@ def ces_checks(
         )
     if table in ("ces.monthly", "ces.diffusion"):
         refuse(
-            target,
+            declared.name,
             "preliminary_whole_row",
             "footnote P is on all or none of a row's observations, so preliminary describes the "
             "whole row.",
-            raw["preliminary_whole_row"].sort(source.group),
+            raw["preliminary_whole_row"].sort(declared.group),
         )
 
 
-def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: CesBuild) -> int:
-    """Collect ``built`` once, check it at its snapshot, then replace every row of ``table``.
+def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable) -> int:
+    """Build ``table``, check it, then replace every row of it, all of one lake snapshot.
 
     Returns the rows written.
     The whole table in one transaction, not ``write_oews``'s years, because each BLS upload
@@ -797,12 +713,8 @@ def write_ces(con: duckdb.DuckDBPyConnection, table: CesTable, built: CesBuild) 
     drifted schema or an empty build, ``pl.exceptions.InvalidOperationError`` a period that is not
     a month.
     """
-    target, schema, _ = CES_TABLES[table]
     verified(con, CES_TABLES[table])  # the migration is applied and agrees with schema: before work
-    if (got := built.rows.collect_schema()) != schema.to_polars():
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = built.rows.collect()
-    if staged.is_empty():
-        raise ValueError(f"{target}: nothing to write, raw.bls.ces holds no observations for it")
-    ces_checks(con, table, staged, built.version)
+    version: int = snapshot(con)  # one for every read: a landing meanwhile cannot mix two uploads
+    staged: pl.DataFrame = build_ces(con, table, version).collect()
+    ces_checks(con, table, staged, version)
     return replace(con, CES_TABLES[table], staged)

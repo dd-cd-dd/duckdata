@@ -44,7 +44,7 @@ Every raw observation lands in at most one table, and the 8,404,025 (2026-11-10 
 | 27 measure types, `M13` | `annual` | 323,713 | 323,713 |
 | 21, 22, 23 (adjusted series), 24 (unadjusted series) | `diffusion` | 3,440 | 3,440 |
 | C1, C2, C3 (`CEU00000000`), RR (`CEU05000000`), `M01`-`M12` | `collection_rates` | 1,852 | 1,850; 2 null (C1 2025-10, C2 2025-09, footnote `A`) |
-| 19, 20, 25, 26, 36, 37 (`CES_RAW_ONLY`) | none: they recompute ([deliberately not done](#deliberately-not-done)) | 4,988 | |
+| 19, 20, 25, 26, 36, 37 | none: they recompute ([deliberately not done](#deliberately-not-done)) | 4,988 | |
 | C1, C2, C3, RR, `M13` | none: outside every grain | 148 | |
 | **Total** | | **8,404,025** | |
 
@@ -69,7 +69,7 @@ Where a column is not BLS's value as published. Semantics are in the [dictionary
 
 ## Null policy
 
-Nullable (`CES_NULLABLE`): the measures other than `employment`, `supersector_industry_code` /
+Nullable (`nullable` in `CES_TABLES`): the measures other than `employment`, `supersector_industry_code` /
 `supersector_industry_name`, `naics_code` and `naics_text` in `monthly` and `annual`; the four rates in
 `collection_rates`; nothing in `diffusion`. Everything else is NOT NULL in V12. A null measure always means "BLS
 published no number for this industry, period and measure": nothing is filled or imputed, and CES has no disclosure
@@ -100,15 +100,15 @@ published" ([the latest data](#the-latest-data)). The October 2025 real-earnings
 ## What a build guarantees
 
 A build replaces the whole table in one transaction, reads raw's current landing at one lake snapshot
-(`CesBuild.version`; see [clean-table-patterns.md](../../../dev/clean-table-patterns.md)), refuses an empty result,
+(see [clean-table-patterns.md](../../../dev/clean-table-patterns.md)), refuses an empty result,
 and runs `ces_checks` before the write. Each check names its first offending rows:
 
 | Check | Tables | What it guards |
 |---|---|---|
 | `unique_key` | all | No duplicate key (a join fanning out, year bands overlapping) |
 | `fixed_adjustment` (raw) | diffusion, collection_rates | 21-23 only adjusted, 24 only unadjusted; C1-C3 only on `CEU00000000`, RR only on `CEU05000000` |
-| `known_data_types` (raw) | all | Every raw data type is one a table takes or one of the six `CES_RAW_ONLY` |
-| `labels_found` | all | Only the `CES_NULLABLE` columns are null |
+| `known_data_types` (raw) | all | Every raw data type is one a table takes or one of the six that stay in raw (19, 20, 25, 26, 36, 37) |
+| `labels_found` | all | Only the table's `nullable` columns are null |
 | `supersector_parent` | monthly, annual | `supersector_industry_code` is one of the 11 supersectors, the one the code prefix names, on levels 2-7; null on levels 0-1 |
 | `naics_code_unique` | monthly, annual | At most one `industry_code` per `naics_code`, so a join to OEWS cannot fan out |
 | `effective_matches_period` | all | `dd_effective_date` is the first of the month after `date`; January 1 of `year` + 1 in `annual` |

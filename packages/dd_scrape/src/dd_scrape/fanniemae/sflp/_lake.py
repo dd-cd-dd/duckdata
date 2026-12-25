@@ -9,7 +9,6 @@ the current one (``duckdata.current``).
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from functools import partial
-from pathlib import Path
 from typing import Final
 
 import polars as pl
@@ -28,7 +27,7 @@ from dd_scrape._run import (
     insert,
     uploads,
 )
-from dd_scrape.fanniemae.sflp._source import Quarter, Served, download, walk
+from dd_scrape.fanniemae.sflp._source import Quarter, download, walk
 from duckdata import claim, open_lake
 from duckdata.registry import table
 
@@ -126,7 +125,7 @@ COLUMNS: Final[tuple[str, ...]] = (
     "interest_rate_adjustment_frequency",
     "next_interest_rate_adjustment_date",
     "next_payment_change_date",
-    "arm_index",
+    "arm_index",  # the glossary's Index: ``index`` is a DuckDB keyword
     "arm_cap_structure",
     "initial_interest_rate_cap_up_percent",
     "periodic_interest_rate_cap_up_percent",
@@ -143,23 +142,20 @@ COLUMNS: Final[tuple[str, ...]] = (
     "total_deferral_amount",
     "payment_deferral_modification_event_indicator",
     "interest_bearing_upb",
+    # to current_classic_fico: from the credit score notice, unverified
     "origination_classic_fico",
     "issuance_classic_fico",
     "current_classic_fico",
-    "position_114",
+    "position_114",  # unnamed
 )
-"""The 114 pipe-separated fields, in position order: 1-110 the 5/15/2025 glossary's names in
-snake_case (94, "Index", is ``arm_index``: ``index`` is a DuckDB keyword), 111-113 from Fannie Mae's
-credit score notice (unverified), 114 unnamed and empty but on 723 rows of 2026Q2."""
-FILENAME: Final = "filename"
-"""The partition column the sink adds to every row: the quarter file's name (``2020Q1``)."""
+"""By position: the files have no header."""
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
 
 
-def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> Landed:
-    """Land ``src`` in the ``filename = name`` partition of ``TABLE``.
+def sink_file(name: str, raw: RawFile, sourced_at: datetime) -> Landed:
+    """Land ``raw`` in the ``filename = name`` partition of ``TABLE``.
 
-    ``src`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
+    ``raw`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
     lines (polars streams the gzip, never inflating it to disk) counts the rows and refuses, as a
     ``ValueError``, any file with a row of other than 113 pipes: polars would pad a short row with
     invented ``""``. A corrupt deflate stream or CRC fails that pass too. ``stamp`` refuses a naive
@@ -170,15 +166,15 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
     (``duckdata.claim``, then ``insert``, which commits only the line count). Every
     row gets ``dd_effective_date`` = the first day of the fourth month after its reporting period's
     quarter (``012000`` -> 2000-07-01), the four-month-lag release (FAQ Q10); ``dd_as_at_date`` =
-    ``as_at``; ``dd_sourced_at`` = ``sourced_at``. A reporting period that is not ``MMYYYY`` fails
-    in the stream as a ``duckdb.Error`` and rolls the insert back. The connection runs with 2
+    ``raw.as_at``; ``dd_sourced_at`` = ``sourced_at``. A reporting period that is not ``MMYYYY``
+    fails in the stream as a ``duckdb.Error`` and rolls the insert back. The connection runs with 2
     threads and a 65,536-row partitioned-write flush, which bound the insert's memory
     (``docs/dev/lake-patterns.md``). The table is never created here.
     """
     line: pl.Expr = pl.col("line")
     match (
         pl.scan_csv(
-            src,
+            raw.path,
             separator="\x1f",
             quote_char=None,
             has_header=False,
@@ -198,7 +194,7 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
             raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
     frame: pl.LazyFrame = stamp(
         pl.scan_csv(
-            src,
+            raw.path,
             separator="|",
             has_header=False,
             new_columns=list(COLUMNS),
@@ -207,12 +203,12 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
             encoding="utf8",
             empty_string_is_null=False,
             raise_if_empty=True,
-        ).select(*COLUMNS, pl.lit(name, pl.String).alias(FILENAME)),
+        ).select(*COLUMNS, pl.lit(name, pl.String).alias("filename")),
         effective_date=pl.col("monthly_reporting_period")
         .str.to_date("%m%Y", strict=True)
         .dt.truncate("1q")
         .dt.offset_by("6mo"),
-        as_at=as_at,
+        as_at=raw.as_at,
         sourced_at=sourced_at,
     )
     with open_lake("write") as con:
@@ -229,32 +225,28 @@ def scrape(quarter: Quarter, run: Run, mode: Mode) -> list[Landed]:
     The tail GET reads the ``Last-Modified`` served now. A quarter the API does not list is nothing
     new while its release may be due, four months after it ends, and a ``LookupError`` otherwise.
     """
-    held = uploads(TABLE, filename=quarter.name) if mode == "if-changed" else frozenset[datetime]()
-    match download(quarter.name, run.dir("fanniemae.sflp"), held=held):
-        case RawFile(path=path, as_at=as_at):
-            return [sink_file(quarter.name, path, as_at=as_at, sourced_at=run.sourced_at)]
-        case None if quarter not in walk(Quarter.of(run.sourced_at))[-3:]:
+    held = uploads(mode, TABLE, filename=quarter.name)
+    match download(quarter, run.dir("fanniemae.sflp"), held=held):
+        case RawFile() as raw:
+            return [sink_file(quarter.name, raw, run.sourced_at)]
+        case None if quarter not in walk(run.sourced_at)[-3:]:
             raise LookupError(f"{quarter.name}: the API lists no file")
         case _:
             return []
 
 
 def tasks(subset: tuple[str, ...]) -> list[Task]:
-    """The quarters named, or every one from ``FIRST`` to the current."""
-    quarters = [Quarter.parse(t) for t in dict.fromkeys(subset)] or walk(
-        Quarter.of(datetime.now(UTC))
-    )
+    """The quarters named, or every one to the current."""
+    quarters = [Quarter.parse(t) for t in dict.fromkeys(subset)] or walk(datetime.now(UTC))
     return [Task(q.name, partial(scrape, q)) for q in quarters]
 
 
 def discover() -> Iterator[Listed]:
     """Every published quarter's zip: a link request and a 128 KiB tail GET each, 36 s apart."""
-    for quarter in walk(Quarter.of(datetime.now(UTC))):
-        match download(quarter.name, None, held=frozenset()):
-            case Served(size=size, modified=modified, member=member):
-                yield Listed(quarter.name, size, modified, member)
-            case _:
-                pass  # not published
+    for quarter in walk(datetime.now(UTC)):
+        # None is a quarter not published
+        if isinstance(listed := download(quarter, None, held=frozenset()), Listed):
+            yield listed
 
 
 DATASET: Final = Dataset(

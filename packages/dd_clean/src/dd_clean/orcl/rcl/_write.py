@@ -17,58 +17,10 @@ from typing import Final, Literal, NamedTuple
 import duckdb
 import polars as pl
 
-from dd_clean._lake import Columns, Declared, LakeFrame, Table
-from dd_clean._polars import CheckError, replace_together, verified
-from dd_clean.orcl.rcl._accounts import (
-    ACCOUNTS_DOCUMENTS,
-    ACCOUNTS_PAGES,
-    ACCOUNTS_YEARS,
-    CIVIL_PENALTIES,
-    accounts_documents_checks,
-    accounts_pages_checks,
-    accounts_years_checks,
-    build_accounts_documents,
-    build_accounts_pages,
-    build_accounts_years,
-    build_civil_penalties,
-    civil_penalties_checks,
-)
-from dd_clean.orcl.rcl._clients import (
-    CLIENT_PAGE_REGISTRANTS,
-    CLIENTS,
-    build_client_page_registrants,
-    build_clients,
-    client_page_registrants_checks,
-    clients_checks,
-)
-from dd_clean.orcl.rcl._files import (
-    BULK_FILES,
-    QUARTERLY_FILE_CLIENTS,
-    build_bulk_files,
-    build_quarterly_file_clients,
-    bulk_files_checks,
-    quarterly_file_clients_checks,
-)
+from dd_clean._lake import Declared, LakeFrame, Table, verified
+from dd_clean._polars import CheckError, replace_together
+from dd_clean.orcl.rcl import _accounts, _clients, _files, _registrants, _returns
 from dd_clean.orcl.rcl._raw import RAW, Crawl, latest_crawl
-from dd_clean.orcl.rcl._registrants import (
-    OFFICERS,
-    REGISTER_EDITIONS,
-    REGISTRANTS,
-    build_officers,
-    build_register_editions,
-    build_registrants,
-    officers_checks,
-    register_editions_checks,
-    registrants_checks,
-)
-from dd_clean.orcl.rcl._returns import (
-    RETURN_CLIENTS,
-    RETURNS,
-    build_return_clients,
-    build_returns,
-    return_clients_checks,
-    returns_checks,
-)
 from dd_clean.orcl.rcl._shared import Shared, UndecidedError, held, read_shared
 
 type RegisterTable = Literal[
@@ -83,14 +35,10 @@ type RegisterTable = Literal[
     "rcl.bulk_files",
     "rcl.civil_penalties",
 ]
-"""A table of ``lake.data.orcl`` tied to the register."""
 type StatementsTable = Literal["rcl.accounts_years", "rcl.accounts_documents", "rcl.accounts_pages"]
-"""A table of ``lake.data.orcl`` read from the statements of accounts alone."""
 type RclTable = RegisterTable | StatementsTable
-"""A table of ``lake.data.orcl.rcl`` as its path under ``lake.data.orcl``."""
 
 type Staged = tuple[Declared, pl.DataFrame]
-"""A table and the rows to replace its own by, built and checked."""
 _FAILURES: Final = (ValueError, AssertionError, duckdb.Error, pl.exceptions.PolarsError)
 """What stops one table and not those beside it."""
 
@@ -106,8 +54,8 @@ class Written(NamedTuple):
     """The tables not at fault that keep their previous rows, as one they share ids with failed."""
 
 
-def _stage[S: Columns, F: LakeFrame, D: pl.DataFrame, G](
-    target: Table[S, F, D],
+def _stage[F: LakeFrame, D: pl.DataFrame, G](
+    target: Table[F, D],
     build: Callable[[G], pl.LazyFrame],
     checks: Callable[[D, G], None],
 ) -> Callable[[duckdb.DuckDBPyConnection, G], Staged]:
@@ -125,40 +73,53 @@ def _stage[S: Columns, F: LakeFrame, D: pl.DataFrame, G](
 
 
 REGISTER: Final[Mapping[RegisterTable, Callable[[duckdb.DuckDBPyConnection, Shared], Staged]]] = {
-    "rcl.registrants": _stage(REGISTRANTS, build_registrants, registrants_checks),
-    "rcl.register_editions": _stage(
-        REGISTER_EDITIONS, build_register_editions, register_editions_checks
+    "rcl.registrants": _stage(
+        _registrants.REGISTRANTS, _registrants.build_registrants, _registrants.registrants_checks
     ),
-    "rcl.officers": _stage(OFFICERS, build_officers, officers_checks),
-    "rcl.returns": _stage(RETURNS, build_returns, returns_checks),
-    "rcl.return_clients": _stage(RETURN_CLIENTS, build_return_clients, return_clients_checks),
-    "rcl.clients": _stage(CLIENTS, build_clients, clients_checks),
+    "rcl.register_editions": _stage(
+        _registrants.REGISTER_EDITIONS,
+        _registrants.build_register_editions,
+        _registrants.register_editions_checks,
+    ),
+    "rcl.officers": _stage(
+        _registrants.OFFICERS, _registrants.build_officers, _registrants.officers_checks
+    ),
+    "rcl.returns": _stage(_returns.RETURNS, _returns.build_returns, _returns.returns_checks),
+    "rcl.return_clients": _stage(
+        _returns.RETURN_CLIENTS, _returns.build_return_clients, _returns.return_clients_checks
+    ),
+    "rcl.clients": _stage(_clients.CLIENTS, _clients.build_clients, _clients.clients_checks),
     "rcl.client_page_registrants": _stage(
-        CLIENT_PAGE_REGISTRANTS, build_client_page_registrants, client_page_registrants_checks
+        _clients.CLIENT_PAGE_REGISTRANTS,
+        _clients.build_client_page_registrants,
+        _clients.client_page_registrants_checks,
     ),
     "rcl.quarterly_file_clients": _stage(
-        QUARTERLY_FILE_CLIENTS, build_quarterly_file_clients, quarterly_file_clients_checks
+        _files.QUARTERLY_FILE_CLIENTS,
+        _files.build_quarterly_file_clients,
+        _files.quarterly_file_clients_checks,
     ),
-    "rcl.bulk_files": _stage(BULK_FILES, build_bulk_files, bulk_files_checks),
-    "rcl.civil_penalties": _stage(CIVIL_PENALTIES, build_civil_penalties, civil_penalties_checks),
+    "rcl.bulk_files": _stage(_files.BULK_FILES, _files.build_bulk_files, _files.bulk_files_checks),
+    "rcl.civil_penalties": _stage(
+        _accounts.CIVIL_PENALTIES, _accounts.build_civil_penalties, _accounts.civil_penalties_checks
+    ),
 }
-"""Each table tied to the register -> how to stage it, given what ``read_shared`` found.
-
-``CheckError`` is a failed check, ``UndecidedError`` one that asks a person; ``ValueError`` a
-drifted schema or no rows.
-"""
 STATEMENTS: Final[
     Mapping[StatementsTable, Callable[[duckdb.DuckDBPyConnection, Crawl], Staged]]
 ] = {
-    "rcl.accounts_years": _stage(ACCOUNTS_YEARS, build_accounts_years, accounts_years_checks),
-    "rcl.accounts_documents": _stage(
-        ACCOUNTS_DOCUMENTS, build_accounts_documents, accounts_documents_checks
+    "rcl.accounts_years": _stage(
+        _accounts.ACCOUNTS_YEARS, _accounts.build_accounts_years, _accounts.accounts_years_checks
     ),
-    "rcl.accounts_pages": _stage(ACCOUNTS_PAGES, build_accounts_pages, accounts_pages_checks),
+    "rcl.accounts_documents": _stage(
+        _accounts.ACCOUNTS_DOCUMENTS,
+        _accounts.build_accounts_documents,
+        _accounts.accounts_documents_checks,
+    ),
+    "rcl.accounts_pages": _stage(
+        _accounts.ACCOUNTS_PAGES, _accounts.build_accounts_pages, _accounts.accounts_pages_checks
+    ),
 }
-"""Each table of the statements alone -> how to stage it, given the raw tables."""
 TABLES: Final[tuple[RclTable, ...]] = (*REGISTER, *STATEMENTS)
-"""All thirteen, in the order they are built."""
 
 
 def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES) -> Written:
@@ -171,7 +132,7 @@ def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES)
     written.
     """
     crawl: Crawl = latest_crawl(con)
-    crawled: str = RAW["public_profile"].name
+    crawled: str = RAW.public_profile.name
     if not con.sql(f"select 1 from {crawled} at (version => {crawl.version:d}) limit 1").fetchall():  # noqa: S608
         raise ValueError(
             f"{crawled} is empty, no crawl to build from: run just scrape --from-scratch orcl rcl"

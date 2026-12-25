@@ -1,10 +1,9 @@
 """The three lineage columns as a polars schema, and the one function that stamps a frame.
 
 ``duckdata`` names the columns (``LINEAGE``); it has no polars dependency, so the frame dtypes and
-``stamp`` live here. Every sink calls ``stamp`` and every schema that ends with the lineage
-columns ends with ``LINEAGE_SCHEMA``, so nothing else here spells the names or the dtypes.
-``dd_clean._lake.LINEAGE_COLUMNS`` restates them in narwhals dtypes, which its closed schemas need,
-and ``test_the_lineage_columns_are_the_ones_dd_scrape_stamps`` holds the two equal.
+``stamp`` live here. Every sink calls ``stamp`` and every raw schema ends with
+``LINEAGE_SCHEMA``. ``dd_clean._lake.LINEAGE_COLUMNS`` restates it in narwhals dtypes, which its
+closed schemas need.
 """
 
 from datetime import UTC, datetime
@@ -21,8 +20,7 @@ LINEAGE_SCHEMA: Final = pl.Schema(
         SOURCED_AT: pl.Datetime("us", "UTC"),
     }
 )
-"""The lineage columns' dtypes, in ``duckdata.LINEAGE`` order: the tail of every raw and data
-schema."""
+"""In ``duckdata.LINEAGE`` order: the tail of every raw schema."""
 
 
 def stamp(
@@ -30,27 +28,10 @@ def stamp(
 ) -> pl.LazyFrame:
     """``frame`` plus the three lineage columns, last, in ``LINEAGE`` order.
 
-    ``effective_date`` may read ``frame``'s (already typed) columns. A naive ``as_at`` or
-    ``sourced_at`` is a ``ValueError`` (polars would read it as UTC).
-
-    Parameters
-    ----------
-    frame
-        The rows of one source file, cast to their final dtypes, without lineage columns.
-    effective_date
-        A ``pl.Date`` expression, per row or a literal; whatever it is named, it lands as
-        ``dd_effective_date``.
-    as_at
-        The server's ``Last-Modified`` of the file that delivered the rows, tz-aware; a
-        ``Datetime("us", "UTC")`` expression where the frame's rows came from several files.
-    sourced_at
-        The start of the run that downloaded the rows, tz-aware.
-
-    Returns
-    -------
-    pl.LazyFrame
-        ``frame`` with ``dd_effective_date``, ``dd_as_at_date`` and ``dd_sourced_at`` appended,
-        the two stamps converted to UTC.
+    ``frame`` is one source file's rows in their final dtypes. ``effective_date`` may read its
+    columns, and lands as ``dd_effective_date`` whatever it is named. ``as_at`` is the server's
+    ``Last-Modified``, or a ``Datetime("us", "UTC")`` expression where the rows came from several
+    files. Both stamps land in UTC; a naive one is a ``ValueError`` (polars would read it as UTC).
     """
     if any(isinstance(s, datetime) and s.utcoffset() is None for s in (as_at, sourced_at)):
         raise ValueError(f"a lineage stamp is naive, it must be tz-aware: {as_at=}, {sourced_at=}")

@@ -16,7 +16,7 @@ from dd_clean.orcl.rcl._returns import (
     build_return_clients,
     return_clients_checks,
 )
-from dd_clean.orcl.rcl._shared import read_shared
+from dd_clean.orcl.rcl._shared import held, read_shared
 from dd_clean.orcl.rcl._write import REGISTER
 from duckdata import open_lake
 
@@ -82,7 +82,7 @@ def test_every_return_is_kept_and_the_lines_of_one_client_merge(lake: Execute) -
 def test_a_page_that_reads_otherwise_is_refused_by_name_and_first_what_a_person_decides(
     lake: Execute,
 ) -> None:
-    lists: Final = RAW["public_profile_returns"]
+    lists: Final = RAW.public_profile_returns
     fir: pl.Expr = pl.col("id") == "001FIR"
     lake(  # a client under a nil sentence
         "insert into lake.raw.orcl.rcl.public_profile_clients "
@@ -98,7 +98,7 @@ def test_a_page_that_reads_otherwise_is_refused_by_name_and_first_what_a_person_
             ("list_no redundant", lists, fir, {"list_no": 1}),
             (  # a line the crawl missed
                 "returns displaying redundant",
-                RAW["public_profile_clients"],
+                RAW.public_profile_clients,
                 pl.col("id") == "001SWAN",
                 GONE,
             ),
@@ -126,7 +126,7 @@ def test_return_clients_is_the_lines_of_raw_and_nothing_else() -> None:
     refused: Final = "failed check public_profile_clients = return_clients: "
     with open_lake() as con:
         shared = read_shared(latest_crawl(con))
-        built: pl.DataFrame = build_return_clients(shared).collect()
+        built: pl.DataFrame = held(RETURN_CLIENTS, build_return_clients(shared))
         assert RETURN_CLIENTS.staged(built)
         return_clients_checks(built, shared)
         funded: pl.Expr = pl.col("funded_by")
@@ -142,8 +142,6 @@ def test_return_clients_is_the_lines_of_raw_and_nothing_else() -> None:
             with pytest.raises(AssertionError, match=refused):
                 return_clients_checks(wrong, shared)
         # a list whose return is not held: its client is on no row
-        untold: Crawl = retold(
-            shared.crawl, RAW["public_profile_returns"], pl.col("id") == "001SWAN"
-        )
+        untold: Crawl = retold(shared.crawl, RAW.public_profile_returns, pl.col("id") == "001SWAN")
         with pytest.raises(AssertionError, match=rf"(?s){refused}.*Yew Bank"):
             REGISTER["rcl.return_clients"](con, read_shared(untold))

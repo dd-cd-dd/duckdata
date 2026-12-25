@@ -17,15 +17,15 @@ then refuses the build.
 
 import re
 from collections.abc import Mapping
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, get_args
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
-from dd_clean._polars import read, refuse, replace, verified
-from dd_scrape.bls import OE, bls_table, file_schema, oews
+from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table, landed, verified
+from dd_clean._polars import read, refuse, replace, unique_key
+from dd_scrape.bls import OE, bls_table, oews
 from duckdata import EFFECTIVE_DATE, LINEAGE, tables
 from duckdata.registry import table
 
@@ -42,9 +42,7 @@ type OewsFile = Literal[
     "oe.series",
     "oe.data.1.AllData",
 ]
-"""A ``time.series`` OEWS file ``dd-scrape`` lands, one ``lake.raw.bls.oews``
-table each: the current release, which ``dd-clean bls describe`` verifies and ``oews.series`` is
-built from. ``oe.data.0.Current`` is not one: it is a subset of ``oe.data.1.AllData``."""
+"""In landing order, less ``oe.data.0.Current``: it is a subset of the last."""
 type OewsYearTable = Literal[
     "oews.national_occupation",
     "oews.national_industry",
@@ -54,19 +52,10 @@ type OewsYearTable = Literal[
     "oews.metro_division",
     "oews.nonmetro",
 ]
-"""A table built from the workbooks, one year per build, as ``dd-clean bls build`` names it:
-``<dataset>.<table>``. ``oews.metro_division`` exists through May 2017 only."""
 type MethodologyCode = Literal["D11", "D12", "D16", "D17", "D19", "M21", "M22", "M25"]
-"""The estimator (``D`` before the model-based MB3, ``M`` from it) and the first May its bundle of
-method, wage collection and classifications applied:
-``docs/knowledge-base/bls/oews/methodology_and_comparability.md``."""
-type OccupationGroup = Literal["total", "major", "minor", "broad", "detailed"]
-"""The level of an occupation code, least to most detailed."""
-type OewsIndustryLevel = Literal["sector", "naics3", "naics4", "naics5", "naics6"]
-"""The level of a ``naics_code``, by its shape."""
+"""Only years that share one compare: see ``methodology_and_comparability.md`` in the OEWS docs."""
 type Ownership = Literal["private", "government", "federal", "state", "local"]
-"""Who owns the establishments of a ``national_ownership`` row. ``government`` is ``federal`` +
-``state`` + ``local`` and exists for all industries (``000000``) only."""
+"""``government`` is ``federal`` + ``state`` + ``local``: a sum over all five double counts."""
 
 
 class Vintage(NamedTuple):
@@ -78,30 +67,8 @@ class Vintage(NamedTuple):
 
 
 OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
-    name: Table(
-        bls_table(name),
-        nw.Schema(
-            {  # the file's dd_scrape schema, then the lineage columns
-                **nw.Schema.from_polars(file_schema(OE, name)),
-                **LINEAGE_COLUMNS,
-            }
-        ),
-    )
-    for name in (
-        "oe.area",
-        "oe.areatype",
-        "oe.datatype",
-        "oe.footnote",
-        "oe.industry",
-        "oe.occupation",
-        "oe.release",
-        "oe.seasonal",
-        "oe.sector",
-        "oe.series",
-        "oe.data.1.AllData",
-    )
+    name: landed(bls_table(name), OE.schema(name)) for name in get_args(OewsFile.__value__)
 }
-"""Every ``OewsFile``, in landing order -> its ``lake.raw.bls.oews`` table."""
 OEWS_VINTAGES: Final[Mapping[int, Vintage]] = {
     2011: Vintage("D11", 2011),
     2012: Vintage("D12", 2011),
@@ -119,10 +86,7 @@ OEWS_VINTAGES: Final[Mapping[int, Vintage]] = {
     2024: Vintage("M22", 2024),
     2025: Vintage("M25", 2024),
 }
-"""year -> its ``methodology_code`` and ``area_vintage``, for every May a person has verified
-against BLS's release notes: its last key (2025) is the last verified year. A later year has no
-entry on purpose, so its rows get a null code and ``labels_found`` refuses them: a new method is
-never silently labelled ``M25``. Add the year here once its notes are read."""
+"""Add a year once a person has read its release notes: until then ``labels_found`` refuses it."""
 DIVISIONS_THROUGH: Final = 2017
 """The last May BLS published metropolitan divisions (workbook ``area_type`` ``5``) for."""
 _HOURLY_WAGES: Final[Mapping[str, str]] = {
@@ -133,7 +97,6 @@ _HOURLY_WAGES: Final[Mapping[str, str]] = {
     "hourly_p75_wage": "h_pct75",
     "hourly_p90_wage": "h_pct90",
 }
-"""Hourly wage column -> its workbook column: what ``hourly_wages_top_coded`` covers."""
 _ANNUAL_WAGES: Final[Mapping[str, str]] = {
     "annual_mean_wage": "a_mean",
     "annual_p10_wage": "a_pct10",
@@ -142,7 +105,6 @@ _ANNUAL_WAGES: Final[Mapping[str, str]] = {
     "annual_p75_wage": "a_pct75",
     "annual_p90_wage": "a_pct90",
 }
-"""Annual wage column -> its workbook column: what ``annual_wages_top_coded`` covers."""
 OEWS_MEASURES: Final[Mapping[str, str]] = {
     "employment": "tot_emp",
     "employment_rse_pct": "emp_prse",
@@ -153,34 +115,12 @@ OEWS_MEASURES: Final[Mapping[str, str]] = {
     **_ANNUAL_WAGES,
     "mean_wage_rse_pct": "mean_prse",
 }
-"""Measure column -> the all-data workbook column it is read from. With ``series.value`` the only
-nullable columns: null is "BLS published no number". A table holds the measures its schema names.
-``pct_rpt`` has no column: it stays in ``raw.bls.oews``."""
+"""The only nullable columns of the workbook tables: null is "BLS published no number"."""
 _TOP_CODED: Final[Mapping[str, Mapping[str, str]]] = {
     "hourly_wages_top_coded": _HOURLY_WAGES,
     "annual_wages_top_coded": _ANNUAL_WAGES,
 }
-"""Top-code flag -> the wages it covers: true when one of them is ``#`` in a row of the key."""
-_UNPUBLISHED: Final = ("*", "**", "#")
-"""What a workbook measure cell holds instead of a number: ``*`` wage not available, ``**``
-employment not available, ``#`` top-coded. All three become null; ``#`` also sets a flag. Any
-other text fails the build's cast."""
-_NO_RSE: Final = "-100"
-"""What ``mean_prse`` holds instead of ``*`` on 1,332 rows of May 2011, 2012 and 2014 (Postal
-Service and TSA occupations, both means published): null too, since a relative standard error is
-never negative and the next year's workbook prints ``*`` in the same cells. No other measure
-column of any workbook holds a negative number."""
-_OCCUPATION_GROUPS: Final[Mapping[str, OccupationGroup]] = {
-    "total": "total",
-    "major": "major",
-    "minor": "minor",
-    "broad": "broad",
-    "detail": "detailed",  # 2012 to 2015
-    "detailed": "detailed",
-}
-"""Workbook ``o_group`` -> ``occupation_group``."""
-_GROUP: Final = pl.Enum(["total", "major", "minor", "broad", "detailed"])
-"""``OccupationGroup`` in order, so that the ``max`` of a key's rows is its most detailed group."""
+"""A null wage does not say whether it is the highest or was withheld: these flags do."""
 _CROSS_INDUSTRY_OWNERS: Final[Mapping[str, Ownership]] = {
     "000001": "private",
     "999001": "government",
@@ -188,17 +128,14 @@ _CROSS_INDUSTRY_OWNERS: Final[Mapping[str, Ownership]] = {
     "999201": "state",  # with state schools and hospitals
     "999301": "local",
 }
-"""Workbook ``naics`` (and ``time.series`` ``industry_code``) of an ownership slice of all
-industries -> its ``ownership``; its ``naics_code`` is ``000000``."""
+"""BLS codes an owner's slice of all industries as an industry, in ``time.series`` too."""
 _SPLIT_OWNERS: Final[Mapping[str, Ownership]] = {"2": "state", "3": "local", "5": "private"}
-"""``own_code`` of an ownership slice of education (611) or hospitals (622) -> its ``ownership``.
-In ``time.series`` the code is the last character of the slice's ``industry_code``."""
+"""Of 611 (education) and 622 (hospitals) only: elsewhere ``own_code`` is not the owner."""
 _MISSING_TITLES: Final[Mapping[int, Mapping[str, str]]] = {
     2011: {"491100": "Postal Service (federal government)"},  # as the 2012 workbook titles it
     2012: {"722511": "Full-Service Restaurants"},  # as the 2013 workbook titles it
 }
-"""year -> ``naics`` -> ``naics_title``, for the two industries a workbook left untitled on every
-row."""
+"""The two industries a workbook left untitled on every row: ``labels_found`` refuses a third."""
 _AREA_TYPES: Final[Mapping[OewsYearTable, tuple[str, ...]]] = {
     "oews.national_occupation": ("1",),
     "oews.national_industry": ("1",),
@@ -208,14 +145,6 @@ _AREA_TYPES: Final[Mapping[OewsYearTable, tuple[str, ...]]] = {
     "oews.metro_division": ("5",),
     "oews.nonmetro": ("6",),
 }
-"""Table -> the workbook ``area_type`` values its rows have: the row filter DuckDB applies."""
-_WORKBOOK_COLUMNS: Final[tuple[str, ...]] = (
-    *("area", "area_title", "area_type", "naics", "naics_title", "own_code"),
-    *("occ_code", "occ_title", "o_group"),
-    *OEWS_MEASURES.values(),
-    *LINEAGE,
-)
-"""The workbook columns a build reads, all of them in every year's workbook."""
 _OCCUPATION: Final[Columns] = {
     "occupation_code": nw.String(),
     "occupation_name": nw.String(),
@@ -223,20 +152,16 @@ _OCCUPATION: Final[Columns] = {
     "employment": nw.Int64(),
     "employment_rse_pct": nw.Float64(),
 }
-"""The columns every workbook table holds after its own dimensions."""
 _WAGES: Final[Columns] = {
     **dict.fromkeys([*_HOURLY_WAGES, *_ANNUAL_WAGES, "mean_wage_rse_pct"], nw.Float64()),
     **dict.fromkeys(_TOP_CODED, nw.Boolean()),
     **LINEAGE_COLUMNS,
 }
-"""The columns every workbook table ends with, after its own measures."""
 _AREA_MEASURES: Final[Columns] = {
     "employment_per_1000_jobs": nw.Float64(),
     "location_quotient": nw.Float64(),
 }
-"""The two measures that are relative to an area: the four area tables' own."""
 _YEAR: Final[Columns] = {"year": nw.Int16(), "methodology_code": nw.String()}
-"""The columns every workbook table starts with."""
 OEWS_TABLES: Final[Mapping[OewsYearTable, Table]] = {
     "oews.national_occupation": Table(
         table("data", "bls.oews", "national_occupation"),
@@ -336,30 +261,18 @@ OEWS_TABLES: Final[Mapping[OewsYearTable, Table]] = {
         ("year", "nonmetro_code", "occupation_code"),
     ),
 }
-"""Every ``OewsYearTable``, in build order -> its ``lake.data.bls.oews`` table, which
-``incubator/V10__data_bls_oews_by_question.sql`` must also declare (NOT NULL on all but the
-``OEWS_MEASURES``)."""
+"""``incubator/V10__data_bls_oews_by_question.sql`` must declare the same columns."""
 _METHODOLOGY_CODE: Final = pl.col("year").replace_strict(
     {year: vintage.methodology_code for year, vintage in OEWS_VINTAGES.items()},
     default=None,
     return_dtype=pl.String,
 )
-"""``methodology_code`` of a frame's ``year``; null for a year ``OEWS_VINTAGES`` does not hold."""
-_AREA_VINTAGE: Final = pl.col("year").replace_strict(
-    {year: vintage.area_vintage for year, vintage in OEWS_VINTAGES.items()},
-    default=None,
-    return_dtype=pl.Int16,
-)
-"""``area_vintage`` of a frame's ``year``; null for a year ``OEWS_VINTAGES`` does not hold."""
 
 
 def _workbook(year: int) -> Table:
     """The lake table of ``year``'s all-data workbook, as ``read`` takes it."""
     name: str = f"oe.oesm{year % 100:02}all"
-    return Table(
-        bls_table(name),
-        nw.Schema({**nw.Schema.from_polars(oews.file_schema(name)), **LINEAGE_COLUMNS}),
-    )
+    return landed(bls_table(name), oews.file_schema(name))
 
 
 def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int]:
@@ -387,8 +300,8 @@ def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int
 def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl.LazyFrame:
     """The rows of ``year``'s workbook that ``table`` is built from, decoded but not yet merged.
 
-    Every column of ``table``'s schema, one row per workbook row (``occupation_group`` still the
-    ordered ``_GROUP``). DuckDB reads the rows of ``table``'s ``area_type`` (``_AREA_TYPES``) when
+    Every column of ``table``'s schema, one row per workbook row (``occupation_group`` still an
+    ordered ``pl.Enum``). DuckDB reads the rows of ``table``'s ``area_type`` (``_AREA_TYPES``) when
     this is called; everything else is lazy. The nation's rows (``area_type`` ``1``) go to exactly
     one national table: ``naics`` ``000000`` is ``national_occupation``, an ownership slice (one of
     ``_CROSS_INDUSTRY_OWNERS``, or a 611xxx / 622xxx industry with an ``own_code`` of
@@ -396,9 +309,9 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
     is by shape because ``own_code`` is the owner only there: elsewhere it is the industry's scope
     and drifts (``5`` for ``1235`` in 2012, null on ``999000`` in 2016). An area row is
     cross-industry (``naics`` ``000000``): any other leaves its code null. A code the rules below
-    do not know is left null for ``labels_found``; a measure cell that is neither a number nor one
-    of ``_UNPUBLISHED`` fails the cast when the frame is collected
-    (``pl.exceptions.InvalidOperationError``).
+    do not know is left null for ``labels_found``; a measure cell that is neither a number nor
+    one of ``*``, ``**`` and ``#`` (or ``-100`` in ``mean_prse``) fails the cast when the frame is
+    collected (``pl.exceptions.InvalidOperationError``).
     """
     naics: pl.Expr = pl.col("naics")
     own: pl.Expr = pl.col("own_code")
@@ -422,13 +335,21 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
         """``area`` where it has the shape ``pattern`` on a cross-industry row, else null."""
         return pl.when(area.str.contains(pattern) & naics.eq(pl.lit("000000"))).then(area)
 
-    group: pl.Expr = pl.col("o_group").replace_strict(
-        _OCCUPATION_GROUPS, default=None, return_dtype=_GROUP
+    area_vintage: pl.Expr = pl.col("year").replace_strict(
+        {year: vintage.area_vintage for year, vintage in OEWS_VINTAGES.items()},
+        default=None,
+        return_dtype=pl.Int16,
     )
+    group: pl.Expr = pl.col("o_group").replace("detail", "detailed")  # 2012 to 2015 say detail
     workbook: pl.LazyFrame = read(
         con,
         _workbook(year),
-        columns=_WORKBOOK_COLUMNS,
+        columns=[
+            *("area", "area_title", "area_type", "naics", "naics_title", "own_code"),
+            *("occ_code", "occ_title", "o_group"),
+            *OEWS_MEASURES.values(),
+            *LINEAGE,
+        ],
         where=f"area_type in ({', '.join(f"'{t}'" for t in _AREA_TYPES[table])})",
     )
     # the 20 sector rows of the year, once per 2-digit NAICS they hold: 31-33 is 31, 32 and 33
@@ -497,17 +418,17 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
         },
         "oews.state": {"state_fips": area_code(r"^[0-9]{2}$"), "state_name": pl.col("area_title")},
         "oews.metro": {
-            "area_vintage": _AREA_VINTAGE,
+            "area_vintage": area_vintage,
             "metro_code": area_code(r"^[0-9]{5}$"),
             "metro_name": pl.col("area_title"),
         },
         "oews.metro_division": {
-            "area_vintage": _AREA_VINTAGE,
+            "area_vintage": area_vintage,
             "division_code": area_code(r"^[0-9]{5}$"),
             "division_name": pl.col("area_title"),
         },
         "oews.nonmetro": {  # a nonmetro area is its state's FIPS and a serial: 3900002
-            "area_vintage": _AREA_VINTAGE,
+            "area_vintage": area_vintage,
             "nonmetro_code": area_code(r"^[0-9]{7}$"),
             "nonmetro_name": pl.col("area_title"),
             "state_fips": area_code(r"^[0-9]{7}$").str.slice(0, 2),
@@ -526,20 +447,19 @@ def _rows(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> pl
             ),
             occupation_name=pl.col("occ_title"),
             # the 2011 workbook marks only its total and major rows: the rest are all detailed
-            occupation_group=pl.when(pl.col("o_group").is_null())
-            .then(pl.lit("detailed", _GROUP))
-            .otherwise(group)
-            if year == 2011
-            else group,
+            occupation_group=(group.fill_null("detailed") if year == 2011 else group).cast(
+                # in order, so that the max of a key's rows is its most detailed group
+                pl.Enum(["total", "major", "minor", "broad", "detailed"]),
+                strict=False,
+            ),
             **{
                 flag: pl.any_horizontal(pl.col(*wages.values()).eq_missing(pl.lit("#")))
                 for flag, wages in _TOP_CODED.items()
             },
+            # -100 is how 2011, 2012 and 2014 mark some RSEs as not published
             **{
                 measure: pl.when(
-                    ~pl.col(raw).is_in(
-                        (*_UNPUBLISHED, _NO_RSE) if raw == "mean_prse" else _UNPUBLISHED
-                    )
+                    ~pl.col(raw).is_in(["*", "**", "#", *(["-100"] if raw == "mean_prse" else [])])
                 )
                 .then(pl.col(raw))
                 .cast(pl.Int64 if measure == "employment" else pl.Float64)  # a whole number of jobs
@@ -589,14 +509,9 @@ def oews_checks(
     filtered, or another year's) and the split into tables (a workbook row whose ``area_type`` no
     table takes).
     """
-    target, schema, key = OEWS_TABLES[table]
+    target, schema, key = OEWS_TABLES[table].name, OEWS_TABLES[table].schema, OEWS_TABLES[table].key
     required: list[str] = [c for c in schema if c not in OEWS_MEASURES]
-    refuse(
-        target,
-        "unique_key",
-        f"one row per {key}.",
-        built.lazy().group_by(key).agg(rows=pl.len()).filter(pl.col("rows") > 1).sort(key),
-    )
+    unique_key(target, key, built.lazy())
     refuse(
         target,
         "labels_found",
@@ -670,10 +585,8 @@ def oews_checks(
     )
 
 
-def write_oews(
-    con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int, built: pl.LazyFrame
-) -> int:
-    """Collect ``built`` once, check it, then replace ``year`` in ``table``; return its rows.
+def write_oews(con: duckdb.DuckDBPyConnection, table: OewsYearTable, year: int) -> int:
+    """Build ``year`` of ``table``, check it, then replace ``year`` in ``table``; return its rows.
 
     The delete and the insert are one transaction: other years stay, re-runs are idempotent and
     a failure keeps the previous rows. One year at a time is what bounds the memory (one
@@ -681,13 +594,8 @@ def write_oews(
     ``AssertionError`` is a failed ``oews_checks`` invariant, ``ValueError`` a drifted schema or
     an empty build, ``pl.exceptions.InvalidOperationError`` a cell that is not a number.
     """
-    target, schema, _ = OEWS_TABLES[table]
     # the migration is applied and agrees with schema: before work
     verified(con, OEWS_TABLES[table])
-    if (got := built.collect_schema()) != schema.to_polars():
-        raise ValueError(f"{target}: the build has drifted from its schema: {dict(got)}")
-    staged: pl.DataFrame = built.collect()
-    if staged.is_empty():
-        raise ValueError(f"{target}: nothing to write, raw.bls.oews holds no row of {year} for it")
+    staged: pl.DataFrame = build_oews(con, table, year).collect()
     oews_checks(con, table, year, staged)
-    return replace(con, OEWS_TABLES[table], staged, where="year = ?", parameters=[year])
+    return replace(con, OEWS_TABLES[table], staged, where=f"year = {year:d}")
