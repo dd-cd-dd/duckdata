@@ -15,7 +15,8 @@ from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import Dataset, Landed, Mode, Run, Task, insert
 from dd_scrape.fred import _api
-from duckdata import claim, open_lake, table
+from duckdata import claim, open_lake
+from duckdata.registry import table
 
 type Table = Literal[
     "releases",

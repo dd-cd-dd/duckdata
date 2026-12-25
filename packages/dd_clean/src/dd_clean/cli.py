@@ -1,7 +1,9 @@
 """``dd-clean``: the cyclopts entrypoint. Results go to stdout, failures to stderr via loguru."""
 
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
+from functools import partial
 from typing import Annotated, Final, Literal
 
 import duckdb
@@ -13,6 +15,7 @@ from dd_clean.ffiec import hmda
 from dd_clean.orcl import rcl
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
+from duckdata.registry import LAYERS, SourceName
 from duckify import App, Parameter
 
 app: Final = App(
@@ -64,32 +67,72 @@ def chosen[T: str](names: Sequence[str], order: Sequence[T]) -> list[T]:
     return [t for t in order if not names or t in names or t.partition(".")[0] in names]
 
 
+def _needs(source: SourceName, todo: Sequence[str]) -> list[str]:
+    """The schemas, raw and clean, of the datasets whose tables a build of ``todo`` writes."""
+    datasets: dict[str, None] = dict.fromkeys(t.partition(".")[0] for t in todo)
+    return [f"lake.{layer}.{source}.{dataset}" for dataset in datasets for layer in LAYERS]
+
+
+@contextmanager
+def _lake(
+    mode: Literal["read", "write"], scopes: Sequence[str]
+) -> Generator[duckdb.DuckDBPyConnection]:
+    """``open_lake``, or exit 1: also unless each live file of ``scopes`` is on this machine."""
+    try:
+        with open_lake(mode) as con:
+            lakes.require(con, *scopes)
+            yield con
+    except FileNotFoundError as e:
+        sys.exit(str(e))
+    except duckdb.Error as e:
+        sys.exit(f"cannot open the lake {LAKE}: {e}")
+
+
+def _tried[T](what: str, todo: Mapping[str, T], run: Callable[[T], None], of: str = "") -> None:
+    """``run`` each of ``todo``; log a failure and carry on, then a ``ValueError`` naming them.
+
+    ``what`` they are is for that error, ``of`` goes before each name in the log.
+    """
+    failed: list[str] = []
+    for name, one in todo.items():
+        try:
+            run(one)
+        except _FAILURES as e:
+            logger.error(f"{of}{name}: {type(e).__name__}: {e}")
+            failed.append(name)
+    if failed:
+        raise ValueError(f"{len(failed)} of {len(todo)} {what} failed: {', '.join(failed)}")
+
+
 def _each[T: str](
     mode: Literal["read", "write"],
     scopes: Sequence[str],
     todo: Sequence[T],
     run: Callable[[duckdb.DuckDBPyConnection, T], None],
 ) -> None:
-    """``run`` each of ``todo`` on one lake connection; log a failure, carry on, then exit 1.
+    """``run`` each table of ``todo`` on one ``_lake`` connection; exit 1 if any failed."""
+    with _lake(mode, scopes) as con:
+        try:
+            _tried("tables", {t: t for t in todo}, partial(run, con))
+        except ValueError as e:
+            sys.exit(str(e))
 
-    Nothing is run, and the exit is 1, unless each live file of ``scopes`` is on this machine.
-    """
-    failed: list[T] = []
-    try:
-        with open_lake(mode) as con:
-            lakes.require(con, *scopes)
-            for name in todo:
-                try:
-                    run(con, name)
-                except _FAILURES as e:
-                    logger.error(f"{name}: {type(e).__name__}: {e}")
-                    failed.append(name)
-    except FileNotFoundError as e:
-        sys.exit(str(e))
-    except duckdb.Error as e:
-        sys.exit(f"cannot open the lake {LAKE}: {e}")
-    if failed:
-        sys.exit(f"{len(failed)} of {len(todo)} tables failed: {', '.join(failed)}")
+
+def _yearly(
+    table: str, years: Sequence[int], available: Sequence[int], write: Callable[[int], None]
+) -> None:
+    """``write`` each of ``years`` of ``table``; a ``ValueError`` if raw lacks one or one failed."""
+    if missing := [y for y in years if y not in available]:
+        raise ValueError(
+            f"raw holds nothing of {', '.join(map(str, missing))} to build from, only of "
+            f"{', '.join(map(str, available))}"
+        )
+    _tried("years", {str(y): y for y in years}, write, f"{table} ")
+
+
+def _wrote(name: str, rows: int) -> None:
+    """Print the ``rows`` that landed in ``name``: a table, or a year or period of it."""
+    print(f"{name:<48} {rows:>12,} rows", flush=True)
 
 
 @bls_app.command(name="describe")
@@ -128,39 +171,27 @@ def describe(*names: BlsFile) -> None:
     _each("read", (), chosen(names, list(files)), one)
 
 
-type Wrote = Callable[[str, int], None]
-type Yearly = Callable[[list[int], Callable[[int], None]], None]
-
-
-def _qcew(
-    con: duckdb.DuckDBPyConnection, table: bls.QcewTable, yearly: Yearly, wrote: Wrote
-) -> None:
-    """``build`` of one QCEW table: each wanted year through ``yearly``, a period at a time.
+def _qcew(con: duckdb.DuckDBPyConnection, table: bls.QcewTable, wanted: Sequence[int]) -> None:
+    """``build`` of one QCEW table: each wanted year, a period at a time.
 
     Then ``bls.settle_qcew``, whatever failed: a period raw lacks, a stale ``preliminary``.
     """
-    periods: list[bls.QcewPeriod] = bls.qcew_periods(con, bls.QCEW_TABLES[table].grain)
+    name, _, _, _, grain = bls.QCEW_TABLES[table]
+    periods: list[bls.QcewPeriod] = bls.qcew_periods(con, grain)
+    available: list[int] = sorted({p.year for p in periods})
+
+    def write(period: bls.QcewPeriod) -> None:
+        built = bls.build_qcew(con, table, period)
+        _wrote(f"{name} {period.label}", bls.write_qcew(con, table, period, built))
 
     def write_year(y: int) -> None:
-        """Write each period of ``y`` in order; raise once all were tried."""
-        failed: list[str] = []
-        for period in [p for p in periods if p.year == y]:
-            try:
-                wrote(
-                    f"{bls.QCEW_TABLES[table].name} {period.label}",
-                    bls.write_qcew(con, table, period, bls.build_qcew(con, table, period)),
-                )
-            except _FAILURES as e:
-                logger.error(f"{table} {period.label}: {type(e).__name__}: {e}")
-                failed.append(period.label)
-        if failed:
-            raise ValueError(f"{', '.join(failed)} failed")
+        _tried("periods", {p.label: p for p in periods if p.year == y}, write, f"{table} ")
 
     try:
-        yearly(sorted({p.year for p in periods}), write_year)
+        _yearly(table, wanted or available, available, write_year)
     finally:  # whatever --year and the tables named: no stale period, no stale flag
-        for name, rows in bls.settle_qcew(con, table):
-            wrote(name, rows)
+        for changed, rows in bls.settle_qcew(con, table):
+            _wrote(changed, rows)
 
 
 @bls_app.command(name="build")
@@ -219,83 +250,27 @@ def build(
     wanted: list[int] = sorted(set(year))
 
     def one(con: duckdb.DuckDBPyConnection, table: BlsTable) -> None:
-        def wrote(name: str, rows: int) -> None:
-            """Print the ``rows`` a polars write landed in ``name``: a table, or a year of it."""
-            print(f"{name:<40} {rows:>12,} rows", flush=True)
-
-        def yearly(available: list[int], write: Callable[[int], None]) -> None:
-            """``write`` each wanted year, which prints its rows; raise once all were tried."""
-            skipped: list[int] = [
-                y for y in wanted if table == "oews.metro_division" and y > bls.DIVISIONS_THROUGH
+        if table == "oews.series":
+            _wrote(bls.OEWS_SERIES.name, bls.write_oews_series(con, bls.build_oews_series(con)))
+        elif table in bls.OEWS_TABLES:
+            available: list[int] = bls.oews_years(con, table)
+            years: list[int] = [
+                y
+                for y in wanted or available
+                if table != "oews.metro_division" or y <= bls.DIVISIONS_THROUGH
             ]
-            if missing := [y for y in wanted if y not in available and y not in skipped]:
-                raise ValueError(
-                    f"no raw rows of {', '.join(map(str, missing))} to build: the lake holds "
-                    f"{', '.join(map(str, available))}"
-                )
-            years: list[int] = [y for y in available if not wanted or y in wanted]
-            failed: list[int] = []
-            for y in years:
-                try:
-                    write(y)
-                except _FAILURES as e:
-                    logger.error(f"{table} {y}: {type(e).__name__}: {e}")
-                    failed.append(y)
-            if failed:
-                raise ValueError(
-                    f"{len(failed)} of {len(years)} years failed: {', '.join(map(str, failed))}"
-                )
 
-        match table:
-            case "oews.series":
-                wrote(bls.OEWS_SERIES.name, bls.write_oews_series(con, bls.build_oews_series(con)))
-            case (
-                "oews.national_occupation"
-                | "oews.national_industry"
-                | "oews.national_ownership"
-                | "oews.state"
-                | "oews.metro"
-                | "oews.metro_division"
-                | "oews.nonmetro"
-            ):
-                yearly(
-                    bls.oews_years(con, table),
-                    lambda y: wrote(
-                        f"{bls.OEWS_TABLES[table].name} {y}",
-                        bls.write_oews(con, table, y, bls.build_oews(con, table, y)),
-                    ),
-                )
-            case "ces.monthly" | "ces.annual" | "ces.diffusion" | "ces.collection_rates":
-                wrote(
-                    bls.CES_TABLES[table].name, bls.write_ces(con, table, bls.build_ces(con, table))
-                )
-            case (
-                "sae.state_monthly"
-                | "sae.state_annual"
-                | "sae.metro_monthly"
-                | "sae.metro_annual"
-                | "sae.metro_division_monthly"
-                | "sae.metro_division_annual"
-                | "sae.new_york_city_monthly"
-                | "sae.new_york_city_annual"
-                | "sae.diffusion_index"
-            ):
-                wrote(bls.SAE_TABLES[table].name, bls.write_sae(con, table))
-            case (
-                "qcew.national_quarterly"
-                | "qcew.state_quarterly"
-                | "qcew.county_quarterly"
-                | "qcew.msa_quarterly"
-                | "qcew.microsa_quarterly"
-                | "qcew.csa_quarterly"
-                | "qcew.national_annual"
-                | "qcew.state_annual"
-                | "qcew.county_annual"
-                | "qcew.msa_annual"
-                | "qcew.microsa_annual"
-                | "qcew.csa_annual"
-            ):
-                _qcew(con, table, yearly, wrote)
+            def write_year(y: int) -> None:
+                built = bls.build_oews(con, table, y)
+                _wrote(f"{bls.OEWS_TABLES[table].name} {y}", bls.write_oews(con, table, y, built))
+
+            _yearly(table, years, available, write_year)
+        elif table in bls.CES_TABLES:
+            _wrote(bls.CES_TABLES[table].name, bls.write_ces(con, table, bls.build_ces(con, table)))
+        elif table in bls.SAE_TABLES:
+            _wrote(bls.SAE_TABLES[table].name, bls.write_sae(con, table))
+        elif table in bls.QCEW_TABLES:
+            _qcew(con, table, wanted)
 
     order: list[BlsTable] = [
         *bls.OEWS_TABLES,
@@ -305,8 +280,7 @@ def build(
         *bls.QCEW_TABLES,
     ]
     todo: list[BlsTable] = chosen(tables, order)
-    datasets: dict[str, None] = dict.fromkeys(t.partition(".")[0] for t in todo)
-    _each("write", [f"{layer}.bls.{d}" for d in datasets for layer in ("raw", "data")], todo, one)
+    _each("write", _needs("bls", todo), todo, one)
 
 
 @fred_app.command(name="build")
@@ -377,46 +351,21 @@ def fred_build(*tables: fred.FredTable | Literal["series"]) -> None:
         series._fred_tags. Built in that order whatever order they are named in (the series tables
         are checked against observations). Defaults to all.
     """
+    writers: Mapping[fred.FredTable, Callable[[duckdb.DuckDBPyConnection], int]] = {
+        "series.observations": fred.write_observations,
+        "series.series": fred.write_series,
+        "series._releases": fred.write_releases,
+        "series._catalog": fred.write_series_catalog,
+        "series._categories": fred.write_categories,
+        "series._sources": fred.write_sources,
+        "series._fred_tags": fred.write_fred_tags,
+    }
 
     def one(con: duckdb.DuckDBPyConnection, table: fred.FredTable) -> None:
-        match table:
-            case "series.observations":
-                print(
-                    f"{fred.OBSERVATIONS.name:<40} {fred.write_observations(con):>12,} rows",
-                    flush=True,
-                )
-            case "series.series":
-                print(f"{fred.SERIES.name:<40} {fred.write_series(con):>12,} rows", flush=True)
-            case "series._releases":
-                print(f"{fred.RELEASES.name:<40} {fred.write_releases(con):>12,} rows", flush=True)
-            case "series._catalog":
-                print(
-                    f"{fred.SERIES_CATALOG.name:<40} {fred.write_series_catalog(con):>12,} rows",
-                    flush=True,
-                )
-            case "series._categories":
-                print(
-                    f"{fred.CATEGORIES.name:<40} {fred.write_categories(con):>12,} rows",
-                    flush=True,
-                )
-            case "series._sources":
-                print(f"{fred.SOURCES.name:<40} {fred.write_sources(con):>12,} rows", flush=True)
-            case "series._fred_tags":
-                print(
-                    f"{fred.FRED_TAGS.name:<40} {fred.write_fred_tags(con):>12,} rows",
-                    flush=True,
-                )
+        _wrote(f"lake.data.fred.{table}", writers[table](con))
 
-    order: list[fred.FredTable] = [
-        "series.observations",
-        "series.series",
-        "series._releases",
-        "series._catalog",
-        "series._categories",
-        "series._sources",
-        "series._fred_tags",
-    ]
-    _each("write", ("raw.fred", "data.fred.series"), chosen(tables, order), one)
+    todo: list[fred.FredTable] = chosen(tables, list(writers))
+    _each("write", [*_needs("fred", todo), "lake.raw.fred.catalog"], todo, one)
 
 
 @ffiec_app.command(name="build")
@@ -464,26 +413,14 @@ def ffiec_build(
             raise ValueError(
                 "raw holds no snapshot file to build from: just scrape --from-scratch ffiec hmda"
             )
-        if missing := [y for y in wanted if y not in available]:
-            raise ValueError(
-                f"no snapshot file of {', '.join(map(str, missing))} to build: raw holds "
-                f"{', '.join(map(str, available))}"
-            )
-        years: list[int] = [y for y in available if not wanted or y in wanted]
-        failed: list[int] = []
-        for y in years:
-            try:
-                rows: int = hmda.write(con, table, y)
-                print(f"{hmda.TABLES[table].name + ' ' + str(y):<48} {rows:>12,} rows", flush=True)
-            except _FAILURES as e:
-                logger.error(f"{table} {y}: {type(e).__name__}: {e}")
-                failed.append(y)
-        if failed:
-            raise ValueError(
-                f"{len(failed)} of {len(years)} years failed: {', '.join(map(str, failed))}"
-            )
 
-    _each("write", ("raw.ffiec.hmda", "data.ffiec.hmda"), chosen(tables, list(hmda.TABLES)), one)
+        def write_year(y: int) -> None:
+            _wrote(f"{hmda.TABLES[table].name} {y}", hmda.write(con, table, y))
+
+        _yearly(table, wanted or available, available, write_year)
+
+    todo: list[hmda.HmdaTable] = chosen(tables, list(hmda.TABLES))
+    _each("write", _needs("ffiec", todo), todo, one)
 
 
 @orcl_app.command(name="build")
@@ -519,19 +456,14 @@ def orcl_build(*tables: rcl.RclTable | Literal["rcl"]) -> None:
         rcl.registrants, ..., or rcl.accounts_years, rcl.accounts_documents, rcl.accounts_pages.
         Defaults to all thirteen.
     """
-    try:
-        with open_lake("write") as con:
-            lakes.require(con, "raw.orcl.rcl", "data.orcl.rcl")
-            try:
-                done: rcl.Written = rcl.write(con, chosen(tables, rcl.TABLES))
-            except (ValueError, OSError, duckdb.Error) as e:
-                sys.exit(f"nothing written: {type(e).__name__}: {e}")
-    except FileNotFoundError as e:
-        sys.exit(str(e))
-    except duckdb.Error as e:
-        sys.exit(f"cannot open the lake {LAKE}: {e}")
+    todo: list[rcl.RclTable] = chosen(tables, rcl.TABLES)
+    with _lake("write", _needs("orcl", todo)) as con:
+        try:
+            done: rcl.Written = rcl.write(con, todo)
+        except (ValueError, OSError, duckdb.Error) as e:
+            sys.exit(f"nothing written: {type(e).__name__}: {e}")
     for name, rows in done.rows.items():
-        print(f"{f'lake.data.orcl.{name}':<44} {rows:>12,} rows", flush=True)
+        _wrote(f"lake.data.orcl.{name}", rows)
     for name, failure in done.failed.items():
         logger.error(f"{name}: {type(failure).__name__}: {failure}")
     if done.failed:

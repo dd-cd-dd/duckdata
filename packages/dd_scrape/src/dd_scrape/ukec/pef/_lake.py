@@ -17,7 +17,8 @@ from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Landed, Run, insert
 from dd_scrape.ukec.pef._source import FIRST_YEAR, REGISTERS, Register, read_pages
-from duckdata import EFFECTIVE_DATE, claim, open_lake, table
+from duckdata import EFFECTIVE_DATE, claim, open_lake
+from duckdata.registry import table
 
 type Dtype = pl.DataType | pl.datatypes.DataTypeClass
 

@@ -622,7 +622,7 @@ count it wrote (so for them `keys_in_loans` is not atomic with the write).
 `just build ffiec [hmda | hmda.<table> ...] [--year YYYY ...]`, wired as `just build fred` is: a cyclopts
 sub-app `hmda` of `dd_clean.cli`, the package `dd_clean.ffiec.hmda`, the literal
 `HmdaTable = Literal["hmda.filers", "hmda.loans", "hmda.applicants", "hmda.underwriting", "hmda.repayment_terms", "hmda.origination_fees", "hmda.subject_properties", "hmda.census_tracts"]`,
-and `"ffiec.hmda"` added to `duckdata.DataSet`. With no table named it builds all eight in that order (`filers`
+and `"ffiec.hmda"` added to `duckdata.registry.KnownDatasetName`. With no table named it builds all eight in that order (`filers`
 and `loans` first: the others check against `loans`).
 
 A year does not fit in memory the way the other builds work. Measured on `applicants`, the widest table (34 raw

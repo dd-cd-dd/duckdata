@@ -5,8 +5,8 @@ pattern: **Used** is in the code today, **Rejected** was investigated and droppe
 deliberately left. Measured with duckdb 2.0 (ducklake 1.1) and polars 2.1 on 16 threads and 31 GB.
 
 `duckdata` holds the lake and nothing else: `LAKE` (the `ATTACH` target), `open_lake(mode)`, `transaction(con)`,
-`table(layer, dataset, name)`, `tables(con, layer, dataset)`, the landing rules (`unit_key`, `current`, `claim`), the
-`Layer` and `DataSet` literals and the lineage column names. Its docstrings are the API reference; the layout and lineage model are in
+`tables(con, layer, dataset)`, the landing rules (`unit_key`, `current`, `claim`) and the lineage column names, with
+the names and paths of its tables in `duckdata.registry`. Its docstrings are the API reference; the layout and lineage model are in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Connections and names

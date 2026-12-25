@@ -25,7 +25,7 @@ from urllib3 import Retry
 
 from dd_scrape._run import RUN_STAMP, Listed, RawFile, Run
 from dd_scrape.ffiec.hmda._schemas import Kind, Product
-from duckdata import table
+from duckdata.registry import table
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent: set ``DD_SCRAPE_CONTACT`` to whoever is running this."""

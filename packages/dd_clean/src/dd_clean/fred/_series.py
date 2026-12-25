@@ -30,7 +30,8 @@ from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table, collect
 from dd_clean._polars import read, refuse, replace, snapshot, verified
 from dd_clean.fred._raw import RAW
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current
+from duckdata.registry import table
 
 type FredTable = Literal[
     "series.observations",

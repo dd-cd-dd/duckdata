@@ -11,7 +11,8 @@ import pytest
 
 from dd_clean import fred
 from dd_clean.fred._raw import RAW
-from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, table, tables
+from duckdata import AS_AT_DATE, SOURCED_AT, open_lake, tables
+from duckdata.registry import table
 
 type Execute = Callable[[str], object]
 

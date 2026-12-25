@@ -20,7 +20,8 @@ from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Landed, RawFile, Run, insert
 from dd_scrape.orcl.rcl import _pages
 from dd_scrape.orcl.rcl._source import CSV_NAME, FILE_HOST, INDEX
-from duckdata import claim, open_lake, table
+from duckdata import claim, open_lake
+from duckdata.registry import table
 
 type Table = Literal[
     "annual_returns_downloads",

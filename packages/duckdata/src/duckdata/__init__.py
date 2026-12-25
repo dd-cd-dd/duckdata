@@ -2,9 +2,9 @@
 
 ``LAKE`` is where the lake is, ``open_lake`` a connection with it attached as ``lake`` and
 ``transaction`` an explicit transaction on that connection. Every table lives at
-``lake.<layer>.<source>.<dataset>.<table>`` (``Layer``, ``DataSet``): ``table`` spells that path
-and ``tables`` lists one schema's tables, the only catalog query in the workspace's source but
-``dd_flock``'s (which publishes the lake's files, compares and downloads them).
+``lake.<layer>.<source>.<dataset>.<table>``: ``duckdata.registry`` holds those names and the path
+they make, and ``tables`` lists one schema's tables, the only catalog query in the workspace's
+source but ``dd_flock``'s (which publishes the lake's files, compares and downloads them).
 ``LINEAGE`` names the three lineage columns every raw and data table ends with
 (``EFFECTIVE_DATE``, ``AS_AT_DATE``, ``SOURCED_AT``): this module is the only place that spells
 those strings. Raw tables only gain rows: ``unit_key`` says which columns tell a table's units
@@ -26,6 +26,8 @@ from datetime import datetime
 from typing import Final, Literal
 
 import duckdb
+
+from duckdata.registry import DuckdataLocator, KnownDatasetName, LayerName
 
 LAKE: Final = "ducklake:postgres:"
 """The DuckDB ``ATTACH`` target of the lake: a DuckLake over the Postgres catalog, its connection
@@ -58,28 +60,6 @@ that did download it; a clean table carries it from its raw rows, never the buil
 LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 """The last three columns of every raw and data table, in this order."""
 
-type Layer = Literal["raw", "data"]
-"""The first level of the lake: ``raw`` holds each source file as published, ``data`` the friendly
-tables built from it."""
-type DataSet = Literal[
-    "bls.oews",
-    "bls.ces",
-    "bls.sae",
-    "bls.qcew",
-    "fanniemae.sflp",
-    "ffiec.hmda",
-    "fred.catalog",
-    "fred.series",
-    "ukec.pef",
-    "orcl.rcl",
-]
-"""``<source>.<dataset>`` as one literal, so an invalid pair cannot be spelled."""
-
-
-def table(layer: Layer, dataset: DataSet, name: str) -> str:
-    """``lake.<layer>.<source>.<dataset>.<name>``: ``table("raw", "bls.oews", "series")``."""
-    return f"lake.{layer}.{dataset}.{name}"
-
 
 def unit_key(name: str, /) -> tuple[str, ...] | None:
     """The columns that tell the units of the raw table ``name`` apart; ``()``: the table is one.
@@ -90,25 +70,21 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
     sourced row of each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any
     other name, so every raw table must be placed here.
     """
-    match name.split("."):
+    loc = DuckdataLocator.from_str(name)
+    match loc.layer, loc.dataset, loc.table:
         case (
-            ["lake", "raw", "bls", "oews" | "ces" | "sae", _]
-            | ["lake", "raw", "fred", "catalog", _]
-            | ["lake", "raw", "orcl", "rcl", _]
-            | ["lake", "raw", "ukec", "pef", _]
+            "raw",
+            "bls.oews" | "bls.ces" | "bls.sae" | "fred.catalog" | "orcl.rcl" | "ukec.pef",
+            str(),
         ):
             return ()
-        case (
-            ["lake", "raw", "bls", "qcew", _]
-            | ["lake", "raw", "ffiec", "hmda", _]
-            | ["lake", "raw", "fanniemae", "sflp", _]
-        ):
+        case "raw", "bls.qcew" | "ffiec.hmda" | "fanniemae.sflp", str():
             return ("filename",)
-        case ["lake", "raw", "fred", "series", "series"]:
+        case "raw", "fred.series", "series":
             return ("id",)
-        case ["lake", "raw", "fred", "series", "release" | "tags"]:
+        case "raw", "fred.series", "release" | "tags":
             return ("series_id",)
-        case ["lake", "data", _, _, _] | ["lake", "raw", "fred", "series", "observations"]:
+        case ("data", _, str()) | ("raw", "fred.series", "observations"):
             return None
         case _:
             raise ValueError(f"{name}: not a lake table whose unit is known")
@@ -146,7 +122,7 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
         return "true"
     at: str = "" if version == "latest" else f" at (version => {version:d})"
     keyed: str = "".join(f"{column}, " for column in key)
-    crawled: bool = name.split(".")[2] in ("fred", "orcl", "ukec")
+    crawled: bool = DuckdataLocator.from_str(name).source in ("fred", "orcl", "ukec")
     return (  # name is a table unit_key knows, the values quoted above
         f"({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
         f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
@@ -185,7 +161,9 @@ def claim(con: duckdb.DuckDBPyConnection, name: str, sourced_at: datetime, /, **
         )
 
 
-def tables(con: duckdb.DuckDBPyConnection, layer: Layer, dataset: DataSet) -> list[str]:
+def tables(
+    con: duckdb.DuckDBPyConnection, layer: LayerName, dataset: KnownDatasetName
+) -> list[str]:
     """The table names in ``lake.<layer>.<dataset>``, sorted.
 
     DuckDB's catalog functions name only a schema's leaf and its immediate parent, so
@@ -197,7 +175,7 @@ def tables(con: duckdb.DuckDBPyConnection, layer: Layer, dataset: DataSet) -> li
     con
         A connection from ``open_lake``.
     layer, dataset
-        The schema, as in ``table``.
+        The schema, as in ``registry.table``.
 
     Returns
     -------

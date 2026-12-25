@@ -94,6 +94,6 @@ One directory per dataset:
   `attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)`. A local `duckdata.open_lake()`
   connection attaches the same catalog as `lake`, so locally either attach it `as duckdata` or swap the prefix.
 - A sample query of a raw table reads its [current landings](dev/ARCHITECTURE.md#landings) only.
-- Adding a dataset means: a sourcing file, a row in the producer's sourcing README, a section in the producer's
-  knowledge-base README, and a knowledge-base directory with a README and a data dictionary. Adding a producer means a
-  new directory in both `sourcing/` and `knowledge-base/`, each with its README.
+- Adding a dataset means: its name in `duckdata.registry`, a sourcing file, a row in the producer's sourcing README, a
+  section in the producer's knowledge-base README, and a knowledge-base directory with a README and a data dictionary.
+  Adding a producer means a new directory in both `sourcing/` and `knowledge-base/`, each with its README.

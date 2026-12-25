@@ -29,7 +29,8 @@ import polars as pl
 from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
 from dd_clean._polars import read, refuse, replace, snapshot, verified
 from dd_scrape.bls import CE, bls_table, file_schema
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from duckdata.registry import table
 
 type CesFile = Literal[
     "ce.datatype",

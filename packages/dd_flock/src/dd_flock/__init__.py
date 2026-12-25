@@ -61,10 +61,10 @@ def prepare(
 def pull(scope: str, *, local: str = duckdata.LAKE, previous: str = pages.PUBLISHED) -> None:
     """Download the live files under ``scope`` that this machine lacks, or holds at another size.
 
-    ``scope`` is ``raw.bls``, ``data.fred.series`` or a table of ``local``; every landing it keeps
-    comes, current or not. Each file is taken from the site whose manifest is the URL ``previous``,
-    or from the preview it was staged at if that does not list it. It needs no Cloudflare token and
-    deletes nothing; after a failure, a rerun downloads the rest.
+    ``scope`` is ``lake.raw.bls``, ``lake.data.fred.series`` or a table; every landing the lake
+    keeps comes, current or not. Each file is taken from the site whose manifest is the URL
+    ``previous``, or from the preview it was staged at if that does not list it. It needs no
+    Cloudflare token and deletes nothing; after a failure, a rerun downloads the rest.
 
     A ``ValueError``, before any download, if the lake holds no file under ``scope`` or one of them
     is neither published nor staged; an ``OSError`` if the disk lacks room or a download fails.
@@ -78,10 +78,10 @@ def pull(scope: str, *, local: str = duckdata.LAKE, previous: str = pages.PUBLIS
             [lakes.STAGER],
         ).fetchall()
     if not live:
-        raise ValueError(f"the lake holds no file of lake.{scope}")
+        raise ValueError(f"the lake holds no file of {scope}")
     absent = lakes.missing(live)
     print(
-        f"lake.{scope}: {len(absent)} of {len(live)} files to download, "
+        f"{scope}: {len(absent)} of {len(live)} files to download, "
         f"{sum(f.size for f in absent) / 1e6:,.0f} MB",
         flush=True,
     )

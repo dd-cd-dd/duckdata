@@ -20,7 +20,8 @@ from urllib3.response import HTTPResponse
 
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, catalog
-from duckdata import SOURCED_AT, current, table
+from duckdata import SOURCED_AT, current
+from duckdata.registry import table
 
 type Lake = Callable[[str], pl.DataFrame]
 type Item = dict[str, object]

@@ -29,7 +29,8 @@ from dd_clean._polars import read, refuse, verified
 from dd_clean.fred._raw import RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
+from duckdata.registry import table
 
 
 class Releases(TypedDict, closed=True):

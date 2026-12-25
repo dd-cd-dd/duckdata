@@ -44,7 +44,8 @@ from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table
 from dd_clean._polars import read, refuse, replace, verified
 from dd_flock.staging import transaction
 from dd_scrape.bls import bls_table, qcew
-from duckdata import EFFECTIVE_DATE, LINEAGE, table
+from duckdata import EFFECTIVE_DATE, LINEAGE
+from duckdata.registry import table
 
 type QcewFile = Literal[
     "qcew.qtrly_singlefile",

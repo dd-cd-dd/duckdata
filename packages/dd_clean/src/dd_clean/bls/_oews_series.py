@@ -24,7 +24,8 @@ from dd_clean.bls._oews import (
     _SPLIT_OWNERS,
     OEWS_FILES,
 )
-from duckdata import EFFECTIVE_DATE, LINEAGE, table
+from duckdata import EFFECTIVE_DATE, LINEAGE
+from duckdata.registry import table
 
 type OewsSeriesTable = Literal["oews.series"]
 """``oews.series`` as ``dd-clean bls build`` names it."""

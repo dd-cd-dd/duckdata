@@ -24,6 +24,7 @@ import polars as pl
 from dd_clean._lake import Declared
 from dd_flock.staging import transaction
 from duckdata import current
+from duckdata.registry import DuckdataLocator
 
 
 class CheckError(AssertionError):
@@ -78,13 +79,11 @@ def verified(
             f"from {name}{at} where {current(name, version=version, **files)}"
         )
     except duckdb.CatalogException as e:
-        match name.split("."):
-            case [_, "raw", "bls", dataset, _]:
-                raise ValueError(
-                    f"the lake has no {name}: just scrape --from-scratch bls {dataset}"
-                ) from e
-            case _:
-                raise
+        loc = DuckdataLocator.from_str(name)
+        if loc.layer == "raw" and loc.source == "bls" and loc.dataset:
+            scrape: str = f"just scrape --from-scratch {loc.dataset.replace('.', ' ')}"
+            raise ValueError(f"the lake has no {name}: {scrape}") from e
+        raise
     got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
     if got != schema:
         unexpected: dict[str, pl.DataType] = {c: d for c, d in got.items() if schema.get(c) != d}

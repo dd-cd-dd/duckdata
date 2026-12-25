@@ -12,12 +12,6 @@ of its tables, the names of its lineage columns and the rule for its current row
   retries is lost.
 - `transaction(con)`: a context manager that `begin`s on `con`, commits when the block finishes and
   rolls back (re-raising) when it raises.
-- `Layer` (`"raw" | "data"`) and `DataSet` (`"bls.oews" | "bls.ces" | "bls.sae" | "bls.qcew" |
-  "fanniemae.sflp" | "ffiec.hmda" | "fred.catalog" | "fred.series" | "ukec.pef" | "orcl.rcl"`): every table lives at
-  `lake.<layer>.<source>.<dataset>.<table>`, DuckLake schemas nested three deep, and
-  `<source>.<dataset>` is one literal so an invalid pair cannot be spelled.
-- `table(layer, dataset, name)`: that path, `table("raw", "bls.oews", "series")` ->
-  `lake.raw.bls.oews.series`. Always fully qualify: `use lake.raw.bls.oews` is a parser error.
 - `tables(con, layer, dataset)`: the sorted table names of one schema, `duckdb.CatalogException`
   if the schema does not exist (the lake is not migrated). `duckdb_schemas().parent_schema` names
   only the immediate parent and `duckdb_tables().schema_name` only the leaf, so `raw.bls.oews` and
@@ -61,8 +55,27 @@ of its tables, the names of its lineage columns and the rule for its current row
   The polars dtypes (`LINEAGE_SCHEMA`) and the function that stamps a frame (`stamp`) live in
   `dd_scrape._lineage`: this package has no polars dependency.
 
+## `duckdata.registry`
+
+The names of the lake, each listed once, and the paths they make: `lake.<layer>.<source>.<dataset>.<table>`, DuckLake
+schemas nested three deep.
+
+- `LayerName`, `SourceName` and `KnownDatasetName` are the literals, `LAYERS`, `SOURCES` and `DATASETS` their members in
+  order. A dataset is `<source>.<dataset>` (`"bls.oews"`), so an invalid pair cannot be spelled.
+- `table(layer, dataset, name)` spells a path: `table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`. Always
+  fully qualify: `use lake.raw.bls.oews` is a parser error.
+- `DuckdataLocator.from_str(path)` reads a path back, or that of a schema above a table, into `layer`, `source`,
+  `dataset` and `table`. Each is `None` where the path stops above it or the registry does not know the name;
+  `fully_qualified_locator` keeps the path as given. Only what is no path of the lake is a `ValueError`.
+
+A table need not be registered to be read or written: what takes a path takes a `str`. What needs its
+dataset registered is `unit_key`, and so `current` and `claim`, of a raw table.
+
+## Example
+
 ```python
-from duckdata import claim, open_lake, table, transaction
+from duckdata import claim, open_lake, transaction
+from duckdata.registry import table
 
 name = table("raw", "bls.qcew", "area_titles")
 with open_lake("write") as con, transaction(con):

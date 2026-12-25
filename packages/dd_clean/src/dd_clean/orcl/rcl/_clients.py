@@ -33,7 +33,8 @@ from dd_clean.orcl.rcl._shared import (
     return_shows,
     tidy,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from duckdata.registry import table
 
 
 class Clients(TypedDict, closed=True):

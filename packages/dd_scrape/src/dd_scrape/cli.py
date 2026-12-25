@@ -25,12 +25,11 @@ from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from dd_scrape.orcl import rcl
 from dd_scrape.ukec import pef
-from duckdata import SOURCED_AT, DataSet, open_lake, table, tables
+from duckdata import SOURCED_AT, open_lake, tables
+from duckdata.registry import KnownDatasetName, SourceName, table
 from duckify import App, Parameter
 
-type Source = Literal["bls", "fanniemae", "ffiec", "fred", "orcl", "ukec"]
-
-DATASETS: Final[Mapping[DataSet, Dataset]] = {
+DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "bls.oews": oews.DATASET,
     "bls.ces": ces.NATIONAL,
     "bls.sae": ces.STATE,
@@ -62,7 +61,7 @@ def usage(problem: object) -> int:
     return 2
 
 
-def chosen(source: Source, dataset: str) -> dict[DataSet, Dataset]:
+def chosen(source: SourceName, dataset: str) -> dict[KnownDatasetName, Dataset]:
     """``source``'s dataset of that name, or all of them for ``""``; else a ``ValueError``."""
     of = {key: d for key, d in DATASETS.items() if key.startswith(f"{source}.")}
     if one := {key: d for key, d in of.items() if dataset in ("", key.partition(".")[2])}:
@@ -72,13 +71,13 @@ def chosen(source: Source, dataset: str) -> dict[DataSet, Dataset]:
 
 
 def checked(
-    chosen: Mapping[DataSet, Dataset],
+    chosen: Mapping[KnownDatasetName, Dataset],
     subset: tuple[str, ...],
     mode: Mode,
     cache: Path,
     *,
     resume: bool,
-) -> dict[DataSet, Run]:
+) -> dict[KnownDatasetName, Run]:
     """The run of each dataset, once nothing is left that a request would find out too late.
 
     ``ValueError``, ``FileNotFoundError`` or ``duckdb.Error``, no source asked: a mode, a token or
@@ -86,7 +85,7 @@ def checked(
     ``if-changed`` reads and this machine lacks, a run that has landed, or a clock behind the lake.
     """
     now: datetime = datetime.now(UTC).replace(microsecond=0)
-    runs: dict[DataSet, Run] = {}
+    runs: dict[KnownDatasetName, Run] = {}
     for key, d in chosen.items():
         if mode not in d.modes:
             other = ", or name another dataset" * (len(chosen) > 1)
@@ -124,13 +123,13 @@ def checked(
                 if con.execute(clash, [run.sourced_at]).fetchall():
                     raise ValueError(problem)
         if mode == "if-changed":
-            lakes.require(con, *(f"raw.{key}" for key in runs))
+            lakes.require(con, *(f"lake.raw.{key}" for key in runs))
     return runs
 
 
 @app.command(usage="Usage: dd-scrape pull (raw|clean) SOURCE [DATASET]")
 def pull(
-    layer: Literal["raw", "clean"], source: Source, dataset: Annotated[str, _ALL] = "", /
+    layer: Literal["raw", "clean"], source: SourceName, dataset: Annotated[str, _ALL] = "", /
 ) -> int:
     """Download the lake files this machine lacks, as published: lake.raw, or lake.data for clean.
 
@@ -154,7 +153,7 @@ def pull(
     if layer == "clean" and not any(d.clean for d in datasets.values()):
         return usage(f"{scope} is raw only: it has no clean tables")
     try:
-        dd_flock.pull(f"{'data' if layer == 'clean' else layer}.{scope}")
+        dd_flock.pull(f"lake.{'data' if layer == 'clean' else layer}.{scope}")
     except (OSError, ValueError, duckdb.Error) as e:
         print(f"dd-scrape: {e}", file=sys.stderr)
         return 1
@@ -173,7 +172,7 @@ def pull(
     ),
 )
 def scrape(
-    source: Source,
+    source: SourceName,
     dataset: Annotated[str, _ALL] = "",
     /,
     *subset: str,
@@ -278,7 +277,7 @@ def scrape(
 
 
 @app.command(usage="Usage: dd-scrape discover SOURCE [DATASET]")
-def discover(source: Source, dataset: Annotated[str, _ALL] = "", /) -> int:
+def discover(source: SourceName, dataset: Annotated[str, _ALL] = "", /) -> int:
     """List what a source publishes: each file's name, size and Last-Modified, and what it is.
 
     Lands nothing. A name listed is a subset token of scrape.

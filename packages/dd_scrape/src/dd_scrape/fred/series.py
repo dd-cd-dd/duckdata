@@ -27,7 +27,8 @@ from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task, insert
 from dd_scrape.fred import _api, catalog
 from dd_scrape.fred.catalog import RELEASE, SERIES
 from dd_scrape.fred.included import INCLUDED
-from duckdata import SOURCED_AT, claim, current, open_lake, table
+from duckdata import SOURCED_AT, claim, current, open_lake
+from duckdata.registry import table
 
 type Table = Literal["observations", "series", "release", "tags"]
 type Name = Table | Literal["vintagedates"]

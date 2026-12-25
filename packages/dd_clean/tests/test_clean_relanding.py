@@ -8,22 +8,13 @@ from test_clean_orcl_accounts import FIGURES, PENALTIES
 
 from dd_clean import cli
 from dd_clean.orcl.rcl import _accounts
-from duckdata import (
-    AS_AT_DATE,
-    EFFECTIVE_DATE,
-    LINEAGE,
-    SOURCED_AT,
-    DataSet,
-    Layer,
-    open_lake,
-    table,
-    tables,
-)
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, open_lake, tables
+from duckdata.registry import KnownDatasetName, LayerName, table
 
 type Execute = Callable[[str], object]
 
 
-def _names(layer: Layer, dataset: DataSet) -> list[str]:
+def _names(layer: LayerName, dataset: KnownDatasetName) -> list[str]:
     with open_lake() as con:
         return [table(layer, dataset, name) for name in tables(con, layer, dataset)]
 
@@ -40,8 +31,8 @@ def test_rows_landed_again_change_nothing_but_the_lineage(
     lake: Execute,
     monkeypatch: pytest.MonkeyPatch,
     command: list[str],
-    raw: Sequence[DataSet],
-    data: DataSet,
+    raw: Sequence[KnownDatasetName],
+    data: KnownDatasetName,
 ) -> None:
     monkeypatch.setattr(_accounts, "FIGURES", FIGURES)
     monkeypatch.setattr(_accounts, "PENALTIES", PENALTIES)

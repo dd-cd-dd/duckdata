@@ -30,7 +30,8 @@ import polars as pl
 from dd_clean._lake import LINEAGE_COLUMNS, Table
 from dd_clean._polars import read, refuse, replace, verified
 from dd_scrape.bls import LINEAGE_SCHEMA, SM, bls_table, file_schema
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
+from duckdata.registry import table
 
 type SaeFile = Literal[
     "sm.area",

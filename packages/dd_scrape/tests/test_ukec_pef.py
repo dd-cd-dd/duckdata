@@ -16,7 +16,8 @@ from dd_scrape._run import Run
 from dd_scrape.bls import _common
 from dd_scrape.ukec.pef._lake import Dtype, land, london, reported, spelled
 from dd_scrape.ukec.pef._source import REGISTERS, SESSION, download, exports, search_page
-from duckdata import EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, open_lake, table, tables
+from duckdata import EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, open_lake, tables
+from duckdata.registry import table
 
 type Lake = Callable[[str], pl.DataFrame]
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]

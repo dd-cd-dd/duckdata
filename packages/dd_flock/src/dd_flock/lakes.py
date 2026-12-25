@@ -13,6 +13,7 @@ from typing import Final, NamedTuple
 import duckdb
 
 import duckdata
+from duckdata.registry import DuckdataLocator
 
 INLINED_TYPES: Final = {
     "varchar": "VARCHAR",
@@ -36,7 +37,7 @@ class File(NamedTuple):
     """One live file of the lake."""
 
     table: str
-    """``raw.bls.ces.series``: its table, without ``lake.``."""
+    """``lake.raw.bls.ces.series``."""
     local: Path
     """Where this machine holds it, or would."""
     path: str
@@ -45,7 +46,7 @@ class File(NamedTuple):
 
 
 def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
-    """Every live file of the tables under ``scopes``: ``raw.bls``, ``data.fred.series``, a table.
+    """Every live file of the tables under ``scopes``: ``lake.raw.bls``, a table, or ``lake``.
 
     A data file is live in the latest snapshot, a delete file while its data file is too: DuckLake
     can leave one open that belongs to a data file no longer in the lake.
@@ -53,7 +54,8 @@ def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
     found: list[tuple[str, str, str, int]] = con.execute(
         """
         with recursive s(schema_id, name, path) as (
-            select schema_id, schema_name, path from __ducklake_metadata_lake.ducklake_schema
+            select schema_id, 'lake.' || schema_name, path
+            from __ducklake_metadata_lake.ducklake_schema
             where end_snapshot is null and parent_schema_id is null
             union all
             select c.schema_id, s.name || '.' || c.schema_name, c.path
@@ -100,12 +102,14 @@ def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
     for f in missing(live(con, *scopes)):
         lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
     lines: list[str] = []
-    for dataset, sizes in lacking.items():
-        layer, _, rest = dataset.partition(".")
+    for schema, sizes in lacking.items():
+        loc = DuckdataLocator.from_str(schema)
         lines.append(
-            f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of lake.{dataset} are not on this "
-            f"machine: just pull {'clean' if layer == 'data' else layer} {rest.replace('.', ' ')}"
+            f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of {schema} are not on this machine"
         )
+        if loc.dataset:  # what no command scrapes, none pulls
+            layer = "clean" if loc.layer == "data" else loc.layer
+            lines[-1] += f": just pull {layer} {loc.dataset.replace('.', ' ')}"
     if lines:
         raise FileNotFoundError("\n".join(lines))
 
@@ -268,7 +272,7 @@ def compare(remote: str, local: str) -> bool:
         tables: dict[str, list[tuple[str, str]]] = {
             db: con.execute(listing, {"db": db}).fetchall() for db in ("lake", "remote")
         }
-        absent = Counter(f.table for f in missing(live(con, *(name for name, _ in tables["lake"]))))
+        absent = Counter(f.table for f in missing(live(con, "lake")))
         for name in sorted({n for rows in tables.values() for n, _ in rows}):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
             if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list
@@ -276,7 +280,7 @@ def compare(remote: str, local: str) -> bool:
                 ok = False
                 continue
             slices: list[tuple[str, list[str]]] = [("true", [])]
-            if absent[name]:
+            if elsewhere := absent[f"lake.{name}"]:
                 slices = []
             elif any(c.startswith("filename ") for c in columns["lake"][0].split(", ")):
                 parts: list[tuple[str]] = con.execute(
@@ -302,6 +306,6 @@ def compare(remote: str, local: str) -> bool:
             print(
                 f"{'ok  ' if same else 'DIFF'} {name} "
                 f"local {sums['lake'][0]} remote {sums['remote'][0]}"
-                + (f" (counts only: {absent[name]} files not local)" if absent[name] else "")
+                + (f" (counts only: {elsewhere} files not local)" if elsewhere else "")
             )
     return ok

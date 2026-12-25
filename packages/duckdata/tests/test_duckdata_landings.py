@@ -5,22 +5,13 @@ import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, get_args
+from typing import Final
 
 import duckdb
 import pytest
 
-from duckdata import (
-    DataSet,
-    claim,
-    current,
-    exclusive,
-    open_lake,
-    table,
-    tables,
-    transaction,
-    unit_key,
-)
+from duckdata import claim, current, exclusive, open_lake, tables, transaction, unit_key
+from duckdata.registry import DATASETS, table
 
 AT: Final = [datetime(2026, 12, d, 14, 0, tzinfo=UTC) for d in range(1, 4)]
 """Three ``dd_as_at_date`` stamps, oldest first."""
@@ -57,10 +48,9 @@ def test_every_raw_table_of_the_migrated_lake_has_a_unit(
 ) -> None:
     monkeypatch.chdir(hatched[0])
     monkeypatch.setenv("PGDATABASE", hatched[1])
-    datasets: tuple[DataSet, ...] = get_args(DataSet.__value__)
     rowwise: list[str] = []
     with open_lake() as con:
-        for name in [table("raw", d, t) for d in datasets for t in tables(con, "raw", d)]:
+        for name in [table("raw", d, t) for d in DATASETS for t in tables(con, "raw", d)]:
             if unit_key(name) is None:
                 rowwise.append(name)
             # binds: the key's columns are the table's
@@ -69,7 +59,11 @@ def test_every_raw_table_of_the_migrated_lake_has_a_unit(
     # the first scrape of a BLS file creates its table
     assert unit_key("lake.raw.bls.oews.oesm24all") == ()
     assert unit_key("lake.data.bls.ces.monthly") is None
-    for unknown in ("lake.raw.bls.newdataset.series", "lake.raw.fred.series.new", "raw.bls.ces.x"):
+    for unknown in (
+        "lake.raw.bls.newdataset.series",
+        "lake.raw.fred.series.new",
+        "lake.raw.bls.ces",
+    ):
         with pytest.raises(ValueError, match="whose unit is known"):
             unit_key(unknown)
 

@@ -29,7 +29,8 @@ from dd_scrape._run import (
     uploads,
 )
 from dd_scrape.fanniemae.sflp._source import Quarter, Served, download, walk
-from duckdata import claim, open_lake, table
+from duckdata import claim, open_lake
+from duckdata.registry import table
 
 COLUMNS: Final[tuple[str, ...]] = (
     "reference_pool_id",

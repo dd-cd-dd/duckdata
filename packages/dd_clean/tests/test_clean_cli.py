@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from dd_clean import cli
-from dd_clean.bls import QCEW_FILES
+from dd_clean import bls, cli
+from dd_clean.ffiec import hmda
 from dd_flock import lakes
 from duckdata import open_lake
 
@@ -29,7 +29,7 @@ def test_a_build_takes_datasets_and_tables_and_needs_the_files_of_those_alone(
         cli.app(command, result_action="return_value")
         return [line.split()[0] for line in capsys.readouterr().out.splitlines()]
 
-    _away("raw.orcl.rcl")
+    _away("lake.raw.orcl.rcl")
     ces: list[str] = [
         f"lake.data.bls.ces.{t}" for t in ("monthly", "annual", "diffusion", "collection_rates")
     ]
@@ -40,16 +40,16 @@ def test_a_build_takes_datasets_and_tables_and_needs_the_files_of_those_alone(
         "lake.data.fred.series._releases",
     ]
     for command, scope, pull in (
-        (("bls", "build", "ces.annual"), "raw.bls.ces", "just pull raw bls ces"),
-        (("bls", "build", "ces.annual"), "data.bls.ces", "just pull clean bls ces"),
+        (("bls", "build", "ces.annual"), "lake.raw.bls.ces", "just pull raw bls ces"),
+        (("bls", "build", "ces.annual"), "lake.data.bls.ces", "just pull clean bls ces"),
         (
             ("fred", "build", "series.observations"),
-            "raw.fred.catalog",
+            "lake.raw.fred.catalog",
             "just pull raw fred catalog",
         ),
-        (("orcl", "build", "rcl.returns"), "raw.orcl.rcl", "just pull raw orcl rcl"),
+        (("orcl", "build", "rcl.returns"), "lake.raw.orcl.rcl", "just pull raw orcl rcl"),
     ):
-        moved: Path | None = None if scope == "raw.orcl.rcl" else _away(scope)
+        moved: Path | None = None if scope == "lake.raw.orcl.rcl" else _away(scope)
         with pytest.raises(SystemExit) as stopped:
             built(*command)
         assert str(stopped.value.code).startswith("1 files (")
@@ -66,7 +66,7 @@ def test_no_name_is_every_table_and_a_raw_table_empty_or_absent_names_its_scrape
     with pytest.raises(SystemExit, match=r"^\d+ of \d+ tables failed: oe\."):
         cli.app(["bls", "describe"])  # the seed has no OEWS and no SAE
     described: set[str] = {line.split()[0] for line in capsys.readouterr().out.splitlines()}
-    assert {t.name for t in QCEW_FILES.values()} < described
+    assert {t.name for t in bls.QCEW_FILES.values()} < described
     for command, count, scrape in (
         (["bls", "build", "sae"], 9, "just scrape --from-scratch bls sae"),
         (["bls", "build", "qcew"], 12, "just scrape --from-scratch bls qcew"),
@@ -77,3 +77,66 @@ def test_no_name_is_every_table_and_a_raw_table_empty_or_absent_names_its_scrape
             cli.app(command)
         assert len(logs) == count
         assert all(line.endswith(scrape) for line in logs)
+
+
+@pytest.mark.usefixtures("lake")
+@pytest.mark.parametrize(
+    ("argv", "wrote", "failed", "says"),
+    [
+        ("bls build oews.state", ["bls.oews.state 2016", "bls.oews.state 2024"], [2017], "1 of 3"),
+        ("bls build oews.state --year 2024", ["bls.oews.state 2024"], [], ""),
+        # no division was published after 2017: a year past it is left out, not missing
+        ("bls build oews.metro_division --year 2024", [], [], ""),
+        ("bls build oews.state --year 2024 --year 2030", [], [], "2030"),
+        # settled whatever failed
+        ("bls build qcew.csa_annual", ["bls.qcew.csa_annual 2016", "settled"], [2017], "1 of 2"),
+        ("bls build qcew.csa_annual --year 2030", ["settled"], [], "2030"),
+        ("ffiec build hmda.loans", ["ffiec.hmda.loans 2024"], [2017], "1 of 2"),
+        ("ffiec build hmda.loans --year 2024", ["ffiec.hmda.loans 2024"], [], ""),
+    ],
+)
+def test_a_yearly_table_builds_each_year_it_can(  # noqa: PLR0917
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    logs: list[str],
+    argv: str,
+    wrote: list[str],
+    failed: list[int],
+    says: str,
+) -> None:
+    def gives[T](value: T) -> Callable[..., T]:
+        def give(*_: object) -> T:
+            return value
+
+        return give
+
+    def write(*args: object) -> int:
+        years = [a.year if isinstance(a, bls.QcewPeriod) else a for a in args]
+        if 2017 in years:
+            raise ValueError("a bad year")
+        return 1234
+
+    for module, name, fake in (
+        (bls, "oews_years", gives([2016] if "division" in argv else [2016, 2017, 2024])),
+        (bls, "build_oews", gives(None)),
+        (bls, "write_oews", write),
+        (bls, "qcew_periods", gives([bls.QcewPeriod(year, "A") for year in (2016, 2017)])),
+        (bls, "build_qcew", gives(None)),
+        (bls, "write_qcew", write),
+        (bls, "settle_qcew", gives([("settled", 1)])),
+        (hmda, "years", gives([2017, 2024])),
+        (hmda, "write", write),
+    ):
+        monkeypatch.setattr(module, name, fake)
+    table = argv.split()[2]
+    if says:
+        with pytest.raises(SystemExit, match=rf"^1 of 1 tables failed: {table}$"):
+            cli.app(argv.split())
+        assert says in logs[-1]
+    else:
+        cli.app(argv.split(), result_action="return_value")
+    lines = [line.rsplit(maxsplit=2)[0] for line in capsys.readouterr().out.splitlines()]
+    assert [line.removeprefix("lake.data.") for line in lines] == wrote
+    assert [line for line in logs if "a bad year" in line] == [
+        f"{table} {year}: ValueError: a bad year" for year in failed
+    ]

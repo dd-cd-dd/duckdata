@@ -37,7 +37,8 @@ from dd_clean.fred._series import (
     write_built,
 )
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from duckdata.registry import table
 
 type PublicationPeriodicity = Literal[
     "none",

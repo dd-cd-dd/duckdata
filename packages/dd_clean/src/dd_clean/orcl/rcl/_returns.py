@@ -27,7 +27,8 @@ from dd_clean.orcl.rcl._shared import (
     fold,
     funders,
 )
-from duckdata import LINEAGE, table
+from duckdata import LINEAGE
+from duckdata.registry import table
 
 NIL_SENTENCE: Final = (
     "No clients listed. During this quarter, {} made no communications which meet the definition "

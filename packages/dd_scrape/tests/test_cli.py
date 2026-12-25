@@ -6,7 +6,7 @@ from contextlib import suppress
 from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
-from typing import Final, Self, get_args, override
+from typing import Final, Self, override
 
 import duckdb
 import niquests
@@ -17,7 +17,7 @@ import dd_flock
 from dd_scrape import cli
 from dd_scrape._run import Dataset, Landed, Listed, Mode, Run, Subset, Task
 from dd_scrape.bls import SM, sink_raw_table
-from duckdata import DataSet, open_lake, tables
+from duckdata import open_lake, registry, tables
 
 type Lake = Callable[[str], pl.DataFrame]
 type Capture = pytest.CaptureFixture[str]
@@ -74,9 +74,8 @@ def planned(
 
 
 def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> None:
-    assert set(cli.DATASETS) == set(get_args(DataSet.__value__))
-    assert {key.partition(".")[0] for key in cli.DATASETS} == set(get_args(cli.Source.__value__))
-    clean: set[DataSet] = set()
+    assert set(cli.DATASETS) == set(registry.DATASETS)
+    clean: set[registry.KnownDatasetName] = set()
     with open_lake() as con:
         for key, d in cli.DATASETS.items():
             assert d.modes[0] == "from-scratch"
@@ -331,14 +330,16 @@ def test_pull_downloads_a_scope_and_discover_lists_until_refused(
     monkeypatch.setattr(dd_flock, "pull", scopes.append)
     for scope in ("raw bls", "clean bls ces", "clean fred", "raw fanniemae sflp"):
         assert status(f"pull {scope}") == 0
-    assert scopes == ["raw.bls", "data.bls.ces", "data.fred", "raw.fanniemae.sflp"]
+    assert scopes == [
+        f"lake.{s}" for s in ("raw.bls", "data.bls.ces", "data.fred", "raw.fanniemae.sflp")
+    ]
 
     def broken(scope: str) -> None:
         raise OSError(f"no room for {scope}")
 
     monkeypatch.setattr(dd_flock, "pull", broken)
     assert status("pull raw orcl") == 1
-    assert capsys.readouterr().err == "dd-scrape: no room for raw.orcl\n"
+    assert capsys.readouterr().err == "dd-scrape: no room for lake.raw.orcl\n"
 
     def listing(*files: str, problem: Exception | None = None) -> Iterator[Listed]:
         for name in files:

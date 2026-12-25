@@ -5,7 +5,8 @@ from typing import Annotated, Final, TypedDict
 import narwhals as nw
 
 from dd_clean._lake import LINEAGE_COLUMNS, Declared, LakeFrame, Table
-from duckdata import current, table
+from duckdata import current
+from duckdata.registry import table
 
 
 class RawObservations(TypedDict, closed=True):

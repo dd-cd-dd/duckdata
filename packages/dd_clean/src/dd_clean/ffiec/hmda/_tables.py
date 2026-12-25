@@ -78,7 +78,8 @@ from dd_clean.ffiec.hmda._codes import (
     ZIP_PLACEHOLDER,
 )
 from dd_scrape.ffiec.hmda import SCHEMAS
-from duckdata import LINEAGE, table
+from duckdata import LINEAGE
+from duckdata.registry import table
 
 type HmdaTable = Literal[
     "hmda.filers",

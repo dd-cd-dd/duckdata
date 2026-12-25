@@ -65,7 +65,8 @@ import duckdb
 from cyclopts import App, Parameter
 from loguru import logger
 
-from duckdata import LINEAGE, open_lake, table
+from duckdata import LINEAGE, open_lake
+from duckdata.registry import table
 
 SCRATCH: Final = Path("/tmp/claude-1000/s/356308408379/scratchpad/layout-eval")  # noqa: S108
 """Where each run makes a directory of its own, deleted at the end: the session's scratchpad."""

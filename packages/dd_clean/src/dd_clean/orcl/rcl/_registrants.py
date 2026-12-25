@@ -32,7 +32,8 @@ from dd_clean.orcl.rcl._shared import (
     fold,
     short_name,
 )
-from duckdata import AS_AT_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, LINEAGE
+from duckdata.registry import table
 
 type RegistrantType = Literal["Company", "Partnership", "Individual", "Other"]
 """The kind of registrant, in the words of the register files."""

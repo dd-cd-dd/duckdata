@@ -23,7 +23,8 @@ from dd_clean.orcl.rcl._raw import RAW as RCL
 from dd_scrape.bls import CE, bls_table, effective_date, file_schema, stamp
 from dd_scrape.fred import catalog, series
 from dd_scrape.orcl.rcl._lake import due
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, table, transaction
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, transaction
+from duckdata.registry import table
 
 type Execute = Callable[[str], object]
 """The ``lake`` fixture: ``lake(sql)`` runs one statement with the lake attached writable as

@@ -28,7 +28,8 @@ from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
 from dd_clean.fred._raw import RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE
+from duckdata.registry import table
 
 type TagGroup = Literal["cc", "freq", "gen", "geo", "geot", "rls", "seas", "src"]
 """The kinds FRED groups its tags in: ``cc`` the licence class, ``freq`` the frequency, ``gen``

@@ -31,7 +31,8 @@ from dd_clean.orcl.rcl._shared import (
     short_name,
     table_checks,
 )
-from duckdata import LINEAGE, table
+from duckdata import LINEAGE
+from duckdata.registry import table
 
 type PenaltyMatch = Literal["name", "record", "settled", "short_name", "none"]
 """How the name of a fined firm led to its entry: as a ``RegistrantMatch``, or by ``short_name``,

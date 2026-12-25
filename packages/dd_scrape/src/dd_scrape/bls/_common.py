@@ -34,13 +34,14 @@ from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import RUN_STAMP, Landed, Run, insert
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
-from duckdata import LINEAGE, DataSet, claim, open_lake, table, tables
+from duckdata import LINEAGE, claim, open_lake, tables
+from duckdata.registry import KnownDatasetName, table
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
 running this."""
 USER_AGENT: Final = f"dd-scrape/{importlib.metadata.version('dd-scrape')} ({CONTACT})"
-BLS_DATASETS: Final[Mapping[Prefix, DataSet]] = {
+BLS_DATASETS: Final[Mapping[Prefix, KnownDatasetName]] = {
     "oe": "bls.oews",
     "ce": "bls.ces",
     "sm": "bls.sae",
@@ -229,7 +230,7 @@ def store_raw(
     return dest
 
 
-def bls_dataset(name: str) -> DataSet:
+def bls_dataset(name: str) -> KnownDatasetName:
     """The dataset of the BLS file ``name``, by its database code: ``oe.series`` -> ``bls.oews``.
 
     The code is the text before the first dot; one that is not a BLS database is a ``ValueError``.

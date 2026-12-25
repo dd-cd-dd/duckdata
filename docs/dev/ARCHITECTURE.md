@@ -41,7 +41,7 @@ flowchart LR
 ## One dataset, end to end
 
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
-`duckdata.DataSet`, and each producer's sourcing README
+`duckdata.registry.KnownDatasetName`, and each producer's sourcing README
 ([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
 [ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [orcl](../sourcing/orcl/README.md),
 [ukec](../sourcing/ukec/README.md)) lists their tables.
@@ -166,10 +166,15 @@ flowchart LR
 
 ## Schema hierarchy
 
-- **Paths come from `duckdata`.** `table(layer, dataset, name)` builds the path
-  (`table("raw", "bls.oews", "series")` -> `duckdata.raw.bls.oews.series`) and `tables(con, layer,
-  dataset)` lists a schema's tables. `DataSet` is `<source>.<dataset>` as one literal (`"bls.oews"`,
-  `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled.
+- **Names come from `duckdata.registry`.** It alone lists the layers, the sources and the datasets
+  (`LayerName`, `SourceName`, `KnownDatasetName`). A dataset is `<source>.<dataset>` as one literal
+  (`"bls.oews"`, `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled. `table(layer, dataset, name)` builds a
+  path (`table("raw", "bls.oews", "series")` -> `duckdata.raw.bls.oews.series`) and
+  `DuckdataLocator.from_str` reads one back, or that of a schema above a table. `duckdata.tables(con, layer,
+  dataset)` lists a schema's tables.
+- **A path need not be registered.** `from_str` gives `None` for a name the registry does not know, and what takes a
+  path takes a `str`, so a table of an investigation is read and written like any other. Only the landing
+  rules of a raw table (`duckdata.unit_key`) need its dataset registered.
 - **The schema carries the source's prefix.** A raw table is named after its source file without
   the source's own prefix: `oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
   `duckdata.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->

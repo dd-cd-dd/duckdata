@@ -18,7 +18,8 @@ import duckdb
 import niquests
 import polars as pl
 
-from duckdata import AS_AT_DATE, DataSet, open_lake
+from duckdata import AS_AT_DATE, open_lake
+from duckdata.registry import KnownDatasetName
 
 CACHE_ROOT: Final = Path(".cache")
 """The default ``Run.cache``, relative to the working directory: untrusted data that only polars
@@ -36,14 +37,14 @@ class Run(NamedTuple):
     cache: Path
 
     @classmethod
-    def latest(cls, dataset: DataSet, cache: Path) -> Self:
+    def latest(cls, dataset: KnownDatasetName, cache: Path) -> Self:
         """The run ``--resume`` continues: the last started, in either mode, or a ``ValueError``."""
         runs: Path = cls(datetime.now(UTC), cache).dir(dataset).parent
         if not (stamp := max((p.name for p in runs.glob("*T*Z")), default="")):
             raise ValueError(f"no run to resume under {runs}")
         return cls(datetime.strptime(stamp, RUN_STAMP).replace(tzinfo=UTC), cache)
 
-    def dir(self, dataset: DataSet) -> Path:
+    def dir(self, dataset: KnownDatasetName) -> Path:
         """Where this run's raw downloads of ``dataset`` land.
 
         ``raw/<source>/<dataset>/<stamp>`` under ``cache``: one run over several datasets shares

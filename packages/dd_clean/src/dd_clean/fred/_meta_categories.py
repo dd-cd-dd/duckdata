@@ -29,7 +29,8 @@ from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
 from dd_clean.fred._raw import CATALOG, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
+from duckdata.registry import table
 
 _LEVELS: Final = ("major", "minor", *(f"detail_{n}" for n in range(1, 8)))
 """The level columns, root's child first: FRED's tree is nine levels deep at most (5,201

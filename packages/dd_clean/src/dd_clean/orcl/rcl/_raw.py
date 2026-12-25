@@ -15,7 +15,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, Columns, LakeFrame, Table
 from dd_clean._polars import read, snapshot
-from duckdata import table
+from duckdata.registry import table
 
 
 class AnnualReturnsDownloads(TypedDict, closed=True):

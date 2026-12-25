@@ -414,13 +414,13 @@ def test_a_dataset_whose_files_are_not_all_here_names_the_pull_that_brings_them(
         con.execute("create table lake.data.bls.ces.monthly as from lake.raw.bls.ces.series")
         con.execute("delete from lake.raw.bls.ces.series where x < 2000")  # a delete file each
     with open_lake() as con:
-        series = lakes.live(con, "raw.bls.ces")
-        assert [f.table for f in series] == ["raw.bls.ces.series"] * 4
+        series = lakes.live(con, "lake.raw.bls.ces")
+        assert [f.table for f in series] == ["lake.raw.bls.ces.series"] * 4
         assert sorted("-delete" in f.path for f in series) == [False, False, True, True]
-        assert lakes.live(con, "raw.bls.ces.series") == lakes.live(con, "raw") == series
-        assert not lakes.live(con, "raw.bls.ce", "raw.bls.sae")  # a scope is whole names
+        assert lakes.live(con, "lake.raw.bls.ces.series") == lakes.live(con, "lake.raw") == series
+        assert not lakes.live(con, "lake.raw.bls.ce", "lake.raw.bls.sae")  # a scope is whole names
         assert not lakes.missing(series)
-        lakes.require(con, "raw.bls", "data")
+        lakes.require(con, "lake.raw.bls", "lake.data")
     with duckdb.connect() as con:  # one data file ends, and its delete file stays open
         con.execute("attach '' as pg (type postgres)")
         ended: list[tuple[int]] = con.execute(
@@ -433,18 +433,23 @@ def test_a_dataset_whose_files_are_not_all_here_names_the_pull_that_brings_them(
             ended[0],
         )
     with open_lake() as con:
-        deletes, kept = sorted(lakes.live(con, "raw"), key=lambda f: "-delete" not in f.path)
-        [monthly] = lakes.live(con, "data")
+        deletes, kept = sorted(lakes.live(con, "lake.raw"), key=lambda f: "-delete" not in f.path)
+        [monthly] = lakes.live(con, "lake.data")
         monthly.local.unlink()
-        lakes.require(con, "raw")
+        lakes.require(con, "lake.raw")
         kept.local.write_bytes(kept.local.read_bytes()[:-1])
         assert lakes.missing([deletes, kept, monthly]) == [kept, monthly]
         with pytest.raises(FileNotFoundError) as lacking:
-            lakes.require(con, "raw.bls", "data.bls", "raw.bls.sae")
+            lakes.require(con, "lake.raw.bls", "lake.data.bls", "lake.raw.bls.sae")
     assert str(lacking.value).splitlines() == [
         "1 files (0 MB) of lake.data.bls.ces are not on this machine: just pull clean bls ces",
         "1 files (0 MB) of lake.raw.bls.ces are not on this machine: just pull raw bls ces",
     ]
+    with open_lake() as con:  # a schema that is not registered has no command to name
+        for file in lakes.live(con, "lake.main"):
+            file.local.unlink()
+        with pytest.raises(FileNotFoundError, match=r" of lake\.main are not on this machine$"):
+            lakes.require(con, "lake.main")
 
 
 class Web(NamedTuple):
@@ -508,7 +513,7 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
         con.execute("insert into lake.main.big select range from range(9000, 14000)")
         con.execute("create table lake.main.fresh as select range as y from range(3000)")
     with open_lake() as con:
-        paths = {pages.served_path(f.path): f.path for f in lakes.live(con, "main")}
+        paths = {pages.served_path(f.path): f.path for f in lakes.live(con, "lake.main")}
     lake, origin = Path("duckdata"), tmp_path / "origin"
     lake.rename(origin)  # this machine has the catalog and nothing else
     [spaced] = [k for k in paths if "/filename=Q 1/" in k]
@@ -525,9 +530,9 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
         dd_flock.pull(scope, previous=f"{web.url}/site/manifest.json")
 
     with pytest.raises(ValueError, match=r"1 files are neither .*/filename=Q%201/.* publish-lake"):
-        pull("main", {k: h for k, h in hashes.items() if k != spaced})
+        pull("lake.main", {k: h for k, h in hashes.items() if k != spaced})
     with pytest.raises(ValueError, match=r"the lake holds no file of lake\.other"):
-        pull("other", hashes)
+        pull("lake.other", hashes)
     assert not web.asked
     assert not lake.exists()
 
@@ -535,12 +540,12 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
     (web.root / "site" / spaced[1:]).unlink()
     (web.root / "site" / fresh[1:]).write_bytes(bytes((origin / paths[fresh]).stat().st_size))
     with pytest.raises(OSError, match=re.escape(web.url)):
-        pull("main", hashes)
+        pull("lake.main", hashes)
     lacking = {k for k, path in paths.items() if not (lake / path).exists()}
     assert {spaced, fresh} <= lacking
     web.put("site", site)
     capsys.readouterr()
-    pull("main", hashes)  # a rerun asks only for what is missing
+    pull("lake.main", hashes)  # a rerun asks only for what is missing
     asked = [unquote(path) for path in web.asked]
     assert sorted(asked) == sorted(
         ["/site/manifest.json", *(f"/{'preview' if k == staged else 'site'}{k}" for k in lacking)]
@@ -550,7 +555,7 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
     assert all((lake / p).read_bytes() == (origin / p).read_bytes() for p in paths.values())
     with open_lake() as con:
         assert con.execute("select count(*) from lake.main.big").fetchall() == [(9000,)]
-    pull("main", hashes)
+    pull("lake.main", hashes)
     assert not web.asked
     assert f"lake.main: 0 of {len(paths)} files to download, 0 MB" in capsys.readouterr().out
 

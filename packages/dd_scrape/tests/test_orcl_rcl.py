@@ -16,7 +16,8 @@ from dd_scrape._run import Landed, Run
 from dd_scrape.bls import _common
 from dd_scrape.orcl.rcl import _lake, _source
 from dd_scrape.orcl.rcl._register import pagers
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, current
+from duckdata.registry import table
 
 type Lake = Callable[[str], pl.DataFrame]
 
