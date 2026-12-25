@@ -102,6 +102,7 @@ test *args:
 [doc('Run a recipe with each lake transaction staged on Cloudflare before it commits, so any machine can publish it: just staged scrape --from-scratch bls ces')]
 [group('publish')]
 staged +recipe:
+    : "${CLOUDFLARE_ACCOUNT_ID:?needed to stage, in .env}"
     : "${CLOUDFLARE_API_TOKEN:?needed to stage, in .env or the shell}"
     DD_FLOCK_STAGE_PROJECT=duckdata-lake "{{ just_executable() }}" "$@"
 
@@ -124,5 +125,7 @@ publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
     case "$*" in ""|--verify) ;; *) echo "publish-lake takes only --verify; for a preview see dd-flock publish --help" >&2; exit 2 ;; esac
+    : "${CLOUDFLARE_ACCOUNT_ID:?needed to publish, in .env}"
+    : "${CLOUDFLARE_API_TOKEN:?needed to publish, in .env or the shell}"
     uv run dd-flock publish
     if [[ "${1:-}" == --verify ]]; then uv run dd-flock verify; fi

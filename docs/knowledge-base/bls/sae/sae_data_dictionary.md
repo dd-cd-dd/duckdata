@@ -90,5 +90,5 @@
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `dd_effective_date` | DATE | Always. Per row in the data tables, one value per upload elsewhere. | Data tables: the first day of the month after the reference month; `M13` of year Y is January 1 of Y+1. Elsewhere the UTC date of `dd_as_at_date` ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#scraping-and-change-detection)). |
-| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | The file's HTTP `Last-Modified`: the BLS vintage of the upload. Raw keeps every landing: read the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([landings](../../../dev/ARCHITECTURE.md#landings)). |
+| `dd_as_at_date` | TIMESTAMP WITH TIME ZONE | Always; one value per upload. | The file's HTTP `Last-Modified`: the BLS vintage of the upload. Raw keeps every landing: read the current one ([landings](../../../dev/ARCHITECTURE.md#landings)). |
 | `dd_sourced_at` | TIMESTAMP WITH TIME ZONE | Always; one value per landing. | UTC start of the `dd-scrape` run that downloaded the file. |

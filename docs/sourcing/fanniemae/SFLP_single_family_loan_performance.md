@@ -30,7 +30,7 @@ No listing endpoint is documented. The listing is the API's answer for every qua
 | The edge's empty `400` | Stop: `PermissionError`, set `FANNIE_MAE_PROXY` or run from a US network |
 | Anything else | Stop |
 
-`uv run dd-scrape discover fanniemae sflp` prints every published quarter. In a scrape, a quarter the API does not list is an error if it was named or is not among the last three, the current one included: the data lags four months, so only those can still be due.
+`uv run --env-file .env dd-scrape discover fanniemae sflp` prints every published quarter. In a scrape, a quarter the API does not list is nothing new among the last three, the current one included, as the data lags four months and those can still be due; any other is an error.
 
 ## Change detection and download
 

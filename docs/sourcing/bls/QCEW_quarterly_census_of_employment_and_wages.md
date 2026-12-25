@@ -40,7 +40,7 @@ A year the index page links no file of is an error. There is no smaller subset t
 
 Per file (`_qcew.scrape` in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
 
-1. With `--if-changed`, a file the lake holds is asked for by `HEAD`: a `Last-Modified` equal to the `dd_as_at_date` of any landing held, the current one or an older one, is nothing new, and nothing is downloaded. Any other file is downloaded.
+1. With `--if-changed`, a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)).
 2. The download is cached as `.cache/raw/bls/qcew/<run start>/<name>_<Last-Modified>.gz`, with a `filename` column appended.
 3. The whole file lands in one transaction. A file with no rows, with a row of another year than its name's, or whose row count is not what the lake wrote leaves the lake as it was.
 

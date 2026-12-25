@@ -27,7 +27,7 @@ takes hours.
 
 ## Before
 
-1. **`.env` holds what the dataset needs.** A missing key is exit status 2 before any request.
+1. **`.env` holds what the dataset needs.** A scrape whose dataset lacks its key exits 2 before any request.
 
    | Key | Needed by |
    |---|---|
@@ -35,13 +35,17 @@ takes hours.
    | `FRED_API_KEY` | `fred` |
    | `FANNIE_MAE_CLIENT_ID`, `FANNIE_MAE_CLIENT_SECRET` | `fanniemae` |
    | `FANNIE_MAE_PROXY` | `fanniemae`, outside the US only ([sourcing](../sourcing/fanniemae/README.md)) |
-   | `CLOUDFLARE_API_TOKEN` | `just staged`, `just publish-lake` |
+   | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `just staged`, `just publish-lake` |
    | `DD_SCRAPE_CONTACT` | Optional: the contact in the User-Agent sent to BLS and FFIEC, whose edge 403s a generic agent. The code has a default |
 
-2. **`just migrate`, alone.** It locks `duckdata/incubator.duckdb`. With nothing pending it takes 2 s.
+2. **`just migrate`, alone**, on the machine whose `duckdata/incubator.duckdb` records the lake's migrations: it locks
+   that file. With nothing pending it takes 2 s. On any other machine it stops without changing the lake; pull, scrape
+   and build do not need it there.
 3. **The files are here.** `--if-changed` reads the dataset's raw files, and a build reads its raw and clean ones; each
    names the `just pull` to run when some are missing. On a machine with no lake files, `just scrape --from-scratch X`
-   works as it is; a build then needs `just pull raw X` and `just pull clean X`.
+   works as it is; a build then needs `just pull raw X` and `just pull clean X`. So publish, or stage, before leaving
+   a machine: until its files are up no other can pull or build that dataset or scrape it `--if-changed`, and no
+   command drops from the lake a file that is lost.
 4. **A baseline, to verify against.** Note `select max(snapshot_id) from lake.snapshots()`.
 
 **In parallel.** Different datasets may be scraped and built side by side, in a shell each; five at once used at most
@@ -60,7 +64,7 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `bls qcew` | both | 5.5 min for 78 files, nothing new; 11 GB of zips from scratch | 4 h 49 min for all 1,092 periods, so name the years that landed: `just build bls qcew --year 2026`. Then [merge](#merge-after-qcew-and-hmda) |
 | `ffiec hmda` | both | 5 min. The `dynamic` files are uploaded weekly, about 2 GB, and no clean table reads them: the subset `snapshot` leaves them out | 50 min for 8 tables of 8 years, only when a `snapshot` file landed. Then merge `filers` |
 | `fanniemae sflp` | both | 64.5 min with nothing new, at one request per 36 s; 65 GB of zips for a release. `just scrape --if-changed fanniemae sflp 2000Q1` tells quickly whether there is one, as a release uploads every quarter again | None: raw only |
-| `fred series` | both | From scratch 3 h 30 min, about 22,500 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
+| `fred series` | both | From scratch 3 h 30 min, about 24,600 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
 | `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
@@ -80,7 +84,8 @@ published lake holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment t
 
 A scrape exits 0 when everything landed or was nothing new, 1 when something failed, and 2 when it asked no source
 anything (a wrong argument, a missing key or file, a lake not migrated). What landed stays, whole. After a failure it
-prints the commands that scrape what is left:
+prints the command for what is left, which is the one typed with `--if-changed` or where nothing landed, and otherwise
+names the files:
 
 ```
 failed; what is left:
@@ -89,7 +94,7 @@ failed; what is left:
 
 - **A file that failed** does not stop the others, except at Fannie Mae. For a passing fault run the printed command
   after 30 s, then 60 s, then 120 s.
-- **A refusal** (401, 403, or a 429 that lasts) ends the whole run. Find the cause before asking that source again. The
+- **A refusal** (a 403, or a 429 that lasts) ends the whole run. Find the cause before asking that source again. The
   same goes for any 4xx from Fannie Mae, whose first failure ends its run.
 - **A crawl** that dies has landed nothing, and its responses are kept: the printed command ends in `--resume`, which
   asks only for the rest. `--resume` always continues the dataset's newest run, so resume a dead crawl before starting

@@ -23,9 +23,10 @@
 ## Working on the lake
 
 ```
+just pull raw bls ces                # on a machine without the lake's files: download lake.raw's
+just pull clean bls ces              # and lake.data's
 just scrape --if-changed bls ces     # ask the source, land what is new in lake.raw
 just build bls ces                   # build lake.data from it
-just pull raw bls ces                # download the published files this machine lacks
 just publish-lake                    # put it online
 ```
 

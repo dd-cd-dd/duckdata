@@ -1,12 +1,8 @@
 # HMDA clean tables: how they are derived
 
-Status: built as designed on 2026-12-08 (`incubator/V22__data_ffiec_hmda.sql`, comments restated by `V23` and `V35`, `packages/dd_clean/src/dd_clean/ffiec/hmda/`,
-`just build ffiec hmda`); [Deviations from the design](#deviations-from-the-design) lists where the build differs. A figure
-is marked "measured on raw" when it was measured that day on the snapshot partitions of `duckdata.raw.ffiec.hmda` with
-the rule stated here, and "measured on a build" when every table and year was built from the live lake into a
-scratch DuckLake that day and the figure read back. The tables were then built on the live lake the same day (all
-eight tables and eight years, exit 0: [Build](#build)), and the figures of this file that the clean tables can show
-were read again from them: where one differed, the built tables won.
+Migration `incubator/V22__data_ffiec_hmda.sql`; code `packages/dd_clean/src/dd_clean/ffiec/hmda/`; command
+`just build ffiec hmda` ([Build](#build)). Figures are of 2026-12-08: "measured on raw" on the snapshot partitions of
+`duckdata.raw.ffiec.hmda` with the rule stated here, "measured on a build" on every table and year built from them.
 
 `duckdata.data.ffiec.hmda` models the 99-column public Loan/Application Register as eight narrower tables: a
 central `loans` table with one row per record, five tables that hang off it on one key, and two small tables at
@@ -589,7 +585,7 @@ the run exits 1. Every read of one build is pinned to one lake snapshot.
 | Check | Invariant |
 |---|---|
 | `unique_key` | One row per key |
-| `labels_found` | Every raw value of a coded column is in its code list, the known strays included (checked on the raw rows of each band, so the column and value are named); only the nullable columns are null; no list holds a null |
+| `labels_found` | Every raw value of a coded column is in its code list, the known strays included in any year (checked on the raw rows of each band, so the column and value are named, and since a nullable flag's null could not tell `1111` from an unknown code); only the nullable columns are null; no list holds a null |
 | `value_matches_status` | A number is null exactly when its status is not `reported` (the parse held to its tokens); `age_62_or_older` is null exactly when `age_band` is not a band. A list and its status, `debt_to_income_percent` and `total_units` are computed from the column they would be checked against and hold by construction |
 | `effective_matches_period` | `dd_effective_date` = March 1 of `activity_year` + 1 |
 | `rows_reconcile` | The year's keys are exactly raw's under the table's row rule, restated as a DuckDB predicate on raw: the row count and, on the loan-grain tables, the min, max and sum of `loan_id` |
@@ -668,7 +664,7 @@ into the scan). The migration switches data inlining off for the schema before t
 `applicants` and `underwriting` hold list columns.
 
 Measured on a build of every table and year from the live lake read-only into a scratch DuckLake with a DuckDB-file
-catalog (2026-12-08, bands of 1,000,000, `open_lake`'s defaults), peak RSS of the process and wall time:
+catalog (2026-12-08, bands of 1,000,000, `open_lake`'s defaults, inserts not sorted), peak RSS of the process and wall time:
 
 | Table | Peak RSS, any year | 2021 (largest) | All 8 years |
 |---|---:|---:|---:|
@@ -694,8 +690,8 @@ largest file 17.5 MB. Rows per table and year are those of the [reference table]
 ### Layout
 
 `incubator/V24` sorts each table, and the build's one insert per year writes it in that order: zstd, Parquet V2
-(which delta-encodes `loan_id`), files of about 20 MB. Rewritten on 2026-12-11: the eight tables went from 549 files
-and 8.14 GB to 192 files and 3.33 GB, the largest 21.5 MiB.
+(which delta-encodes `loan_id`), files of about 20 MB. The eight tables are 192 files and 3.33 GB,
+the largest 21.5 MiB (2026-12-11), against 549 files and 8.14 GB of unsorted snappy.
 
 | Table | Sorted by | What it prunes |
 |---|---|---|
@@ -703,27 +699,12 @@ and 8.14 GB to 192 files and 3.33 GB, the largest 21.5 MiB.
 | `applicants` | `applicant_role, loan_id` | One role (`co_applicant`: 41.8 MB against 226.8 MB on 2021) |
 | `underwriting` | `loan_id >> 20, denial_reasons_status, debt_to_income_band, loan_id` | Buckets of about a million `loan_id`s keep the join from `loans` pruning; status and DTI cluster inside each |
 | `repayment_terms`, `origination_fees` | `loan_id` | One loan is in one file: a join from a filtered `loans` reads few row groups |
-| `subject_properties` | `state_code, county_code, census_tract, loan_id` | One state or county (California 2023: 4.3 MB against 187 MB); a `loan_id` range costs about 3 times what it did |
+| `subject_properties` | `state_code, county_code, census_tract, loan_id` | One state or county (California 2023: 4.3 MB against 187 MB); a `loan_id` range costs about 3 times what it does in a table sorted by it |
 | `census_tracts` | `activity_year, census_tract` | Already in this order: one file a year |
 | `filers` | `lei, activity_year` | Merged into one file out of band, as the QCEW [layout](../../bls/qcew/clean_tables.md#layout) shows (the build writes a file a year): a lender's history is one row group |
 
 The sorted insert holds the whole year, and the build sets no `memory_limit`: `applicants` 2021 peaks at
-14.5 GB RSS in 51 s (7.8 GB in 56 s under 4 GB, 5.8 GB in 63 s under 2 GB, if one is set). The figures in the table above
-predate the sort.
-
-## Deviations from the design
-
-Where the build differs from the design committed in `8b58f98`, and why:
-
-| Design | Build | Why |
-|---|---|---|
-| The column comments of `activity_year` and the three lineage columns repeated word for word across the child tables | A comment of its own per table (the rule tables above) | Every column comment says why the column is in that table; a repeated one says nothing about the table |
-| `labels_found`: a code without a label leaves a null that the check refuses | The raw value of every coded column is checked against its code list in each band, before the build's nulls | A nullable flag's null cannot tell `1111` from an unknown code; checking the raw value names the column and the value |
-| `midpoints_formed` on `property_value` only | Also on `loan_amount`: every number but the overflows (negative, `2147483647`) ends in 5000 | The rule nulls any amount that is not a midpoint, so without it a new malformed amount would become a null silently |
-| No format check on the identifiers kept verbatim | `codes_formed` (`lei`, `state_code`, `derived_msa_md`, the TS's `lei`, `respondent_state`, `tax_id`) | The rules say they "must match" a form; `values_numeric` also bounds `multifamily_affordable_units` to 0-100 as its rule says |
-| The known strays listed with their years | Tolerated in any year, as `invalid` | A stray recurring in another year is the same defect; a new value still fails |
-
-Nothing else differs: every table, column, type, row rule and reference figure above was reproduced by the build.
+14.5 GB RSS in 51 s (7.8 GB in 56 s under 4 GB, 5.8 GB in 63 s under 2 GB, if one is set).
 
 ## Using the tables
 

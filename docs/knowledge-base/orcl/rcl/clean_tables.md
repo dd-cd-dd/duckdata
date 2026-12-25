@@ -222,7 +222,7 @@ just build orcl rcl.accounts_years  # after reading a new statement
 
 It prints the rows of each table written, logs each failed check and exits 1 with a line such as `1 of 13 tables failed: rcl.accounts_years` or `3 of 13 tables failed: ...; 7 held back, as the register's tables change together: ...`. A second build of the same crawl writes the same rows.
 
-A build reads each raw table's current crawl, the one of its last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)). An entry the Registrar removes, or a file the index stops linking, so leaves these tables too, and its rows stay in raw. A crawl that finds nothing for a table adds no rows to it: the table's previous crawl stays its current one.
+A build reads each raw table's current crawl, the one of its last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)). An entry the Registrar removes, or a file the index stops linking, so leaves these tables too, and its rows stay in raw.
 
 ## What a person does when a check refuses
 

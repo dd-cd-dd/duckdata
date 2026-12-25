@@ -55,7 +55,7 @@ Listing timestamps are a fixed UTC-5 all year, with no daylight saving: `11/6/20
 
 Per file, one after another:
 
-1. With `--if-changed`, a file the lake holds is asked for by `HEAD`: a `Last-Modified` equal to the `dd_as_at_date` of any landing held is nothing new, and nothing is downloaded. Any other file is downloaded.
+1. With `--if-changed`, a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)).
 2. `GET` the file and stream it in 1 MiB chunks into `.cache/raw/bls/ces/<YYYYmmddTHHMMSSZ>/<name>_<Last-Modified stamp>.gz` (gzip level 1): the directory stamp is the run start (`dd_sourced_at`), the file stamp the `Last-Modified` (`dd_as_at_date`). A `GET` without `Last-Modified` is an error.
 3. Scan the cached file with polars and land it whole in one transaction, which creates the table if this is the file's first landing. A file with no rows, with columns or types that are not the table's, or whose row count is not what the lake wrote leaves the lake as it was.
 

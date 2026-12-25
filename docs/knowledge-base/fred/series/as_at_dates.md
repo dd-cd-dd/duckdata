@@ -49,7 +49,7 @@ Queries 1, 2 and 4 have clean-table forms in [clean_tables.md](clean_tables.md#q
 1. The latest value of every observation of one series; this equalled FRED's own plain response on 21 of 21 probed series and, in the lake, on 18 of 18.
 
 ```sql
-select date, arg_max(value, (realtime_start, dd_sourced_at)) as value
+select date, arg_max(value, (coalesce(realtime_start, ''), dd_sourced_at)) as value
 from duckdata.raw.fred.series.observations
 where series_id = 'FEDFUNDS'
 group by all

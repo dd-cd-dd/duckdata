@@ -16,7 +16,7 @@ Access rules shared by Fannie Mae's hosts:
 
 What the rows mean and how to query them: [Fannie Mae knowledge-base README](../../knowledge-base/fanniemae/README.md).
 
-Scraper: `packages/dd_scrape/src/dd_scrape/fanniemae/sflp/` (`uv run dd-scrape discover fanniemae sflp`, `just scrape <--from-scratch|--if-changed> fanniemae sflp`). Migration: `incubator/V25__raw_fanniemae_sflp.sql`. No clean tables.
+Scraper: `packages/dd_scrape/src/dd_scrape/fanniemae/sflp/` (`uv run --env-file .env dd-scrape discover fanniemae sflp`, `just scrape <--from-scratch|--if-changed> fanniemae sflp`). Migration: `incubator/V25__raw_fanniemae_sflp.sql`. No clean tables.
 
 ## Discovering more
 

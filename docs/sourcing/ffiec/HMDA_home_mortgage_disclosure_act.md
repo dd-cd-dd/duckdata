@@ -25,7 +25,7 @@ File names (`packages/dd_scrape/src/dd_scrape/ffiec/hmda/_files.py`) follow the 
 
 - Discovery (`uv run dd-scrape discover ffiec hmda`): per product, from 2018, `HEAD` the year's TS then LAR URL and stop at the first year where both are 404. `scrape` works through the same list, unless only file names are given.
 - Subset: years and products intersect, so `2024 snapshot` is that year's two snapshot files; a file name adds that file. A year without a file is an error. `snapshot` leaves out the weekly dynamic files, about 2 GB for the three years still changing, which no clean table reads.
-- Change check, with `--if-changed`: a file the lake holds is downloaded only when a `HEAD` shows a `Last-Modified` equal to the `dd_as_at_date` of none of its landings. A held file that answers 404 is a failure.
+- Change check, with `--if-changed`: a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)). A held file that answers 404 is a failure.
 - Download: the zip's single data member is rewrapped, without inflating, as `<cache>/raw/ffiec/hmda/<run start>/<name>_<Last-Modified stamp>.gz`.
 - Landing: after validation (see [Text format](#text-format)), the whole file lands in its `filename` partition in one transaction, which commits only if the inserted row count equals the physical line count. A failure leaves the lake as it was.
 - The tables are created by the migration `incubator/V6__raw_ffiec_hmda.sql`, never by the sink.

@@ -12,7 +12,7 @@ Checked 2026-11-09 unless stated otherwise.
 | Robot policy | [BLS robot policy](https://www.bls.gov/bls/pss.htm): excessive robot activity is prohibited; robots that download "multiple times per second", or that carry no information to contact the owner, may be blocked, possibly in real time. Use host names, not IP addresses. No numeric rate limit is published |
 | Our pacing | One keep-alive session, files fetched sequentially, 1 s pause before every request, 120 s timeout (`_common.SESSION`) |
 | Retries | Up to 5 with back-off on connection failures and 408/429/5xx, honouring `Retry-After`; a body broken mid-stream is re-requested up to 4 times. A 403 is never retried: it means a User-Agent or policy block. A 429 that outlasts its retries ends the run as a 403 does |
-| Change detection | With `--if-changed`, one `HEAD` for each file the lake holds: a `Last-Modified` equal to the `dd_as_at_date` of any landing held, the current one or an older one, is nothing new, and nothing is downloaded. Content changed under an unchanged `Last-Modified`, and an upload replaced between two runs, are not seen. `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
+| Change detection | With `--if-changed`, one `HEAD` for each file the lake holds: its `Last-Modified` says whether that upload has landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)). `Last-Modified` is present and accurate on all three hosts. On `download.bls.gov`, `ETag` values are shared between different files, `If-None-Match` and `Range` are ignored, and `If-Modified-Since` returns 304 for any date at or after `Last-Modified`, so none of them is used |
 | robots.txt | `download.bls.gov` has none (404). [`www.bls.gov/robots.txt`](https://www.bls.gov/robots.txt) has no crawl delay and no rule for the paths we use. [`data.bls.gov/robots.txt`](https://data.bls.gov/robots.txt) is `Disallow: /`, although BLS links the QCEW download URLs itself |
 | Publication | Files are overwritten in place at release time under the same name. BLS keeps no vintages, so a release we never scrape is not recoverable from these files |
 
@@ -34,7 +34,7 @@ The date is nominal: a late release, a revision or a re-upload never moves a per
 
 ### Which upload is current
 
-A raw table keeps every landing of its file, and readers take the current one: of the landings with the latest `dd_as_at_date`, the one with the last `dd_sourced_at` ([the rule](../../dev/ARCHITECTURE.md#landings)). Every clean build reads only that one, and a direct query of a raw table should too. For a `time.series` table (the whole table is one file):
+A raw table keeps every landing of its file, and readers take the current one ([the rule](../../dev/ARCHITECTURE.md#landings)). Every clean build reads only that one, and a direct query of a raw table should too. For a `time.series` table (the whole table is one file):
 
 ```sql
 from duckdata.raw.bls.ces.series

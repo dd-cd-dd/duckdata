@@ -86,7 +86,7 @@ TINYINT, `selectable` BOOLEAN.
 | Field | Type | Semantics |
 |---|---|---|
 | `dd_effective_date` | DATE | Workbooks, `data_1_alldata`: April 1 after the May reference (`oesm24all`: `2025-04-01`); other tables: UTC date of `dd_as_at_date` |
-| `dd_as_at_date` | TIMESTAMPTZ | Source `Last-Modified`; workbooks are re-posted each release, so an upper bound. Raw keeps every landing: read the current one, the last `dd_sourced_at` holding the latest `dd_as_at_date` ([landings](../../../dev/ARCHITECTURE.md#landings)) |
+| `dd_as_at_date` | TIMESTAMPTZ | Source `Last-Modified`; workbooks are re-posted each release, so an upper bound. Raw keeps every landing: read the current one ([landings](../../../dev/ARCHITECTURE.md#landings)) |
 | `dd_sourced_at` | TIMESTAMPTZ | Start of the `dd-scrape` run that downloaded the file |
 
 ## References

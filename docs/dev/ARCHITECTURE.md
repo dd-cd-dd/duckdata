@@ -412,7 +412,8 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 
 - **`--from-scratch`** lands everything asked for. It opens no data file the lake held before, so none need be on this
   machine. What the lake holds already lands again, as the newer landing that readers take. (`fred.series` leaves out
-  a series that a later run has landed: that happens only when an old run is resumed.)
+  a series that a run started later has landed: when an old run is resumed, or two runs overlap. The next
+  `--if-changed` lands what FRED has updated since.)
 - **`--if-changed`** leaves out what the lake holds already, as well as the source lets it tell. It needs all the
   dataset's raw files on this machine, and names the `just pull` that fetches them.
 
