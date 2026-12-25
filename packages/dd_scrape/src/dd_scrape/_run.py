@@ -146,6 +146,12 @@ def refused(e: BaseException) -> bool:
     )
 
 
+def told(e: BaseException) -> str:
+    """``e`` for the log; DuckLake's words for a conflict name neither the table nor the cause."""
+    lost: bool = isinstance(e, duckdb.TransactionException) and "Transaction conflict" in str(e)
+    return f"{'another process landed in the same table meanwhile: ' * lost}{e!r}"
+
+
 def insert(con: duckdb.DuckDBPyConnection, name: str, frame: pl.LazyFrame, rows: int) -> Landed:
     """Append ``frame`` to the lake table ``name`` by column name, streamed.
 

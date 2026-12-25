@@ -219,15 +219,15 @@ def test_what_was_asked_is_left_whole_and_a_run_resumed_only_by_its_own(
 
 
 @pytest.mark.parametrize(
-    ("problem", "header"),
+    ("problem", "ends"),
     [
-        (PermissionError("403"), "failed; once its cause is fixed, what is left:"),
-        (KeyboardInterrupt(), "failed; what is left:"),
+        (PermissionError("403"), (1, "failed; once its cause is fixed, what is left:")),
+        (KeyboardInterrupt(), (130, "interrupted; what is left:")),
     ],
 )
 def test_a_refusal_or_ctrl_c_ends_the_run(
     problem: BaseException,
-    header: str,
+    ends: tuple[int, str],
     lake: Lake,
     monkeypatch: pytest.MonkeyPatch,
     capsys: Capture,
@@ -244,7 +244,8 @@ def test_a_refusal_or_ctrl_c_ends_the_run(
             "bls.sae": planned(ran, ("", None), resumes=True),
         },
     )
-    assert status("scrape --from-scratch bls") == 1
+    code, header = ends
+    assert status("scrape --from-scratch bls") == code
     assert [name for name, _, _ in ran] == ["a", "none", "b"]
     assert capsys.readouterr().err == (
         f"{header}\n"

@@ -98,7 +98,7 @@ test *args:
       pnpm exec vp run -r test
     fi
 
-# About 5 s more a transaction: an hour and a half for a build of all QCEW's 1,092 periods.
+# About 5 s more a small transaction, 40 s for one of 80 MB in 77 files: an hour and a half for a build of all QCEW's 1,092 periods.
 [doc('Run a recipe with each lake transaction staged on Cloudflare before it commits, so any machine can publish it: just staged scrape --from-scratch bls ces')]
 [group('publish')]
 staged +recipe:

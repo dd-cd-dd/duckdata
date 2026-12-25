@@ -94,7 +94,7 @@ def pull(scope: str, *, local: str = duckdata.LAKE, previous: str = pages.PUBLIS
     if nowhere := [f.path for f in absent if pages.served_path(f.path) not in held]:
         raise ValueError(
             f"{len(nowhere)} files are neither published nor staged, e.g. {nowhere[0]}: run "
-            "`just publish-lake` on the machine that wrote them"
+            "`just publish-lake` on the machine that wrote them, or copy them here from it"
         )
     root = Path(str(absent[0].local).removesuffix(absent[0].path))
     root.mkdir(parents=True, exist_ok=True)

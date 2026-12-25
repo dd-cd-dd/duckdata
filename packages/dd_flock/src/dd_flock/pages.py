@@ -208,7 +208,8 @@ def manifest(live: list[str], root: Path, known: dict[str, str]) -> Manifest:
     if absent:
         raise ValueError(
             f"{len(absent)} live files are neither published, staged nor local, e.g. {absent[0]}: "
-            "publish from a machine holding them, or name a manifest that lists them"
+            "publish from a machine holding them all, copy them here from those that wrote them, "
+            "or name a manifest that lists them"
         )
     with ThreadPoolExecutor(8) as pool:
         hashed = dict(zip(new, pool.map(asset_hash, new.values()), strict=True))
@@ -304,7 +305,7 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
             ],
         )
         post("upsert-hashes", {"hashes": [h for h, _ in bucket]})
-        print(f"bucket {i} of {len(buckets)}: {len(bucket)} files up")
+        print(f"bucket {i} of {len(buckets)}: {len(bucket)} files up", flush=True)
     post("upsert-hashes", {"hashes": sorted(set(served.values()))})
     return len(todo)
 

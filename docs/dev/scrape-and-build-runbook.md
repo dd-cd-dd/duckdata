@@ -43,10 +43,16 @@ takes hours.
    and build do not need it there.
 3. **The files are here.** `--if-changed` reads the dataset's raw files, and a build reads its raw and clean ones; each
    names the `just pull` to run when some are missing. On a machine with no lake files, `just scrape --from-scratch X`
-   works as it is; a build then needs `just pull raw X` and `just pull clean X`. So publish, or stage, before leaving
+   works as it is; a build, or a query through `duckdata.current`, then needs `just pull raw X`, and a build
+   `just pull clean X` too. So publish, or stage, before leaving
    a machine: until its files are up no other can pull or build that dataset or scrape it `--if-changed`, and no
    command drops from the lake a file that is lost.
 4. **A baseline, to verify against.** Note `select max(snapshot_id) from lake.snapshots()`.
+
+**On more than one machine, write with `just staged`**, scrape and build alike. A file written without it is on that
+machine alone until it publishes, and a publish needs every file: once two machines each hold some that are not up,
+neither can publish, nor pull the other's. The way out is to copy the files between them, each to the same path under
+`duckdata/`. After another machine lands in a dataset, pull before reading it here.
 
 **In parallel.** Different datasets may be scraped and built side by side, in a shell each; five at once used at most
 11 GB of 31 GB. One process at a time scrapes, builds or merges a given dataset. `fred catalog` and `fred series` share
@@ -64,7 +70,7 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `bls qcew` | both | 5.5 min for 78 files, nothing new; 11 GB of zips from scratch | 4 h 49 min for all 1,092 periods, so name the years that landed: `just build bls qcew --year 2026`. Then [merge](#merge-after-qcew-and-hmda) |
 | `ffiec hmda` | both | 5 min. The `dynamic` files are uploaded weekly, about 2 GB, and no clean table reads them: the subset `snapshot` leaves them out | 50 min for 8 tables of 8 years, only when a `snapshot` file landed. Then merge `filers` |
 | `fanniemae sflp` | both | 64.5 min with nothing new, at one request per 36 s; 65 GB of zips for a release. `just scrape --if-changed fanniemae sflp 2000Q1` tells quickly whether there is one, as a release uploads every quarter again | None: raw only |
-| `fred series` | both | From scratch 3 h 30 min, about 24,600 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
+| `fred series` | both | From scratch 3 h 30 min, about 24,600 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series. A series outside the included list is scraped only when named | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
 | `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
@@ -82,7 +88,7 @@ published lake holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment t
 
 ## Failures
 
-A scrape exits 0 when everything landed or was nothing new, 1 when something failed, and 2 when it asked no source
+A scrape exits 0 when everything landed or was nothing new, 1 when something failed, 130 after Ctrl-C, and 2 when it asked no source
 anything (a wrong argument, a missing key or file, a lake not migrated). What landed stays, whole. After a failure it
 prints the command for what is left, which is the one typed with `--if-changed` or where nothing landed, and otherwise
 names the files:
@@ -99,7 +105,10 @@ failed; what is left:
 - **A crawl** that dies has landed nothing, and its responses are kept: the printed command ends in `--resume`, which
   asks only for the rest. `--resume` always continues the dataset's newest run, so resume a dead crawl before starting
   any other scrape of that dataset.
-- **`Transaction conflict`**: another process landed in the same table meanwhile. Run it again.
+- **`Transaction conflict`**: another process landed in the same table meanwhile. Run it again; where that process
+  scraped the same files, `--if-changed` finds them landed, and the printed `--from-scratch` lands them once more.
+- **A killed process** prints no command. Each line it printed has landed, and nothing else. Parquet it was writing
+  may stay under `duckdata/`: no table names it, so it is never read or published.
 - **A build** that fails keeps the previous rows of what it could not write: run it again. An RCL build may be asking a
   person something no rerun answers, such as a new statement of accounts to read or a firm's name to settle
   ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)).

@@ -195,7 +195,9 @@ def changed(run: Run, ids: list[str]) -> list[str]:
         .collect()
     )
     same = set(held.join(listed, on=["id", "last_updated"], how="semi")["id"])
-    return [i for i in ids if i not in same]
+    asked = [i for i in ids if i not in same]
+    logger.info(f"{len(asked)} of {len(ids)} series changed, by {len(releases)} release listings")
+    return asked
 
 
 def land(run: Run, ids: list[str], mode: Mode) -> list[Landed]:
@@ -327,7 +329,10 @@ DATASET: Final = Dataset(
     "Every value, revision and label of the series of dd_scrape.fred.included (~24,600 requests, "
     "3.5 hours from scratch)",
     tasks,
-    Subset("series ids, e.g. SP500 DFF; not only included ones", check),
+    Subset(
+        "series ids, e.g. SP500 DFF; not only included ones, but only those are scraped by default",
+        check,
+    ),
     env=("FRED_API_KEY",),
     resumes=True,
 )

@@ -18,7 +18,7 @@ from loguru import logger
 
 import dd_flock
 from dd_flock import lakes
-from dd_scrape._run import CACHE_ROOT, FAILURES, Dataset, Mode, Run, Task, refused
+from dd_scrape._run import CACHE_ROOT, FAILURES, Dataset, Mode, Run, Task, refused, told
 from dd_scrape.bls import ces, oews, qcew
 from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
@@ -189,8 +189,9 @@ def scrape(
     from running, unless the source refused us.
 
     Exit status: 0 when everything landed or was nothing new; 1 when any failed, with the command
-    that scrapes what is left; 2 when nothing was asked of any source (a wrong argument, a key not
-    set, a lake not migrated, or files --if-changed must read and this machine lacks).
+    that scrapes what is left; 130 after Ctrl-C, with the same; 2 when nothing was asked of any
+    source (a wrong argument, a key not set, a lake not migrated, or files --if-changed must read
+    and this machine lacks).
 
     Parameters
     ----------
@@ -240,7 +241,7 @@ def scrape(
                 except FAILURES as e:
                     if d.stops or refused(e):
                         raise
-                    logger.error(f"{label}: {e!r}")
+                    logger.error(f"{label}: {told(e)}")
                     failed.append(task.name)
                 else:
                     for target, rows in landed:
@@ -249,7 +250,7 @@ def scrape(
                         print(f"{label:<32} nothing new", flush=True)
                 todo.remove(task)
         except (*FAILURES, KeyboardInterrupt) as e:
-            logger.error(f"{(todo[0].name if todo else '') or key}: {e!r}")
+            logger.error(f"{(todo[0].name if todo else '') or key}: {told(e)}")
             stopped = True
             halt = e if refused(e) or isinstance(e, KeyboardInterrupt) else None
         if stopped or failed:
@@ -268,10 +269,12 @@ def scrape(
                     ]
                 )
             )
+    interrupted: bool = isinstance(halt, KeyboardInterrupt)
     if left:
         when = "once its cause is fixed, " * (halt is not None and refused(halt))
-        print("\n  ".join([f"failed; {when}what is left:", *left]), file=sys.stderr)
-    return int(bool(left))
+        how: str = "interrupted" if interrupted else "failed"
+        print("\n  ".join([f"{how}; {when}what is left:", *left]), file=sys.stderr)
+    return 130 if interrupted else int(bool(left))
 
 
 @app.command(usage="Usage: dd-scrape discover SOURCE [DATASET]")

@@ -135,6 +135,10 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
     outer query's lake snapshot. ``unit`` narrows the rows and the scan to one unit
     (``filename="hmda.snapshot_2024_lar"``); a column outside the key could hide a later landing,
     so it is a ``ValueError``.
+
+    It opens every landing of the units read, so a table's files must all be on this machine, those
+    of a landing another machine has just committed included: ``just pull raw`` fetches them, and
+    ``dd_flock.lakes.require`` says so by name where DuckDB only reports a file it cannot open.
     """
     key: tuple[str, ...] | None = unit_key(name)
     where: str = _only(name, unit)
