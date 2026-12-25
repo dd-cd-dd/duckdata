@@ -1,6 +1,7 @@
 """``lake.data.fred.series.observations`` over a real seeded lake: every value version dated by its
 own vintage and period."""
 
+from collections.abc import Callable
 from datetime import UTC, date, datetime
 from typing import Final
 
@@ -10,7 +11,10 @@ import pytest
 from polars.testing import assert_frame_equal
 
 from dd_clean import fred
-from duckdata import open_lake
+from dd_clean.fred._raw import RAW
+from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
+
+type Execute = Callable[[str], object]
 
 _RUN: Final = (
     datetime(2026, 11, 7, 16, 51, 5, tzinfo=UTC),
@@ -32,7 +36,7 @@ _GDP: Final = ("Billions of Dollars", "SAAR")
 _RATE: Final = ("Percent", "NSA")
 _REIT: Final = ("Millions of Dollars", "NSA")
 _INDEX: Final = ("Index", "NSA")
-_SP500: Final = (  # FRED's Last-Modified of each SP500 pull: the index has no vintage
+_SP500: Final = (  # FRED's Last-Modified of each SP500 response: the index has no vintage
     datetime(2026, 11, 6, 21, 5, 0, tzinfo=UTC),
     datetime(2026, 12, 4, 23, 1, 33, tzinfo=UTC),
 )
@@ -98,3 +102,42 @@ def test_write_dates_each_value_by_its_vintage_and_its_period() -> None:
             orient="row",
         ),
     )
+
+
+def test_a_series_is_read_with_vintages_or_without_as_its_current_landing_states_it(
+    lake: Execute,
+) -> None:
+    observations, metadata = RAW["observations"].name, RAW["series"].name
+
+    def land(table: str, changed: str) -> None:
+        """Land SP500's last rows of ``table`` again, an hour on, with ``changed`` in them."""
+        lake(
+            f"insert into {table} by name select * replace ({changed}, "  # noqa: S608
+            f"{AS_AT_DATE} + interval 1 hour as {AS_AT_DATE}, "
+            f"{SOURCED_AT} + interval 1 hour as {SOURCED_AT}) from {table} "
+            f"where 'SP500' = {'id' if table == metadata else 'series_id'} "
+            f"qualify {SOURCED_AT} = max({SOURCED_AT}) over ()"
+        )
+
+    def built() -> list[tuple[object, ...]]:
+        """SP500's versions, once both tables that restate them have passed their checks."""
+        with open_lake("write") as con:
+            fred.write_observations(con)
+            fred.write_series(con)
+            return con.sql(
+                f"select value, latest, as_at_basis from {fred.OBSERVATIONS.name} "  # noqa: S608
+                f"where series_id = 'SP500' order by {AS_AT_DATE}"
+            ).fetchall()
+
+    basis = "last_modified"
+    land(observations, "value as value")  # the same value: no version
+    assert built() == [(6700.1, False, basis), (6700.5, True, basis)]
+    land(observations, "'6701' as value")
+    versions = [(6700.1, False, basis), (6700.5, False, basis), (6701.0, True, basis)]
+    assert built() == versions
+    # ALFRED takes the series up, then drops it
+    land(metadata, "'1776-07-04' as realtime_start, '9999-12-31' as realtime_end")
+    land(observations, "'2026-12-05' as realtime_start")
+    assert built() == [(6701.0, True, "first_vintage")]
+    land(metadata, "null as realtime_start, null as realtime_end")
+    assert built() == versions

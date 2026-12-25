@@ -20,20 +20,24 @@ A walk through every kind of data in the catalog of FRED (Federal Reserve Econom
 
 ## From a row to its series
 
-Every series is on exactly one release, so a row's series are found in `duckdata.raw.fred.catalog.release_series` under the releases it names. A release can hold several kinds, so look up an example first to see how the kind's series are titled, then list the release's series that match. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+Every series is on exactly one release, so a row's series are found in `duckdata.raw.fred.catalog.release_series` under the releases it names. A release can hold several kinds, so look up an example first to see how the kind's series are titled, then list the release's series that match. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`. The tables keep every crawl; the `dd_sourced_at` filters take the last ([current](../../../dev/ARCHITECTURE.md#landings)).
 
 ```sql
 -- 1. an example's release and title
 select rs.id, rs.title, rs.units, rs.frequency_short, r.name as release
 from duckdata.raw.fred.catalog.release_series rs
 join duckdata.raw.fred.catalog.releases r on r.id = rs.release_id
-where rs.id = 'UNRATE';
+where rs.id = 'UNRATE'
+  and rs.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.release_series)
+  and r.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.releases);
 
 -- 2. the release's series with a similar title, most popular first
 select rs.id, rs.title, rs.units, rs.frequency_short, rs.observation_start, rs.observation_end
 from duckdata.raw.fred.catalog.release_series rs
 join duckdata.raw.fred.catalog.releases r on r.id = rs.release_id
 where r.name = 'Employment Situation' and rs.title ilike 'Unemployment Rate%'
+  and rs.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.release_series)
+  and r.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.fred.catalog.releases)
 order by rs.popularity desc, rs.id;
 ```
 ## Topics

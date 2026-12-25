@@ -270,6 +270,17 @@ RAW_FRED: Final[Mapping[series.Table, pl.DataFrame]] = {
         schema=series.COLUMNS["release"],
         orient="row",
     ),
+    "tags": pl.DataFrame(
+        [
+            (series_id, name, group, None, "2012-02-27 10:18:19-06", 50, _FRED_LANDED[1].date(),
+             _FRED_LANDED[1], FRED_RUNS[1])
+            for series_id in FRED_RELEASES
+            if series_id != "UNRATE"
+            for name, group in (("usa", "geo"), ("public domain: citation requested", "cc"))
+        ],
+        schema=series.COLUMNS["tags"],
+        orient="row",
+    ),
 }  # fmt: skip
 """``raw.fred.series``'s observations and metadata versions, one real quirk each: PAYEMS' value
 changed under one vintage between the two runs, revised, then withdrawn (``.``) and rebased
@@ -277,7 +288,8 @@ between its two versions; GDP's vintages either side of the end of daylight savi
 year dated its last day (FYFSD); a week dated its ending Saturday (ICSA); a series whose versions
 differ only in their ``frequency`` text (REITMIQ027S); a rate published the day before it applies
 (IORB); DFEDTARU's vintage older than its one version; and SP500, which ALFRED does not hold,
-pulled twice with a changed value. Each series' current release row, from ``FRED_RELEASES``."""
+scraped twice with a changed value. Each series' current release row, from ``FRED_RELEASES``, and
+two tags."""
 type _Cell = str | int | bool | date | datetime | None
 FRED_CRAWL: Final = datetime(2026, 12, 1, 19, 12, 0, tzinfo=UTC)
 """The seeded catalog crawl, before the second series run: every catalog row's ``dd_as_at_date``

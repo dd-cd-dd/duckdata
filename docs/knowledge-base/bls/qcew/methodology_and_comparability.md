@@ -160,7 +160,7 @@ not in the lake.
   initial -> final 2025 Q1-Q4 -2.3%, -1.7%, -1.6%, -1.1% (2024 Q1 -2.1%); March 2025 employment +0.11%, Q1 2025
   wages +0.3% [revisions CSV]. So the 2026 Q1 file's over-the-year establishment change (+3.5%) compares a
   preliminary count with a final one.
-- BLS replaces a yearly file whole at each release ([release calendar]); raw keeps each vintage it fetched, and
+- BLS replaces a yearly file whole at each release ([release calendar]); raw keeps each vintage scraped, and
   clean builds read only the current one. News-release tables print first-published values that are never revised.
 
 ## References

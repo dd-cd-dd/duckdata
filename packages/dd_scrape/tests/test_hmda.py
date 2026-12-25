@@ -1,9 +1,12 @@
-"""HMDA (``dd_scrape.ffiec.hmda``): the streaming sink into a real ``tmp_path`` lake (V6), which
-adds one upload to one file's partition whole or not at all, and ``fetch``'s skip."""
+"""HMDA (``dd_scrape.ffiec.hmda``): what its sink refuses, what each mode downloads and what a
+subset selects."""
 
 import gzip
-from collections.abc import Callable
+import io
+import zipfile
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Final
 
@@ -11,29 +14,32 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._run import RawFile, Run
-from dd_scrape.ffiec import hmda
-from dd_scrape.ffiec.hmda import _lake
-from duckdata import LINEAGE
+from dd_scrape._run import Landed, Listed, Mode, Run
+from dd_scrape.bls import _common
+from dd_scrape.ffiec.hmda import DATASET, _files, _lake
+from dd_scrape.ffiec.hmda._schemas import LAR_COLUMNS, TS_COLUMNS
+from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
+type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 
-AT: Final = datetime(2026, 11, 9, 8, 0, 0, tzinfo=UTC)
-LATER: Final = datetime(2026, 11, 10, 8, 0, 0, tzinfo=UTC)
+AT, LATER, LATEST = (datetime(2026, 11, day, 8, 0, 0, tzinfo=UTC) for day in (9, 10, 11))
+"""The starts of three runs."""
 MODIFIED: Final = datetime(2026, 6, 23, 13, 29, 40, tzinfo=UTC)
 LAR_2025: Final = "hmda.snapshot_2025_lar"
 TS_2025: Final = "hmda.snapshot_2025_ts"
+TS_TABLE: Final = "lake.raw.ffiec.hmda.ts"
 
 
 def lar(*rows: dict[str, str]) -> str:
     """A pipe LAR: its header then one line per row, every unnamed cell ``1`` and the year 2025."""
-    base: dict[str, str] = dict.fromkeys(hmda.LAR_COLUMNS, "1") | {"activity_year": "2025"}
-    lines: list[str] = ["|".join((base | r)[c] for c in hmda.LAR_COLUMNS) for r in rows]
-    return "\n".join(["|".join(hmda.LAR_COLUMNS), *lines]) + "\n"
+    base: dict[str, str] = dict.fromkeys(LAR_COLUMNS, "1") | {"activity_year": "2025"}
+    lines: list[str] = ["|".join((base | r)[c] for c in LAR_COLUMNS) for r in rows]
+    return "\n".join(["|".join(LAR_COLUMNS), *lines]) + "\n"
 
 
 TS: Final = (
-    "|".join(hmda.TS_COLUMNS)
+    "|".join(TS_COLUMNS)
     + "\n2025|4|549300WN576XI5QFH005|75-2945170|7|Aspire Financial, Inc.|TX|Dallas|75244|570\n"
     + '2025|4|5493001PFX3DEW7WS117|36-4148587|9|"Home Financing Center, Inc."|FL|Coral Gables|'
     + "02842|2\n"
@@ -43,33 +49,40 @@ TS: Final = (
 tax id and city, and zips with leading zeros and ZIP+4."""
 
 
-def sink(tmp_path: Path, name: str, text: str, at: datetime = AT) -> int:
-    """Gzip ``text`` and sink it as ``name``, sourced ``at`` from upload ``MODIFIED`` (or ``at``
-    when later, so a later run's rows are a later upload's)."""
-    (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
-    return hmda.sink_file(name, src, as_at=MODIFIED if at == AT else at, sourced_at=at)
-
-
-def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
-    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
+    lake: Lake, tmp_path: Path
 ) -> None:
     """Snapshot and dynamic of one year coexist (same effective date, own upload). A row of another
     year or with a field too few or too many (polars alone would pad a short row with ``""``) is
-    refused by the line pass; a failed cast or a count mismatch rolls back the insert: the
-    partitions and the snapshot count stay as they were."""
+    refused by the line pass, a failed cast rolls back the insert."""
+
+    def sink(name: str, text: str, at: datetime = AT) -> int:
+        (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
+        return _lake.sink_file(name, src, as_at=MODIFIED, sourced_at=at).rows
+
     dynamic: str = "hmda.dynamic_2025_lar"
-    assert sink(tmp_path, dynamic, lar({}, {}, {})) == 3
-    assert sink(tmp_path, LAR_2025, lar({}, {})) == 2
+    assert sink(dynamic, lar({}, {}, {})) == 3
+    assert sink(LAR_2025, lar({}, {})) == 2
+    assert sink(TS_2025, TS) == 3
     held: pl.DataFrame = lake("from lake.raw.ffiec.hmda.lar order by filename")
     assert held.group_by("filename", *LINEAGE).len().sort("len").rows() == [
         (LAR_2025, date(2026, 3, 1), MODIFIED, AT, 2),
         (dynamic, date(2026, 3, 1), MODIFIED, AT, 3),
     ]
-    assert sink(tmp_path, TS_2025, TS) == 3
-    count: int = lake("from lake.snapshots()").height
+    assert lake(f"select respondent_name, tax_id, respondent_zip_code from {TS_TABLE}").rows() == [  # noqa: S608
+        ("Aspire Financial, Inc.", "75-2945170", "75244"),
+        ("Home Financing Center, Inc.", "36-4148587", "02842"),
+        ("A\\C Aibonite\u00f1a Cr\ufffddito", "", "66086-0219"),
+    ]
+    # the 2018 snapshot's own name for one column
+    old = lar({"activity_year": "2018"}).replace("combined_loan_to_value", "loan_to_value")
+    assert sink("hmda.snapshot_2018_lar", old) == 1
+    with pytest.raises(ValueError, match="columns"):
+        sink("hmda.snapshot_2018_lar", old.replace("loan_to_value", "ltv"), LATER)
+    snapshots: int = lake("from lake.snapshots()").height
     for year in ("2024", '"2025"'):
         with pytest.raises(ValueError, match=r"of 2 rows, 0 .* and 1 are not activity_year 2025"):
-            sink(tmp_path, LAR_2025, lar({}, {"activity_year": year}), LATER)
+            sink(LAR_2025, lar({}, {"activity_year": year}), LATER)
     full: str = lar({}).splitlines()[1]
     for row in (
         full.rsplit("|", 1)[0],
@@ -77,51 +90,82 @@ def test_sink_adds_to_its_partition_only_and_rolls_back_whole(
         full.replace("|1|", '|"1|1"|', 1),  # a pipe inside quotes: not in any file seen
     ):
         with pytest.raises(ValueError, match=r"of 2 rows, 1 have not 99 fields and 0 are not"):
-            sink(tmp_path, LAR_2025, lar({}) + row + "\n", LATER)
+            sink(LAR_2025, lar({}) + row + "\n", LATER)
     with pytest.raises(duckdb.InvalidInputException):
-        sink(tmp_path, TS_2025, TS.replace("|570\n", "|NA\n"), LATER)
-    with monkeypatch.context() as mp:
-        mp.setattr(pl, "len", lambda: pl.lit(5))  # the independent count disagrees
-        with pytest.raises(ValueError, match=r"wrote \[\(1,\)\], counted 5"):
-            sink(tmp_path, LAR_2025, lar({}), LATER)
-    assert lake("from lake.snapshots()").height == count
-    assert lake("from lake.raw.ffiec.hmda.lar order by filename").equals(held)
-    assert hmda.held_uploads(TS_2025) == {MODIFIED}
+        sink(TS_2025, TS.replace("|570\n", "|NA\n"), LATER)
+    assert lake("from lake.snapshots()").height == snapshots
 
 
-def test_fetch_skips_an_upload_the_partition_holds(
-    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_each_mode_downloads_what_it_should(
+    serve: Serve, lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Served the Last-Modified of any upload held, the latest or an older one: one HEAD, nothing
-    written. Another: downloaded and landed beside. ``force``: a second copy, no HEAD."""
-    served: list[datetime] = []
-    heads: list[str] = []
+    """The zip's member lands through ``download``; a ``Last-Modified`` of any upload held, the
+    latest or an older one, is nothing new."""
+    with zipfile.ZipFile(buf := io.BytesIO(), "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("2025_public_ts_pipe.txt", TS)
+        zf.writestr("__MACOSX/._2025_public_ts_pipe.txt", "x")
+    body = buf.getvalue()
 
-    def head(name: str) -> hmda.ListingEntry:
-        heads.append(name)
-        return hmda.ListingEntry(name, 1, served[-1])
+    def scraped(
+        at: datetime, mode: Mode, modified: datetime, status: int = 200
+    ) -> tuple[list[Landed], list[str]]:
+        """What a scrape landed, and the methods of its requests, FFIEC serving that upload."""
+        run = Run(at, tmp_path)
+        run.dir("ffiec.hmda").mkdir(parents=True, exist_ok=True)
+        headers = {
+            "Content-Length": str(len(body)),
+            "Last-Modified": format_datetime(modified, usegmt=True),
+        }
+        sent = serve(status, headers, body)
+        monkeypatch.setitem(
+            _files.SESSION.adapters, "https://", _common.SESSION.adapters["https://"]
+        )
+        return _lake.scrape(TS_2025, run, mode), [method for method, *_ in sent]
 
-    def download(name: str, run: Run) -> RawFile:
-        (src := tmp_path / f"{name}_{run.sourced_at:%d}.gz").write_bytes(gzip.compress(TS.encode()))
-        return RawFile(src, served[-1])
-
-    monkeypatch.setattr(_lake, "head", head)
-    monkeypatch.setattr(_lake, "download", download)
-    table: str = "lake.raw.ffiec.hmda.ts"
-
-    def fetch(at: datetime, modified: datetime, *, force: bool = False) -> hmda.FetchResult:
-        served.append(modified)
-        return hmda.fetch(Run(at, tmp_path), TS_2025, force=force)
-
-    assert fetch(AT, MODIFIED).rows == 3
-    assert heads == []  # nothing held: no HEAD
-    assert fetch(LATER, MODIFIED) == hmda.FetchResult(TS_2025, "unchanged", MODIFIED, 0, 0, table)
     newer = datetime(2026, 7, 1, tzinfo=UTC)
-    third = datetime(2026, 11, 11, 8, 0, 0, tzinfo=UTC)
-    assert fetch(LATER, newer).rows == 3
-    assert fetch(third, MODIFIED).status == "unchanged"  # a rollback to an upload held
-    assert fetch(third, newer, force=True).rows == 3
-    assert heads == [TS_2025] * 3
+    three = [Landed(TS_TABLE, 3)]
+    assert scraped(AT, "if-changed", MODIFIED) == (three, ["GET"])  # nothing held: no HEAD
+    assert scraped(LATER, "if-changed", MODIFIED) == ([], ["HEAD"])
+    assert scraped(LATER, "if-changed", newer) == (three, ["HEAD", "GET"])
+    assert scraped(LATEST, "if-changed", MODIFIED) == ([], ["HEAD"])
+    assert scraped(LATEST, "from-scratch", newer) == (three, ["GET"])
+    with pytest.raises(FileNotFoundError, match="404"):
+        scraped(LATEST, "if-changed", newer, 404)
     assert lake(
-        f"select {', '.join(LINEAGE[1:])}, count(*) from {table} group by all order by all"  # noqa: S608
-    ).rows() == [(MODIFIED, AT, 3), (newer, LATER, 3), (newer, third, 3)]
+        f"select {AS_AT_DATE}, {SOURCED_AT}, count(*) from {TS_TABLE} group by all order by all"  # noqa: S608
+    ).rows() == [(MODIFIED, AT, 3), (newer, LATER, 3), (newer, LATEST, 3)]
+
+
+def test_a_subset_is_file_names_years_and_products(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Years and products intersect, a file name adds that file; only a year or a product asks
+    what is published."""
+    asked: list[str] = []
+
+    def head(name: str) -> Listed | None:
+        asked.append(name)
+        return Listed(name, 1, MODIFIED) if _files.HmdaFile.parse(name).year <= 2019 else None
+
+    monkeypatch.setattr(_files, "head", head)
+
+    def names(*subset: str) -> list[str]:
+        return [t.name.removeprefix("hmda.") for t in DATASET.tasks(subset)]
+
+    snapshot = [f"snapshot_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")]
+    dynamic = [name.replace("snapshot", "dynamic") for name in snapshot]
+    assert names() == [*snapshot, *dynamic]
+    assert names("2019") == [*snapshot[2:], *dynamic[2:]]
+    asked.clear()
+    assert names("2019", "snapshot") == snapshot[2:]
+    assert not any("dynamic" in name for name in asked)
+    assert names("dynamic", "hmda.snapshot_2018_ts") == ["snapshot_2018_ts", *dynamic]
+    asked.clear()
+    assert names("hmda.snapshot_2030_ts") == ["snapshot_2030_ts"]
+    assert asked == []
+    with pytest.raises(LookupError, match="2020"):
+        names("2019", "2020")
+    assert DATASET.subset is not None
+    for token in ("2024", "snapshot", "dynamic", LAR_2025):
+        DATASET.subset.check(token)
+    for token in ("lar", "ts", "snapshot_2024", "2017", "\u00b2", "hmda.snapshot_2025_lar\n"):
+        with pytest.raises(ValueError, match="not an hmda file"):
+            DATASET.subset.check(token)

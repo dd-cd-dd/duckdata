@@ -1,6 +1,6 @@
 # FRED series clean tables data dictionary (`duckdata.data.fred.series.*`)
 
-Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Types from [V18](../../../../incubator/V18__data_fred_series.sql), [V19](../../../../incubator/V19__data_fred_series_metadata.sql) and [V26](../../../../incubator/V26__data_fred_series_catalog.sql); counts are of the lake on 2026-12-10 (4,904 series, FRED pulls of 2026-12-10), those of `_catalog`, `_categories` and `_sources` of the 2026-12-18 catalog crawl.
+Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md). Types from [V18](../../../../incubator/V18__data_fred_series.sql), [V19](../../../../incubator/V19__data_fred_series_metadata.sql) and [V26](../../../../incubator/V26__data_fred_series_catalog.sql); counts are of the lake on 2026-12-10 (4,904 series, scraped 2026-12-10), those of `_catalog`, `_categories` and `_sources` of the 2026-12-18 catalog crawl.
 
 ## Tables
 
@@ -31,7 +31,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `seasonal_adjustment_short` | varchar | Always. | `SA`, `NSA`, `SAAR`, ..., as of the row's vintage, like `units` (IHLCHGUS: 3 `latest` rows `NSA`, the rest `SA`). |
 | `value` | double | Nullable: null exactly where FRED sent `.` (57,940 rows; 55,317 `latest`). | The value as published in that vintage. Null is a holiday, a period never published or a withdrawn value. |
 | `latest` | boolean | Always. | True on the row of the greatest `dd_as_at_date` of its (`series_id`, `date`): today's value. Filter it, or values double count. |
-| `as_at_basis` | varchar | Always; `vintage` 8,727,211, `first_vintage` 961,329, `last_modified` 8,925. | What `dd_as_at_date` is: `vintage`, the ALFRED vintage the value was published in; `first_vintage`, the series' earliest vintage, when ALFRED began to track it (published no later); `last_modified`, FRED's `Last-Modified` of the pull, ALFRED holding no vintage (SP500, DJIA, 57 series). |
+| `as_at_basis` | varchar | Always; `vintage` 8,727,211, `first_vintage` 961,329, `last_modified` 8,925. | What `dd_as_at_date` is: `vintage`, the ALFRED vintage the value was published in; `first_vintage`, the series' earliest vintage, when ALFRED began to track it (published no later); `last_modified`, FRED's `Last-Modified` of the response that first brought the value, ALFRED holding no vintage (SP500, DJIA, 57 series). |
 | `dd_effective_date` | date | Always. | `= date`. |
 | `dd_as_at_date` | timestamptz | Always. | The value's publication date: its vintage at 00:00 America/Chicago, stored as UTC (06:00, 05:00 under daylight saving time), so `(dd_as_at_date at time zone 'America/Chicago')::date` is the vintage; FRED's `Last-Modified` of the response where `as_at_basis` is `last_modified`. Trap: on `first_vintage` and `last_modified` rows it is an upper bound, not a publication date; `vintage` rows include backfills ([as_at_dates.md](as_at_dates.md#where-the-as-at-date-is-missing-or-is-not-a-publication-date)). Can be earlier than `date` (2,010 rows). |
 | `dd_sourced_at` | timestamptz | Always. | Start of the dd-scrape run that downloaded the value, carried from raw. Can be earlier than `dd_as_at_date` (a resumed run). |
@@ -45,21 +45,21 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `units`, `units_short` | varchar | Always. | Current units. Older rows of `observations` may be in other units: read theirs. |
 | `frequency`, `frequency_short` | varchar | Always; `frequency_short` `A`, `Q`, `M`, `W`, `D` live. | FRED's stated spacing of observation dates (`Quarterly, End of Period`, `Q`). Not how often values land: `publication_periodicity`. |
 | `seasonal_adjustment`, `seasonal_adjustment_short` | varchar | Always. | Current seasonal adjustment. |
-| `observation_start`, `observation_end` | date | Always. | FRED's own, of the current metadata version, as of the pull. Equal to `first_date`/`last_date` on 4,899 of 4,904; they drift as FRED trims licence-windowed history the lake keeps. |
+| `observation_start`, `observation_end` | date | Always. | FRED's own, of the current metadata version, as of the scrape. Equal to `first_date`/`last_date` on 4,899 of 4,904; they drift as FRED trims licence-windowed history the lake keeps. |
 | `first_date`, `last_date` | date | Always. | Min and max `date` of the series' `latest` non-null values in the lake. `last_date` can be in the future (IORB 2026-12-10). |
 | `latest_values` | bigint | Always. | Count of those values. |
 | `publications` | bigint | Always; 0 on 293 series. | Distinct America/Chicago dates of the series' `vintage` rows: every vintage day but ALFRED's first (DFF 5,181 of 5,182). Not the rows of `_releases`. |
 | `last_publication` | date | Nullable: null exactly where `publications` is 0 (293). | The latest of those days. Use `dd_as_at_date` to spot a series without one going stale. |
 | `publication_periodicity` | varchar | Always; `none`, `daily`, `weekly`, `biweekly`, `monthly`, `quarterly`, `semiannual`, `annual`, `multiyear`. | Band of the lower median gap between the last 13 publications; `none` under two (369). Publication cadence, not observation frequency; a discontinued series keeps its last ([clean_tables.md](clean_tables.md#publication-cadence)). |
-| `last_updated` | timestamptz | Always. | When FRED last updated the series, as of the pull. Unsafe in backtests. |
-| `popularity` | bigint | Always; 0 to 100. | FRED's popularity of the series, as of the pull. |
+| `last_updated` | timestamptz | Always. | When FRED last updated the series, as of the scrape. Unsafe in backtests. |
+| `popularity` | bigint | Always; 0 to 100. | FRED's popularity of the series, as of the scrape. |
 | `group_popularity` | bigint | Always. | The catalog's `group_popularity` (across a concept's SA and NSA variants) from `duckdata.raw.fred.catalog.release_series`, as of the crawl. |
 | `notes` | varchar | Nullable: null where FRED gives no notes (12); `''` reads as null. | FRED's current notes, as sent, untrimmed (DFF's start with a space). Earlier texts: `duckdata.raw.fred.series.series`. |
 | `dd_tags` | varchar[] | Always `[]`. | Placeholder for tags of our own. Trap: a tag written here by hand is erased by the next build. |
 | `as_at_basis` | varchar | Always; `vintage` 4,611, `first_vintage` 236, `last_modified` 57. | `vintage` where the series has a publication, `first_vintage` where its only vintage is ALFRED's first, `last_modified` where ALFRED holds none. |
 | `dd_effective_date` | date | Always. | Max `date` over the series' `observations` rows: the last period FRED dates. Later than `last_date` where the last date's latest value was withdrawn (5 series). |
 | `dd_as_at_date` | timestamptz | Always. | Max over the series' rows: its latest publication. |
-| `dd_sourced_at` | timestamptz | Always. | Max over the series' rows: the last run that downloaded one of its values; never the later pull of its metadata. |
+| `dd_sourced_at` | timestamptz | Always. | Max over the series' rows: the last run that downloaded one of its values; never a later one of its metadata alone. |
 
 ## `duckdata.data.fred.series._releases`
 
@@ -75,7 +75,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `release_notes` | varchar | Nullable: null where FRED omits them (220); `''` reads as null. | The release's notes over the interval; a change starts a new row. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: the row dates no period; `realtime_start` says when it held. |
 | `dd_as_at_date` | timestamptz | Always. | `Last-Modified` of the series' release response. Never a vintage. |
-| `dd_sourced_at` | timestamptz | Always. | The series pull that wrote the rows: raw's current pull of the series, the only one a build reads. |
+| `dd_sourced_at` | timestamptz | Always. | The run whose landing of the series the rows are from: raw's current one, the only one a build reads. |
 
 ## `duckdata.data.fred.series._catalog`
 
@@ -83,7 +83,7 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 |---|---|---|---|
 | `series_id` | varchar | Always; unique. | FRED series id; joins every `_` table, and `series` and `observations` where `scraped`. |
 | `scraped` | boolean | Always; true on 4,904. | True exactly where `observations` holds the series. Filter `where scraped` for the series with values; the rest carry labels only. |
-| `title`, `units`, `units_short`, `frequency`, `frequency_short`, `seasonal_adjustment`, `seasonal_adjustment_short` | varchar | Always. | As the same columns of `series`, as of the catalog crawl; for a scraped series `series` has the fresher pull's. |
+| `title`, `units`, `units_short`, `frequency`, `frequency_short`, `seasonal_adjustment`, `seasonal_adjustment_short` | varchar | Always. | As the same columns of `series`, as of the catalog crawl; for a scraped series `series` has fresher ones. |
 | `observation_start`, `observation_end` | date | Always. | FRED's first and last observation dates, as of the crawl. |
 | `last_updated` | timestamptz | Always. | When FRED last changed the series, as of the crawl. |
 | `popularity`, `group_popularity` | bigint | Always; 0 to 100. | FRED's popularity of the series, and of its concept across SA and NSA variants, as of the crawl. |
@@ -132,4 +132,4 @@ Derivation rules, decisions and safe querying: [clean_tables.md](clean_tables.md
 | `name` | varchar | Always; unique per series. | The tag, lowercase, as FRED sends it (`public domain: citation requested`, `discontinued`, `usa`). Match whole names. |
 | `dd_effective_date` | date | Always. | UTC date of `dd_as_at_date`: tags name no period. |
 | `dd_as_at_date` | timestamptz | Always; one value per series. | `Last-Modified` of the series' tags response. FRED keeps no tag history. |
-| `dd_sourced_at` | timestamptz | Always; one value per series. | The series pull that fetched the tags: raw's current pull of the series, the only one a build reads. |
+| `dd_sourced_at` | timestamptz | Always; one value per series. | The run whose landing of the series the tags are from: raw's current one, the only one a build reads. |

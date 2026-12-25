@@ -125,5 +125,5 @@ Columns the sink adds:
 |---|---|
 | `filename` | The acquisition-quarter file the row came from, `YYYYQn`; the table's partition |
 | `dd_effective_date` | First day of the fourth month after the reporting period's quarter: the release that first carries the row ([sourcing](../../../sourcing/fanniemae/SFLP_single_family_loan_performance.md#lineage-columns)) |
-| `dd_as_at_date` | The zip's `Last-Modified`: the upload the row came from. A partition keeps every upload fetched; the current one is the last `dd_sourced_at` holding the latest `dd_as_at_date` |
+| `dd_as_at_date` | The zip's `Last-Modified`: the upload the row came from. A partition keeps every landing: read the current one ([landings](../../../dev/ARCHITECTURE.md#landings)) |
 | `dd_sourced_at` | The start of the run that downloaded it |

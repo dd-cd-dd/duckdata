@@ -124,12 +124,12 @@ From the [SAE seasonal adjustment page](https://www.bls.gov/sae/seasonal-adjustm
 | Later | Any time | Corrections, removals, reconstructions, deletion of a series | `C` for corrections only |
 
 - **Every release restates history in place**, so only the whole of one upload is one vintage, and the lake's
-  history is the uploads it fetched (each raw table keeps them all; builds read the current one): BLS keeps no
+  history is the uploads scraped (each raw table keeps them all; builds read the current one): BLS keeps no
   database of first-published values
   ([Q&A](https://www.bls.gov/sae/questions-and-answers.htm)). Revision tables are published separately
   ([revisions](https://www.bls.gov/sae/tables/revisions/home.htm)); they are not in the lake. `dd_as_at_date`
   identifies the vintage
-  ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)).
+  ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#scraping-and-change-detection)).
 - **The benchmark** replaces sample levels with QCEW counts plus noncovered employment, through September
   ([benchmark article](https://www.bls.gov/sae/publications/benchmark-article/annual-benchmark-article.htm)). The
   2025 benchmark (published 2026-04-08 with January 2026 data, later than the usual March) replaced unadjusted

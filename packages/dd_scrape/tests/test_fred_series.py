@@ -1,6 +1,5 @@
-"""FRED series pulls against a fake ``api.stlouisfed.org`` and a real ``tmp_path`` lake (V16): a
-revised series and one ALFRED does not hold, with ranges of 2 vintage dates and pages of 2 to 4,
-pulled three times as FRED changes them.
+"""FRED series scraped from a fake ``api.stlouisfed.org`` into a real ``tmp_path`` lake: a revised
+series and one ALFRED does not hold, with ranges of 2 vintage dates and pages of 2 to 4.
 
 ``Fred`` stands in for the socket only and answers as the probes recorded FRED: a value's
 interval cut to the range asked, a request or cache date where no range is asked, and the 400
@@ -11,9 +10,11 @@ counts one more for a bound that is not one.
 import http
 import io
 import json
+import shutil
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Final, override
@@ -27,7 +28,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._run import Run
+from dd_scrape._run import Landed, Mode, Run
 from dd_scrape.fred import _api, series
 from duckdata import SOURCED_AT, current
 
@@ -41,6 +42,7 @@ type Version = tuple[str, str, str]
 the day before the next of its date."""
 
 KEY: Final = "0123456789abcdef0123456789abcdef"
+IDS: Final = ["REVISED", "SNAP"]
 TODAY: Final = "2026-12-04"
 CAP: Final = 3
 """The vintage dates the fake allows one ``observations`` request: ``VINTAGES`` (2 here) and the
@@ -93,7 +95,7 @@ NOT_IN_ALFRED: Final = (
 )
 
 
-def metadata(sid: str, start: str, end: str, units: str) -> Item:
+def metadata(sid: str, start: str, end: str, units: str, updated: str) -> Item:
     """One ``seriess`` item; FRED sends no ``notes`` for ``SNAP``."""
     item: Item = {
         "id": sid,
@@ -108,7 +110,7 @@ def metadata(sid: str, start: str, end: str, units: str) -> Item:
         "units_short": units,
         "seasonal_adjustment": "Not Seasonally Adjusted",
         "seasonal_adjustment_short": "NSA",
-        "last_updated": "2026-12-03 15:16:36-06",
+        "last_updated": updated,
         "popularity": 84,
     }
     return item if sid == "SNAP" else {**item, "notes": f"Notes on {sid}\r\nin {units}"}
@@ -119,17 +121,20 @@ class BadRequestError(Exception):
 
 
 class Fred(HTTPAdapter):
-    """FRED's ``series`` endpoints over the series it holds, which a test may change between
-    pulls: ``revised`` (in ALFRED) and ``snap`` (not), by id."""
+    """FRED's ``series`` endpoints and its releases' listings over the series it holds, which a test
+    may change between runs: ``revised`` (in ALFRED) and ``snap`` (not), by id."""
 
     def __init__(self) -> None:
         super().__init__()
         self.revised: dict[str, list[Version]] = {"REVISED": REVISED.copy()}
         self.snap: dict[str, list[tuple[str, str]]] = {"SNAP": SNAP.copy()}
         self.tags: dict[str, list[Item]] = {sid: tags.copy() for sid, tags in TAGS.items()}
-        self.generated: str = "Fri, 04 Dec 2026 23:59:59"
-        """The ``Last-Modified`` of a response with no ``last_updated`` behind it (release, tags,
-        vintage dates): about when FRED generated it, so it moves from pull to pull."""
+        self.updated: dict[str, str] = dict.fromkeys(IDS, "2026-12-03 15:16:36-06")
+        """Each series' ``last_updated``, as its metadata and its release's listing state it."""
+        self.unlisted: set[str] = set()
+        """The series their release does not list."""
+        self.asked: list[str] = []
+        """Every request in order: its endpoint and the id asked for."""
 
     def answer(self, endpoint: str, sid: str, start: str, end: str) -> tuple[str, list[object]]:
         """The name and the whole list of a 200; ``BadRequestError`` for a 400."""
@@ -170,16 +175,24 @@ class Fred(HTTPAdapter):
                 return "observations", [*held, *today]
             case "series":
                 if sid in self.snap:
-                    return "seriess", [metadata(sid, TODAY, TODAY, "Index")]
+                    return "seriess", [metadata(sid, TODAY, TODAY, "Index", self.updated[sid])]
                 return "seriess", [
-                    metadata(sid, vintages[0], "2020-03-31", "Percent"),
-                    metadata(sid, "2020-04-01", series.LAST, "Index 2020=100"),
+                    metadata(sid, vintages[0], "2020-03-31", "Percent", self.updated[sid]),
+                    metadata(sid, "2020-04-01", series.LAST, "Index 2020=100", self.updated[sid]),
                 ]
             case "series/release":
                 return "releases", [*RELEASES[sid]]
             case _:
                 created = {"created": "2012-02-27 10:18:19-06", "popularity": 17, "series_count": 4}
                 return "tags", [{**tag, **created} for tag in self.tags[sid]]
+
+    def listing(self, release: int) -> list[object]:
+        """The series of ``release``, each as its latest metadata has it."""
+        return [
+            metadata(sid, TODAY, TODAY, "Index", updated)
+            for sid, updated in self.updated.items()
+            if RELEASES[sid][-1]["id"] == release and sid not in self.unlisted
+        ]
 
     @override
     def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
@@ -188,13 +201,15 @@ class Fred(HTTPAdapter):
         what = what.removesuffix(f"&api_key={KEY}&file_type=json")
         endpoint, _, query = what.partition("?")
         asked = dict(parse_qsl(query))
+        self.asked.append(f"{endpoint} {asked.get('series_id') or asked['release_id']}")
         start, end = asked.get("realtime_start", ""), asked.get("realtime_end", "")
-        updated = endpoint in ("series", "series/observations")
-        modified = f"{'Thu, 03 Dec 2026 21:16:36' if updated else self.generated} GMT"
-        status, headers = 200, {"Last-Modified": modified}
+        status, headers = 200, {"Last-Modified": "Thu, 03 Dec 2026 21:16:36 GMT"}
         doc: Item = {"realtime_start": start or TODAY, "realtime_end": end or TODAY}
         try:
-            name, items = self.answer(endpoint, asked["series_id"], start, end)
+            if endpoint == "release/series":
+                name, items = "seriess", self.listing(int(asked["release_id"]))
+            else:
+                name, items = self.answer(endpoint, asked["series_id"], start, end)
             if "limit" in asked:
                 limit, offset = int(asked["limit"]), int(asked["offset"])
                 doc |= {"order_by": "x", "sort_order": "asc", "count": len(items)}
@@ -238,104 +253,164 @@ def landed(lake: Lake) -> dict[str, int]:
     }
 
 
-def observations(lake: Lake) -> Held:
-    """What ``observations`` holds, no row twice."""
-    rows: list[tuple[str, str, str | None, str]] = lake(
-        "select series_id, date, realtime_start, value from lake.raw.fred.series.observations"
-    ).rows()
-    assert len(rows) == len(set(rows))
-    return set(rows)
-
-
 def served(fred: Fred) -> Held:
-    """What ``observations`` holds once it has all ``fred`` serves."""
+    """What ``observations`` reads as once it has all ``fred`` serves."""
     revised: Held = {(sid, day, at, v) for sid, rows in fred.revised.items() for day, at, v in rows}
     return revised | {(sid, day, None, v) for sid, rows in fred.snap.items() for day, v in rows}
 
 
-def test_a_later_pull_adds_what_changed_and_keeps_what_fred_dropped(
+def observations(lake: Lake) -> Held:
+    """The last sourced value of each observation, as every reader takes it."""
+    rows: list[tuple[str, str, str | None, str]] = lake(
+        "from lake.raw.fred.series.observations "
+        f"select series_id, date, realtime_start, arg_max(value, {SOURCED_AT}) group by all"
+    ).rows()
+    return set(rows)
+
+
+def read(lake: Lake, name: series.Table) -> dict[str, int]:
+    """The day of December of each series' current landing in ``name``."""
+    target, key = f"lake.raw.fred.series.{name}", "id" if name == "series" else "series_id"
+    rows: list[tuple[str, int]] = lake(
+        f"from {target} select distinct {key}, day({SOURCED_AT}) where {current(target)}"
+    ).rows()
+    assert len(rows) == len(dict(rows))
+    return dict(rows)
+
+
+def started(tmp_path: Path, day: int) -> Run:
+    """A run of that day of December."""
+    run = Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path)
+    run.dir("fred.series").mkdir(parents=True, exist_ok=True)
+    return run
+
+
+def scrape(tmp_path: Path, day: int, mode: Mode, *ids: str) -> dict[str, int]:
+    """One scrape of ``ids``, else of both series, on that day: the rows landed per table."""
+    return {
+        target.rpartition(".")[2]: rows
+        for target, rows in series.scrape([*(ids or IDS)], started(tmp_path, day), mode)
+    }
+
+
+def crawled(tmp_path: Path, day: int) -> Run:
+    """A run of that day that holds every response about both series and has not landed."""
+    run = started(tmp_path, day)
+    roots = [series.Request("vintagedates", i) for i in IDS]
+    _api.crawl(run.dir("fred.series"), roots, series.fetch)
+    return run
+
+
+def test_if_changed_asks_only_about_the_series_fred_has_updated(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
-    """observations gains the rows it lacks; series, release and tags gain a series' pull unless
-    they hold one with its Last-Modified, and readers take the latest pull."""
-    ids = ["REVISED", "SNAP"]
-    first, second, third, fourth = (
-        Run(datetime(2026, 12, s, tzinfo=UTC), tmp_path) for s in (4, 5, 6, 7)
-    )
+    assert scrape(tmp_path, 4, "if-changed") == ROWS  # nothing held: every id is crawled
+    for sid in IDS:  # an older last_updated never sits beside newer observations
+        assert fred.asked.index(f"series {sid}") < fred.asked.index(f"series/observations {sid}")
+    fred.asked.clear()
+    assert scrape(tmp_path, 5, "if-changed") == {}
+    assert sorted(fred.asked) == ["release/series 18", "release/series 189"]
 
-    def pull(run: Run, *, force: bool = False) -> dict[series.Table, int]:
-        run.dir("fred.series").mkdir(parents=True, exist_ok=True)
-        roots = [series.Request("vintagedates", i) for i in ids]
-        _api.crawl(KEY, run.dir("fred.series"), roots, series.fetch)
-        return series.land(run, ids, force=force)
+    # a day corrected, one added and the oldest dropped: the two new values are all that lands
+    first = observations(lake)
+    fred.snap["SNAP"] = [*SNAP[1:3], ("2026-12-03", "12"), (TODAY, "12.5")]
+    fred.updated["SNAP"] = "2026-12-05 15:16:36-06"
+    fred.asked.clear()
+    ones = {"series": 1, "release": 1, "tags": 1}
+    assert scrape(tmp_path, 6, "if-changed") == {"observations": 2, **ones}
+    assert not [what for what in fred.asked if what.endswith("REVISED")]
+    corrected = ("SNAP", "2026-12-03", None, "11.25")
+    assert observations(lake) == first - {corrected} | served(fred)
+    names: tuple[series.Table, ...] = ("series", "release", "tags")
+    assert [read(lake, name) for name in names] == [{"REVISED": 4, "SNAP": 6}] * 3
 
-    def read(name: str) -> pl.DataFrame:
-        target: str = f"lake.raw.fred.series.{name}"
-        return lake(f"from {target} where {current(target)}")
+    # a value that goes back to an earlier one lands again, or the one between would be read
+    fred.snap["SNAP"] = [*SNAP, (TODAY, "12.5")]
+    fred.updated["SNAP"] = "2026-12-06 15:16:36-06"
+    assert scrape(tmp_path, 7, "if-changed") == {"observations": 1, **ones}
+    assert observations(lake) == served(fred)
 
-    assert pull(first) == ROWS
-    everything = served(fred)
-    # FRED revises one month in a new vintage and publishes the next; where it keeps no vintage
-    # it corrects a day, adds one and stops serving the oldest; and it drops a tag. The series'
-    # metadata is not updated (its Last-Modified stays); release and tags are generated anew
-    fred.revised["REVISED"] += [
-        ("2020-04-01", "2020-06-10", "5.5"),
-        ("2020-05-01", "2020-06-10", "6"),
-    ]
-    fred.snap["SNAP"] = [("2026-12-01", "."), ("2026-12-02", "11.5"), *SNAP[3:], (TODAY, "12")]
+    # an id its release does not list is asked about; of a revision, only the new vintage lands
+    fred.unlisted.add("REVISED")
+    fred.revised["REVISED"] += [(day, "2020-06-10", "6") for day in ("2020-04-01", "2020-05-01")]
     del fred.tags["REVISED"][0]
-    fred.generated = "Sat, 05 Dec 2026 23:59:59"
-    assert pull(second) == {**ROWS, "observations": 4, "series": 0, "tags": 3}
-    assert observations(lake) == everything | served(fred)
-    assert pull(second) == dict.fromkeys(ROWS, 0)  # landing a run twice adds nothing
-    assert landed(lake) == {"observations": 17, "series": 3, "release": 6, "tags": 7}
-    # nothing deleted: readers take each series' latest pull
-    assert read("tags").select("series_id", "name", SOURCED_AT).sort("name").rows() == [
-        ("SNAP", "copyrighted: pre-approval required", second.sourced_at),
-        ("REVISED", "public domain: citation requested", second.sourced_at),
-        ("REVISED", "usa", second.sourced_at),
-    ]
-    assert read("series").select(SOURCED_AT).unique().item() == first.sourced_at
-    assert lake(
-        "select value, dd_sourced_at from lake.raw.fred.series.observations "
-        "where series_id = 'SNAP' and date = '2026-12-02' order by all"
-    ).rows() == [("11", first.sourced_at), ("11.5", second.sourced_at)]
-    # a value that goes back to one it held is a row again: the latest sourced is the one to read
-    fred.snap["SNAP"][1] = ("2026-12-02", "11")
-    assert pull(third) == {"observations": 1, "series": 0, "release": 0, "tags": 0}
-    assert lake(
-        "select arg_max(value, dd_sourced_at), count(*) from lake.raw.fred.series.observations "
-        "where series_id = 'SNAP' and date = '2026-12-02'"
-    ).rows() == [("11", 3)]
-    # forced: a second copy of every series' pull the lake holds, the one readers then take
-    assert pull(fourth, force=True) == {**ROWS, "observations": 0, "tags": 3}
-    assert read("series").select(SOURCED_AT).unique().item() == fourth.sourced_at
-    assert read("tags").height == 3
+    assert scrape(tmp_path, 8, "if-changed") == dict.fromkeys(ROWS, 2)
+    assert observations(lake) == served(fred)
+    assert [read(lake, name) for name in names] == [{"REVISED": 8, "SNAP": 7}] * 3
+
+    # a last_updated that goes back to one an older landing states is a change
+    fred.updated["SNAP"] = "2026-12-03 15:16:36-06"
+    assert scrape(tmp_path, 9, "if-changed", "SNAP") == {"observations": 0, **ones}
+
+
+def test_from_scratch_lands_everything_without_the_lakes_files(
+    fred: Fred, lake: Lake, tmp_path: Path
+) -> None:
+    assert scrape(tmp_path, 4, "from-scratch") == ROWS
+    Path("duckdata").rename("elsewhere")
+    assert scrape(tmp_path, 5, "from-scratch") == ROWS
+    shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
+    assert landed(lake) == {name: 2 * rows for name, rows in ROWS.items()}
+    assert observations(lake) == served(fred)
+    assert read(lake, "tags") == {"REVISED": 5, "SNAP": 5}
+    with pytest.raises(ValueError, match="the run of 2026-12-05T00:00:00Z has landed already"):
+        scrape(tmp_path, 5, "from-scratch", "SNAP")
+
+
+def test_an_older_run_leaves_out_what_a_later_one_landed(
+    fred: Fred, lake: Lake, tmp_path: Path
+) -> None:
+    """The older run saw a value FRED held for a day; the later run, landed first, found the
+    value the lake holds and so added no row: the older one's would be read over it."""
+    assert scrape(tmp_path, 4, "from-scratch") == ROWS
+    fred.snap["SNAP"] = [*SNAP[:3], ("2026-12-03", "777")]
+    older = crawled(tmp_path, 5)
+    fred.snap["SNAP"] = SNAP.copy()
+    fred.updated["SNAP"] = "2026-12-05 15:16:36-06"
+    assert scrape(tmp_path, 6, "if-changed", "SNAP")["observations"] == 0
+    assert series.land(older, ["SNAP"], "from-scratch") == []
+    Path("duckdata").rename("elsewhere")
+    with pytest.raises(FileNotFoundError, match="just pull raw fred series"):
+        series.land(older, IDS, "from-scratch")
+    shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
+    assert [rows for _, rows in series.land(older, IDS, "from-scratch")] == [9, 2, 2, 3]
+    assert observations(lake) == served(fred)
+
+
+def test_an_incomplete_crawl_lands_nothing(fred: Fred, lake: Lake, tmp_path: Path) -> None:
+    run = crawled(tmp_path, 4)
+    held = run.dir("fred.series")
+    [metadata_of_snap] = (held / "series").glob("SNAP_*")
+    away = metadata_of_snap.rename(tmp_path / "away")
+    with pytest.raises(ValueError, match=r"FRED sent no metadata of \['SNAP'\]"):
+        series.land(run, IDS, "from-scratch")
+    away.rename(metadata_of_snap)
+    for name in ("tags", "observations"):  # the last table and the first
+        max((held / name).glob("REVISED_*")).unlink()
+        with pytest.raises(ValueError, match=rf"{name}: the pages of \['REVISED'\] do not hold"):
+            series.land(run, IDS, "from-scratch")
+    assert landed(lake) == dict.fromkeys(ROWS, 0)
 
 
 def test_two_landings_of_one_run_at_once_commit_once(
     fred: Fred, lake: Lake, tmp_path: Path, overlapping: Overlap
 ) -> None:
-    """Two landings of one run (``--resume`` twice, or once beside the run it continues) share its
-    ``dd_sourced_at``: both find nothing of the run held and land it, unless the landing makes its
-    own conflict. Then each series' pull is two copies ``current`` reads as one, and
-    ``observations`` holds each new value twice in one run."""
-    run = Run(datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
-    run.dir("fred.series").mkdir(parents=True)
-    ids = ["REVISED", "SNAP"]
-    _api.crawl(KEY, run.dir("fred.series"), [series.Request("vintagedates", i) for i in ids], series.fetch)  # fmt: skip  # noqa: E501
+    run = crawled(tmp_path, 4)
     overlapping(series)
     with ThreadPoolExecutor(2) as pool:
-        raced: list[Future[dict[series.Table, int]]] = [
-            pool.submit(series.land, run, ids) for _ in range(2)
+        raced: list[Future[list[Landed]]] = [
+            pool.submit(series.land, run, IDS, "from-scratch") for _ in range(2)
         ]
     failed: list[BaseException] = [e for f in raced if (e := f.exception()) is not None]
-    assert len(failed) == 1, failed
-    assert isinstance(failed[0], duckdb.TransactionException), failed
+    assert [type(e) for e in failed] == [duckdb.TransactionException], failed
     assert landed(lake) == ROWS
-    observations(lake)  # no row twice
-    for name in ("series", "release", "tags"):
-        target: str = f"lake.raw.fred.series.{name}"
-        assert lake(f"select count(*) from {target} where {current(target)}").item() == ROWS[name]  # noqa: S608
-    # the run that failed is resumed: it finds the run landed and adds nothing
-    assert series.land(run, ids) == dict.fromkeys(ROWS, 0)
+
+
+def test_a_subset_is_series_ids_in_any_case() -> None:
+    series.check("M1125AUSM343NNBR")
+    for token in ("SP500/..", "a b", "", "DFF&limit=1"):
+        with pytest.raises(ValueError, match="not a FRED series id"):
+            series.check(token)
+    [task] = series.tasks(("sp500", "DFF", "SP500"))
+    assert isinstance(task.scrape, partial)
+    assert task.scrape.args == (["SP500", "DFF"],)

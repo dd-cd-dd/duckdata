@@ -5,13 +5,13 @@ of tag (``freq`` frequency, ``geo`` place, ``src`` source, ``cc`` the licence cl
 ``TAG_GROUPS``) and ``name`` is the tag, which FRED keys by name alone (the tag has no id, and
 ``group_id`` is a function of ``name``). Find a series by filtering the tags wanted before joining
 on ``series_id``; a series with no ``cc`` row has no licence stated. FRED keeps no history of a
-series' tags: ``lake.raw.fred.series.tags`` keeps every pull, and the build reads each series'
-current one (``duckdata.current``), so the rows are the latest pull's, and the tag's own notes,
-creation time and popularity are not read.
+series' tags: the rows are those of each series' current landing in
+``lake.raw.fred.series.tags`` (``duckdata.current``). The tag's own notes, creation time and
+popularity are not read.
 
 The build is row-preserving, so each row keeps the lineage of the raw tag row it states:
 ``dd_as_at_date`` is when FRED generated the tags response (never a vintage), ``dd_effective_date``
-its UTC day (a tag names no period), ``dd_sourced_at`` the series pull's run. The columns:
+its UTC day (a tag names no period), ``dd_sourced_at`` the scrape's run. The columns:
 ``incubator/V19__data_fred_series_metadata.sql``.
 
 DuckDB runs the build (``dd_clean._lake``): a lazy narwhals expression over relations pinned to one
@@ -26,9 +26,9 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import RAW
+from dd_clean.fred._raw import RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
 
 type TagGroup = Literal["cc", "freq", "gen", "geo", "geot", "rls", "seas", "src"]
 """The kinds FRED groups its tags in: ``cc`` the licence class, ``freq`` the frequency, ``gen``
@@ -90,11 +90,11 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``series_found`` (each series of ``observations`` has a tag
-    row: fetch the series first). Then the build: ``unique_key``, ``nulls_where_documented`` (no
+    row: scrape the series first). Then the build: ``unique_key``, ``nulls_where_documented`` (no
     null, no text ``''``), ``groups_known`` (``group_id`` is one of ``TAG_GROUPS``: a kind FRED
     adds fails by name), ``one_licence`` (at most one ``cc`` tag per series, so a join to the
-    licence never fans out), ``one_pull`` (a series' rows share one lineage triple: no stale tag
-    of an earlier pull mixed in) and ``effective_matches_period`` (``dd_effective_date`` is the
+    licence never fans out), ``one_landing`` (a series' rows share one lineage triple: no tag
+    of another landing mixed in) and ``effective_matches_period`` (``dd_effective_date`` is the
     UTC day of ``dd_as_at_date``). Last, against DuckDB SQL restating the build,
     ``rows_reconcile``.
     """
@@ -104,7 +104,7 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
         target,
         "series_found",
         "each series of lake.data.fred.series.observations has a row in "
-        "lake.raw.fred.series.tags. Fetch it: uv run --env-file .env dd-scrape fred series fetch.",
+        "lake.raw.fred.series.tags. Scrape it: just scrape --from-scratch fred series <id>.",
         read(con, OBSERVATIONS, columns=["series_id"], version=version)
         .unique()
         .join(lf.select("series_id").unique(), on="series_id", how="anti")
@@ -144,12 +144,12 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
     )
     refuse(
         target,
-        "one_pull",
-        f"a series' rows share one {AS_AT_DATE} and one dd_sourced_at: the build reads one pull "
-        "of a series' tags, so a row of an earlier pull is stale.",
+        "one_landing",
+        f"a series' rows share one {AS_AT_DATE} and one dd_sourced_at: the build reads one landing "
+        "of a series' tags, whole.",
         lf.group_by("series_id")
-        .agg(pulls=pl.struct(LINEAGE).n_unique())
-        .filter(pl.col("pulls") > 1)
+        .agg(landings=pl.struct(LINEAGE).n_unique())
+        .filter(pl.col("landings") > 1)
         .sort("series_id"),
     )
     refuse(
@@ -161,9 +161,7 @@ def fred_tags_checks(con: duckdb.DuckDBPyConnection, built: FredTagsRows, versio
         ),
     )
     at: str = f"at (version => {version:d})"
-    held: str = (  # the current landing of each series: one pull's rows
-        f"(from {RAW['tags'].name} {at} where {current(RAW['tags'].name, version=version)})"
-    )
+    held: str = current_rows(RAW["tags"], version)
     verified(con, RAW["tags"], version=version)
     restated: pl.LazyFrame = pl.DataFrame(
         con.sql(

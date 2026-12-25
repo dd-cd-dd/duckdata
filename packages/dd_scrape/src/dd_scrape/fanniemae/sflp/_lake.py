@@ -1,23 +1,35 @@
-"""Fannie Mae SFLP into ``lake.raw.fanniemae.sflp``: the table, its streaming sink, and ``fetch``.
+"""Fannie Mae SFLP into ``lake.raw.fanniemae.sflp``: the table, its streaming sink, the dataset.
 
 ``performance`` (``incubator/V25__raw_fanniemae_sflp.sql``) holds every acquisition-quarter file,
 one ``filename`` partition each, all 114 source fields as ``varchar`` verbatim; a sink inserts one
 upload into one partition in one DuckLake transaction, beside the uploads it holds, and readers take
-the current one (``duckdata.current``). The lake is the baseline: ``fetch`` compares the
-``Last-Modified`` a partition's rows carry with the one served now, never an earlier run directory.
-The SQL names the table literally (``TABLE``), so no statement is built from a string.
+the current one (``duckdata.current``).
 """
 
-from datetime import UTC, datetime, timedelta
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Final
 
 import polars as pl
 
-from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
-from dd_scrape._run import FetchResult, RawFile, Run
-from dd_scrape.fanniemae.sflp._source import Served, download
-from duckdata import exclusive, open_lake, table, transaction
+from dd_flock.staging import transaction
+from dd_scrape._lineage import stamp
+from dd_scrape._run import (
+    Dataset,
+    Landed,
+    Listed,
+    Mode,
+    RawFile,
+    Run,
+    Subset,
+    Task,
+    insert,
+    uploads,
+)
+from dd_scrape.fanniemae.sflp._source import Quarter, Served, download, walk
+from duckdata import claim, open_lake, table
 
 COLUMNS: Final[tuple[str, ...]] = (
     "reference_pool_id",
@@ -140,41 +152,11 @@ snake_case (94, "Index", is ``arm_index``: ``index`` is a DuckDB keyword), 111-1
 credit score notice (unverified), 114 unnamed and empty but on 723 rows of 2026Q2."""
 FILENAME: Final = "filename"
 """The partition column the sink adds to every row: the quarter file's name (``2020Q1``)."""
-SCHEMA: Final = pl.Schema(
-    {**dict.fromkeys(COLUMNS, pl.String), FILENAME: pl.String, **LINEAGE_SCHEMA}
-)
-"""What the sink writes: every source field verbatim as text, the partition, the lineage."""
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
 
 
-def partitions() -> dict[str, frozenset[datetime]]:
-    """Each partition's uploads, as their ``dd_as_at_date``, on a read-only attach, in one query.
-
-    One stamp per landing (a sink writes one upload per ``dd_sourced_at``). Read as ``epoch_us``,
-    which skips DuckDB's pytz round trip. A lake not migrated through V25 raises
-    ``duckdb.CatalogException``.
-    """
-    with open_lake("read") as con:
-        found: list[tuple[object, ...]] = con.execute(
-            "select distinct filename, epoch_us(dd_as_at_date) "
-            "from lake.raw.fanniemae.sflp.performance"
-        ).fetchall()
-    held: dict[str, set[datetime]] = {}
-    for row in found:
-        match row:
-            case (str(name), int(us)):
-                held.setdefault(name, set()).add(
-                    datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us)
-                )
-            case _:
-                raise ValueError(f"the lake answered {row!r} for a partition's dd_as_at_date")
-    return {name: frozenset(stamps) for name, stamps in held.items()}
-
-
-def sink_file(
-    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
-) -> int:
-    """Insert ``src`` into the ``filename = name`` partition of ``TABLE``; count it.
+def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> Landed:
+    """Land ``src`` in the ``filename = name`` partition of ``TABLE``.
 
     ``src`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
     lines (polars streams the gzip, never inflating it to disk) counts the rows and refuses, as a
@@ -183,15 +165,8 @@ def sink_file(
     stamp.
 
     polars then streams the ``.gz`` (``|``, no header, no quoting, everything ``String``, empty kept
-    as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction: make it exclusive
-    (``duckdata.exclusive``: of two landings in the table at once, one fails its commit); land
-    nothing and return 0 if the partition holds the upload ``as_at`` already, unless ``force``
-    (another run landed it since ``fetch`` looked); refuse (``ValueError``, nothing written) a
-    partition holding rows of this run already (``sourced_at``), since one run lands a quarter at
-    most once and two landings of one run would read as one; register the batch stream; insert by
-    name; and commit only if the insert's count equals the line count. Nothing is
-    deleted: the uploads the partition held stay, and readers take the current one
-    (``duckdata.current``: the latest ``dd_as_at_date``, then the latest ``dd_sourced_at``). Every
+    as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction, which adds one landing
+    (``duckdata.claim``, then ``insert``, which commits only the line count). Every
     row gets ``dd_effective_date`` = the first day of the fourth month after its reporting period's
     quarter (``012000`` -> 2000-07-01), the four-month-lag release (FAQ Q10); ``dd_as_at_date`` =
     ``as_at``; ``dd_sourced_at`` = ``sourced_at``. A reporting period that is not ``MMYYYY`` fails
@@ -243,47 +218,51 @@ def sink_file(
         con.execute("set threads = 2")
         con.execute("set partitioned_write_flush_threshold = 65536")
         with transaction(con):
-            exclusive(con, TABLE)
-            match con.execute(  # (holds the upload, holds this run's rows); null when empty
-                "select bool_or(dd_as_at_date = $as_at), bool_or(dd_sourced_at = $run) "
-                "from lake.raw.fanniemae.sflp.performance where filename = $name",
-                {"as_at": as_at, "run": sourced_at, "name": name},
-            ).fetchall():
-                case [(True, _)] if not force:
-                    return 0
-                case [(_, True)]:
-                    raise ValueError(f"{name}: the run of {sourced_at} landed it already")
-                case [(bool() | None, False | None)]:
-                    pass
-                case got:
-                    raise ValueError(f"{name}: the lake answered {got!r} for its landings")
-            con.register("sflp_src", frame.collect_batches(engine="streaming", lazy=True))
-            wrote: list[tuple[object, ...]] = con.execute(
-                "insert into lake.raw.fanniemae.sflp.performance by name from sflp_src"
-            ).fetchall()
-            # raising inside the transaction rolls it back
-            if wrote != [(rows,)]:
-                raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
-    return rows
+            claim(con, TABLE, sourced_at, filename=name)
+            return insert(con, TABLE, frame, rows)
 
 
-def fetch(
-    run: Run, name: str, *, held: frozenset[datetime], force: bool = False
-) -> FetchResult | None:
-    """Download quarter ``name`` and land it beside the uploads its partition holds, unless held.
+def scrape(quarter: Quarter, run: Run, mode: Mode) -> list[Landed]:
+    """Download ``quarter``'s file and land it; nothing where ``if-changed`` finds it held.
 
-    ``held`` is the stamps of the partition's uploads (``partitions()``), empty if absent. The
-    tail GET reads the ``Last-Modified`` served now: one of ``held`` (the latest or an older one)
-    is ``unchanged``, nothing downloaded or written; else, or under ``force``, the member is
-    downloaded and sunk (under ``force`` a second copy of a held upload, which readers then take);
-    ``downloaded`` with 0 rows when another run landed the upload since ``held`` was read.
-    ``None`` when the API lists no file for the quarter.
+    The tail GET reads the ``Last-Modified`` served now. A quarter the API does not list is nothing
+    new while its release may be due, four months after it ends, and a ``LookupError`` otherwise.
     """
-    match download(name, run.dir("fanniemae.sflp"), held=frozenset() if force else held):
-        case None:
-            return None
-        case Served(modified=modified):
-            return FetchResult(name, "unchanged", modified, 0, 0, TABLE)
+    held = uploads(TABLE, filename=quarter.name) if mode == "if-changed" else frozenset[datetime]()
+    match download(quarter.name, run.dir("fanniemae.sflp"), held=held):
         case RawFile(path=path, as_at=as_at):
-            rows: int = sink_file(name, path, as_at=as_at, sourced_at=run.sourced_at, force=force)
-            return FetchResult(name, "downloaded", as_at, path.stat().st_size, rows, TABLE)
+            return [sink_file(quarter.name, path, as_at=as_at, sourced_at=run.sourced_at)]
+        case None if quarter not in walk(Quarter.of(run.sourced_at))[-3:]:
+            raise LookupError(f"{quarter.name}: the API lists no file")
+        case _:
+            return []
+
+
+def tasks(subset: tuple[str, ...]) -> list[Task]:
+    """The quarters named, or every one from ``FIRST`` to the current."""
+    quarters = [Quarter.parse(t) for t in dict.fromkeys(subset)] or walk(
+        Quarter.of(datetime.now(UTC))
+    )
+    return [Task(q.name, partial(scrape, q)) for q in quarters]
+
+
+def discover() -> Iterator[Listed]:
+    """Every published quarter's zip: a link request and a 128 KiB tail GET each, 36 s apart."""
+    for quarter in walk(Quarter.of(datetime.now(UTC))):
+        match download(quarter.name, None, held=frozenset()):
+            case Served(size=size, modified=modified, member=member):
+                yield Listed(quarter.name, size, modified, member)
+            case _:
+                pass  # not published
+
+
+DATASET: Final = Dataset(
+    "Single-Family Loan Performance, a file per acquisition quarter from 2000Q1 (106 files, 65 GB "
+    "zipped; one request per 36 s, so over an hour even with nothing new)",
+    tasks,
+    Subset("quarters, e.g. 2020Q1", Quarter.parse),
+    discover=discover,
+    clean=False,
+    env=("FANNIE_MAE_CLIENT_ID", "FANNIE_MAE_CLIENT_SECRET"),
+    stops=True,  # its limits are unknown
+)

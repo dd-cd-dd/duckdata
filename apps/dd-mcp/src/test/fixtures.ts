@@ -77,7 +77,7 @@ const nodeBoot: Boot = async (_site, progress) => {
   let made = 0;
   const storage: Storage = {
     keep: () => Promise.resolve(memoryStore()),
-    refresh: async () => {
+    register: async () => {
       const names = new Set(
         (await readdir(files)).filter((name) => FileName.safeParse(name).success),
       );

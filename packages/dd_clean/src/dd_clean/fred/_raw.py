@@ -4,8 +4,8 @@ from typing import Annotated, Final, TypedDict
 
 import narwhals as nw
 
-from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table
-from duckdata import table
+from dd_clean._lake import LINEAGE_COLUMNS, Declared, LakeFrame, Table
+from duckdata import current, table
 
 
 class RawObservations(TypedDict, closed=True):
@@ -360,3 +360,10 @@ CATALOG: Final[_Catalog] = {
     ),
 }
 """Each ``lake.raw.fred.catalog`` table the builds read, by its ``dd_scrape`` name."""
+
+
+def current_rows(raw: Declared, version: int) -> str:
+    """The current landings of ``raw`` at lake snapshot ``version``, as a SQL subquery."""
+    return (
+        f"(from {raw.name} at (version => {version:d}) where {current(raw.name, version=version)})"
+    )

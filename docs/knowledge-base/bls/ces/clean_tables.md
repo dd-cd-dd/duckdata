@@ -99,7 +99,7 @@ published" ([the latest data](#the-latest-data)). The October 2025 real-earnings
 
 ## What a build guarantees
 
-A build replaces the whole table in one transaction, reads raw's current upload at one lake snapshot
+A build replaces the whole table in one transaction, reads raw's current landing at one lake snapshot
 (`CesBuild.version`; see [clean-table-patterns.md](../../../dev/clean-table-patterns.md)), refuses an empty result,
 and runs `ces_checks` before the write. Each check names its first offending rows:
 
@@ -246,8 +246,8 @@ on the doubles misses 8,554 of 672,070 values in the 2026-11-10 upload), and the
   3000)` thousand.
 - **The annual averages of the collection rates** (`M13`, 148 values) stay in raw: outside every table's grain.
 - **A table keyed by `dd_as_at_date`** (every upload kept): first-print questions ("how much was August revised?")
-  need it, and it is a different, much larger product. Raw keeps each upload it fetched, but a build reads only the
-  current one ([which upload](../../../sourcing/bls/README.md#which-upload-is-current)).
+  need it, and it is a different, much larger product. Raw keeps each upload scraped, but a build reads only
+  the current landing ([landings](../../../dev/ARCHITECTURE.md#landings)).
 - **Series footnote `I`**, `publishing_status`, `sort_sequence`, `series_id` and the begin/end periods stay in
   `raw.bls.ces`. `series_id` is `'CE' || (case when seasonally_adjusted then 'S' else 'U' end) || industry_code ||
   <data type>`.

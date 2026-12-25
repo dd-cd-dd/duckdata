@@ -7,13 +7,13 @@
 | [console.mallard.fish](https://console.mallard.fish) | Lake console: SQL over the lake in the browser |
 | [notebook.mallard.fish](https://notebook.mallard.fish) | JupyterLite notebooks over the lake |
 | [lake.mallard.fish/catalog.duckdb](https://lake.mallard.fish/catalog.duckdb) | The lake: `attach 'ducklake:https://lake.mallard.fish/catalog.duckdb' as duckdata (read_only)` |
-| [Architecture](dev/ARCHITECTURE.md) | Source -> cache -> raw -> data, and the `dd_*` lineage columns |
+| [Architecture](dev/ARCHITECTURE.md) | Source -> cache -> raw -> data, the `dd_*` lineage columns, units and landings |
 | [Extraction patterns](dev/extraction-patterns.md) | Finding, downloading and landing source files: used and rejected |
 | [Lake patterns](dev/lake-patterns.md) | Talking to DuckLake: used and rejected, with measurements |
 | [Clean-table patterns](dev/clean-table-patterns.md) | Raw to analysis-ready tables: used and rejected |
 | [Notebook patterns](dev/notebook-patterns.md) | Building and serving the JupyterLite site |
 | [Concurrency](dev/concurrency.md) | How loads stay atomic without our own coordination |
-| [Lake refresh runbook](dev/lake-refresh-runbook.md) | Refreshing every dataset, merging and checking the result |
+| [Scrape and build runbook](dev/scrape-and-build-runbook.md) | Bringing datasets up to date: `just scrape`, `just build`, `just pull`, and checking the result |
 | [Sourcing: BLS](sourcing/bls/README.md) | Extracting OEWS, CES, QCEW and SAE from the Bureau of Labor Statistics |
 | [Sourcing: CFPB](sourcing/cfpb/README.md) | Researched, not collected: the Consumer Complaint Database |
 | [Sourcing: DOJ](sourcing/doj/README.md) | Researched, not collected: the FARA foreign agent filings |

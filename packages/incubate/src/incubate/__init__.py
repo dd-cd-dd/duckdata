@@ -380,12 +380,31 @@ def run(incubator: Incubator, *, limit: int | None, repeatables: bool) -> Migrat
     ``limit`` caps the versioned ones (``None`` = all, ``0`` = none). Discovery, the git lookup
     and the version-path checks all happen before anything is applied; the storage connection is
     closed on the way out.
+
+    Raises
+    ------
+    ValueError
+        If the lake has schemas or tables and the storage no applied versioned migration: that
+        lake's state is in another storage file, and ``V1`` run on it again would change it.
     """
     state: MigrationState = discover(incubator)
     with state.storage.connection:
         todo: tuple[Versioned | Repeatable, ...] = state.pending("versioned")[:limit]
         if not todo:
             logger.info("no pending versioned migration")
+        elif (
+            not state.version_path
+            and state.storage.connection.execute(
+                "SELECT 1 FROM duckdb_schemas() WHERE database_name = $1 AND NOT internal "
+                "AND schema_name <> 'main' "
+                "UNION ALL SELECT 1 FROM duckdb_tables() WHERE database_name = $1 LIMIT 1",
+                [LAKE],
+            ).fetchall()
+        ):
+            raise ValueError(
+                f"the lake is not empty, but {incubator.storage_file} records no migration of it: "
+                "migrate on the machine whose file does, or copy that file here"
+            )
         for _ in todo:
             record(state.storage, state.apply_next("versioned"))
         if repeatables:

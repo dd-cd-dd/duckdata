@@ -26,6 +26,7 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 from dd_scrape.bls import _common
+from dd_scrape.fred import _api
 from duckdata import open_lake, transaction
 
 type Sent = list[tuple[str, str, dict[str, str]]]
@@ -119,7 +120,7 @@ def lake(
 def overlapping(monkeypatch: pytest.MonkeyPatch) -> Overlap:
     """``overlapping(module)``: the next two ``transaction`` blocks of ``module`` overlap whole.
 
-    ``module`` is one that calls ``duckdata.transaction`` by that name (a sink's module). Each
+    ``module`` is one that calls ``transaction`` by that name (a sink's module). Each
     block runs its statements, then waits for the other's to have run theirs too before it
     commits: two writers in two threads (two processes, as far as the lake can tell) that each
     read the lake in their transaction before either commits. A block that raises releases the
@@ -145,3 +146,9 @@ def overlapping(monkeypatch: pytest.MonkeyPatch) -> Overlap:
         monkeypatch.setattr(module, "transaction", overlapped)
 
     return _overlap
+
+
+@pytest.fixture(autouse=True)
+def fresh_limiter() -> None:
+    """FRED's limiter is the process's: no test waits for what another asked."""
+    _api.STARTS.clear()

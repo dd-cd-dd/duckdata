@@ -84,14 +84,13 @@ def scan[S: Columns, F: LakeFrame, D: pl.DataFrame](
 ) -> F:
     """``table`` as a lazy frame of its columns; ``ValueError`` unless the lake's are its schema.
 
-    Only the catalog is read. A raw table with vintages is its current rows, the landing of each
-    file that ``duckdata.current`` picks; any other table whole. ``version`` is the lake snapshot
-    (``dd_clean._polars.snapshot``) the frame reads ``table`` at, its latest unless given, so that
-    several scans see one state of the lake whatever another process commits between them.
-    ``con`` must come from
-    ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns (the lineage
-    stamps ``dd_as_at_date`` and ``dd_sourced_at``) read as ``Datetime("us", "UTC")`` on every
-    machine.
+    Only the catalog is read. The frame has the rows of each unit's current landing
+    (``duckdata.current``); every row where a table has no units (``duckdata.unit_key``).
+    ``version`` is the lake snapshot (``dd_clean._polars.snapshot``) the frame reads ``table`` at,
+    its latest unless given, so that several scans see one state of the lake whatever another
+    process commits between them. ``con`` must come from ``duckdata.open_lake``: its UTC session is
+    what makes ``timestamptz`` columns (the lineage stamps ``dd_as_at_date`` and
+    ``dd_sourced_at``) read as ``Datetime("us", "UTC")`` on every machine.
     """
     at: str = "" if version == "latest" else f" at (version => {version:d})"
     lf: LakeFrame = nw.from_native(

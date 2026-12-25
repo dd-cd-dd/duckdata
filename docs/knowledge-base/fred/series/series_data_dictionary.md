@@ -14,8 +14,8 @@
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `dd_effective_date` | DATE | Always | `observations`: the row's `date` as a date. The other three tables: the UTC date of `dd_as_at_date`, as their rows state no period. |
-| `dd_as_at_date` | TIMESTAMPTZ | One value per response | `Last-Modified` of the response that carried the row. On `series` and `observations` it is, as a rule, the instant FRED last updated the series (equal to `last_updated` on 4 of 5 and 5 of 6 series compared), and an older stamp on the observations carried by an earlier realtime range of a series pulled in several (EFFR's 6,164 rows up to 2024-02-15: `2024-02-15 14:01:02`; DFF's up to 2022-03-09: `2025-09-24 14:43:11`); on `release` and `tags` about when FRED generated the response, so it can be later than `dd_sourced_at`. In `series`, `release` and `tags` a series' pull lands unless one held has the same latest stamp, so most `release` and `tags` pulls land a new copy and readers take the series' latest. Trap: never a row's vintage; that is `realtime_start`. |
-| `dd_sourced_at` | TIMESTAMPTZ | One value per run | Start of the run that first saw the row. In `observations` it is the lake's own as-at clock: the only one for a series whose `realtime_start` is null. |
+| `dd_as_at_date` | TIMESTAMPTZ | One value per response | `Last-Modified` of the response that carried the row. On `series` and `observations` it is, as a rule, the instant FRED last updated the series (equal to `last_updated` on 4 of 5 and 5 of 6 series compared), and an older stamp on the observations carried by an earlier realtime range of a series asked for in several (EFFR's 6,164 rows up to 2024-02-15: `2024-02-15 14:01:02`; DFF's up to 2022-03-09: `2025-09-24 14:43:11`); on `release` and `tags` about when FRED generated the response, so it can be later than `dd_sourced_at`. Trap: it does not order a series' landings; `dd_sourced_at` does. Trap: never a row's vintage; that is `realtime_start`. |
+| `dd_sourced_at` | TIMESTAMPTZ | One value per run | Start of the run that landed the row. In `series`, `release` and `tags` a series' last one marks its current rows ([landings](../../../dev/ARCHITECTURE.md#landings)). In `observations` the last one of a (`series_id`, `date`, `realtime_start`) is the row to read, and the first one of a value the lake's own as-at clock: the only one for a series whose `realtime_start` is null. |
 
 ## `series_id` (first column of `observations`, `release` and `tags`: the id asked for, not a FRED field)
 
@@ -35,7 +35,7 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `id` | VARCHAR | Unique with `realtime_start` | Series id. 1 to 6 rows per series (CPIAUCSL 6, FEDFUNDS 5; 12 of 23 series have more than one). |
+| `id` | VARCHAR | Unique with `realtime_start` in a landing | Series id. 1 to 6 rows per series (CPIAUCSL 6, FEDFUNDS 5; 12 of 23 series have more than one). |
 | `realtime_start` | VARCHAR | `YYYY-MM-DD`; null with `realtime_end` on the one row of a series ALFRED does not hold | First day this version of the metadata held. The lowest per `id` is the series' first vintage: the day ALFRED began to track it (21 of 21). |
 | `realtime_end` | VARCHAR | `YYYY-MM-DD`; null as above | Last day it held, inclusive; `9999-12-31` on the current version. Versions of one series neither overlap nor leave a gap (50 rows). |
 | `title`, `units`, `units_short`, `seasonal_adjustment`, `seasonal_adjustment_short`, `notes`, `observation_start` | VARCHAR | As in the catalog; `notes` null where FRED omits it (SOFR, JTS00WEJOL) | What a version is split on: a new row starts when one of them changes (CPIAUCSL's `units`, IHLCHGUS's `units` and `seasonal_adjustment`). |
@@ -46,7 +46,7 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `id` | BIGINT | Unique with `series_id` and `realtime_start` | The release that carried the series over the interval. A series is on one release at a time but can move: FEDFUNDS was on 131 (G.13) until 2002-02-03 and is on 18 (H.15) since. |
+| `id` | BIGINT | Unique with `series_id` and `realtime_start` in a landing | The release that carried the series over the interval. A series is on one release at a time but can move: FEDFUNDS was on 131 (G.13) until 2002-02-03 and is on 18 (H.15) since. |
 | `realtime_start`, `realtime_end` | VARCHAR | `YYYY-MM-DD`; both null on the one row of a series ALFRED does not hold | The interval, both ends inclusive, `9999-12-31` for the current row. A new row also starts when the release's own `name`, `link` or `notes` changes (GDP: 3 rows for release 53). |
 | `link`, `notes` | VARCHAR | Null where FRED omits the key (`notes` on 7 of 12 rows) | As in the catalog, as they were over the interval. |
 
@@ -54,8 +54,8 @@
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `name` | VARCHAR | Unique with `series_id`; 5 to 22 per series (2026-12-10 pull, 4,904 series) | The tag, which has no id. Lowercase, with spaces and punctuation (`public domain: citation requested`). |
-| `group_id` | VARCHAR | Always | The tag's kind, 8 seen; meanings inferred from their members: `freq` frequency, `gen` general topic, `geo` place, `geot` kind of place, `rls` release, `seas` seasonal adjustment, `src` source, `cc` licence class. A series has at most one `cc` tag: `public domain: citation requested`, `copyrighted: citation required` or `copyrighted: pre-approval required` (26 series: SP500, DJIA, CSUSHPINSA, the three Indeed series and 20 mortgage series, `CROAS*`, `CRTINDEX*`, `NASDAQOMRX*`); 24 Z.1 series have none (`BOGZ1F[ALRU]4630636{05,73,83}{A,Q}`, 2026-12-10 pull). |
-| `notes` | VARCHAR | Null on 5,548 of 70,440, `''` on 43,926 (2026-12-10 pull) | Free text, as FRED sent it: it sends both null and the empty string. |
+| `name` | VARCHAR | Unique with `series_id` in a landing; 5 to 22 per series (4,904 series scraped 2026-12-10) | The tag, which has no id. Lowercase, with spaces and punctuation (`public domain: citation requested`). |
+| `group_id` | VARCHAR | Always | The tag's kind, 8 seen; meanings inferred from their members: `freq` frequency, `gen` general topic, `geo` place, `geot` kind of place, `rls` release, `seas` seasonal adjustment, `src` source, `cc` licence class. A series has at most one `cc` tag: `public domain: citation requested`, `copyrighted: citation required` or `copyrighted: pre-approval required` (26 series: SP500, DJIA, CSUSHPINSA, the three Indeed series and 20 mortgage series, `CROAS*`, `CRTINDEX*`, `NASDAQOMRX*`); 24 Z.1 series have none (`BOGZ1F[ALRU]4630636{05,73,83}{A,Q}`, scraped 2026-12-10). |
+| `notes` | VARCHAR | Null on 5,548 of 70,440, `''` on 43,926 (scraped 2026-12-10) | Free text, as FRED sent it: it sends both null and the empty string. |
 | `created` | VARCHAR | `YYYY-MM-DD HH:MM:SS-06` or `-05` | When the tag was created, same format as `last_updated`. |
 | `popularity` | BIGINT | 0 to 100 | The tag's, not the series': one value per `name` on all 362 names seen. |

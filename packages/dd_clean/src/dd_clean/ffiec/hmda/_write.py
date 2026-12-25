@@ -38,11 +38,12 @@ from dd_clean.ffiec.hmda._tables import (
     rows,
     tract_rows,
 )
-from duckdata import LINEAGE, current, open_lake, transaction
+from dd_flock.staging import transaction
+from duckdata import LINEAGE, current, open_lake
 
 BAND: Final = 1_000_000
 """``rowid``\\s per band: 27 bands for 2021. Bands of 2M peaked at 5.0 GB on ``applicants`` 2021,
-against 4.3 GB (both at ``open_lake``'s defaults, before V24 sorted the insert)."""
+against 4.3 GB (both at ``open_lake``'s defaults, the insert unsorted)."""
 _STREAM: Final = "dd_clean_hmda_rows"
 """The name the band stream is registered under on the write connection."""
 

@@ -1,7 +1,7 @@
 # SAE clean tables data dictionary (`duckdata.data.bls.sae.*`)
 
 Counts are from the tables built from the BLS files stamped 2026-10-20 14:00 UTC (data through September 2026).
-Derivation rules: [clean_tables.md](clean_tables.md). Built by `dd-clean bls build sae.<table>`, each table replaced
+Derivation rules: [clean_tables.md](clean_tables.md). Built by `just build bls sae.<table>`, each table replaced
 whole.
 
 ## Tables
@@ -84,6 +84,6 @@ values that year (40 values in all).
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `dd_effective_date` | date | Always. | The first of the month after `date` on monthly rows (2026-09 -> 2026-10-01), January 1 of `year + 1` on annual rows; a revision never moves it ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#fetch-and-change-detection)). |
+| `dd_effective_date` | date | Always. | The first of the month after `date` on monthly rows (2026-09 -> 2026-10-01), January 1 of `year + 1` on annual rows; a revision never moves it ([lineage](../../../sourcing/bls/SAE_state_and_metro_area_employment_hours_and_earnings.md#scraping-and-change-detection)). |
 | `dd_as_at_date` | timestamptz | Always; one value per build. | The `Last-Modified` of `sm.data.1.AllData`: the BLS vintage every row of the table is from. |
 | `dd_sourced_at` | timestamptz | Always; one value per build. | When the `dd-scrape` run that downloaded the file started. Never the build's clock. |

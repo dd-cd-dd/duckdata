@@ -1,8 +1,7 @@
 """``api.stlouisfed.org/fred`` as every FRED dataset asks it: one limiter, held responses, a crawl.
 
 ``docs/sourcing/fred/requests.md`` measured the pacing and the retry rules used here. ``Api.hold``
-keeps one response as one file, ``crawl`` schedules the requests each held response leads to and
-``pull`` is a ``fetch`` command: a run, its crawl, its landing and its report.
+keeps one response as one file and ``crawl`` schedules the requests each held response leads to.
 
 A held response is one gzipped line: FRED's JSON object as sent, behind two keys of ours, ``id``
 (the id asked for) and ``last_modified`` (the response's ``Last-Modified``), so the files are all a
@@ -13,23 +12,17 @@ aside, fsynced and renamed), so a run that died is resumed by crawling into its 
 import gzip
 import json
 import os
-import sys
 import time
 from collections import deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event, Lock
 from typing import Final, NamedTuple
 
-import duckdb
 import niquests
 import polars as pl
 from loguru import logger
-
-from dd_scrape._run import RUN_STAMP, Run
-from duckdata import DataSet, table
 
 BASE: Final = "https://api.stlouisfed.org/fred"
 SESSION: Final = niquests.Session(timeout=60)
@@ -38,6 +31,11 @@ PER_WINDOW: Final = 118
 WINDOW_S: Final = 60.0
 """At most ``PER_WINDOW`` requests start in any ``WINDOW_S``, retries included: FRED allows 120 a
 UTC minute and blocks a client that keeps going over."""
+STARTS: Final[deque[float]] = deque(maxlen=PER_WINDOW)
+"""When the last ``PER_WINDOW`` requests of this process started, in whichever crawl: one scrape can
+crawl several times, and FRED counts them together."""
+LOCK: Final = Lock()
+"""Held to read or add to ``STARTS``, and while a request waits for its turn."""
 RETRIES: Final = 5
 BACKOFF_S: Final = 1.0
 """A transient failure is retried ``RETRIES`` times, ``BACKOFF_S`` doubling before each: 62 s in
@@ -55,9 +53,6 @@ class Api(NamedTuple):
     key: str
     dir: Path
     """The run directory: where responses are held."""
-    starts: deque[float]
-    """When the last ``PER_WINDOW`` requests started: the limiter's window."""
-    lock: Lock
     stop: Event
     """Set when the crawl ends: every wait is cut short and no further request starts."""
 
@@ -74,9 +69,9 @@ class Api(NamedTuple):
         """Hold the response to ``what`` at ``held`` unless it is held; the page it holds.
 
         A timeout, a reset, a 502, the generic 500 and a 200 that is not ``page`` are retried;
-        anything else (400, 404, a 500 with a message of its own, the edge's 403) is final, an
-        ``OSError`` that never carries the key, as is a request the crawl stopped before it
-        started.
+        anything else (400, 404, a 500 with a message of its own) is final, an ``OSError`` that
+        never carries the key, as is a request the crawl stopped before it started. The edge's
+        403, which asking on would prolong, is a ``PermissionError``.
 
         Parameters
         ----------
@@ -97,11 +92,11 @@ class Api(NamedTuple):
         """
         path, ident, retries = self.dir / held, json.dumps(asked).encode(), 0
         while not path.exists():
-            with self.lock:  # the limiter: wait until the PER_WINDOW-th last start is WINDOW_S old
-                full = len(self.starts) == PER_WINDOW
-                if self.stop.wait(self.starts[0] + WINDOW_S - time.monotonic() if full else 0):
+            with LOCK:  # the limiter: wait until the PER_WINDOW-th last start is WINDOW_S old
+                full = len(STARTS) == PER_WINDOW
+                if self.stop.wait(STARTS[0] + WINDOW_S - time.monotonic() if full else 0):
                     raise OSError(f"{what}: the crawl stopped")
-                self.starts.append(time.monotonic())
+                STARTS.append(time.monotonic())
             try:
                 resp = SESSION.get(
                     f"{BASE}/{what}", params={"api_key": self.key, "file_type": "json"}
@@ -136,26 +131,22 @@ class Api(NamedTuple):
                 retries += 1
                 delay = BACKOFF_S * 2**retries
             else:
-                raise OSError(problem)
+                raise (PermissionError if status == 403 else OSError)(problem)
             logger.warning(f"{problem}; again in {delay:.0f} s")
             self.stop.wait(delay)
         return pl.read_ndjson(path, schema=page)
 
 
-def crawl[R](
-    key: str, run_dir: Path, roots: Iterable[R], fetch: Callable[[Api, R], list[R]]
-) -> None:
+def crawl[R](run_dir: Path, roots: Iterable[R], fetch: Callable[[Api, R], list[R]]) -> None:
     """``fetch`` every request from ``roots`` on, ``WORKERS`` threads at a time behind one limiter.
 
     What a response leads to goes to the front of the queue, in the order ``fetch`` gave it
     (depth-first): the next page of its listing first, so a listing is paged before its ``count``
     can drift. The first request to fail for good stops the crawl before another starts and is
-    raised; what is held in ``run_dir`` stays, so crawling it again fetches only the rest.
+    raised; what is held in ``run_dir`` stays, so crawling it again asks only for the rest.
 
     Parameters
     ----------
-    key
-        ``FRED_API_KEY``.
     run_dir
         Where the responses are held.
     roots
@@ -163,7 +154,7 @@ def crawl[R](
     fetch
         Holds one request's response through ``Api.hold`` and returns the requests it leads to.
     """
-    api = Api(key, run_dir, deque(maxlen=PER_WINDOW), Lock(), Event())
+    api = Api(os.environ["FRED_API_KEY"], run_dir, Event())
     todo, running, held = deque(roots), set[Future[list[R]]](), 0
     with ThreadPoolExecutor(WORKERS) as pool:
         try:
@@ -178,39 +169,3 @@ def crawl[R](
                     logger.info(f"{held:,} responses held, {len(todo):,} more requests known")
         finally:
             api.stop.set()
-
-
-def pull[R, T: str](
-    dataset: DataSet,
-    layout: str,
-    roots: Iterable[R],
-    fetch: Callable[[Api, R], list[R]],
-    land: Callable[[Run], Mapping[T, int]],
-    *,
-    resume: bool,
-    cache: Path,
-) -> None:
-    """A ``fetch`` command: ``crawl`` from ``roots`` into a run of ``dataset``, then ``land`` it.
-
-    The key is ``FRED_API_KEY``. The run is new, or with ``resume`` the latest under ``cache``
-    whose directory holds ``layout``, a directory of the dataset's held responses: the path
-    outlives a crawler, so the latest name alone could be another's. Each table ``land`` wrote is
-    one line on stdout. Exits with a message where there is no run to resume, and where the crawl
-    or the landing fails or is interrupted: nothing landed, and the run is there to resume.
-    """
-    key = os.environ["FRED_API_KEY"]
-    run = Run(datetime.now(UTC).replace(microsecond=0), cache)
-    if resume:
-        runs = run.dir(dataset).parent
-        if not (latest := max((p.parent.name for p in runs.glob(f"*/{layout}")), default="")):
-            sys.exit(f"--resume: no run under {runs}")
-        run = Run(datetime.strptime(latest, RUN_STAMP).replace(tzinfo=UTC), cache)
-    run_dir = run.dir(dataset)
-    (run_dir / layout).mkdir(parents=True, exist_ok=resume)  # two new runs must not share a second
-    logger.info(f"run directory {run_dir}")
-    try:
-        crawl(key, run_dir, roots, fetch)
-        rows = land(run)
-    except (OSError, ValueError, duckdb.Error, pl.exceptions.PolarsError, KeyboardInterrupt) as e:
-        sys.exit(f"{type(e).__name__}: {e}\nnothing landed: run again with --resume ({run_dir})")
-    print("\n".join(f"{table('raw', dataset, t):<40}{n:>10,} rows" for t, n in rows.items()))

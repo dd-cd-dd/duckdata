@@ -1,8 +1,8 @@
 """One RCL cache run into ``lake.raw.orcl.rcl``: every table read, checked, then written at once.
 
 ``frames`` reads a run directory whole into one frame per table of ``incubator/V28``, the lineage
-helper columns ``effective`` and ``as_at`` last. ``land`` then replaces the tables in one DuckLake
-transaction. The rules for the lineage columns are the sourcing page's
+helper columns ``effective`` and ``as_at`` last. ``land`` then adds them to the tables in one
+DuckLake transaction. The rules for the lineage columns are the sourcing page's
 (``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``, Lineage columns).
 """
 
@@ -15,11 +15,12 @@ from typing import Final, Literal
 import duckdb
 import polars as pl
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
-from dd_scrape._run import RUN_STAMP, RawFile, Run
+from dd_scrape._run import RUN_STAMP, Landed, RawFile, Run, insert
 from dd_scrape.orcl.rcl import _pages
 from dd_scrape.orcl.rcl._source import CSV_NAME, FILE_HOST, INDEX
-from duckdata import open_lake, table, tables, transaction
+from duckdata import claim, open_lake, table
 
 type Table = Literal[
     "annual_returns_downloads",
@@ -41,9 +42,6 @@ type Table = Literal[
     "accounts_content",
     "accounts_media",
 ]
-
-PARTITIONED: Final[frozenset[Table]] = frozenset({"quarter", "yearly_report"})
-"""Tables partitioned by ``filename``: the run's files replace their own partitions only."""
 
 DTYPES: Final[dict[str, pl.DataType]] = {
     "page_no": pl.Int32(),
@@ -375,46 +373,24 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
     return built
 
 
-def land(run: Run) -> dict[Table, int]:
-    """Replace ``lake.raw.orcl.rcl`` with ``run``'s cache in one transaction; rows per table.
+def land(run: Run) -> list[Landed]:
+    """Add ``run``'s cache to ``lake.raw.orcl.rcl`` in one transaction.
 
-    Nothing is written unless every table reads (``frames``). Each frame is stamped (``stamp``:
-    ``effective`` and ``as_at`` become ``dd_effective_date`` and ``dd_as_at_date``, the run's
-    start ``dd_sourced_at``) and inserted by name after the rows it replaces are deleted; a lake
-    that writes another number of rows than the frame holds rolls everything back.
+    Nothing is written unless every table reads (``frames``) and the run has not landed already
+    (``duckdata.claim``). Each frame is stamped (``stamp``): ``effective`` and ``as_at`` become
+    ``dd_effective_date`` and ``dd_as_at_date``, the run's start ``dd_sourced_at``.
     """
     built: dict[Table, pl.DataFrame] = frames(run.dir("orcl.rcl"))
+    landed: list[Landed] = []
     with open_lake("write") as con, transaction(con):
         for name, frame in built.items():
             target: str = table("raw", "orcl.rcl", name)
-            con.register(
-                f"rcl_{name}",
-                stamp(
-                    frame.lazy(),
-                    effective_date=pl.col("effective"),
-                    as_at=pl.col("as_at"),
-                    sourced_at=run.sourced_at,
-                )
-                .drop("effective", "as_at")
-                .collect_batches(lazy=True),
-            )
-            if name in PARTITIONED:
-                con.execute(
-                    f"delete from {target} where list_contains(?, filename)",  # noqa: S608
-                    [frame.get_column("filename").unique().to_list()],
-                )
-            else:
-                con.execute(f"delete from {target}")  # noqa: S608
-            wrote: list[tuple[object, ...]] = con.execute(
-                f"insert into {target} by name from rcl_{name}"
-            ).fetchall()
-            if wrote != [(frame.height,)]:
-                raise ValueError(f"{name}: the lake wrote {wrote}, the run holds {frame.height}")
-    return {name: frame.height for name, frame in built.items()}
-
-
-def migrated() -> None:
-    """Raise a ``ValueError`` unless the lake has V28, without which a crawl could not land."""
-    with open_lake("read") as con:
-        if "accounts_media" not in tables(con, "raw", "orcl.rcl"):
-            raise ValueError("lake.raw.orcl.rcl is missing: run `just migrate`")
+            claim(con, target, run.sourced_at)
+            stamped: pl.LazyFrame = stamp(
+                frame.lazy(),
+                effective_date=pl.col("effective"),
+                as_at=pl.col("as_at"),
+                sourced_at=run.sourced_at,
+            ).drop("effective", "as_at")
+            landed.append(insert(con, target, stamped, frame.height))
+    return landed

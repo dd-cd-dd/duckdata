@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import duckdb
+import pytest
 
 from incubate import (
     Incubator,
@@ -96,3 +97,18 @@ def test_run_records_versioned_once_and_repeatables_every_time(sandbox: Path) ->
             ("V1__t.sql", 1),
             ("V2__u.sql", 1),
         ]
+
+
+def test_a_lake_migrated_from_another_storage_file_is_left_alone(sandbox: Path) -> None:
+    inc: Incubator = ready(
+        sandbox,
+        **{"V1__s.sql": "CREATE OR REPLACE TABLE lake.option AS SELECT 20 AS mb;"},
+    )
+    run(inc, limit=None, repeatables=True)
+    with duckdb.connect("duckdata/lake.duckdb") as lake:
+        lake.execute("UPDATE option SET mb = 15")
+    inc.storage_file.unlink()
+    with pytest.raises(ValueError, match=r"incubator\.duckdb records no migration of it"):
+        run(inc, limit=None, repeatables=True)
+    with duckdb.connect("duckdata/lake.duckdb") as lake:
+        assert lake.execute("SELECT mb FROM option").fetchall() == [(15,)]

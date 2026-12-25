@@ -1,13 +1,14 @@
-"""The stages of a publish that attach a lake. Nothing here talks to Cloudflare.
+"""The steps of a publish that attach a lake, and which of its files this machine holds.
 
-Each stage has a connection of its own, so nothing stays attached from one to the next. Only
-``compare`` opens a data file, and only for a table whose files are all on this machine.
+Nothing here talks to Cloudflare. Each step has a connection of its own, so nothing stays attached
+from one to the next. Only ``compare`` opens a data file, and only for a table whose files are all
+on this machine.
 """
 
-import contextlib
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Final
+from typing import Final, NamedTuple
 
 import duckdb
 
@@ -26,10 +27,104 @@ INLINED_TYPES: Final = {
 }
 """DuckLake column type to the DuckDB type of its inlined-data column. A type missing here is a
 ``KeyError`` in ``copy``, never a silent mis-cast."""
+STAGER: Final = "dd-flock"
+"""The author of every snapshot ``staging.transaction`` commits with files. Its message is the URL
+of their preview, its extra info a JSON object of their served paths to asset hashes."""
 
 
-def copy(local: str, catalog: Path, url: str) -> Path:
-    """Stage 1: write ``catalog``, the lake ``local``'s catalog as a DuckDB file, data path ``url``.
+class File(NamedTuple):
+    """One live file of the lake."""
+
+    table: str
+    """``raw.bls.ces.series``: its table, without ``lake.``."""
+    local: Path
+    """Where this machine holds it, or would."""
+    path: str
+    """Its path under the data path, as the catalog spells it: what a request asks for."""
+    size: int
+
+
+def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
+    """Every live file of the tables under ``scopes``: ``raw.bls``, ``data.fred.series``, a table.
+
+    A data file is live in the latest snapshot, a delete file while its data file is too: DuckLake
+    can leave one open that belongs to a data file no longer in the lake.
+    """
+    found: list[tuple[str, str, str, int]] = con.execute(
+        """
+        with recursive s(schema_id, name, path) as (
+            select schema_id, schema_name, path from __ducklake_metadata_lake.ducklake_schema
+            where end_snapshot is null and parent_schema_id is null
+            union all
+            select c.schema_id, s.name || '.' || c.schema_name, c.path
+            from __ducklake_metadata_lake.ducklake_schema c
+            join s on c.parent_schema_id = s.schema_id
+            where c.end_snapshot is null
+        ),
+        d as (from __ducklake_metadata_lake.ducklake_data_file where end_snapshot is null),
+        f as (
+            select table_id, path, file_size_bytes from d
+            union all
+            select x.table_id, x.path, x.file_size_bytes
+            from __ducklake_metadata_lake.ducklake_delete_file x
+            semi join d using (data_file_id)
+            where x.end_snapshot is null
+        )
+        select s.name || '.' || t.table_name, m.value, s.path || t.path || f.path,
+               f.file_size_bytes
+        from f
+        join __ducklake_metadata_lake.ducklake_table t using (table_id)
+        join s using (schema_id)
+        join __ducklake_metadata_lake.ducklake_metadata m on m.key = 'data_path'
+        where t.end_snapshot is null
+          and list_bool_or(list_transform($scopes, lambda x:
+              starts_with(s.name || '.' || t.table_name || '.', x || '.')))
+        order by all
+        """,
+        {"scopes": list(scopes)},
+    ).fetchall()
+    return [File(name, Path(root, path), path, size) for name, root, path, size in found]
+
+
+def missing(files: Iterable[File]) -> list[File]:
+    """Those of ``files`` this machine lacks, or holds at another size than the catalog's."""
+    return [f for f in files if not f.local.is_file() or f.local.stat().st_size != f.size]
+
+
+def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
+    """``FileNotFoundError`` unless every live file under ``scopes`` is on this machine.
+
+    One line per dataset, with the command that downloads its files. A scope with no file passes.
+    """
+    lacking: dict[str, list[int]] = {}
+    for f in missing(live(con, *scopes)):
+        lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
+    lines: list[str] = []
+    for dataset, sizes in lacking.items():
+        layer, _, rest = dataset.partition(".")
+        lines.append(
+            f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of lake.{dataset} are not on this "
+            f"machine: just pull {'clean' if layer == 'data' else layer} {rest.replace('.', ' ')}"
+        )
+    if lines:
+        raise FileNotFoundError("\n".join(lines))
+
+
+class Copy(NamedTuple):
+    """What ``copy`` read of the local lake beside its catalog, all as of one snapshot."""
+
+    root: Path
+    """The local data path, under which a live file's relative path resolves."""
+    snapshot: int
+    """The latest snapshot: the one the copy publishes."""
+    staged: dict[str, str]
+    """Every file staged with its snapshot, live or not: its served path to its asset hash."""
+    previews: frozenset[str]
+    """The URLs of the previews those files were staged at."""
+
+
+def copy(local: str, catalog: Path, url: str) -> Copy:
+    """Step 1: write ``catalog``, the lake ``local``'s catalog as a DuckDB file, data path ``url``.
 
     Attached: ``lake`` (``local``, read-only: its catalog tables are ``__ducklake_metadata_lake``),
     then ``fresh`` (``catalog`` as a new DuckLake, detached once it has made the metadata tables),
@@ -39,9 +134,10 @@ def copy(local: str, catalog: Path, url: str) -> Path:
     Postgres catalog holds an inlined string as BLOB and a date or timestamp as VARCHAR, which
     DuckLake rejects in a DuckDB file, so inlined-data tables are rebuilt with ``INLINED_TYPES``
     (a BLOB decoded as UTF-8: a cast would escape it). No metadata table lists
-    ``ducklake_inlined_delete_<table_id>``, so each table id is tried.
+    ``ducklake_inlined_delete_<table_id>``, so Postgres is asked for them.
 
-    Returns the local lake's data path, under which a live file's relative path resolves.
+    Everything is read in one transaction, which Postgres answers as of its start: a writer that
+    commits meanwhile is wholly absent from the copy, never half in it.
     """
     url = url.rstrip("/") + "/"
     catalog.unlink(missing_ok=True)
@@ -51,6 +147,7 @@ def copy(local: str, catalog: Path, url: str) -> Path:
         con.execute("attach ? as fresh (data_path ?)", [f"ducklake:{catalog}", url])
         con.execute("detach fresh")
         con.execute("attach ? as cat", [str(catalog)])
+        con.begin()
         copied: list[tuple[str]] = con.execute(
             "select table_name from duckdb_tables() where database_name = 'cat'"
         ).fetchall()
@@ -80,34 +177,49 @@ def copy(local: str, catalog: Path, url: str) -> Path:
                 for column, stored in described
             )
             con.execute(f"create table cat.{name} as select {columns} from {meta}.{name}")  # noqa: S608
-        table_ids: list[tuple[int]] = con.execute(
-            f"select distinct table_id from {meta}.ducklake_table"  # noqa: S608
+        deletes: list[tuple[str]] = con.execute(
+            "from postgres_query($meta, $$select tablename from pg_tables where schemaname = "
+            r"current_schema() and tablename ~ '^ducklake_inlined_delete_\d+$'$$)",
+            {"meta": meta},
         ).fetchall()
-        for (table_id,) in table_ids:
-            with contextlib.suppress(duckdb.CatalogException):
-                name = f"ducklake_inlined_delete_{table_id}"
-                con.execute(f"create table cat.{name} as select * from {meta}.{name}")  # noqa: S608
+        for (name,) in deletes:
+            con.execute(f"create table cat.{name} as select * from {meta}.{name}")  # noqa: S608
         roots: list[tuple[str]] = con.execute(
             f"select value from {meta}.ducklake_metadata where key = 'data_path'"  # noqa: S608
         ).fetchall()
-    return Path(roots[0][0])
+        latest: list[tuple[int]] = con.execute(
+            "select max(snapshot_id) from cat.ducklake_snapshot"
+        ).fetchall()
+        staged: list[tuple[str, str, str]] = con.execute(
+            "select c.commit_message, f.key, f.value->>'$' "
+            "from cat.ducklake_snapshot_changes c, json_each(c.commit_extra_info) f "
+            "where c.author = ?",
+            [STAGER],
+        ).fetchall()
+        con.commit()
+    return Copy(
+        Path(roots[0][0]),
+        latest[0][0],
+        {path: digest for _, path, digest in staged},
+        frozenset(preview for preview, _, _ in staged),
+    )
 
 
-def prune(catalog: Path) -> dict[str, int]:
-    """Stage 2: expire ``catalog`` to its latest snapshot; its live files, each to its size.
+def prune(catalog: Path) -> list[str]:
+    """Step 2: expire ``catalog`` to its latest snapshot; the paths of its live files.
 
     Attached: ``pub`` alone (``catalog`` as a DuckLake, written). No data file is opened.
 
     Once expired the catalog names exactly the live data and delete files, so the published lake
-    has no time travel. Each is keyed by its path under the data path; a file elsewhere (an
+    has no time travel. Each is given by its path under the data path; a file elsewhere (an
     absolute path) cannot be served from the data path's URL and is a ``ValueError``.
     """
     with duckdb.connect() as con:
         con.execute("attach ? as pub", [f"ducklake:{catalog}"])
         con.execute("call ducklake_expire_snapshots('pub', older_than => now())")
-        live: list[tuple[str, int, bool]] = con.execute(
+        live: list[tuple[str, bool]] = con.execute(
             """
-            select s.path || t.path || f.path, f.file_size_bytes,
+            select s.path || t.path || f.path,
                    f.path_is_relative and t.path_is_relative and s.path_is_relative
             from (from __ducklake_metadata_pub.ducklake_data_file
                   union all by name from __ducklake_metadata_pub.ducklake_delete_file) f
@@ -117,13 +229,13 @@ def prune(catalog: Path) -> dict[str, int]:
             order by 1
             """
         ).fetchall()
-    if not all(relative for _, _, relative in live):
+    if not all(relative for _, relative in live):
         raise ValueError("absolute file paths cannot be published")
-    return {path: size for path, size, _ in live}
+    return [path for path, _ in live]
 
 
 def compare(remote: str, local: str) -> bool:
-    """Stage 6: whether the lake ``remote`` holds the same data as the lake ``local``.
+    """Step 6: whether the lake ``remote`` holds the same data as the lake ``local``.
 
     Attached: ``lake`` (``local``, read-only) and ``remote`` (the published lake, read-only).
 
@@ -156,27 +268,7 @@ def compare(remote: str, local: str) -> bool:
         tables: dict[str, list[tuple[str, str]]] = {
             db: con.execute(listing, {"db": db}).fetchall() for db in ("lake", "remote")
         }
-        files: list[tuple[str, str, str]] = con.execute(
-            """
-            with recursive s(schema_id, name, path) as (
-                select schema_id, schema_name, path from __ducklake_metadata_lake.ducklake_schema
-                where end_snapshot is null and parent_schema_id is null
-                union all
-                select c.schema_id, s.name || '.' || c.schema_name, c.path
-                from __ducklake_metadata_lake.ducklake_schema c
-                join s on c.parent_schema_id = s.schema_id
-                where c.end_snapshot is null
-            )
-            select s.name || '.' || t.table_name, m.value, s.path || t.path || f.path
-            from (from __ducklake_metadata_lake.ducklake_data_file
-                  union all by name from __ducklake_metadata_lake.ducklake_delete_file) f
-            join __ducklake_metadata_lake.ducklake_table t using (table_id)
-            join s using (schema_id)
-            join __ducklake_metadata_lake.ducklake_metadata m on m.key = 'data_path'
-            where f.end_snapshot is null and t.end_snapshot is null
-            """
-        ).fetchall()
-        absent = Counter(name for name, root, path in files if not (Path(root) / path).is_file())
+        absent = Counter(f.table for f in missing(live(con, *(name for name, _ in tables["lake"]))))
         for name in sorted({n for rows in tables.values() for n, _ in rows}):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
             if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list

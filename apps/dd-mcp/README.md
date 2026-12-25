@@ -853,9 +853,8 @@ pnpm exec vp run dd-mcp#test  # unit tests in Node: the knowledge base's index, 
 pnpm exec vp run dd-mcp#check # svelte-check, eslint, oxfmt
 ```
 
-The app does not work yet, so the justfile no longer has recipes to serve a build under
-`wrangler pages dev` or to deploy; git history has them (`mcp-dev`, `mcp-site`, `publish-mcp`,
-removed 2026-12-15). Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and
+The app does not work yet, so the justfile has no recipe to serve a build under
+`wrangler pages dev` or to deploy. Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and
 the function runs on the same compatibility date (2026-12-01) in dev and deployed.
 
 **Testing the data layer.** `src/data/engine.test.ts` runs in Node, on the Node build of the

@@ -55,6 +55,7 @@ def database() -> Iterator[Callable[[str], str]]:
     ):
         for name in [name for name in os.environ if name.startswith("PG")]:
             m.delenv(name)
+        m.delenv("DD_FLOCK_STAGE_PROJECT", raising=False)  # no test's write is staged on Cloudflare
         for name, value in {
             "PGHOST": postgres.get_container_host_ip(),
             "PGPORT": str(postgres.get_exposed_port(5432)),

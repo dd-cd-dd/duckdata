@@ -61,41 +61,37 @@ def _fine(words: str, *firms: str) -> Penalty:
     return Penalty(4, words, firms, date(2024, 5, 14), 150, "late return", None)
 
 
+FIGURES: Final[Mapping[str, tuple[Quote, ...]]] = {
+    "asset2025web": (
+        _years("2023-24", "2024-25", "2025-26", registrants={"2023-24": 213}),
+        # the page breaks "regis trants" nowhere, and a quote may
+        Quote(3, "the Register had 240 regis trants.", {("2024-25", "registrants"): 240}),
+        # words the page does not have: the number is enough from 100 up
+        Quote(3, "Total 324,147", {("2024-25", "operating_cost_restated_gbp"): 324_147}),
+    ),
+    "asset2026": (Quote(2, "had 247 registrants", {("2025-26", "registrants"): 247}),),
+}
+PENALTIES: Final[Mapping[str, tuple[Penalty, ...]]] = {
+    "asset2025web": (
+        _fine(FINED, "Swan Global Services Limited"),
+        _fine(
+            OTHERS,
+            "Swan FS Limited",
+            "Hill Strategy Ltd",
+            "Alder Public Affairs",
+            "Taso Advisory Ltd",
+            "Gorse Limited",
+            "Kreab Limited",
+        ),
+    )
+}
+
+
 @pytest.fixture(autouse=True)
 def read_by_hand(monkeypatch: pytest.MonkeyPatch) -> None:
     """Figures and fines of the seed's PDFs in place of the real ones."""
-    monkeypatch.setattr(
-        _accounts,
-        "FIGURES",
-        {
-            "asset2025web": (
-                _years("2023-24", "2024-25", "2025-26", registrants={"2023-24": 213}),
-                # the page breaks "regis trants" nowhere, and a quote may
-                Quote(3, "the Register had 240 regis trants.", {("2024-25", "registrants"): 240}),
-                # words the page does not have: the number is enough from 100 up
-                Quote(3, "Total 324,147", {("2024-25", "operating_cost_restated_gbp"): 324_147}),
-            ),
-            "asset2026": (Quote(2, "had 247 registrants", {("2025-26", "registrants"): 247}),),
-        },
-    )
-    monkeypatch.setattr(
-        _accounts,
-        "PENALTIES",
-        {
-            "asset2025web": (
-                _fine(FINED, "Swan Global Services Limited"),
-                _fine(
-                    OTHERS,
-                    "Swan FS Limited",
-                    "Hill Strategy Ltd",
-                    "Alder Public Affairs",
-                    "Taso Advisory Ltd",
-                    "Gorse Limited",
-                    "Kreab Limited",
-                ),
-            )
-        },
-    )
+    monkeypatch.setattr(_accounts, "FIGURES", FIGURES)
+    monkeypatch.setattr(_accounts, "PENALTIES", PENALTIES)
 
 
 def _refusal(name: StatementsTable | Literal["rcl.civil_penalties"]) -> str:

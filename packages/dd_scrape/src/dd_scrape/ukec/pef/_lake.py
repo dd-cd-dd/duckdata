@@ -1,4 +1,4 @@
-"""One run's files into ``lake.raw.ukec.pef``: sixteen tables replaced in one transaction.
+"""One run's files into ``lake.raw.ukec.pef``: sixteen tables, one transaction.
 
 The tables are declared once, in ``incubator/V27__raw_ukec_pef.sql``. A column is a key or header
 of the source in lowercase, so a frame keeps the source's spelling and ``insert ... by name`` finds
@@ -12,12 +12,12 @@ from pathlib import Path
 from typing import Final
 
 import polars as pl
-from loguru import logger
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
-from dd_scrape._run import RUN_STAMP, Run
+from dd_scrape._run import RUN_STAMP, Landed, Run, insert
 from dd_scrape.ukec.pef._source import FIRST_YEAR, REGISTERS, Register, read_pages
-from duckdata import EFFECTIVE_DATE, open_lake, table, transaction
+from duckdata import EFFECTIVE_DATE, claim, open_lake, table
 
 type Dtype = pl.DataType | pl.datatypes.DataTypeClass
 
@@ -80,41 +80,34 @@ def spelled(lake: Dtype, sent: Dtype, at: str) -> Dtype:
             raise ValueError(f"{at}: {sent} sent where the lake holds {lake}")
 
 
-def land(run: Run) -> dict[str, int]:
-    """Replace every table of ``lake.raw.ukec.pef`` with ``run``'s files; the rows of each.
+def land(run: Run) -> list[Landed]:
+    """Add ``run``'s files to the tables of ``lake.raw.ukec.pef``.
 
     All of them or none, in one transaction. A register whose pages and CSVs are not one crawl
     (the source changed meanwhile) is a ``ValueError`` and its files are deleted, so that
-    ``--resume`` asks for them again. A key the lake does not declare, or one the source no longer
-    sends, is a ``ValueError`` too: neither may be lost without a word.
+    ``--resume`` asks for them again. A key sent that the lake does not declare, or declared and
+    not sent, is a ``ValueError`` too, as is a run that has landed already (``duckdata.claim``).
     """
     run_dir: Path = run.dir("ukec.pef")
-    rows: dict[str, int] = {}
+    landed: list[Landed] = []
     with open_lake("write") as con, transaction(con):
 
         def write(name: str, frame: pl.DataFrame, day: pl.Expr) -> pl.DataFrame:
-            """Replace the table ``name`` with ``frame``, stamped, ``day`` its effective date."""
+            """Add ``frame`` to the table ``name``, stamped, ``day`` its effective date."""
+            target: str = table("raw", "ukec.pef", name)
+            claim(con, target, run.sourced_at)
             stamped: pl.DataFrame = (
                 stamp(frame.lazy(), effective_date=day, as_at=AS_AT, sourced_at=run.sourced_at)
                 .drop("path", "end", strict=False)
                 .collect()
             )
-            target: str = table("raw", "ukec.pef", name)
             lake: pl.Schema = pl.DataFrame(con.table(target).limit(0)).schema
             if odd := set(lake) ^ {c.lower() for c in stamped.columns}:
                 raise ValueError(f"{target}: {sorted(odd)} are not both sent and declared")
             stamped = stamped.cast(
                 {c: spelled(lake[c.lower()], t, f"{name}.{c}") for c, t in stamped.schema.items()}
             )
-            con.register("pef_src", stamped.lazy().collect_batches(lazy=True))
-            con.execute(f"delete from {target}")  # noqa: S608
-            wrote: list[tuple[object, ...]] = con.execute(
-                f"insert into {target} by name from pef_src"
-            ).fetchall()
-            if wrote != [(stamped.height,)]:
-                raise ValueError(f"{name}: the lake wrote {wrote}, the files hold {stamped.height}")
-            logger.info(f"{target}: {stamped.height:,} rows")
-            rows[name] = stamped.height
+            landed.append(insert(con, target, stamped.lazy(), stamped.height))
             return stamped
 
         periods: pl.DataFrame = pl.concat(
@@ -217,4 +210,4 @@ def land(run: Run) -> dict[str, int]:
                 pl.col("ApprovedDate").str.to_date("%d/%m/%Y"),
             ),
         )
-    return rows
+    return landed

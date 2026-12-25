@@ -21,7 +21,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "harlequin>=2.18.0",
-    # The JupyterLite site (just publish-notebooks). Exact: a kernel release hard-codes its
+    # The JupyterLite site (docs/dev/notebook-patterns.md). Exact: a kernel release hard-codes its
     # Pyodide (0.8.8: 314.0.8, so CPython 3.14.2 and polars 1.33.1 in the browser; the site ships
     # its own duckdb), so an upgrade is a decision, not a side effect of `uv lock --upgrade`.
     # [contents] is jupyter-server, which the build needs to publish notebooks/; [lock] is what
@@ -101,9 +101,6 @@ ignore = ["PLR2004", "PLR0912", "PLR0913", "COM812", "ISC001", "TRY003", "D401"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
-
-[tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["dd_scrape.bls._common.FetchArgs"]  # frozen attrs: a cyclopts flag group's default
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["D", "S101", "ARG", "FBT", "PLR2004", "S603", "S607"]

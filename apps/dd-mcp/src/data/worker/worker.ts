@@ -209,7 +209,7 @@ async function openStorage(db: DuckDBBindings): Promise<Storage> {
     // no lock), so `from 'name.parquet'` reads it. Files another view saved since the last query
     // are picked up, replaced ones registered again, deleted ones dropped. A name that is not a
     // saved file's (Chromium's `<name>.crswap` while a page writes) is passed over.
-    refresh: async () => {
+    register: async () => {
       const seen = new Set<string>();
       for await (const [name, handle] of files.entries()) {
         if (handle.kind !== "file" || !FileName.safeParse(name).success) continue;

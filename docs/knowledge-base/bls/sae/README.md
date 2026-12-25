@@ -57,7 +57,7 @@ Only AE employment (`01`) and the two derived measures have seasonally adjusted 
 
 ### Quirks that are not apparent from the data
 
-- **Every pull is a vintage.** Values are revised in place and BLS keeps no database of first-published values: [revisions](methodology_and_comparability.md#revisions).
+- **Every upload is a vintage.** Values are revised in place and BLS keeps no database of first-published values: [revisions](methodology_and_comparability.md#revisions).
 - **Geographies overlap and do not add up.** An MSA and its metropolitan divisions are separate series; New York City sits inside both; multi-state areas are filed under one state; nonmetropolitan territory has no series. Metro rows cannot be summed to a state, and states do not sum to national CES, which is estimated independently ([state release technical note](https://www.bls.gov/news.release/laus.tn.htm)).
 - **Estimates are partly modelled.** About 46% of state and area series come from a small-area model rather than the direct sample estimator ([guaranteed publication levels](https://www.bls.gov/sae/additional-resources/guaranteed-publication-levels.htm)). Nothing in the data marks which.
 - **A missing (area, industry) pair means "not published", not zero.** Which series exist is set by publication rules, not the classification, and hours and earnings are sparse; there are none for government ([what gets published](methodology_and_comparability.md#how-the-estimates-are-made), [where each measure exists](identifiers_and_crosswalks.md#data-types-and-where-each-exists)).

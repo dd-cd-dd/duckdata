@@ -9,7 +9,9 @@ OEWS is the annual BLS estimate of employment and wages by occupation, for the n
 - **`time.series` flat files** (`download.bls.gov`): 11 files, 1.59 GB uncompressed, the current release only (May 2025): 6,023,970 series with one observation each. `oe.data.1.AllData` is "all data" in name only: unlike the CES file of the same name it has no history.
 - **All-data workbooks** (`www.bls.gov`): one zip per year, May 2011 to May 2025, 1.13 GB in all, 6,196,391 rows. The only source of history.
 
-Each file lands in its own raw table, which keeps every upload fetched; readers take the current one ([BLS](README.md#which-upload-is-current)). What the clean build makes of them: [clean tables](../../knowledge-base/bls/oews/clean_tables.md). Meaning of the measures, codes and markers: [knowledge base](../../knowledge-base/bls/oews/README.md). Access rules, the `time.series` format and the lineage columns shared by every BLS dataset: [BLS](README.md). Reuse: BLS material is in the public domain; credit is requested ([copyright information](https://www.bls.gov/opub/copyright-information.htm)).
+Each file lands in its own raw table, which keeps every landing; readers take the current one ([BLS](README.md#which-upload-is-current)). What the clean build makes of them: [clean tables](../../knowledge-base/bls/oews/clean_tables.md). Meaning of the measures, codes and markers: [knowledge base](../../knowledge-base/bls/oews/README.md). Access rules, the `time.series` format and the lineage columns shared by every BLS dataset: [BLS](README.md). Reuse: BLS material is in the public domain; credit is requested ([copyright information](https://www.bls.gov/opub/copyright-information.htm)).
+
+**Modes:** `--from-scratch` and `--if-changed`, for every file or the files named: `just scrape --if-changed bls oews [oe.series oe.oesm24all ...]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
 
 ## Source location and discovery
 
@@ -19,26 +21,22 @@ Each file lands in its own raw table, which keeps every upload fetched; readers 
 | File URL | `https://download.bls.gov/pub/time.series/oe/<name>` |
 | BLS layout note | [`oe.txt`](https://download.bls.gov/pub/time.series/oe/oe.txt) (partly wrong, see Quirks) |
 
-Files fetched by a bare `dd-scrape bls fetch --db oe`, in this order (the descriptor `OE` in `packages/dd_scrape/src/dd_scrape/bls/_oews.py`):
+With no names, these are scraped, in this order (the descriptor `OE` in `packages/dd_scrape/src/dd_scrape/bls/_oews.py`):
 
 1. `oe.area`, `oe.areatype`, `oe.datatype`, `oe.footnote`, `oe.industry`, `oe.occupation`, `oe.release`, `oe.seasonal`, `oe.sector`, `oe.series` (fixed tables, hard-coded with their schemas)
 2. `oe.data.1.AllData` (observations)
-3. `oe.oesm11all` to `oe.oesm25all` (the workbooks, listed by one GET of `tables.htm` in `_oews.defaults`; section [History](#history-the-all-data-workbooks-may-2011-to-may-2025))
+3. `oe.oesm11all` to `oe.oesm25all` (the workbooks, listed by one GET of `tables.htm` in `_oews.history_files`; section [History](#history-the-all-data-workbooks-may-2011-to-may-2025))
 
 Other files in the directory:
 
 | File | Handling |
 |---|---|
-| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (observed 2026-11-03; whether they can differ is unverified). Fetched only when named: `dd-scrape bls fetch oe.data.0.Current` -> `duckdata.raw.bls.oews.data_0_current` |
-| `oe.txt`, `oe.contacts` | Prose. Listed by `discover` as `doc`, never fetched |
+| `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (observed 2026-11-03; whether they can differ is unverified). Scraped only when named: `just scrape --if-changed bls oews oe.data.0.Current` -> `duckdata.raw.bls.oews.data_0_current` |
+| `oe.txt`, `oe.contacts` | Prose. Listed by `discover` as `doc`, never downloaded |
 
-`dd-scrape bls discover --db oe` classifies each directory entry as `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc` or `unknown`. It is informational: `fetch` does not call it. A data file BLS adds can be fetched by name without a code change; a new mapping file cannot. A name of the right shape that BLS does not serve is an HTTP 404.
+`uv run dd-scrape discover bls oews` classifies each directory entry as `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc` or `unknown`. It is informational: `scrape` does not call it. A data file BLS adds can be scraped by name without a code change; a new mapping file cannot. A name of the right shape that BLS does not serve is an HTTP 404.
 
-Fetch per file (`_oews.fetch`; change detection, pacing and the cache layout are in [BLS](README.md)):
-
-1. Unless `--force`, one `HEAD`: a `Last-Modified` equal to the `dd_as_at_date` of any upload the table holds, the latest or an older one, means `unchanged`, no download, so a rollback to a held upload lands nothing. `--force` lands a second copy of a held upload, which readers then take.
-2. Otherwise `GET` the whole file into the run's cache directory, parse it with polars and, in one DuckLake transaction that checks the row count and stamps the lineage columns, `create table ... as` on the first landing or `insert into ... by name` beside the uploads held after it; nothing is deleted. A table already holding rows of this run is refused, so a run lands a file at most once.
-3. A file that fails is logged and skipped; the exit status is 1 if any failed.
+Each file is scraped as [CES](CES_current_employment_statistics_national.md#scraping-and-change-detection)'s are, a workbook too: with `--if-changed`, a `Last-Modified` equal to the `dd_as_at_date` of any landing held is nothing new, and a file lands whole in one transaction.
 
 `incubator/V2__raw_bls_oews.sql` creates the schema and declares no table: raw tables get their types from the sink, and only the three lineage columns are `NOT NULL`.
 
@@ -80,10 +78,10 @@ Every raw table ends with the three lineage columns `dd_effective_date`, `dd_as_
 |---|---|---|---|
 | `area`, `areatype`, `datatype`, `footnote`, `industry`, `occupation`, `release`, `sector`, `series` | No period: the UTC date of `dd_as_at_date` | `2026-05-15` | `2026-05-15 14:00:00+00` |
 | `seasonal` | The same; BLS last re-posted the file in 2018 | `2018-10-12` | `2018-10-12 17:21:55+00` |
-| `data_1_alldata` (and `data_0_current` if fetched by name) | Per row, from (`year`, `period`): `A01` (May) -> April 1 of `year + 1` | (`2025`, `A01`) -> `2026-04-01` | `2026-05-15 14:00:00+00` |
+| `data_1_alldata` (and `data_0_current` if scraped by name) | Per row, from (`year`, `period`): `A01` (May) -> April 1 of `year + 1` | (`2025`, `A01`) -> `2026-04-01` | `2026-05-15 14:00:00+00` |
 | `oesm11all` .. `oesm25all` | Constant from the file name (the sheet has no year column): April 1 of 20YY + 1 | `oesm24all` -> `2025-04-01` | `2026-05-15 13:22:15+00` |
 
-An unknown period code fails the sink, and so does a null `year` or `period`. That `A01` is May is guarded: a fetch of `oe.release` fails before its sink unless every `description` starts with `May ` (today `May 2025`).
+An unknown period code fails the sink, and so does a null `year` or `period`. That `A01` is May is guarded: `oe.release` is refused unless every `description` starts with `May ` (`May 2025` in release `2025A01`).
 
 ## Quirks
 
@@ -109,12 +107,12 @@ Series by areatype: `N` 2,017,155; `S` 635,936; `M` 3,370,879. Workbook sizes ar
 
 ## History: the all-data workbooks (May 2011 to May 2025)
 
-Fetched by a bare `dd-scrape bls fetch`, `--db oe`, or by name (`oe.oesm19all`), one all-text raw table per workbook. As probed on 2026-11-10: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole.
+Scraped with the rest of the dataset or by name (`oe.oesm19all`), one all-text raw table per workbook. As probed on 2026-11-10: a `HEAD` of every zip, and all 15 zips downloaded and every data sheet read whole.
 
 | Item | Value |
 |---|---|
 | Host | `www.bls.gov` (same User-Agent rule as `download.bls.gov`) |
-| Index | <https://www.bls.gov/oes/tables.htm>: the regex `special-requests/(oesm\d\dall)\.zip` finds exactly the 15 files. The fetch refuses the page (an error, nothing pulled) unless the links run from `oesm11all` with no missing year |
+| Index | <https://www.bls.gov/oes/tables.htm>: the regex `special-requests/(oesm\d\dall)\.zip` finds exactly the 15 files. The page is refused (an error, nothing scraped) unless the links run from `oesm11all` with no missing year |
 | File URL | `https://www.bls.gov/oes/special-requests/oesm{YY}all.zip`, `YY` = `11` to `25` |
 | Container | A zip with one `.xlsx` data workbook (the 2024 and 2025 zips also have a directory entry). All are `.xlsx`, including 2011 to 2013, which tables.htm labels "XLS". Inner paths and sheet names vary by year (`oes_data_2011.xlsx`, `oesm25all/all_data_M_2025.xlsx`): take the zip's only `.xlsx` member and its first sheet |
 | Content | The first sheet is the data: one header row, then one row per area x industry x ownership x occupation. No preamble, no footer. The year is not a column: it is only in the file and sheet names |
@@ -164,7 +162,7 @@ Every cell has to be read as text: measure columns mix numbers with marker strin
 ### HTTP behaviour of `www.bls.gov/oes/special-requests/`
 
 - **A missing file is a 301, not a 404.** `oesm09all.zip`, `oesm10all.zip`, `oesm26all.zip` and `oesm27all.zip` answer `301` with `Location: /oes/home.htm`, which ends in a `200` HTML page. Requests must not follow redirects, and anything but `200` is a failure.
-- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release (between 13:07:45 and 13:23:38 GMT on 2026-05-15), although the workbooks inside were saved between 2014 and 2026. Every release therefore makes every zip look changed, so each release fetched lands a new copy of every workbook, and `dd_as_at_date` reads 2026-05-15 on 2011 data. `dd_effective_date` is what orders the years.
+- **`Last-Modified` is the release, not the vintage.** All 15 zips were re-posted with the May 2025 release (between 13:07:45 and 13:23:38 GMT on 2026-05-15), although the workbooks inside were saved between 2014 and 2026. Every release therefore makes every zip look changed, so the first `--if-changed` after a release lands every workbook again, and `dd_as_at_date` reads 2026-05-15 on 2011 data. `dd_effective_date` is what orders the years.
 - **Corrections do reach old years.** The 2024 workbook was saved on 2026-02-24, a year after its release, days before BLS announced a [withdrawn May 2024 estimate](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm). The 2014 workbook was re-saved in 2021.
 - **`ETag` is per file here** (unlike `download.bls.gov`), but `If-None-Match` is ignored (200). `If-Modified-Since` returns 304. **Range is honoured** (206), so a zip's central directory can be listed without downloading it.
 - Other zips in the directory can contain Office lock files (`~$...xlsx`) and `field_descriptions` workbooks next to the data; none of the 15 all-data zips does.
@@ -197,5 +195,5 @@ May 2025 is in both sources with the same employment and wage values; what each 
 | Scheduled revisions | None documented. Each release is a new estimate for a new reference year; neither a revision schedule nor a statement that published years are final appears in the [FAQ](https://www.bls.gov/oes/oes_ques.htm) or the [Handbook of Methods](https://www.bls.gov/opub/hom/oews/home.htm), so "not restated" is inferred (unverified) |
 | Unscheduled corrections | Ad hoc, logged on the [BLS errata page](https://www.bls.gov/errata/) and in [OEWS notices](https://www.bls.gov/oes/notices/). They can remove published values: May 2024 wage estimates for one occupation in one metro area were withdrawn on 2026-03-02 ([notice](https://www.bls.gov/oes/notices/2026/wage-data-for-mechanical-engineers-in-columbus-ga-al-msa.htm)). Estimates can also arrive late: Colorado's May 2024 estimates were published on 2025-07-23, after the national release ([notice](https://www.bls.gov/oes/notices/2025/colorado-may-2024-oews-estimates.htm)) |
 | How changes are shipped | Files are overwritten in place under the same names, with a new `Last-Modified`. A new release replaces the previous year entirely in `time.series`, adds one `oesm{YY}all.zip`, and re-posts every older zip |
-| How our fetch picks them up | A file whose `Last-Modified` is none of its table's uploads' `dd_as_at_date` is downloaded again and lands beside them as the current upload. A correction moves the current `dd_as_at_date` and `dd_sourced_at` and leaves a period row's `dd_effective_date` where it was; the superseded rows stay in the table as an older upload, and in the cached download |
-| What a fetch cannot recover | From `time.series`: a year that was overwritten before we fetched it, and corrections BLS makes to a past year. Both are in the workbook zips back to May 2011 |
+| How a scrape picks them up | With `--if-changed`, an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)) is downloaded and lands as the current one. A correction moves the current `dd_as_at_date` and `dd_sourced_at` and leaves a period row's `dd_effective_date` where it was; the superseded landing stays in the table, and in the cached download |
+| What a scrape cannot recover | From `time.series`: a year that was overwritten before we scraped it, and corrections BLS makes to a past year. Both are in the workbook zips back to May 2011 |

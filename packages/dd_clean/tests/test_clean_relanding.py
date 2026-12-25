@@ -1,0 +1,78 @@
+"""Every raw row landed again: the clean tables say what they said, only the lineage has moved."""
+
+from collections.abc import Callable, Sequence
+
+import polars as pl
+import pytest
+from test_clean_orcl_accounts import FIGURES, PENALTIES
+
+from dd_clean import cli
+from dd_clean.orcl.rcl import _accounts
+from duckdata import (
+    AS_AT_DATE,
+    EFFECTIVE_DATE,
+    LINEAGE,
+    SOURCED_AT,
+    DataSet,
+    Layer,
+    open_lake,
+    table,
+    tables,
+)
+
+type Execute = Callable[[str], object]
+
+
+def _names(layer: Layer, dataset: DataSet) -> list[str]:
+    with open_lake() as con:
+        return [table(layer, dataset, name) for name in tables(con, layer, dataset)]
+
+
+@pytest.mark.parametrize(
+    ("command", "raw", "data"),
+    [
+        (["bls", "build", "ces"], ["bls.ces"], "bls.ces"),
+        (["fred", "build"], ["fred.series", "fred.catalog"], "fred.series"),
+        (["orcl", "build"], ["orcl.rcl"], "orcl.rcl"),
+    ],
+)
+def test_rows_landed_again_change_nothing_but_the_lineage(
+    lake: Execute,
+    monkeypatch: pytest.MonkeyPatch,
+    command: list[str],
+    raw: Sequence[DataSet],
+    data: DataSet,
+) -> None:
+    monkeypatch.setattr(_accounts, "FIGURES", FIGURES)
+    monkeypatch.setattr(_accounts, "PENALTIES", PENALTIES)
+
+    def build() -> dict[str, tuple[pl.DataFrame, pl.DataFrame]]:
+        """Each clean table's rows without their lineage, and the run its last row is from."""
+        cli.app(command, result_action="return_value")
+        with open_lake() as con:
+            return {
+                name: (
+                    pl.DataFrame(
+                        con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {name} order by all")  # noqa: S608
+                    ),
+                    pl.DataFrame(con.sql(f"select max({SOURCED_AT}) as run from {name}")),  # noqa: S608
+                )
+                for name in _names("data", data)
+            }
+
+    before: dict[str, tuple[pl.DataFrame, pl.DataFrame]] = build()
+    assert not any(rows.is_empty() for rows, _ in before.values())
+    for dataset in raw:
+        for name in _names("raw", dataset):
+            # a day later in all; the day itself is a period's in CES, ORCL and an observation
+            served: bool = dataset.startswith("fred") and not name.endswith(".observations")
+            lake(
+                f"insert into {name} by name select * replace ("  # noqa: S608
+                f"{EFFECTIVE_DATE} + {served:d} as {EFFECTIVE_DATE}, "
+                f"{AS_AT_DATE} + interval {0 if dataset == 'orcl.rcl' else 1} day as {AS_AT_DATE}, "
+                f"{SOURCED_AT} + interval 60 day as {SOURCED_AT}) from {name}"
+            )
+    after: dict[str, tuple[pl.DataFrame, pl.DataFrame]] = build()
+    for name, (rows, run) in before.items():
+        assert after[name][0].equals(rows), name
+        assert after[name][1].equals(run.with_columns(pl.col("run").dt.offset_by("60d"))), name

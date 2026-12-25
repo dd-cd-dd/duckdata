@@ -23,15 +23,15 @@ class BlsDatabase:
 
     prefix: Literal["oe", "ce", "sm"]
     schemas: Mapping[str, pl.Schema]
-    """The fixed tables (mappings and series file), not the data files; key order is fetch order."""
+    """The fixed tables (mappings and series file), not the data files; in the order to scrape."""
     all_data: tuple[str, ...]
-    """The data files whose union is every other one: a bare fetch pulls only these."""
+    """The data files whose union is every other one: all that a scrape without a subset takes."""
     docs: frozenset[str]
     """Prose files: listed, never sunk."""
 
     @property
     def defaults(self) -> tuple[str, ...]:
-        """Every fixed table, then ``all_data``; offline. Kept because ``dd_clean`` reads it."""
+        """Every fixed table, then ``all_data``: what a scrape without a subset takes; offline."""
         return (*self.schemas, *self.all_data)
 
 

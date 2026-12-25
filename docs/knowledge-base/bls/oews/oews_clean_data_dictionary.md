@@ -14,11 +14,11 @@ rules: [clean_tables.md](clean_tables.md).
 | `duckdata.data.bls.oews.metro` | One row per (`year`, `metro_code`, `occupation_code`): all industries. 380 metros in 2011-2014, 394 to 396 in 2015-2023, 393 from 2024. |
 | `duckdata.data.bls.oews.metro_division` | One row per (`year`, `division_code`, `occupation_code`): all industries. May 2011 to May 2017 only; 34 divisions through 2014, then 38. Every division lies inside a row of `metro`. |
 | `duckdata.data.bls.oews.nonmetro` | One row per (`year`, `nonmetro_code`, `occupation_code`): all industries. 172 areas in 2011-2014, 167 in 2015-2017, 134 to 136 in 2018-2023, 137 from 2024. |
-| `duckdata.data.bls.oews.series` | One row per (`series_id`, `year`): the current `time.series` release, long. One year (2025), replaced whole by each build. Columns: [`series`](#lakedatablsoewsseries). |
+| `duckdata.data.bls.oews.series` | One row per (`series_id`, `year`): the current `time.series` release, long. One year (2025), replaced whole by each build. Columns: [`series`](#duckdatadatablsoewsseries). |
 
 ## Columns shared by the seven workbook tables
 
-Built by `dd-clean bls build oews.<table>` from `duckdata.raw.bls.oews.oesm<YY>all`, one year at a time.
+Built by `just build bls oews.<table>` from `duckdata.raw.bls.oews.oesm<YY>all`, one year at a time.
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -46,7 +46,7 @@ Built by `dd-clean bls build oews.<table>` from `duckdata.raw.bls.oews.oesm<YY>a
 | `annual_wages_top_coded` | boolean | Always (NOT NULL); false when no annual cell is `#`. | Same for annual cells. Separate from the hourly flag because annual-only occupations can be top-coded in annual cells only. |
 | `dd_effective_date` | date | Always (NOT NULL); one value per `year`. | Lineage ([model](../../../dev/ARCHITECTURE.md#lineage)): April 1 of `year + 1` (`2025-04-01` for `year` 2024), nominal: May 2025 came out on 2026-05-15 and reads `2026-04-01`. |
 | `dd_as_at_date` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: `Last-Modified` of the year's workbook zip, UTC (`2026-05-15 13:22:15+00` for `year` 2024). BLS re-posts every zip at each release, so it dates the posting, not the estimates. |
-| `dd_sourced_at` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: UTC start of the `dd-scrape bls fetch` run that downloaded the year's workbook. |
+| `dd_sourced_at` | timestamptz | Always (NOT NULL); one value per `year`. | Lineage: UTC start of the `dd-scrape` run that downloaded the year's workbook. |
 
 ## `duckdata.data.bls.oews.national_occupation`
 
@@ -98,7 +98,7 @@ Only the shared columns (workbook rows with `area_type` `1` and `naics` `000000`
 
 ## `duckdata.data.bls.oews.series`
 
-Built by `dd-clean bls build oews.series` from `duckdata.raw.bls.oews.series`, `data_1_alldata`, `area`, `industry`
+Built by `just build bls oews.series` from `duckdata.raw.bls.oews.series`, `data_1_alldata`, `area`, `industry`
 and `occupation`. Columns in this order.
 
 | Field | Type | Presence | Semantics |
@@ -120,4 +120,4 @@ and `occupation`. Columns in this order.
 | `value_status` | varchar | Always; `published` 5,832,634, `not_released` 88,052, `not_applicable` 98,946, `top_coded` 4,338. | From the observation's footnote: none, `8` (estimate not released), `4` (paid in the other unit), `5` (at or above $115.00 an hour or $239,200 a year). |
 | `dd_effective_date` | date | Always; `2026-04-01`. | Lineage of `data_1_alldata`: April 1 of `year + 1`. |
 | `dd_as_at_date` | timestamptz | Always. | Lineage: BLS `Last-Modified` of `oe.data.1.AllData`, UTC. |
-| `dd_sourced_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape bls fetch` run that downloaded it. |
+| `dd_sourced_at` | timestamptz | Always. | Lineage: UTC start of the `dd-scrape` run that downloaded it. |

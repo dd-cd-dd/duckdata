@@ -429,8 +429,8 @@ def bulk_files_checks(built: BulkFilesRows, shared: Shared) -> None:
         target,
         "every file held is linked",
         "each filename of raw.orcl.rcl.quarter and yearly_report is the file_name of a link, with "
-        "all its rows_held. The lake holds a file the index no longer links, or links under "
-        "another name: find out which, then keep or drop it in raw.",
+        "all its rows_held. The current crawl holds a file that its index links under another "
+        "name: find out which link, then teach build_bulk_files the name.",
         pl.concat(
             [
                 read_raw(shared.crawl, RAW["quarter"]).lazy().select("filename"),

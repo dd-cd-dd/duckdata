@@ -56,10 +56,16 @@ flowchart LR
         data_oews[("duckdata.data.bls.oews<br/>national_occupation · state · metro · ...<br/>series")]
     end
 
-    src -- "dd-scrape bls fetch --db oe" --> cache
+    src -- "just scrape --if-changed bls oews" --> cache
     cache --> raw_oews
-    raw_oews -- "dd-clean bls build oews.state ..." --> data_oews
+    raw_oews -- "just build bls oews" --> data_oews
 ```
+
+Three commands work on the lake's layers, a dataset at a time ([runbook](scrape-and-build-runbook.md)):
+
+- `just scrape` asks a source and lands the answer in `lake.raw` ([landings](#landings)); one invocation is a *run*.
+- `just build` makes a dataset's `lake.data` tables from its raw ones.
+- `just pull` downloads the lake files, raw or clean, that are published and not on this machine.
 
 A dataset with no clean tables has a `raw` schema only: no empty `data` schema is created for it.
 A data schema may be named for what it holds rather than mirror its raw path: HMDA's clean tables are
@@ -105,8 +111,8 @@ flowchart LR
 
     sqlite -- "copy, prune" --> catalog
     pages -. "/manifest.json as published:<br/>the hashes of the files already up" .-> manifest
-    parquet -- "dd-flock append<br/>only the files that manifest lacks" --> pages
-    catalog -- "dd-flock catalog<br/>deploys the full manifest" --> pages
+    parquet -- "dd-flock publish<br/>only the files that manifest lacks" --> pages
+    catalog -- "dd-flock publish<br/>deploys the full manifest" --> pages
     manifest --> pages
     static --> pages
     pages -- "miss: whole file<br/>catalog: revalidated every request" --> cache
@@ -122,11 +128,27 @@ flowchart LR
   reads only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files. The published lake has no time travel.
 - **Manifest** (`dd_flock.pages`): every deployment lists the whole lake, each file by the hash of its content.
-  A live file's hash comes from the `manifest.json` the last publish served; only the files that does not list
-  are read and hashed, so only the files written since the last publish need be on the publishing machine.
-- **Upload and deploy** (`dd-flock append`, then `dd-flock catalog`): `append` sends the new files and deploys
-  nothing; `catalog` deploys the catalog and the manifest over them, and is refused while Cloudflare lacks a file
-  the catalog names. A publish with no lake change sends just the catalog. The other five sites are deployed by
+  A live file's hash comes from the `manifest.json` the last publish served, or from the snapshot it was
+  staged with; only the others are read and hashed, so only they need be on the publishing machine.
+- **Stage** (`dd_flock.staging.transaction`, used by every writer; on only where `DD_FLOCK_STAGE_PROJECT` names the Pages
+  project, as `just staged <recipe>` sets it): a transaction's files are uploaded and deployed to a preview of their
+  own, `stage-<random>`, before it commits, and the snapshot it commits carries their asset hashes and the preview's
+  URL. So a file the catalog names is already on Cloudflare, and any machine can publish it.
+
+  | Failure | What is left |
+  |---|---|
+  | Before the commit: the write, the upload, the preview | The lake as it was; a preview nothing names, deleted by the first production publish a day later |
+  | The commit is refused for a conflict | The same |
+  | The commit fails otherwise (the connection dropped, Ctrl-C) and the lake holds no snapshot | The same, and hardlinks of the files in `duckdata/.stage-<random>/`, as Postgres may commit it yet: stderr says how to check, and put them back |
+  | The commit is kept but its reply is lost | The snapshot; the files DuckLake deleted are put back from hardlinks |
+  | After the commit, before production is deployed | Production one snapshot behind, itself consistent: `just publish-lake` on any machine |
+
+- **Upload and deploy** (`dd-flock publish`): the new files go up, then the catalog and the manifest are deployed
+  over them; a live file neither here nor on Cloudflare is refused before anything is sent. Of two machines
+  deploying at once Cloudflare serves the one that finishes last, so `publish` then
+  checks that no newer snapshot was deployed beside its own, and deploys again if one was, reading that deployment's
+  manifest for files it does not hold. A production deploy
+  deletes the previews of the snapshots it serves. A publish with no lake change sends just the catalog. The other five sites are deployed by
   wrangler, each to its own project, so none touches the lake.
 - **Serve**: Cloudflare serves Range only from the zone cache, and `.parquet` and `.duckdb` are not
   cacheable by default, so without the Cache Rule Pages answers every ranged GET with the whole
@@ -135,6 +157,9 @@ flowchart LR
   never reused), and the catalog is `no-cache`, revalidated against Pages on every request, so a
   publish is visible at once with no purge. Zone rules are keyed to the host, so the lake is read at
   `lake.mallard.fish` and never at the project's `pages.dev` name.
+- **Pull** (`dd_flock.pull`, `just pull`): the catalog says which files are live and how long each is, so a
+  machine without them fetches those it lacks from the published lake, or from the preview they were staged in, and
+  checks each against its asset hash. A lake of which one dataset is pulled can scrape and build that dataset.
 - **Check** (`just publish-lake --verify`): `dd-flock verify` compares every table of the
   published lake with the local one: columns and row count always, and a hash of the rows where every
   file of the table is on this machine.
@@ -145,7 +170,7 @@ flowchart LR
   (`table("raw", "bls.oews", "series")` -> `duckdata.raw.bls.oews.series`) and `tables(con, layer,
   dataset)` lists a schema's tables. `DataSet` is `<source>.<dataset>` as one literal (`"bls.oews"`,
   `"ffiec.hmda"`, ...), so an invalid pair cannot be spelled.
-- **The schema carries what a prefix used to.** A raw table is named after its source file without
+- **The schema carries the source's prefix.** A raw table is named after its source file without
   the source's own prefix: `oe.series` -> `duckdata.raw.bls.oews.series`, `ce.data.0.AllCESSeries` ->
   `duckdata.raw.bls.ces.data_0_allcesseries`, `qcew.2024_qtrly_singlefile` ->
   `duckdata.raw.bls.qcew.qtrly_singlefile`, `hmda.snapshot_2025_lar` -> `duckdata.raw.ffiec.hmda.lar`. Leaf
@@ -154,10 +179,9 @@ flowchart LR
   `duckdata.raw.fred.catalog.release_series`, `fred/series/observations` ->
   `duckdata.raw.fred.series.observations`.
 - **Source file names do not change.** The CLI, the cache file names and the `filename` partition
-  column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`),
-  and `dd-scrape bls --db` takes BLS's own database codes (`oe`, `ce`, `sm`, `qcew`). Raw mirrors
-  the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are dataset names:
-  `dd-clean bls build oews.state`.
+  column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`).
+  Raw mirrors the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are
+  dataset names: `just build bls oews.state`.
 - **Always fully qualify.** `use duckdata.raw.bls.oews` at this depth is a parser error.
 - **Comments live in the catalog.** `comment on column` says why each column exists and `comment on table`
   why to use the table (`incubator/V20`, `V21`): `duckdb_columns().comment` and `duckdb_tables().comment`.
@@ -183,18 +207,15 @@ flowchart LR
 .cache/raw/ffiec/hmda/20261111T180012Z/hmda.dynamic_2025_lar_20261108T120030Z.gz
 ```
 
-Every `fetch` invocation is a run (`dd_scrape._run.Run`), and `Run.dir(dataset)` is its directory
-for one dataset. The directory stamp is `dd_sourced_at` and the file stamp `dd_as_at_date`, so a
-cache path states two of the three lineage values. One `dd-scrape bls fetch` over several datasets
-shares one `dd_sourced_at` across its dataset directories; the directories are created up front,
-and an existing one is an error (two runs of one dataset in the same second must not share a
-directory). The cache is lineage only: nothing reads an earlier run, and old run directories can be
-deleted freely. The one exception is a crawl of API responses (`dd-scrape fred catalog fetch`,
-`dd-scrape fred series fetch`): its run directory holds one file per response,
-`<endpoint>/<request>.json.gz` (the response's `Last-Modified` is a key in the file, not a stamp in
-its name), and `--resume` re-enters the latest one, reading what it holds instead of fetching it
-again. The crawl of the UK lobbying register (`dd-scrape orcl rcl fetch`) works the same way, one
-file per page named `<kind>/<id>_<stamp>.gz`. A new run still refuses an existing directory.
+`Run.dir(dataset)` (`dd_scrape._run`) is a run's directory for one dataset. The directory stamp is
+`dd_sourced_at` and the file stamp `dd_as_at_date`, so a cache path states two of the three lineage
+values. A run over several datasets shares one `dd_sourced_at` across their directories, and an
+existing directory is an error (two runs of one dataset in the same second must not share one).
+
+The cache is lineage only: nothing reads an earlier run, and its directories can be deleted freely.
+The exception is a [crawl](#landings), whose directory holds one file per response
+(`<endpoint>/<request>.json.gz` for FRED) so that `--resume` can continue the latest one, asking only
+for what it lacks. Keep a crawl's directory until it has landed.
 
 ## Lineage
 
@@ -213,18 +234,16 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   June or revised in July.
 - **`dd_as_at_date`**: according to the source, when the data was last modified: the server's
   `Last-Modified` of the file that delivered the row (for a zipped file, of the zip). It is a
-  timestamp despite its name: change detection compares it for equality, to the second, with the
-  `Last-Modified` a HEAD returns, and a `date` would miss a same-day re-upload. One exception, in
+  timestamp despite its name: [change detection](#change-detection) compares it for equality, to the
+  second, and a `date` would miss a same-day re-upload. One exception, in
   `data.fred.series.observations`: the value's publication date, its ALFRED vintage at 00:00
   America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
   `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
   value by its own vintage ([clean_tables.md](../knowledge-base/fred/series/clean_tables.md)).
   The fallback, where a source sends no `Last-Modified` and states no modification time in the
   data (`raw.ukec.pef`): the response's `Date`, the time of the download.
-- **`dd_sourced_at`**: when we started to fetch the batch: the start of the run that downloaded
-  the row, whole UTC seconds, which is also the stamp of the run's cache directories (see
-  "Cache"). A file skipped as unchanged keeps the `dd_sourced_at` of the run that downloaded it. It
-  is never a build's own clock.
+- **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
+  also the stamp of the run's [cache](#cache) directories. It is never a build's own clock.
 
 The names are defined once, in `duckdata` (`EFFECTIVE_DATE`, `AS_AT_DATE`, `SOURCED_AT`, and
 `LINEAGE`, the three in order); the frame dtypes (`LINEAGE_SCHEMA`) and the one function that
@@ -232,11 +251,10 @@ appends the columns (`stamp`) are in `dd_scrape._lineage`. Every sink calls `sta
 else spells the strings.
 
 Never null is a constraint, not a convention. Tables declared in a migration (every data table,
-and the raw tables partitioned by `filename`) declare the three `not null`. A table its first sink
-creates with `create table ... as` (one raw table per BLS `time.series` file or OEWS workbook) gets
-`alter table ... alter column ... set not null` for each of the three in the same transaction,
-straight after the CTAS; every later sink inserts into it and meets the constraint. A null in any
-of them fails the sink and rolls it back.
+and most raw ones) declare the three `not null`. A table its first landing creates (one per BLS
+`time.series` file or OEWS workbook) is created empty and gets `alter table ... alter column ... set
+not null` for each of the three, in the landing's own transaction. A null in any of them fails the
+landing and rolls it back.
 
 ### Effective date
 
@@ -269,7 +287,7 @@ What follows is the same for every dataset:
   No release calendar is scraped or hand-kept; slips (the 2025 lapse), holidays and older schedules
   are deliberately ignored, so the value is nominal, not historical.
 - For a period-labelled row, a revision or a re-upload never moves it: that moves `dd_as_at_date`,
-  and a refetch moves `dd_sourced_at`. It varies per row and sorts in period order; an annual row
+  and scraping again moves `dd_sourced_at`. It varies per row and sorts in period order; an annual row
   sorts with the last period it summarises (`M13` with `M12`).
 - For a row with no period it is the as-at date, so it moves with every re-upload and sibling
   tables disagree (`ce.period` `2019-11-01`, `ce.industry` `2026-11-10`). That is by definition:
@@ -280,7 +298,7 @@ What follows is the same for every dataset:
 - Invariants: `dd_as_at_date <= dd_sourced_at` on every row (but in `raw.fred.catalog`,
   `raw.fred.series` and `data.fred.series`: a FRED run, and
   a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
-  later, which carry a later `Last-Modified` or vintage, and raw never restamps a held value;
+  later, which carry a later `Last-Modified` or vintage;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
   raw snapshot it read; in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download,
   after the run's start; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
@@ -323,7 +341,7 @@ is undocumented before about 2021, and would be a hand-kept table.
   row-preserving: each row carries the lineage of the raw release, filing or tag row it states,
   with the no-period `dd_effective_date`; a `_sources` row states two fact rows (series to
   release, release to source) and takes the `max` of each column over the two.
-- `dd_sourced_at` therefore still names a fetch run. It is never the build's own clock.
+- `dd_sourced_at` therefore names a scrape's run, never the build's own clock.
 - Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
   the built row's own period columns.
 
@@ -340,56 +358,75 @@ restamp files without changing them:
 Dates a source publishes outside the files we fetch (a release calendar, a snapshot's "published
 date") are not used.
 
+## Landings
+
+Raw tables only gain rows: a scrape adds what it got beside what the lake holds and deletes nothing. These words
+have one meaning here and in the other docs.
+
+- A **unit** is what is landed whole and read whole: a source file, a whole crawled table, or one FRED series.
+- A **landing** is a unit's rows of one `dd_sourced_at`. It commits whole, in one transaction, or not at all, and a
+  unit lands once per run.
+- A **crawl** is a scrape of a whole dataset page by page. All its tables land in one transaction.
+- The **current** landing of a unit is the one readers take, whole. Older ones stay, told apart by the lineage columns.
+
+| Raw tables | Unit | Current landing |
+|---|---|---|
+| `bls.oews`, `bls.ces`, `bls.sae` | The table: one source file each | The greatest `dd_as_at_date`, then `dd_sourced_at` |
+| `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | A `filename` | The same |
+| `fred.catalog`, `orcl.rcl`, `ukec.pef` | The table | The greatest `dd_sourced_at`, in each table on its own |
+| `fred.series`: `series`, `release`, `tags` | A series (`id` or `series_id`) | The greatest `dd_sourced_at` |
+| `fred.series.observations` | The row | None: readers take the last `dd_sourced_at` of each `series_id`, `date` and `realtime_start` |
+
+A file is dated by its upload, so an older upload that lands after a newer one is held but not current. A crawl's
+pages are stamped one by one, and a newer crawl's latest stamp can be the earlier one: only `dd_sourced_at` orders
+crawls.
+
+`duckdata.unit_key` and `duckdata.current` are these rules in code: `current(name)` is a predicate for the `where` of a
+query, and every clean build reads raw through it. In SQL by hand, for a table of files and a crawled one:
+
+```sql
+from duckdata.raw.ffiec.hmda.ts
+qualify dense_rank() over (partition by filename order by dd_as_at_date desc, dd_sourced_at desc) = 1;
+
+from duckdata.raw.orcl.rcl.quarter
+where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.orcl.rcl.quarter);
+```
+
+What follows from them:
+
+- A crawl that finds nothing for a table adds no rows to it, so readers go on reading the previous crawl's rows of
+  that table.
+- A QCEW file is one unit: a quarter that a newer upload of the file lacks is not current.
+- A value FRED withdraws outright, together with its vintage, stays in `observations` and is read as before.
+- A file the RCL index stops linking leaves the current crawl like any other page; its rows stay in raw.
+- When the lake is rolled back to an earlier snapshot on purpose, scrape from scratch what the rollback removed.
+
+A landing's transaction begins with `duckdata.claim`, which makes it conflict with any other landing in the same table
+([concurrency.md](concurrency.md)) and refuses a unit this run has landed already. It ends by comparing the rows the
+lake wrote with the rows the source holds. A file of no rows is refused.
+
 ### Change detection
 
-Only `dd_as_at_date` takes part. Before downloading a file, `fetch` reads the `dd_as_at_date` of
-every upload the lake holds of it and issues one HEAD. If the served `Last-Modified` is one of them
-the file is `unchanged`: no download, no sink. It is a membership test, not "newer": the upload
-served is one the lake holds, the latest or an older one, so a rollback to an upload held lands
-nothing and the newer stays current (see below). `--force` skips the lookup and the HEAD and lands
-the file again: a second copy of the upload, the same `dd_as_at_date` and a later `dd_sourced_at`.
-Where the file's URL is presigned for GET only (a HEAD would be refused), a ranged GET of the
-file's last bytes plays the HEAD's part: one request, the same `Last-Modified`.
-Because the no-period effective date is a pure function of `dd_as_at_date`, a file skipped as
-unchanged can never hold a stale effective date. The cache directory is never consulted.
+A scrape names one of two modes. Not every dataset has both, and some take a subset
+([the table](scrape-and-build-runbook.md#datasets)).
 
-A sink inserts and never deletes: a raw table keeps every upload ("landing") of a file it was
-given, and a reader takes the current one. `duckdata.file_key` says which rows are one file's,
-`duckdata.current` which landing of each is current, and every clean build reads raw through it:
+- **`--from-scratch`** lands everything asked for. It opens no data file the lake held before, so none need be on this
+  machine. What the lake holds already lands again, as the newer landing that readers take. (`fred.series` leaves out
+  a series that a run started later has landed: when an old run is resumed, or two runs overlap. The next
+  `--if-changed` lands what FRED has updated since.)
+- **`--if-changed`** leaves out what the lake holds already, as well as the source lets it tell. It needs all the
+  dataset's raw files on this machine, and names the `just pull` that fetches them.
 
-- **The file**: the rows agreeing on its key. One table per file (the BLS `time.series` files, the
-  OEWS workbooks) has the empty key; a `filename` partition per file (QCEW titles, HMDA, Fannie Mae
-  SFLP) the key `filename`; a QCEW singlefile `filename`, `year`, `qtr`, since its quarters land
-  apart (below); FRED's series metadata the series (`id` or `series_id`).
-- **A landing**: the file's rows of one `dd_sourced_at`. A sink refuses a file that already holds
-  rows of its run, so one run lands a file once and no two landings share a stamp. It looks in its
-  own transaction, which `duckdata.exclusive` makes conflict with any other landing in the table
-  ([concurrency.md](concurrency.md)): a run that started in the same second elsewhere, or a FRED
-  `--resume` beside the run it continues, either sees the other's rows or fails its commit. The
-  same lookup lands nothing (0 rows) when another run landed the upload since the fetch looked, so
-  an upload lands twice only under `--force`. A QCEW data file is refused if a row is of another
-  year than its name's, as `year` stands for the file in a period's read.
-- **The current landing**: the one with the latest `dd_as_at_date`, ties (a `--force` copy) to the
-  latest `dd_sourced_at`. A landing's `dd_as_at_date` is its rows' latest, since a FRED pull's
-  pages carry each their own. An older upload landed after a newer one is held but not current.
-- **Part of a partition** (`dd-scrape bls fetch --quarter`, QCEW only): the sink lands that
-  quarter's rows and every quarter of the file the partition holds no row of, so a quarter is never
-  without rows of an upload its file was sunk from. A whole-file fetch is `unchanged` only when
-  every quarter held has rows of the upload served, else it lands the quarters lacking it. A
-  quarter a newer upload no longer has stays current from the older one.
+| Dataset | `--if-changed` leaves out | It cannot see |
+|---|---|---|
+| BLS, HMDA, SFLP | A file whose served `Last-Modified` equals the `dd_as_at_date` of any landing held. One request asks; a file the lake holds nothing of is downloaded without asking | Content changed under the same `Last-Modified`; an upload replaced by another between two runs |
+| `fred.series` | A series whose `last_updated`, as its release lists it, equals the one held. Of a series it does crawl, the observations that equal the last sourced ones. A series not held, or that its release does not list, is crawled | An edit of a title, note, popularity or tag that leaves `last_updated` alone |
 
-A table holding one landing per file, as every raw table did before these sinks inserted, reads the
-same under `duckdata.current` as without it.
+The test on a file is equality with any landing held, not "newer": where a source goes back to an older upload the lake
+holds, nothing lands and the newer one stays current. Contents and checksums are not compared, and the cache is not
+consulted.
 
-The FRED crawls test nothing before they ask: a run requests its whole plan again. What changed is
-settled at landing: `raw.fred.catalog` is replaced whole; `raw.fred.series.observations` gains only
-the rows whose value the lake does not hold for their key
-([extraction-patterns.md](extraction-patterns.md#crawling-an-api)); `series`, `release` and `tags`
-gain a series' pull unless they hold one of the same latest `dd_as_at_date` (`--force` lands it
-anyway). The RCL crawl is the same: its pages state no change date, so each run asks for everything
-and replaces every table but the two partitioned by `filename`, whose run files replace their own
-partitions. PEF, RCL and the FRED catalog keep replacing: their stamps are when a response was
-generated, not when a file changed, so equal stamps would never mark an unchanged file.
+The FRED catalog, RCL and PEF have `--from-scratch` only.
 
 ## Patterns
 
@@ -400,9 +437,9 @@ hold what is general; what is specific to one dataset is in its [sourcing file](
 
 | File | Holds |
 |---|---|
-| [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `duckdata.raw`: change detection, downloading, reading, how a file lands |
+| [extraction-patterns.md](extraction-patterns.md) | Source -> cache -> `duckdata.raw`: finding, downloading, crawling, reading and landing |
 | [lake-patterns.md](lake-patterns.md) | DuckLake through `packages/duckdata`: connections, transactions, constraints, reading the lake into polars, streaming a polars frame in, storage, publishing (`dd_flock`, CORS) |
 | [notebook-patterns.md](notebook-patterns.md) | The JupyterLite site at `notebook.mallard.fish`: hosting, build, visitors' saved copies, notebook conventions |
 | [concurrency.md](concurrency.md) | No cross-process locking of our own: what DuckLake and the Postgres catalog guarantee, and what still conflicts |
 | [clean-table-patterns.md](clean-table-patterns.md) | `duckdata.raw` -> `duckdata.data`: table shape, columns, nulls and flags, build and write, checks |
-| [lake-refresh-runbook.md](lake-refresh-runbook.md) | Refreshing every dataset: preconditions, parallel lanes, wall times, failures, the merge after QCEW and HMDA, verification, known issues |
+| [scrape-and-build-runbook.md](scrape-and-build-runbook.md) | Bringing datasets up to date: the commands, what each dataset takes, failures, the merge after QCEW and HMDA, verification |

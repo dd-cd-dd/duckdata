@@ -1,4 +1,4 @@
-"""OEWS (``oe``): the descriptor ``OE``, its schemas and its pull, from two sources.
+"""OEWS (``oe``): the descriptor ``OE``, its schemas and its scrape, from two sources.
 
 The ``time.series`` files (``/pub/time.series/oe/``) hold the current release only;
 ``oe.occupation`` is their one quoted file. History is the yearly all-data workbooks
@@ -12,25 +12,22 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from functools import partial
 from pathlib import Path
-from typing import Final, Literal
+from typing import Final
 
 import fastexcel
 import polars as pl
 
-from dd_scrape._run import FetchResult, RawFile, Run
+from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task, uploads
+from dd_scrape.bls._ces import discover as time_series_listing
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
-    LISTING_RE,
-    LISTING_TZ,
     RETRY,
     SESSION,
-    ListingEntry,
-    OewsArgs,
     bls_table,
     is_data_file,
     page,
-    raw_table_uploads,
     served_modified,
     sink_raw_table,
     sink_table,
@@ -43,8 +40,8 @@ from dd_scrape.bls._schemas import BlsDatabase
 
 OE: Final = BlsDatabase(
     prefix="oe",
-    # every fixed tabular file in /pub/time.series/oe/, in fetch order; the data files use
-    # DATA_SCHEMA; codes stay String (leading zeros, "11--12")
+    # every fixed tabular file in /pub/time.series/oe/, in the order to scrape; the data
+    # files use DATA_SCHEMA; codes stay String (leading zeros, "11--12")
     schemas={
         "oe.area": pl.Schema(
             {
@@ -99,7 +96,7 @@ OE: Final = BlsDatabase(
             }
         ),
     },
-    # oe.data.0.Current is a byte-identical subset: fetch it only by name
+    # oe.data.0.Current is a byte-identical subset: scraped only by name
     all_data=("oe.data.1.AllData",),
     docs=frozenset({"oe.txt", "oe.contacts"}),
 )
@@ -203,37 +200,12 @@ def file_url(name: str) -> str:
     return time_series_url(OE, name)
 
 
-def time_series_listing() -> list[ListingEntry]:
-    """List every file of ``/pub/time.series/oe/`` as table, data, doc or unknown.
-
-    The listing is the IIS ``<pre>`` index of the directory (the trailing slash matters: without it
-    the server redirects), parsed by ``LISTING_RE``; modified times are tz-aware, fixed
-    ``LISTING_TZ``.
-    """
-    entries: list[ListingEntry] = []
-    for m in LISTING_RE.finditer(page("https://download.bls.gov/pub/time.series/oe/")):
-        match m.groups():
-            case (str(day), str(clock), str(size), str(name)):
-                modified: datetime = datetime.strptime(
-                    f"{day} {clock}", "%m/%d/%Y %I:%M %p"
-                ).replace(tzinfo=LISTING_TZ)
-                kind: Literal["table", "data", "doc", "unknown"] = "unknown"
-                if name in OE.schemas:
-                    kind = "table"
-                elif is_data_file(name, OE):
-                    kind = "data"
-                elif name in OE.docs:
-                    kind = "doc"
-                entries.append(ListingEntry(name, int(size), modified, kind))
-    return entries
-
-
 def history_files() -> tuple[str, ...]:
     """The all-data workbooks ``HISTORY_INDEX`` links, oldest first: one GET.
 
     ``oe.oesm11all`` .. ``oe.oesm25all`` today; BLS adds one a year and nothing here lists them.
     They must be every year from 2011 with no gap, else ``ValueError``: a page BLS moved, restyled
-    or split would otherwise shrink a bare ``fetch`` to the current release without a word.
+    or split would otherwise shrink a whole scrape to the current release without a word.
     """
     names: list[str] = sorted(
         {f"oe.{stem}" for stem in HISTORY_LINK_RE.findall(page(HISTORY_INDEX))}
@@ -267,28 +239,19 @@ def history_head(name: str) -> tuple[int, datetime]:
     return int(size), parsedate_to_datetime(modified).astimezone(UTC)
 
 
-def discover() -> list[ListingEntry]:
+def discover() -> list[Listed]:
     """``time_series_listing()``, then every history file as ``data``, sized by one HEAD each."""
     return [
-        *time_series_listing(),
-        *(ListingEntry(name, *history_head(name), "data") for name in history_files()),
+        *time_series_listing(OE),
+        *(Listed(name, *history_head(name), "data") for name in history_files()),
     ]
-
-
-def defaults() -> tuple[str, ...]:
-    """What a bare ``fetch`` pulls: ``OE.defaults``, then ``history_files()`` (one GET).
-
-    ``OE.defaults`` (every fixed table, then ``oe.data.1.AllData``) stays offline: ``dd_clean``
-    lists it (``describe``). Its builds read the history files.
-    """
-    return (*OE.defaults, *history_files())
 
 
 @RETRY
 def download(name: str, run: Run) -> RawFile:
     """GET one ``oe`` file into its run directory, named by its ``Last-Modified``; unconditional.
 
-    A ``time.series`` file is stored as sent. A history zip is fetched without following redirects
+    A ``time.series`` file is stored as sent. A history zip is asked for without following redirects
     (a missing one is a 301, here a ``ValueError``) and must hold exactly one ``.xlsx`` (its inner
     path drifts by year): ``unzipped``. That workbook's bytes are what is stored, at gzip level 0
     because an ``.xlsx`` is deflated already (level 1 took 2.3 s to save 3%).
@@ -307,9 +270,7 @@ def download(name: str, run: Run) -> RawFile:
         return RawFile(store_raw(run, name, as_at, chunks, level=0 if history else 1), as_at)
 
 
-def sink_history_table(
-    name: str, src: Path, *, as_at: datetime, sourced_at: datetime, force: bool = False
-) -> int:
+def sink_history_table(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) -> Landed:
     """Land the history workbook ``src`` in the lake table ``bls_table(name)``; count it.
 
     ``src`` is the gzipped ``.xlsx`` ``download`` stored. Its first sheet (by position: the name
@@ -321,8 +282,7 @@ def sink_history_table(
     empty one is null (BLS writes "unset" as a space, an empty string or nothing, by year);
     everything else is kept as published, the sentinels ``*``, ``**``, ``#`` and ``~`` included, so
     nothing is cast and every column is nullable. The strip streams off the parsed sheet into
-    ``sink_table`` (0 when the table holds the upload already, unless ``force``), which commits only
-    when the rows written equal the sheet's and stamps every row
+    ``sink_table``, which commits only when the rows written equal the sheet's and stamps every row
     with April of the year after the workbook's (``effective_date``: the sheet has no year column,
     so the file name is the source's label). About 8 s and 1.3 GB per workbook, nearly all of it
     the parse.
@@ -346,30 +306,24 @@ def sink_history_table(
         df.height,
         as_at=as_at,
         sourced_at=sourced_at,
-        force=force,
     )
 
 
-def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
-    """Download ``name`` and land it beside the uploads its table holds, unless it holds this one.
+def scrape(name: str, run: Run, mode: Mode) -> list[Landed]:
+    """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held.
 
-    ``unchanged`` (one HEAD, nothing downloaded or written) when the ``Last-Modified`` BLS serves is
-    the stamp of an upload the table holds, the latest or an older one. ``args.force`` skips the
-    lookup and the HEAD, and lands a second copy of a held upload, which readers then take. A
-    history file differs only in its HEAD (``history_head``) and its sink (``sink_history_table``);
-    BLS re-posts every year's zip at each release, so all of them are pulled, and landed again, once
-    a year. ``oe.release`` is checked before its sink: every ``description`` must start with ``May
-    ``, else ``ValueError``, because ``effective_date`` holds as a constant that OEWS's one period
-    ``A01`` is May (released the next April).
+    A history file differs only in its HEAD (``history_head``) and its sink; BLS re-posts every
+    year's zip at each release, so all of them land again once a year. ``oe.release`` is checked
+    before its sink: every ``description`` must start with ``May ``, because ``effective_date``
+    holds as a constant that OEWS's one period ``A01`` is May (released the next April).
     """
     history: bool = is_history_file(name)
-    file_schema(name)  # the gate raw_table_uploads needs: the name goes into SQL
     if (
-        not args.force
-        and (held := raw_table_uploads(name))
-        and (served := history_head(name)[1] if history else served_modified(OE, name)) in held
+        mode == "if-changed"
+        and (held := uploads(bls_table(name)))
+        and (history_head(name)[1] if history else served_modified(OE, name)) in held
     ):
-        return FetchResult(name, "unchanged", served, 0, 0, bls_table(name))
+        return []
     raw: RawFile = download(name, run)
     if name == "oe.release" and (
         drifted := pl.scan_csv(
@@ -389,24 +343,30 @@ def fetch(run: Run, name: str, args: OewsArgs) -> FetchResult:
             f"{name}: descriptions {drifted} do not start with 'May ': the OEWS reference month "
             "moved, and effective_date assumes A01 is May"
         )
-    return FetchResult(
-        name,
-        "downloaded",
-        raw.as_at,
-        raw.path.stat().st_size,
-        sink_history_table(
-            name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at, force=args.force
-        )
+    return [
+        sink_history_table(name, raw.path, as_at=raw.as_at, sourced_at=run.sourced_at)
         if history
+        # oe.occupation is the one RFC-4180 quoted file: 6 descriptions hold commas and quotes
         else sink_raw_table(
             OE,
             name,
             raw.path,
-            # the one RFC-4180 quoted file: 6 descriptions hold commas and quotes
             quoted=name == "oe.occupation",
             as_at=raw.as_at,
             sourced_at=run.sourced_at,
-            force=args.force,
-        ),
-        bls_table(name),
-    )
+        )
+    ]
+
+
+def tasks(subset: tuple[str, ...]) -> list[Task]:
+    """The files named, or ``OE.defaults`` and every history workbook (one GET)."""
+    names = subset or (*OE.defaults, *history_files())
+    return [Task(n, partial(scrape, n)) for n in dict.fromkeys(names)]
+
+
+DATASET: Final = Dataset(
+    "OEWS wages: the current release and the yearly workbooks from May 2011 (26 files)",
+    tasks,
+    Subset("file names, e.g. oe.series oe.data.1.AllData oe.oesm24all", file_schema),
+    discover=discover,
+)

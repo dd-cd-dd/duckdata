@@ -27,7 +27,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW, current_rows
 from dd_clean.fred._series import OBSERVATIONS, write_built
 from dd_scrape.fred import series
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, table
@@ -144,8 +144,8 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         target,
         "series_found",
         "the catalog release of each series of lake.data.fred.series.observations has a source "
-        "in lake.raw.fred.catalog.source_releases. Crawl it: uv run --env-file .env dd-scrape "
-        "fred catalog fetch.",
+        "in lake.raw.fred.catalog.source_releases. Crawl it: just scrape --from-scratch fred "
+        "catalog.",
         observed.join(sourced, on="series_id", how="anti").sort("series_id"),
     )
     listed: pl.LazyFrame = read(
@@ -171,17 +171,17 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
         "release_agrees",
         "each scraped series' release in lake.raw.fred.catalog.release_series is the id of its "
         f"current row in lake.raw.fred.series.release (realtime_end {series.LAST} or null): the "
-        "catalog crawl and the series pull disagree on today's release, as FRED moved the series "
-        "between them. Crawl the catalog again (just refresh fred-catalog), then rebuild: uv run "
-        "--env-file .env dd-clean fred build series._catalog series._sources.",
+        "catalog crawl and the series scrape disagree on today's release, as FRED moved the series "
+        "between them. Crawl the catalog again (just scrape --from-scratch fred catalog), then "
+        "rebuild: just build fred series._catalog series._sources.",
         listed.join(observed, on="series_id", how="semi")
         .join(
             read(con, RAW["release"], columns=["series_id", "id", "realtime_end"], version=version)
             .filter(pl.col("realtime_end").fill_null(pl.lit(series.LAST)) == series.LAST)
-            .select("series_id", pulled_release_id="id"),
+            .select("series_id", scraped_release_id="id"),
             on="series_id",
         )
-        .filter(pl.col("release_id") != pl.col("pulled_release_id"))
+        .filter(pl.col("release_id") != pl.col("scraped_release_id"))
         .sort("series_id"),
     )
     refuse(
@@ -229,9 +229,9 @@ def sources_checks(con: duckdb.DuckDBPyConnection, built: SourcesRows, version: 
             "select r.id as series_id, l.source_id, r.id in (select series_id from "  # noqa: S608
             f"{OBSERVATIONS.name} {at}) as scraped, s.name as source_name, nullif(s.link, '') as "
             f"source_link, {', '.join(f'greatest(r.{c}, l.{c}) as {c}' for c in LINEAGE)} "
-            f"from {CATALOG['release_series'].name} as r {at} "
-            f"join {CATALOG['source_releases'].name} as l {at} on l.id = r.release_id "
-            f"left join {CATALOG['sources'].name} as s {at} on s.id = l.source_id"
+            f"from {current_rows(CATALOG['release_series'], version)} as r "
+            f"join {current_rows(CATALOG['source_releases'], version)} as l on l.id = r.release_id "
+            f"left join {current_rows(CATALOG['sources'], version)} as s on s.id = l.source_id"
         )
     ).lazy()
     compared: list[str] = restated.collect_schema().names()

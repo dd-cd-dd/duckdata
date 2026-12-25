@@ -1,9 +1,10 @@
 """The raw RCL tables the builds read, as ``dd_scrape`` lands them.
 
 ``lake.raw.orcl.rcl`` holds 18 (``incubator/V28__raw_orcl_rcl.sql``). ``search``, the counters of
-the search pages, is in no table and no check, so it is not declared. ``read_raw`` reads one whole
-as a frame whose columns pyrefly checks, ``read_register_files`` the two of the register files. Both
-read a ``Crawl``: one lake snapshot, each table of it once, however many builds and checks ask.
+the search pages, is in no table and no check, so it is not declared. ``read_raw`` reads the current
+landing of one as a frame whose columns pyrefly checks, ``read_register_files`` those of the two
+register files. Both read a ``Crawl``: one lake snapshot, each table of it once, however many builds
+and checks ask.
 """
 
 from typing import Annotated, Final, NamedTuple, TypedDict
@@ -540,7 +541,7 @@ def latest_crawl(con: duckdb.DuckDBPyConnection) -> Crawl:
 
 
 def read_raw[S: Columns, F: LakeFrame, D: pl.DataFrame](crawl: Crawl, raw: Table[S, F, D]) -> D:
-    """Every row of ``raw``, one of ``RAW``, its columns checked; read when first asked for.
+    """The current landing of ``raw``, one of ``RAW``, its columns checked; read when first asked.
 
     pyrefly follows no schema that holds a list column, so the frames of ``public_profile`` and
     ``accounts_search`` are bare ones: a misspelt column fails there only when run.

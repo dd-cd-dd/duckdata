@@ -1,6 +1,6 @@
 # Register of Consultant Lobbyists: raw tables data dictionary (`duckdata.raw.orcl.rcl.*`)
 
-Types from [V28](../../../../incubator/V28__raw_orcl_rcl.sql). How each table is fetched and landed: [sourcing file](../../../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#raw-tables). Counts are of the crawl of 2026-12-21. Text is as published: dates, quarters and times are strings.
+Types from [V28](../../../../incubator/V28__raw_orcl_rcl.sql). How each table is fetched and landed: [sourcing file](../../../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#raw-tables). Counts are of the crawl of 2026-12-21. Raw keeps every crawl: read the rows of each table's last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)); the keys below hold within one crawl. Text is as published: dates, quarters and times are strings.
 
 ## Tables
 
@@ -31,7 +31,7 @@ Types from [V28](../../../../incubator/V28__raw_orcl_rcl.sql). How each table is
 |---|---|---|---|
 | `dd_effective_date` | date | Always. | Rows of a quarter: the first day after it. `yearly_report`: first day of the month of its newest record. `accounts_content`: the day of `first_published_at`; `accounts_media`: that of its statement. Every other table: the UTC date of `dd_as_at_date`. |
 | `dd_as_at_date` | timestamptz | Always. | Pages and `currentregister`: when the page was served. `quarter`, `yearly_report`, `client_profile_withheld`, `accounts_search`: when it was downloaded. `accounts_content`: `updated_at`. `accounts_media`: the PDF's `Last-Modified`. |
-| `dd_sourced_at` | timestamptz | Always. | Start of the crawl; one value for all rows of 2026-12-21. |
+| `dd_sourced_at` | timestamptz | Always. | Start of the crawl, one value for all its rows. A table's greatest marks its current ones. |
 
 ## `duckdata.raw.orcl.rcl.annual_returns_downloads`
 

@@ -1,6 +1,6 @@
 # UK Electoral Commission
 
-The Electoral Commission (<https://www.electoralcommission.org.uk/>) regulates party and election finance in the United Kingdom and publishes what parties, donees and campaigners report. `dd-scrape ukec pef fetch` downloads its political finance database into the cache and lands it in `duckdata.raw.ukec.pef`.
+The Electoral Commission (<https://www.electoralcommission.org.uk/>) regulates party and election finance in the United Kingdom and publishes what parties, donees and campaigners report. `just scrape --from-scratch ukec pef` crawls its political finance database and lands it in `duckdata.raw.ukec.pef`.
 
 Access, observed 2026-12-20 and 2026-12-21: no account or key. HTML pages on both its hosts returned a 403 Cloudflare challenge to curl; the undocumented `/api/` paths on `search.electoralcommission.org.uk` returned 200. That host has no robots.txt (404); [www's](https://www.electoralcommission.org.uk/robots.txt) disallows its own `/search` paths.
 

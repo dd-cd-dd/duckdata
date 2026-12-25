@@ -1,4 +1,4 @@
-"""QCEW: a yearly file's quarters land beside the uploads the lake holds, never replacing them."""
+"""QCEW: a yearly file lands whole, all its quarters, beside the uploads of it the lake holds."""
 
 import io
 import zipfile
@@ -8,10 +8,12 @@ from email.utils import format_datetime
 from pathlib import Path
 from typing import Final
 
+import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape.bls import FetchResult, QcewArgs, Run, qcew
+from dd_scrape._run import Landed, Mode, Run
+from dd_scrape.bls import qcew
 from duckdata import AS_AT_DATE, SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -19,9 +21,8 @@ type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict
 
 NAME: Final = "qcew.2024_qtrly_singlefile"
 TABLE: Final = "lake.raw.bls.qcew.qtrly_singlefile"
-FIRST: Final = datetime(2025, 3, 5, 13, 0, 0, tzinfo=UTC)
-SECOND: Final = datetime(2025, 6, 4, 13, 0, 0, tzinfo=UTC)
-THIRD: Final = datetime(2025, 9, 3, 13, 0, 0, tzinfo=UTC)
+OLDEST, FIRST, SECOND = (datetime(2025, month, 5, 13, 0, 0, tzinfo=UTC) for month in (1, 3, 6))
+"""Three uploads of ``NAME``."""
 
 
 def singlefile(*quarters: str, year: str = "2024", named: bool = False) -> bytes:
@@ -49,81 +50,85 @@ def singlefile(*quarters: str, year: str = "2024", named: bool = False) -> bytes
     return ("\r\n".join(lines) + "\r\n").encode()
 
 
-def upload(*quarters: str) -> bytes:
-    """A ``2024_qtrly_singlefile.zip`` of ``singlefile``."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("2024.q1-q4.singlefile.csv", singlefile(*quarters))
-    return buf.getvalue()
+def test_a_file_lands_whole_beside_the_uploads_held(
+    serve: Serve, lake: Lake, tmp_path: Path
+) -> None:
+    """What each mode requests, lands and leaves current, of uploads with different quarters."""
+    runs = [Run(datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path) for day in range(1, 6)]
+    for run in runs:
+        run.dir("bls.qcew").mkdir(parents=True)
+
+    def scraped(
+        run: Run, mode: Mode, at: datetime, *quarters: str, name: str = NAME
+    ) -> tuple[list[Landed], list[str]]:
+        """What a scrape landed, and the methods of its requests, BLS serving that upload."""
+        with zipfile.ZipFile(buf := io.BytesIO(), "w") as zf:
+            zf.writestr("singlefile.csv", singlefile(*quarters, year=name[5:9]))
+        sent = serve(200, {"Last-Modified": format_datetime(at, usegmt=True)}, buf.getvalue())
+        return qcew.scrape(name, run, mode), [method for method, *_ in sent]
+
+    def read() -> list[tuple[object, ...]]:
+        return lake(
+            f"select qtr, {AS_AT_DATE}, {SOURCED_AT} from {TABLE} "  # noqa: S608
+            f"where {current(TABLE, filename=NAME)} order by qtr"
+        ).rows()
+
+    one, two, three, four, five = runs
+    # the lake holds nothing of the file: no HEAD
+    assert scraped(one, "if-changed", FIRST, "1", "2", "3") == ([Landed(TABLE, 3)], ["GET"])
+    # another file of the same table is another unit, which the same run may land
+    other = "qcew.2023_qtrly_singlefile"
+    assert scraped(one, "if-changed", FIRST, "1", name=other) == ([Landed(TABLE, 1)], ["GET"])
+    assert scraped(two, "if-changed", FIRST, "1", "2", "3") == ([], ["HEAD"])
+    assert scraped(two, "from-scratch", FIRST, "1", "2", "3") == ([Landed(TABLE, 3)], ["GET"])
+    assert read() == [(q, FIRST, two.sourced_at) for q in "123"]
+    # the unit is the file: a quarter that a newer upload lacks is not current
+    assert scraped(three, "if-changed", SECOND, "1", "2") == ([Landed(TABLE, 2)], ["HEAD", "GET"])
+    newest = [(q, SECOND, three.sourced_at) for q in "12"]
+    assert read() == newest
+    # BLS rolls back: an upload held is nothing new, one not held lands but is not current
+    assert scraped(four, "if-changed", FIRST, "1", "2", "3") == ([], ["HEAD"])
+    assert scraped(four, "if-changed", OLDEST, "4") == ([Landed(TABLE, 1)], ["HEAD", "GET"])
+    assert read() == newest
+    # a quarter that no quarterly file publishes, as any bad token, lands none of the file
+    held: int = lake(f"from {TABLE}").height
+    with pytest.raises(duckdb.InvalidInputException, match="replace_strict"):
+        scraped(five, "from-scratch", SECOND, "1", "A")
+    # and so does a row of another year than the file's name says
+    with zipfile.ZipFile(buf := io.BytesIO(), "w") as zf:
+        zf.writestr("singlefile.csv", singlefile("1", "2", year="2023"))
+    serve(200, {"Last-Modified": format_datetime(SECOND, usegmt=True)}, buf.getvalue())
+    with pytest.raises(ValueError, match=r"are \[\(2, 2\)\]"):
+        qcew.scrape(NAME, five, "from-scratch")
+    assert lake(f"from {TABLE}").height == held == 10
 
 
-def started(tmp_path: Path, day: int) -> Run:
-    run = Run(datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path)
-    run.dir("bls.qcew").mkdir(parents=True)
-    return run
+def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
+    """The yearly files are those the download page links; a token is checked before it is read."""
+    data = [f"qcew.{y}_{k}_singlefile" for y in (2023, 2024) for k in ("annual", "qtrly")]
+    hrefs = [*map(qcew.file_url, data), "https://data.bls.gov/cew/data/files/2024/sic/x.zip"]
+    page = "".join(f'<a href="{href}">' for href in hrefs).encode()
 
+    def names(*subset: str) -> tuple[list[str], int]:
+        """The tasks, and how many requests naming them took."""
+        sent = serve(200, {}, page)
+        return [t.name for t in qcew.DATASET.tasks(subset)], len(sent)
 
-def test_quarters_land_beside_the_uploads_held(serve: Serve, lake: Lake, tmp_path: Path) -> None:
-    """A whole fetch, a ``--quarter`` fetch of a newer upload, the whole file caught up, forced
-    copies, and a clash: what each requests, lands and leaves current.
-    """
-
-    def offer(at: datetime, *quarters: str) -> list[tuple[str, str, dict[str, str]]]:
-        return serve(200, {"Last-Modified": format_datetime(at, usegmt=True)}, upload(*quarters))
-
-    def fetched(run: Run, *, qtr: qcew.Qtr | None = None, force: bool = False) -> FetchResult:
-        return qcew.fetch(run, NAME, QcewArgs(qtr=qtr, force=force))
-
-    def landings() -> list[tuple[object, ...]]:
-        return (
-            lake(f"select qtr, {AS_AT_DATE}, {SOURCED_AT}, count(*) as n from {TABLE} group by all")  # noqa: S608
-            .sort("qtr", SOURCED_AT)
-            .rows()
-        )
-
-    one, two, three = started(tmp_path, 1), started(tmp_path, 2), started(tmp_path, 3)
-    # never sunk: straight to the GET, every quarter landed
-    sent = offer(FIRST, "1", "2")
-    assert fetched(one).rows == 2
-    assert [m for m, *_ in sent] == ["GET"]
-    assert qcew.held_uploads(NAME) == {"1": {FIRST}, "2": {FIRST}}
-    # the upload held: one HEAD, nothing written
-    sent = offer(FIRST, "1", "2")
-    assert fetched(one) == FetchResult(NAME, "unchanged", FIRST, 0, 0, TABLE)
-    assert [m for m, *_ in sent] == ["HEAD"]
-    # a newer upload, one quarter of it: that quarter, and the quarter the lake had no row of
-    sent = offer(SECOND, "1", "2", "3")
-    assert fetched(two, qtr="1").rows == 2
-    assert [m for m, *_ in sent] == ["HEAD", "GET"]
-    assert fetched(two, qtr="1").status == "unchanged"  # its quarter holds the upload served
-    # the whole file again: Q2 alone lacks the upload
-    assert fetched(two).rows == 1
-    # forced in a run that landed every quarter of this upload: nothing lands twice
-    assert fetched(two, force=True).rows == 0
-    # forced in a new run: a second copy of each quarter, the one readers take
-    assert fetched(three, force=True).rows == 3
-    s1, s2, s3 = one.sourced_at, two.sourced_at, three.sourced_at
-    assert landings() == [
-        ("1", FIRST, s1, 1),
-        ("1", SECOND, s2, 1),
-        ("1", SECOND, s3, 1),
-        ("2", FIRST, s1, 1),
-        ("2", SECOND, s2, 1),
-        ("2", SECOND, s3, 1),
-        ("3", SECOND, s2, 1),
-        ("3", SECOND, s3, 1),
-    ]
-    read: pl.DataFrame = lake(
-        f"select qtr, {SOURCED_AT} from {TABLE} "  # noqa: S608
-        f"where {current(TABLE, filename=NAME, year=2024)} order by qtr"
-    )
-    assert read.rows() == [("1", s3), ("2", s3), ("3", s3)]
-    # BLS re-posts mid-run: a quarter this run landed from another upload writes nothing
-    offer(THIRD, "1", "2", "3")
-    with pytest.raises(ValueError, match=r"landed quarter '2' from another upload"):
-        fetched(three, qtr="2", force=True)
-    with pytest.raises(ValueError, match="no rows of quarter 4"):
-        fetched(three, qtr="4", force=True)
-    with pytest.raises(ValueError, match="only of a qcew"):
-        qcew.fetch(three, "qcew.area_titles", QcewArgs(qtr="1"))
-    assert len(landings()) == 8
+    assert names() == ([*qcew.QCEW_SCHEMAS, *data], 1)
+    assert names("2024") == (data[2:], 1)
+    assert names("2024", "qcew.area_titles", data[2]) == ([*["qcew.area_titles"], *data[2:]], 1)
+    assert names("qcew.size_titles") == (["qcew.size_titles"], 0)
+    with pytest.raises(LookupError, match=r"links no file of 1989, 2025$"):
+        names("2024", "1989", "2025")
+    assert qcew.DATASET.subset is not None
+    for token in ("2024", "qcew.area_titles", data[0]):
+        qcew.DATASET.subset.check(token)
+    for token in (
+        "2024Q1",
+        "24",
+        "\u0662\u0660\u0662\u0664",
+        "qcew.2024_sic_singlefile",
+        "area_titles",
+    ):
+        with pytest.raises(ValueError, match="not a qcew file"):
+            qcew.DATASET.subset.check(token)

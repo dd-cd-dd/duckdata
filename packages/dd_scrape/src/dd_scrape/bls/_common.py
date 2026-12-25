@@ -2,10 +2,8 @@
 
 Nothing here branches on the dataset (QCEW's checks and sink live in ``_qcew``) beyond routing a
 file name to its ``lake.raw.bls.<dataset>`` schema and cache directory (``bls_dataset``). The run
-model (``Run``, ``RawFile``, ``FetchResult``) is ``dd_scrape._run``'s. A run directory is lineage
-only: ``fetch`` compares against the ``Last-Modified`` the lake's rows carry, never an earlier run.
-A sink inserts: a table keeps every upload of its file that was landed, and readers take the
-current one (``duckdata.current``).
+model is ``dd_scrape._run``'s. A sink inserts: a table keeps every upload of its file that was
+landed, and readers take the current one (``duckdata.current``).
 """
 
 import gzip
@@ -19,9 +17,8 @@ from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal
 
-import attrs
 import niquests
 import polars as pl
 from loguru import logger
@@ -33,21 +30,11 @@ from tenacity import (
 )
 from urllib3 import Retry
 
+from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
-from dd_scrape._run import RUN_STAMP, Run
+from dd_scrape._run import RUN_STAMP, Landed, Run, insert
 from dd_scrape.bls._schemas import DATA_SCHEMA, BlsDatabase, Prefix
-from duckdata import (
-    AS_AT_DATE,
-    LINEAGE,
-    SOURCED_AT,
-    DataSet,
-    exclusive,
-    open_lake,
-    table,
-    tables,
-    transaction,
-)
-from duckify import Parameter
+from duckdata import LINEAGE, DataSet, claim, open_lake, table, tables
 
 CONTACT: Final = os.environ.get("DD_SCRAPE_CONTACT", "cd@mallard.fish")
 """Sent in the User-Agent (Akamai 403s generic agents): set ``DD_SCRAPE_CONTACT`` to whoever is
@@ -76,71 +63,6 @@ LISTING_RE: Final = re.compile(
 ``<dir>`` rows (``sm/arcsm/``) have no byte count and never match."""
 
 
-class ListingEntry(NamedTuple):
-    name: str
-    size: int
-    modified: datetime
-    kind: Literal["table", "data", "doc", "unknown"]
-    """How ``discover`` classifies the file: a fixed table (in ``db.schemas``), a data file (by
-    ``is_data_file``), a prose file (in ``db.docs``), or something new that nothing sinks."""
-
-
-@Parameter(name="*")
-@attrs.frozen(kw_only=True)
-class FetchArgs:
-    """The flags every dataset's ``fetch`` reads; each dataset's subclass adds ``dataset``.
-
-    ``Parameter(name="*")`` flattens the fields into ``dd-scrape bls fetch``'s own flags, so the
-    Attributes below are their help.
-
-    Attributes
-    ----------
-    force
-        Download and sink every file even when the lake already holds its rows from the upload BLS
-        serves now (without it such a file is unchanged: one HEAD, not downloaded, not sunk). The
-        forced copy lands beside the one held, with the same dd_as_at_date and this run's
-        dd_sourced_at, and is the one readers take.
-    """
-
-    force: bool = False
-
-
-@attrs.frozen(kw_only=True)
-class OewsArgs(FetchArgs):
-    """``FetchArgs`` for ``oews.fetch``."""
-
-    dataset: Literal["oe"] = "oe"
-
-
-@attrs.frozen(kw_only=True)
-class CesArgs(FetchArgs):
-    """``FetchArgs`` for ``ces.fetch``: ``ce`` national, ``sm`` state and metro."""
-
-    dataset: Literal["ce", "sm"]
-
-
-type Qtr = Literal["1", "2", "3", "4"]
-"""A calendar quarter as QCEW's ``qtr`` column writes it (the annual files' ``A`` is not one)."""
-
-
-@attrs.frozen(kw_only=True)
-class QcewArgs(FetchArgs):
-    """``FetchArgs`` for ``qcew.fetch``.
-
-    Attributes
-    ----------
-    qtr
-        Only this quarter of a ``qcew.<year>_qtrly_singlefile`` (``bls fetch --quarter``): the
-        whole yearly zip is still downloaded (BLS publishes no smaller one), but only that
-        quarter's rows are compared and sunk; the file's other quarters stay at the uploads the
-        lake holds, and those it holds no row of are sunk too. ``None`` is the whole file.
-        Set on a title or an annual file, the fetch is a ``ValueError``.
-    """
-
-    dataset: Literal["qcew"] = "qcew"
-    qtr: Qtr | None = None
-
-
 def is_data_file(name: str, db: BlsDatabase) -> bool:
     """True when ``name`` is a data file of the ``time.series`` database ``db``.
 
@@ -162,8 +84,8 @@ def file_schema(db: BlsDatabase, name: str) -> pl.Schema:
 
     A fixed table has its own schema (``db.schemas``), a data file (``is_data_file``)
     ``DATA_SCHEMA``. This is the one gate a name passes before the network or the disk: a dataset's
-    ``download`` and ``served_modified`` call it through ``file_url``, ``table_uploads`` and the
-    sink directly. QCEW has its own ``_qcew.file_schema``.
+    ``download`` and ``served_modified`` call it through ``file_url``, the sink directly.
+    QCEW has its own ``_qcew.file_schema``.
     """
     if name in db.schemas:
         return db.schemas[name]
@@ -190,7 +112,11 @@ SESSION: Final = niquests.Session(
     headers={"User-Agent": USER_AGENT},
     timeout=120.0,
     retries=Retry(
-        total=5, backoff_factor=2, backoff_max=120, status_forcelist=(408, 429, 500, 502, 503, 504)
+        total=5,
+        backoff_factor=2,
+        backoff_max=120,
+        status_forcelist=(408, 429, 500, 502, 503, 504),
+        raise_on_status=False,
     ),
     hooks={
         "pre_request": [
@@ -204,7 +130,9 @@ wait ``POLITE_DELAY_S`` and log every request it sends, each redirect hop and ``
 included (urllib3's own retries happen inside one send and back off instead). Callers call
 ``.raise_for_status()`` themselves: a ``response`` hook is typed over ``PreparedRequest |
 Response``, so it cannot. Its urllib3 ``Retry`` covers everything *before* a response is returned:
-connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``."""
+connection failures and 408/429/5xx statuses, with back-off and ``Retry-After``. A status that
+outlasts it is returned, so ``raise_for_status`` names it and a 429 reads as a refusal
+(``dd_scrape._run.refused``)."""
 
 RETRY: Final = retry(
     stop=stop_after_attempt(4),
@@ -221,7 +149,7 @@ RETRY: Final = retry(
 """Repeats a request whose body broke after the response arrived, up to 4 times with jittered
 back-off: what ``iter_content`` raises (``ChunkedEncodingError``, ``ContentDecodingError``, or a
 ``ConnectionError`` for a read timeout or SSL error). A final status ``Retry`` gave up on
-(``RetryError``, ``HTTPError``) is not repeated: repeating a 403 or a 429 risks a ban. A connect
+(``HTTPError``) is not repeated: repeating a 403 or a 429 risks a ban. A connect
 failure that exhausted ``Retry`` is also a ``ConnectionError``, so it is repeated."""
 
 
@@ -236,10 +164,10 @@ def page(url: str) -> str:
 def served_modified(db: BlsDatabase, name: str) -> datetime:
     """One HEAD of the ``time.series`` file ``name`` of ``db``: the ``Last-Modified`` served now.
 
-    In UTC: the instant a ``download`` now would stamp the raw file and every sunk row with, which
-    ``_oews.fetch`` and ``_ces.fetch`` look up in ``table_uploads``. A HEAD without a
-    ``Last-Modified`` is a ``ValueError``, and so is a name that is not a file of ``db``, before any
-    request. QCEW has its own ``_qcew.head``, which also reads the size its ``discover`` lists.
+    In UTC: the instant a ``download`` now would stamp the raw file and every sunk row with.
+    A HEAD without a ``Last-Modified`` is a ``ValueError``, and so is a name that is not a file of
+    ``db``, before any request. QCEW has its own ``_qcew.head``, which also reads the size its
+    ``discover`` lists.
     """
     last_modified: str | None = (
         SESSION.head(file_url(db, name), allow_redirects=True)
@@ -276,7 +204,7 @@ def store_raw(
 ) -> Path:
     """Gzip ``chunks`` into ``<run dir>/<name>_<stamp>.gz`` and return it; nothing left on failure.
 
-    The run directory is ``run.dir(bls_dataset(name))``, which ``fetch`` created up front.
+    The run directory is ``run.dir(bls_dataset(name))``, which the caller created.
 
     On any failure, including one raised while producing ``chunks`` (a zip CRC is found only at
     the member's end) or a Ctrl-C, the file is deleted. It takes chunks, not a whole body, because
@@ -336,15 +264,13 @@ def sink_raw_table(
     quoted: bool,
     as_at: datetime,
     sourced_at: datetime,
-    force: bool = False,
-) -> int:
+) -> Landed:
     """Land the ``time.series`` file ``src`` in the lake table ``bls_table(name)``; count it.
 
     Headers are space-padded too. ``quoted`` is for ``oe.occupation`` alone; anywhere else a ``"``
     is data. The cast is strict: a bad token raises (``duckdb.InvalidInputException``, when DuckDB
     pulls the stream) instead of becoming null, so only ``value`` and ``footnote_codes`` can be
-    null. The count is taken apart from the stream, for ``sink_table``, which lands nothing and
-    returns 0 when the table holds the upload ``as_at`` already, unless ``force``.
+    null. The count is taken apart from the stream, for ``sink_table``.
     """
     schema: pl.Schema = file_schema(db, name)
     lf: pl.LazyFrame = pl.scan_csv(
@@ -370,7 +296,7 @@ def sink_raw_table(
         if dtype == pl.Boolean:
             e = e.replace_strict({"T": True, "F": False}, return_dtype=pl.Boolean)
         exprs.append(e.cast(dtype).alias(col))
-    return sink_table(name, lf.select(exprs), rows, as_at=as_at, sourced_at=sourced_at, force=force)
+    return sink_table(name, lf.select(exprs), rows, as_at=as_at, sourced_at=sourced_at)
 
 
 def effective_date(name: str, as_at: datetime) -> pl.Expr:
@@ -419,106 +345,30 @@ def effective_date(name: str, as_at: datetime) -> pl.Expr:
 
 
 def sink_table(
-    name: str,
-    frame: pl.LazyFrame,
-    rows: int,
-    *,
-    as_at: datetime,
-    sourced_at: datetime,
-    force: bool = False,
-) -> int:
-    """Insert ``frame`` plus the three lineage columns into the lake table ``bls_table(name)``.
+    name: str, frame: pl.LazyFrame, rows: int, *, as_at: datetime, sourced_at: datetime
+) -> Landed:
+    """Land ``frame``, ``rows`` typed rows of the BLS file ``name``, in ``bls_table(name)``.
 
-    ``frame`` is cast already: ``stamp`` appends ``effective_date(name, as_at)``, ``as_at`` and
-    ``sourced_at`` (a naive stamp is its ``ValueError``). Returns ``rows``, the caller's own count
-    of ``frame``, or 0 when nothing landed. Nothing is deleted: the rows land beside every earlier
-    upload of the file the table holds, and readers take the current one (``duckdata.current``:
-    the latest ``dd_as_at_date``, then the latest ``dd_sourced_at``). The first landing creates
-    the table (``create table ... as``: of two at once, DuckLake fails the second commit) and sets
-    the lineage columns ``not null`` in the same transaction, which every later insert then meets:
-    a null (a row with no ``year`` or period) fails it and rolls the sink back. A later landing
-    makes its transaction exclusive (``duckdata.exclusive``: of two landings in the table at once,
-    one fails its commit), then reads the table in it, before the insert: one that holds the
-    upload ``as_at`` already lands nothing and returns 0, unless ``force`` (another run landed it
-    since ``fetch`` looked); and each is a ``ValueError`` that writes nothing: a table whose
-    columns or dtypes are not ``frame``'s stamped (a table holds one schema), and a table holding
-    rows of this run already (``sourced_at``), since one run lands a file at most once and two
-    landings of one run would read as one. One transaction, streamed,
-    committed only when the rows written equal ``rows``: an Arrow stream can be read only once, so
-    a short one would otherwise commit (``docs/dev/lake-patterns.md``). ``name`` goes into SQL
-    through ``bls_table``, so the caller must have passed it through its dataset's
-    ``file_schema`` first. The lake (``duckdata.LAKE``) must be migrated: ``incubator/V2`` ..
-    ``V4`` create the schemas these tables land in.
+    One transaction adds one landing. The file's first creates the table, its lineage columns
+    ``not null``. A ``ValueError``, nothing written, for a file without rows, columns or dtypes
+    that are not the table's, a run that landed the file already (``duckdata.claim``) or a count
+    the lake does not write (``insert``). ``name`` goes into SQL through ``bls_table``, so the
+    caller must have passed it through its dataset's ``file_schema`` first.
     """
+    if not rows:
+        raise ValueError(f"{name}: a file of no rows")
     stamped: pl.LazyFrame = stamp(
         frame, effective_date=effective_date(name, as_at), as_at=as_at, sourced_at=sourced_at
     )
-    table: str = bls_table(name)
+    want: pl.Schema = stamped.collect_schema()
+    target: str = bls_table(name)
     with open_lake("write") as con, transaction(con):
-        held: bool = table.rpartition(".")[2] in tables(con, "raw", bls_dataset(name))
-        if held:
-            exclusive(con, table)
-            if (got := pl.DataFrame(con.table(table).limit(0)).schema) != (
-                want := stamped.collect_schema()
-            ):
-                raise ValueError(f"{name}: {table} holds {dict(got)}, the file is {dict(want)}")
-            match con.execute(  # (holds the upload, holds this run's rows); null when empty
-                f"select bool_or({AS_AT_DATE} = $as_at), bool_or({SOURCED_AT} = $run) "  # noqa: S608
-                f"from {table}",
-                {"as_at": as_at, "run": sourced_at},
-            ).fetchall():
-                case [(True, _)] if not force:
-                    return 0
-                case [(_, True)]:
-                    raise ValueError(f"{name}: the run of {sourced_at} landed it already")
-                case [(bool() | None, False | None)]:
-                    pass
-                case got:
-                    raise ValueError(f"{name}: the lake answered {got!r} for its landings")
-        con.register("bls_src", stamped.collect_batches(engine="streaming", lazy=True))
-        wrote: list[tuple[object, ...]] = con.execute(
-            f"insert into {table} by name from bls_src"
-            if held
-            else f"create table {table} as from bls_src"
-        ).fetchall()
-        # raising inside the transaction rolls it back
-        if wrote != [(rows,)]:
-            raise ValueError(f"{name}: the lake wrote {wrote}, counted {rows}")
-        if not held:
+        if target.rpartition(".")[2] not in tables(con, "raw", bls_dataset(name)):
+            con.register("header", pl.LazyFrame(schema=want).collect_batches(lazy=True))
+            con.execute(f"create table {target} as from header")
             for column in LINEAGE:
-                con.execute(f"alter table {table} alter column {column} set not null")
-    return rows
-
-
-def table_uploads(db: BlsDatabase, name: str) -> frozenset[datetime]:
-    """``raw_table_uploads`` of the ``time.series`` file ``name`` of ``db``, once it is one."""
-    file_schema(db, name)
-    return raw_table_uploads(name)
-
-
-def raw_table_uploads(name: str) -> frozenset[datetime]:
-    """The ``dd_as_at_date`` of every upload of ``name`` that ``bls_table(name)`` holds.
-
-    One stamp per landing (a sink writes one upload per ``dd_sourced_at``); empty if the table is
-    missing or empty. ``fetch`` skips a file whose served ``Last-Modified`` is one of them. Read as
-    ``epoch_us``, which skips the pytz round trip DuckDB makes to hand a ``timestamptz`` to
-    Python. ``name`` goes into SQL through ``bls_table``, so the caller must have passed it
-    through its dataset's ``file_schema`` first (``table_uploads`` does; ``_oews.fetch`` does for
-    a history workbook). A lake without the file's ``lake.raw.bls.<dataset>`` schema is
-    ``duckdata.tables``'s ``duckdb.CatalogException``, which says to run ``incubate migrate``.
-    """
-    table: str = bls_table(name)
-    with open_lake("read") as con:
-        if table.rpartition(".")[2] not in tables(con, "raw", bls_dataset(name)):
-            return frozenset()
-        found: list[tuple[object, ...]] = con.execute(
-            f"select distinct epoch_us({AS_AT_DATE}) from {table}"  # noqa: S608
-        ).fetchall()
-    uploads: set[datetime] = set()
-    for row in found:
-        match row:
-            case (int(us),):
-                uploads.add(datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us))
-            case got:
-                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
-    return frozenset(uploads)
+                con.execute(f"alter table {target} alter column {column} set not null")
+        claim(con, target, sourced_at)
+        if (got := pl.DataFrame(con.table(target).limit(0)).schema) != want:
+            raise ValueError(f"{name}: {target} holds {dict(got)}, the file is {dict(want)}")
+        return insert(con, target, stamped, rows)

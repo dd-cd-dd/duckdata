@@ -39,7 +39,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from dd_scrape._run import RUN_STAMP, RawFile
+from dd_scrape._run import FAILURES, RUN_STAMP, RawFile, refused
 
 type QuarterNumber = Literal[1, 2, 3, 4]
 
@@ -135,8 +135,6 @@ class Served(NamedTuple):
     modified: datetime
     """The zip's ``Last-Modified`` in UTC: the upload, and the rows' ``dd_as_at_date``."""
     member: str
-    member_size: int
-    """The member's uncompressed bytes."""
 
 
 def credentials() -> tuple[str, str]:
@@ -253,7 +251,7 @@ RETRY: Final = retry(
     ),
     reraise=True,
 )
-"""Repeats a whole ``download`` (a fresh link, so never an expired URL) whose connection or body
+"""Repeats a whole ``_attempt`` (a fresh link, so never an expired URL) whose connection or body
 broke, or that met a 5xx, up to 4 times with jittered back-off. A 4xx is never retried."""
 
 
@@ -394,8 +392,8 @@ def _rewrap(uri: str, member: zipfile.ZipInfo, served: Served, dest: Path) -> No
 
 
 @RETRY
-def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawFile | Served | None:
-    """Link, tail and, unless ``into`` is ``None`` or the upload is ``held``, the member as a gzip.
+def _attempt(name: str, into: Path | None, held: frozenset[datetime]) -> RawFile | Served | None:
+    """One attempt of ``download``, whole: ``RETRY`` repeats it from a new link.
 
     1. The link (``_link``): ``None`` when the quarter is not published.
     2. The tail: ``Range: bytes=-TAIL_BYTES``, which must be a 206 ending at the object's end.
@@ -408,8 +406,6 @@ def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawF
     4. Else the body (``_rewrap``) into ``into/<name>_<as_at>.gz``, deleted again on any
        exception. No inflate, no spool: only compressed bytes reach the disk, and a corrupt stream
        fails the sink's line pass.
-
-    Each call is one attempt and ``RETRY`` repeats the whole of it, so a retry asks for a new link.
     """
     uri: str | None = _link(Quarter.parse(name))
     if uri is None:
@@ -438,7 +434,7 @@ def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawF
                 raise ValueError(
                     f"{name}: expected one data member, got {[m.filename for m in members]}"
                 )
-    served: Served = Served(name, total, modified, member.filename, member.file_size)
+    served: Served = Served(name, total, modified, member.filename)
     logger.info(
         f"{name}: {member.filename}, {member.compress_size:,} B deflated of "
         f"{member.file_size:,} B, zip {total:,} B uploaded {modified:%Y-%m-%dT%H:%M:%SZ}"
@@ -452,3 +448,18 @@ def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawF
         dest.unlink(missing_ok=True)
         raise
     return RawFile(dest, modified)
+
+
+def download(name: str, into: Path | None, *, held: frozenset[datetime]) -> RawFile | Served | None:
+    """The file of the quarter ``name`` as a gzip in ``into``, or ``None`` if it is not published.
+
+    ``Served`` alone, no body asked for, where ``into`` is ``None`` or the upload served is one of
+    ``held``. Every failure is a ``PermissionError`` where the source refused us and an ``OSError``
+    where not, and quotes neither a presigned URL's signature nor the proxy's token.
+    """
+    try:
+        return _attempt(name, into, held)
+    except FAILURES as e:
+        raise (PermissionError if refused(e) else OSError)(
+            scrub(re.sub(r"\?[^\s'\"<>]*", "?<signature>", f"{type(e).__name__}: {e}"))
+        ) from None

@@ -1,4 +1,4 @@
-"""One extraction run and what it leaves behind, shared by every source's ``fetch``.
+"""What a scrape is, shared by every source: the run, its tasks, and how a task lands.
 
 A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name>_<as_at>.gz``:
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
@@ -8,11 +8,17 @@ are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl`` and ``dd_scrape.ukec.pef``, whose
 continues a run from the responses it holds.
 """
 
-from datetime import datetime
+import zipfile
+from collections.abc import Callable, Iterable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal, NamedTuple
+from typing import Final, Literal, NamedTuple, Self
 
-from duckdata import DataSet
+import duckdb
+import niquests
+import polars as pl
+
+from duckdata import AS_AT_DATE, DataSet, open_lake
 
 CACHE_ROOT: Final = Path(".cache")
 """The default ``Run.cache``, relative to the working directory: untrusted data that only polars
@@ -28,6 +34,14 @@ class Run(NamedTuple):
     sourced_at: datetime
     """Whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of every ``dir``."""
     cache: Path
+
+    @classmethod
+    def latest(cls, dataset: DataSet, cache: Path) -> Self:
+        """The run ``--resume`` continues: the last started, in either mode, or a ``ValueError``."""
+        runs: Path = cls(datetime.now(UTC), cache).dir(dataset).parent
+        if not (stamp := max((p.name for p in runs.glob("*T*Z")), default="")):
+            raise ValueError(f"no run to resume under {runs}")
+        return cls(datetime.strptime(stamp, RUN_STAMP).replace(tzinfo=UTC), cache)
 
     def dir(self, dataset: DataSet) -> Path:
         """Where this run's raw downloads of ``dataset`` land.
@@ -48,21 +62,132 @@ class RawFile(NamedTuple):
     ``dd_as_at_date``."""
 
 
-class FetchResult(NamedTuple):
-    """What ``fetch`` did for one source file."""
+type Mode = Literal["from-scratch", "if-changed"]
+"""How a scrape treats what the lake holds: ``from-scratch`` lands everything it is asked for and
+reads no file of the lake, ``if-changed`` leaves out what the lake holds already, as well as the
+source lets it tell."""
+MODES: Final[tuple[Mode, ...]] = ("from-scratch", "if-changed")
+
+
+class Landed(NamedTuple):
+    """The rows one committed transaction added to one table."""
+
+    table: str
+    rows: int
+
+
+class Task(NamedTuple):
+    """What one transaction lands: a source file, or a crawl of all that was asked."""
 
     name: str
-    status: Literal["downloaded", "unchanged"]
-    """``downloaded`` (a fresh raw file in the run's directory, sunk: ``rows`` is 0 where another
-    run landed the same upload between the lookup and the sink), or ``unchanged`` (the lake
-    already holds the file's rows from the very upload the source serves now, so nothing was
-    downloaded or sunk: ``bytes`` and ``rows`` are 0)."""
-    as_at: datetime
-    """The ``Last-Modified`` of the upload the lake now holds: its rows' ``dd_as_at_date``."""
-    bytes: int
-    """Size of the gzipped raw file on disk, not of the body the server sent; 0 when ``unchanged``
-    (no file)."""
-    rows: int
-    """Rows written to ``table``; 0 when ``unchanged`` (nothing written)."""
-    table: str
-    """Where the rows went: ``lake.raw.<source>.<dataset>.<table>``."""
+    """The subset token that selects this task alone; empty for a crawl."""
+    scrape: Callable[[Run, Mode], list[Landed]]
+    """Downloads into the run's directory and lands; empty where there is nothing new."""
+
+
+class Listed(NamedTuple):
+    """One file a source publishes: a line of ``discover``."""
+
+    name: str
+    size: int
+    modified: datetime
+    note: str = ""
+
+
+class Subset(NamedTuple):
+    """The tokens that name parts of a dataset."""
+
+    grammar: str
+    """For ``--help``."""
+    check: Callable[[str], object]
+    """A token outside the grammar is its ``ValueError``; offline, called before anything else."""
+
+
+class Dataset(NamedTuple):
+    """One row of ``dd_scrape.cli.DATASETS``: how ``scrape`` and ``discover`` treat a dataset."""
+
+    about: str
+    """What it is and what a whole scrape costs, for ``--help``."""
+    tasks: Callable[[tuple[str, ...]], Iterable[Task]]
+    """The tasks that checked tokens select, all of them for ``()``: distinct, in the order to
+    scrape. The one place that may ask the source what it publishes."""
+    subset: Subset | None = None
+    """``None`` where the dataset is only ever scraped whole."""
+    modes: tuple[Mode, ...] = MODES
+    clean: bool = True
+    """Whether ``lake.data`` has tables built from it."""
+    discover: Callable[[], Iterable[Listed]] | None = None
+    env: tuple[str, ...] = ()
+    """The environment variables it cannot run without."""
+    resumes: bool = False
+    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
+    stops: bool = False
+    """The first failure ends the dataset's run, whatever it was."""
+
+
+FAILURES: Final = (
+    OSError,
+    LookupError,
+    ValueError,
+    duckdb.Error,
+    pl.exceptions.PolarsError,
+    zipfile.BadZipFile,
+)
+"""What a task can fail with: HTTP and network (niquests' errors are ``OSError``s), disk, an answer
+of another shape, a parse or cast, or the lake refusing the write."""
+
+
+def refused(e: BaseException) -> bool:
+    """The source turned us away: asking it anything more before the cause is fixed risks a ban."""
+    return isinstance(e, PermissionError) or (
+        isinstance(e, niquests.exceptions.HTTPError)
+        and e.response is not None
+        and e.response.status_code in (401, 403, 429)
+    )
+
+
+def told(e: BaseException) -> str:
+    """``e`` for the log; DuckLake's words for a conflict name neither the table nor the cause."""
+    lost: bool = isinstance(e, duckdb.TransactionException) and "Transaction conflict" in str(e)
+    return f"{'another process landed in the same table meanwhile: ' * lost}{e!r}"
+
+
+def insert(con: duckdb.DuckDBPyConnection, name: str, frame: pl.LazyFrame, rows: int) -> Landed:
+    """Append ``frame`` to the lake table ``name`` by column name, streamed.
+
+    ``rows`` is the caller's own count of it: a ``ValueError``, which rolls the transaction back,
+    unless the lake wrote as many, since an Arrow stream can be read only once and a short one
+    would otherwise commit.
+    """
+    con.register("landing", frame.collect_batches(engine="streaming", lazy=True))
+    wrote: list[tuple[object, ...]] = con.execute(
+        f"insert into {name} by name from landing"
+    ).fetchall()
+    if wrote != [(rows,)]:
+        raise ValueError(f"{name}: the lake wrote {wrote}, the source holds {rows}")
+    return Landed(name, rows)
+
+
+def uploads(name: str, /, **unit: str) -> frozenset[datetime]:
+    """The ``dd_as_at_date`` of every upload the lake holds of one file.
+
+    ``unit`` names the file in a table that holds several. Empty where the table is not there: a
+    BLS file never landed. Read as ``epoch_us``, which skips DuckDB's pytz round trip.
+    """
+    with open_lake() as con:
+        try:
+            found: list[tuple[object, ...]] = con.execute(
+                f"select distinct epoch_us({AS_AT_DATE}) from {name} "  # noqa: S608
+                f"where {' and '.join(['true', *(f'{column} = ?' for column in unit)])}",
+                [*unit.values()],
+            ).fetchall()
+        except duckdb.CatalogException:
+            return frozenset()
+    held: set[datetime] = set()
+    for row in found:
+        match row:
+            case (int(us),):
+                held.add(datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=us))
+            case got:
+                raise ValueError(f"{name}: the lake answered {got!r} for its {AS_AT_DATE}")
+    return frozenset(held)

@@ -55,8 +55,8 @@ ACS_VINTAGES: Final[Mapping[int, str]] = {
     **dict.fromkeys(range(2018, 2022), "2011-2015"),
     **dict.fromkeys(range(2022, 2026), "2016-2020"),
 }
-"""Activity year -> the ACS sample of the FFIEC census file the CFPB appended (refreshed in 2027).
-Hand-kept as ``TRACT_VINTAGES``."""
+"""Activity year -> the ACS sample of the FFIEC census file the CFPB appended (its next one is
+due in 2027). Hand-kept as ``TRACT_VINTAGES``."""
 
 YES_NO: Final[Mapping[str, bool]] = {"1": True, "2": False}
 """A yes/no code; ``1111`` (exempt) is the only other code a nullable flag accepts."""

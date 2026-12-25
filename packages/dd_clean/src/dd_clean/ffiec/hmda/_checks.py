@@ -5,7 +5,7 @@ rows cross), every assumption about raw a table's schema bakes in. ``band_checks
 built band must hold before it is written: every raw code in its list (``labels_found``), one row
 per key, numbers null exactly where their status says so, the lineage rule. ``written_checks``
 asserts the year's rows are exactly raw's under the table's row rule (``rows_reconcile``, the rule
-restated as a DuckDB predicate) and ``loans`` holds exactly this load of raw (``keys_in_loans``):
+restated as a DuckDB predicate) and ``loans`` holds exactly this landing (``keys_in_loans``):
 in the write's transaction after the insert for a loan-grain table, on the built frame just before
 the ``replace`` for ``census_tracts`` and ``filers``. Each raises ``AssertionError`` naming the
 check, with up to five offending rows.
@@ -190,7 +190,7 @@ def raw_checks(con: duckdb.DuckDBPyConnection, name: HmdaTable, year: int, versi
         target.name,
         "one_load",
         f"{partition(source, year)} holds one {AS_AT_DATE} and one {SOURCED_AT}: one upload "
-        "(two would mix the rows, and the loan_ids, of two loads).",
+        "(two would mix the rows, and the loan_ids, of two landings).",
         p.sql(f"select distinct {AS_AT_DATE}, {SOURCED_AT} from {p.at}")  # noqa: S608
         .with_columns(loads=pl.len())
         .filter(pl.col("loads") > 1),
@@ -668,8 +668,8 @@ def written_checks(
     (``ROW_RULES``); for ``census_tracts`` the row count equals raw's distinct tracts with a
     census record; for ``filers`` the TS partition's rows. ``keys_in_loans`` (every table but
     ``loans`` and ``filers``): ``loans`` holds exactly the partition's ``rowid``\\s for the year,
-    with its ``dd_as_at_date`` and ``dd_sourced_at``, so every key here joins this load's row
-    (a ``loans`` built from an earlier load of raw fails here and names the fix).
+    with its ``dd_as_at_date`` and ``dd_sourced_at``, so every key here joins this landing's
+    row (a ``loans`` built from another landing fails here and names the fix).
     """
     target: Target = TABLES[name]
     raw: str = _Partition(con, target.source, year, version).at
@@ -735,8 +735,8 @@ def written_checks(
                 target.name,
                 "keys_in_loans",
                 f"{loans} holds exactly {partition('lar', year)}'s rows (count, min, max, sum "
-                "of loan_id, lineage) as raw holds it now: it was built from another load of "
-                f"raw, so rebuild hmda.loans for {year} first.",
+                "of loan_id, lineage) in its current landing: it was built from another, so "
+                f"build hmda.loans of {year} first.",
                 pl.LazyFrame(
                     [("loans", str(held)), ("raw", str(restated))],
                     schema={"table": pl.String, "keys": pl.String},

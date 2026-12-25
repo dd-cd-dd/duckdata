@@ -1,4 +1,4 @@
-"""The one request every part of the RCL fetch makes, and how a response is held in the cache.
+"""The one request every part of the RCL crawl makes, and how a response is held in the cache.
 
 See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
@@ -27,7 +27,7 @@ from dd_scrape._run import RUN_STAMP
 SITE: Final = "https://orcl.my.site.com"
 """The Registrar's Salesforce site: index page, current register, search directory, profiles."""
 FILE_HOST: Final = "https://orcl.file.force.com/"
-"""The host of the bulk CSVs: the only index links fetched."""
+"""The host of the bulk CSVs: the only index links downloaded."""
 LOGIN: Final = f"{SITE}/CLR_Login_Page?".encode()
 """Where a listed client whose profile is not public redirects to."""
 INDEX: Final = "CLR_Annual_Returns_Downloads"
@@ -57,12 +57,16 @@ class Response(NamedTuple):
 
 
 class TransientError(OSError):
-    """A 408, a 429, a 5xx or an HTML page cut short: worth asking for again."""
+    """A 408, a 5xx or an HTML page cut short: worth asking for again."""
 
     def __init__(self, what: str, after: str = "") -> None:
         super().__init__(what)
         self.after: float = float(after) if after.isdigit() else 0.0
         """The seconds its ``Retry-After`` asks for."""
+
+
+class ThrottledError(TransientError, PermissionError):
+    """A 429: a refusal (``dd_scrape._run.refused``) once it outlasts the attempts."""
 
 
 @retry(
@@ -85,8 +89,9 @@ class TransientError(OSError):
 def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     """GET ``url``, or POST ``form`` to it: a 200, or a redirect to ``LOGIN``.
 
-    Any other status, a 403 among them, is a ``ValueError`` and final. The register sends no
-    ``Content-Length``, so a page that does not end in ``</html>`` is how a cut one shows.
+    A 403, or a 429 that lasts, is a ``PermissionError``, any other status a ``ValueError``; both
+    are final. The register sends no ``Content-Length``, so a page that does not end in ``</html>``
+    is how a cut one shows.
     """
     resp: niquests.Response = SESSION.request(
         "GET" if form is None else "POST",
@@ -96,12 +101,16 @@ def request(url: str, form: Mapping[str, str] | None = None) -> Response:
     )
     status: int = resp.status_code or 0
     if status in (408, 429) or status >= 500:
-        raise TransientError(f"{url}: HTTP {status}", resp.headers.get("Retry-After") or "")
+        raise (ThrottledError if status == 429 else TransientError)(
+            f"{url}: HTTP {status}", resp.headers.get("Retry-After") or ""
+        )
     body: bytes = resp.content or b""
     if status != 200:
         body = (resp.headers.get("Location") or "").encode()
         if not body.startswith(LOGIN):
-            raise ValueError(f"{url}: HTTP {status} {body.decode()}")
+            raise (PermissionError if status == 403 else ValueError)(
+                f"{url}: HTTP {status} {body.decode()}"
+            )
     elif (resp.headers.get("Content-Type") or "").startswith(
         "text/html"
     ) and not body.rstrip().endswith(b"</html>"):

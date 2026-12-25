@@ -8,16 +8,6 @@ set dotenv-load
 set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# The lake.data tables each dataset's clean build writes (`dd-clean bls build --help` lists them),
-# all of a dataset in one dd-clean process: two writers of one table conflict.
-oews_tables := "oews.national_occupation oews.national_industry oews.national_ownership oews.state oews.metro oews.metro_division oews.nonmetro oews.series"
-ces_tables := "ces.monthly ces.annual ces.diffusion ces.collection_rates"
-sae_tables := "sae.state_monthly sae.state_annual sae.metro_monthly sae.metro_annual sae.metro_division_monthly sae.metro_division_annual sae.new_york_city_monthly sae.new_york_city_annual sae.diffusion_index"
-qcew_tables := "qcew.national_quarterly qcew.state_quarterly qcew.county_quarterly qcew.msa_quarterly qcew.microsa_quarterly qcew.csa_quarterly qcew.national_annual qcew.state_annual qcew.county_annual qcew.msa_annual qcew.microsa_annual qcew.csa_annual"
-fred_tables := "series.observations series.series series._releases series._catalog series._categories series._sources series._fred_tags"
-hmda_tables := "hmda.filers hmda.loans hmda.applicants hmda.underwriting hmda.repayment_terms hmda.origination_fees hmda.subject_properties hmda.census_tracts"
-rcl_tables := "rcl.registrants rcl.register_editions rcl.officers rcl.returns rcl.return_clients rcl.clients rcl.client_page_registrants rcl.quarterly_file_clients rcl.bulk_files rcl.civil_penalties rcl.accounts_years rcl.accounts_documents rcl.accounts_pages"
-
 _default:
     @"{{ just_executable() }}" --list --justfile "{{ justfile() }}"
 
@@ -28,84 +18,31 @@ migrate:
     uv run incubate init
     uv run incubate migrate
 
-# Needs a migrated lake (`just migrate`), which this does not run itself: incubate locks
-# duckdata/incubator.duckdb, so parallel refreshes would fail on it. One writer process per table:
-# never split a dataset across processes, but different datasets may run in parallel shells
-# (`just refresh qcew` beside `just refresh hmda`). A dataset's build starts only after its own
-# fetch exited 0. A failure stops the run and says how to retry: BLS and HMDA rerun the same
-# refresh (a fetch downloads only uploads the lake lacks and deletes nothing, a build is
-# idempotent), but a FRED fetch rerun starts over, so a dead FRED fetch continues with --resume,
-# and a failed FRED or rcl build is rerun alone (the fetch landed). Stop on a 403. Never --force: it
-# lands a second copy of an upload the lake holds. fred-series builds series.observations and the
-# six metadata tables beside it; series, _catalog, _categories and _sources need fred-catalog landed once (and again for a series added since, or once a check
-# names it): run `just refresh fred-catalog fred-series` the first time. fanniemae (Fannie Mae's loan performance
-# files, raw only, opt-in: hours and ~100 GB) stops at its first failure, and after a 4xx must not
-# be rerun until the cause is fixed. ukec-pef (the Electoral Commission's political finance
-# database, raw only: about 10 min, 4 requests at a time) also stops at its first failure, and a dead
-# run continues with --resume, which lands it once every file is held. rcl (the UK lobbying register:
-# a half-hour crawl, then a build of seconds) stops at its first failure; unless a 403 or 429,
-# continue its fetch with --resume, which also lands a run that downloaded everything. Its build may
-# ask a person something no rerun answers: a new statement of accounts to read, a firm's name to
-# settle. The message says what, and the tables it does not touch are written.
-[doc('Fetch each dataset (oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl) into lake.raw and build its lake.data tables (BLS, HMDA, FRED series and rcl; fred-series needs fred-catalog landed once; fanniemae and ukec-pef are raw only), in order')]
+# A failure leaves whole landings and tables: scrape prints the command for what is left, a build is
+# run again. One writer per dataset; different datasets may run side by side
+# (docs/dev/scrape-and-build-runbook.md).
+[doc('Scrape into lake.raw: just scrape <--from-scratch|--if-changed> SOURCE [DATASET [SUBSET...]]; --help lists the datasets')]
 [group('lake')]
-refresh +datasets:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    for dataset in "$@"; do
-      case "$dataset" in
-        oews|ces|sae|qcew|hmda|ukec-pef|rcl) ;;
-        fred-series|fred-catalog) [[ -n "${FRED_API_KEY:-}" ]] || { echo "$dataset needs FRED_API_KEY in .env" >&2; exit 2; } ;;
-        fanniemae) [[ -n "${FANNIE_MAE_CLIENT_ID:-}" && -n "${FANNIE_MAE_CLIENT_SECRET:-}" ]] || { echo "fanniemae needs FANNIE_MAE_CLIENT_ID and FANNIE_MAE_CLIENT_SECRET in .env" >&2; exit 2; } ;;
-        *) echo "unknown dataset '$dataset': one of oews ces sae qcew hmda fred-series fred-catalog fanniemae ukec-pef rcl" >&2; exit 2 ;;
-      esac
-    done
-    for dataset in "$@"; do
-      step=fetch
-      case "$dataset" in
-        oews) uv run dd-scrape bls fetch --db oe && uv run dd-clean bls build {{ oews_tables }} ;;
-        ces) uv run dd-scrape bls fetch --db ce && uv run dd-clean bls build {{ ces_tables }} ;;
-        sae) uv run dd-scrape bls fetch --db sm && uv run dd-clean bls build {{ sae_tables }} ;;
-        qcew) uv run dd-scrape bls fetch --db qcew && uv run dd-clean bls build {{ qcew_tables }} ;;
-        hmda) uv run dd-scrape ffiec hmda fetch && uv run dd-clean ffiec build {{ hmda_tables }} ;;
-        fred-series) uv run dd-scrape fred series fetch && step=build && uv run dd-clean fred build {{ fred_tables }} ;;
-        fred-catalog) uv run dd-scrape fred catalog fetch ;;
-        fanniemae) uv run dd-scrape fanniemae sflp fetch ;;
-        ukec-pef) uv run dd-scrape ukec pef fetch ;;
-        rcl) uv run dd-scrape orcl rcl fetch && step=build && uv run dd-clean orcl build {{ rcl_tables }} ;;
-      esac || {
-        status=$?
-        case "$dataset:$step" in
-          fred-series:build) echo "$dataset build failed (exit $status): its fetch landed; rerun" \
-                    "uv run --env-file .env dd-clean fred build {{ fred_tables }}" \
-                    "(after just refresh fred-catalog if a check named dd-scrape fred catalog fetch)" >&2 ;;
-          fanniemae:*) echo "$dataset failed (exit $status): if it stopped on a 4xx (429/403/401, or the edge's 400)" \
-                    "do not rerun until the cause is fixed; otherwise rerun just refresh fanniemae" >&2 ;;
-          fred-*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env dd-scrape fred ${dataset#fred-} fetch --resume" >&2 ;;
-          ukec-pef:*) echo "$dataset failed (exit $status): unless a 403, continue it with" \
-                    "uv run --env-file .env dd-scrape ukec pef fetch --resume" >&2 ;;
-          rcl:build) echo "$dataset build failed (exit $status): its fetch landed; do what the failed check" \
-                    "asks (docs/knowledge-base/orcl/rcl/clean_tables.md), then rerun" \
-                    "uv run --env-file .env dd-clean orcl build {{ rcl_tables }}" >&2 ;;
-          rcl:*) echo "$dataset failed (exit $status): unless a 403 or 429, continue it with" \
-                    "uv run --env-file .env dd-scrape orcl rcl fetch --resume" >&2 ;;
-          *) echo "$dataset failed (exit $status): unless a 403, rerun just refresh $dataset" \
-               "after 30 s, then 60 s, then 120 s" >&2 ;;
-        esac
-        [[ "$dataset" == "${@: -1}" ]] || echo "the datasets after $dataset did not run" >&2
-        exit "$status"
-      }
-    done
+scrape *args:
+    uv run dd-scrape scrape "$@"
 
-# QCEW (~11 GB of zips) is opt-in: `just refresh qcew` once seeded.
-[doc('Hatch and migrate the lake, then fetch and build the default datasets: OEWS, CES and SAE')]
+[doc('Build lake.data from lake.raw: just build SOURCE [DATASET or TABLE...], as just build bls ces')]
 [group('lake')]
-seed: migrate (refresh "oews" "ces" "sae")
+build source *tables:
+    uv run dd-clean "$1" build "${@:2}"
+
+[doc('Download the lake files this machine lacks: just pull <raw|clean> SOURCE [DATASET]')]
+[group('lake')]
+pull *args:
+    uv run dd-scrape pull "$@"
+
+[doc('Hatch and migrate the lake, then scrape and build OEWS, CES and SAE')]
+[group('lake')]
+seed: migrate (scrape "--if-changed" "bls" "oews") (scrape "--if-changed" "bls" "ces") (scrape "--if-changed" "bls" "sae") (build "bls" "oews" "ces" "sae")
 
 # Wipes ~30 GB of downloads and the whole lake: the catalog first (every table of the Neon catalog
 # database, its public schema dropped and made again), so a failure leaves the files it names.
-# Afterwards the lake is empty but migrated: refresh the datasets you need.
+# Afterwards the lake is empty but migrated.
 [confirm("Drop every table of the Neon catalog and delete .cache/ (every download) and duckdata/ (the lake's files and migration state)? [y/N]")]
 [doc('Wipe the catalog, the download cache and the lake, then hatch an empty migrated lake')]
 [group('lake')]
@@ -114,7 +51,7 @@ clean-slate: && migrate
     rm -rf .cache/ duckdata/
 
 # The catalog stores the data path as duckdata/, relative, so this only finds the parquet from the
-# repo root. Writing here while a refresh runs conflicts with it; extra args go to harlequin.
+# repo root. Writing here while a scrape or a build runs conflicts with it; extra args go to harlequin.
 [doc('Browse and query the lake in harlequin')]
 [group('lake')]
 harlequin *args:
@@ -161,6 +98,14 @@ test *args:
       pnpm exec vp run -r test
     fi
 
+# About 5 s more a small transaction, 40 s for one of 80 MB in 77 files: an hour and a half for a build of all QCEW's 1,092 periods.
+[doc('Run a recipe with each lake transaction staged on Cloudflare before it commits, so any machine can publish it: just staged scrape --from-scratch bls ces')]
+[group('publish')]
+staged +recipe:
+    : "${CLOUDFLARE_ACCOUNT_ID:?needed to stage, in .env}"
+    : "${CLOUDFLARE_API_TOKEN:?needed to stage, in .env or the shell}"
+    DD_FLOCK_STAGE_PROJECT=duckdata-lake "{{ just_executable() }}" "$@"
+
 # Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler (the lake by
 # dd-flock) with the CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
 # reads it; the charts deploy alone (`pnpm exec vp run dd-chart#deploy`). After a failure, rerun
@@ -173,15 +118,14 @@ publish *args: (publish-lake args)
     pnpm exec vp run dd-docs#deploy
 
 # Only the files written since the last publish are read and uploaded, so the whole lake need not be
-# on this machine (docs/dev/lake-patterns.md). append deploys nothing and keeps what it sent, so
-# after a failure rerun the recipe.
+# on this machine (docs/dev/lake-patterns.md). What was sent stays up, so after a failure rerun the recipe.
 [doc('Upload the lake files written since the last publish and deploy the catalog to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
 [group('publish')]
 publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    uv run dd-flock append
-    uv run dd-flock catalog
-    if [[ "${1:-}" == --verify ]]; then
-      uv run dd-flock verify ducklake:https://lake.mallard.fish/catalog.duckdb
-    fi
+    case "$*" in ""|--verify) ;; *) echo "publish-lake takes only --verify; for a preview see dd-flock publish --help" >&2; exit 2 ;; esac
+    : "${CLOUDFLARE_ACCOUNT_ID:?needed to publish, in .env}"
+    : "${CLOUDFLARE_API_TOKEN:?needed to publish, in .env or the shell}"
+    uv run dd-flock publish
+    if [[ "${1:-}" == --verify ]]; then uv run dd-flock verify; fi

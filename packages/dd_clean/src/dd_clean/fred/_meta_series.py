@@ -4,7 +4,7 @@ One row per ``series_id`` of ``lake.data.fred.series.observations`` (the series 
 cleaned): what it is, how its values are spaced and measured, what it covers in FRED and in the
 lake, how often and how recently new values land, how popular it is, and our own tags. What FRED
 states about it comes from ``lake.raw.fred.series.series``, the current metadata version (the
-catalog crawl lists the same items, pulled per series and fresher there) and from
+catalog crawl lists the same items; the series scrape's are fresher) and from
 ``lake.raw.fred.catalog.release_series`` (``group_popularity``, which the catalog crawl alone
 holds, so it is required). What the lake measured comes from the cleaned observations: the period
 its latest values cover and the dates and periodicity of its publications. The current release and
@@ -27,16 +27,17 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, LakeFrame, Table, scan
 from dd_clean._polars import read, refuse, verified
-from dd_clean.fred._raw import CATALOG, RAW
+from dd_clean.fred._raw import CATALOG, RAW, current_rows
 from dd_clean.fred._series import (
     AS_AT_BASES,
     OBSERVATIONS,
     VINTAGE_ZONE,
     ObservationsLake,
+    value_versions,
     write_built,
 )
 from dd_scrape.fred import series
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, current, table
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, table
 
 type PublicationPeriodicity = Literal[
     "none",
@@ -249,7 +250,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
     """``AssertionError`` naming the first invariant the lake at ``version`` or ``built`` breaks.
 
     First what the build relies on: ``catalog_found`` (each series has exactly one
-    ``release_series`` row, the source of ``group_popularity``: fetch the catalog first). Then the
+    ``release_series`` row, the source of ``group_popularity``: crawl the catalog first). Then the
     build: ``unique_key``, ``nulls_where_documented`` (no null but in ``SERIES_NULLABLE``;
     ``last_publication`` null exactly where ``publications`` is 0; no text is ``''``;
     ``as_at_basis`` and ``publication_periodicity`` are known) and ``effective_matches_period``
@@ -264,7 +265,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         target,
         "catalog_found",
         "each series has exactly one row in lake.raw.fred.catalog.release_series, the source of "
-        "group_popularity. Fetch it: uv run --env-file .env dd-scrape fred catalog fetch.",
+        "group_popularity. Crawl it: just scrape --from-scratch fred catalog.",
         lf.select(key)
         .join(
             read(con, CATALOG["release_series"], columns=["id"], version=version)
@@ -319,7 +320,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         lf.select(*key, *lineage)
         .join(
             pl.DataFrame(
-                verified(con, RAW["observations"], version=version).query(
+                con.sql(value_versions(version)).query(
                     "o",
                     "select series_id, case when count(realtime_start) = 0 then "  # noqa: S608
                     "'last_modified' when max(realtime_start) = min(realtime_start) then "
@@ -399,10 +400,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
         )
     for raw in (RAW["series"], CATALOG["release_series"]):
         verified(con, raw, version=version)
-    at: str = f"at (version => {version:d})"
-    held: str = (  # the current landing of each series: one pull's rows
-        f"(from {RAW['series'].name} {at} where {current(RAW['series'].name, version=version)})"
-    )
+    held: str = current_rows(RAW["series"], version)
     restated = pl.DataFrame(
         con.sql(
             "select s.id as series_id, s.title, s.units, s.units_short, s.frequency, "  # noqa: S608
@@ -411,7 +409,7 @@ def series_checks(con: duckdb.DuckDBPyConnection, built: SeriesRows, version: in
             "observation_end, strptime(s.last_updated, '%Y-%m-%d %H:%M:%S%z') as last_updated, "
             "s.popularity, c.group_popularity, nullif(s.notes, '') as notes "
             f"from {held} as s "
-            f"left join {CATALOG['release_series'].name} as c {at} on "
+            f"left join {current_rows(CATALOG['release_series'], version)} as c on "
             f"c.id = s.id where coalesce(s.realtime_end, '{series.LAST}') = '{series.LAST}'"
         )
     ).lazy()

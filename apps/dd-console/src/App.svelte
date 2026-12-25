@@ -498,7 +498,7 @@
     <h2>
       Lake <span class="hint">(click a name to insert it)</span>
       {#if engineView.s === "lake-changed"}
-        <span class="hint">(lake was republished; reattach to refresh)</span>
+        <span class="hint">(lake was republished; reattach to read it)</span>
       {/if}
     </h2>
     {#if engineView.s === "failed"}

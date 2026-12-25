@@ -11,7 +11,7 @@ and earnings. The design: ``docs/knowledge-base/bls/sae/clean_tables.md``; the c
 Every table is built from ``sm.data.1.AllData`` alone: a ``series_id`` is ``SM`` + seasonal (1) +
 state (2) + area (5) + industry (8) + data type (2), so it carries its own route and key and
 ``sm.series`` is read only by the ``routed`` check. BLS restates every series at each release,
-so each table is replaced whole from one raw vintage. DuckDB is only the lake's IO
+so each table is replaced whole from the current landing of that file. DuckDB is only the lake's IO
 (``dd_clean._polars``): every rule is a polars expression. A code a rule does not know is left
 null, never guessed, and ``labels_found`` then refuses the build.
 
@@ -44,7 +44,7 @@ type SaeFile = Literal[
     "sm.series",
     "sm.data.1.AllData",
 ]
-"""A BLS SAE file ``dd-scrape bls fetch`` lands by default, one ``lake.raw.bls.sae`` table each.
+"""A BLS SAE file ``dd-scrape`` lands, one ``lake.raw.bls.sae`` table each.
 The other 85 ``sm.data.*`` files are not: each is a subset of ``sm.data.1.AllData``."""
 type SaeTable = Literal[
     "sae.state_monthly",
@@ -105,7 +105,7 @@ SAE_FILES: Final[Mapping[SaeFile, Table]] = {
         "sm.data.1.AllData",
     )
 }
-"""Every ``SaeFile``, in fetch order -> its ``lake.raw.bls.sae`` table."""
+"""Every ``SaeFile``, in landing order -> its ``lake.raw.bls.sae`` table."""
 SAE_MEASURES: Final[Mapping[str, str]] = {
     "employment_not_seasonally_adjusted": "U01",
     "employment_seasonally_adjusted": "S01",

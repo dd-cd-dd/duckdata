@@ -1,7 +1,7 @@
 [project]
 name = "duckdata"
 version = "0.1.0"
-description = "What every duckdata package shares that is not extraction, cleaning or analysis: where the lake is, a connection to it, and a transaction on that connection"
+description = "What every duckdata package shares that is not extraction, cleaning or analysis: where the lake is, a connection to it, a transaction on that connection, and which rows of a raw table are current"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }

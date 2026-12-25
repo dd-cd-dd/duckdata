@@ -5,7 +5,9 @@ Index: <https://www.bls.gov/cew/downloadable-data-files.htm> (HTML page linking 
 Raw lake tables: schema `duckdata.raw.bls.qcew`, seven tables declared by `incubator/V5__raw_bls_qcew.sql`:
 `qtrly_singlefile`, `annual_singlefile`, `area_titles`, `industry_titles`, `ownership_titles`, `size_titles`, `agglevel_titles`.
 
-QCEW is the BLS quarterly tabulation of establishments, monthly employment and wages from state unemployment-insurance records, by area, ownership and industry. We extract the NAICS-based yearly "singlefile" CSV zips from `data.bls.gov` (one quarterly and one annual file per year, 1990 onward: 37 + 36 files as of the 2026-08-28 release) plus five code-title CSVs from `www.bls.gov`. No account or key is needed. The whole set is about 11.0 GB zipped, 76.4 GB of CSV and 505 million rows, so it is opt-in (`dd-scrape bls fetch --db qcew`). All yearly files of a kind share one lake table partitioned by `filename`; a fetch replaces only that file's partition. QCEW is not available as a `time.series` flat-file database. Meaning of the measures, codes, disclosure flags and comparability breaks: [knowledge base](../../knowledge-base/bls/qcew/README.md). Producer overview: [BLS](README.md).
+QCEW is the BLS quarterly tabulation of establishments, monthly employment and wages from state unemployment-insurance records, by area, ownership and industry. We extract the NAICS-based yearly "singlefile" CSV zips from `data.bls.gov` (one quarterly and one annual file per year, 1990 onward: 37 + 36 files as of the 2026-08-28 release) plus five code-title CSVs from `www.bls.gov`. No account or key is needed. The whole set is about 11.0 GB zipped, 76.4 GB of CSV and 505 million rows. All yearly files of a kind share one lake table partitioned by `filename`, which keeps every landing of each file; readers take each file's current one ([query](README.md#which-upload-is-current)). QCEW is not available as a `time.series` flat-file database. Meaning of the measures, codes, disclosure flags and comparability breaks: [knowledge base](../../knowledge-base/bls/qcew/README.md). Producer overview: [BLS](README.md).
+
+**Modes:** `--from-scratch` and `--if-changed`, for every file, or for the years (both of a year's files, no titles) and files named: `just scrape --if-changed bls qcew [2025 qcew.area_titles ...]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
 
 ## Source location and discovery
 
@@ -20,7 +22,7 @@ QCEW is the BLS quarterly tabulation of establishments, monthly employment and w
 
 There is no `https://download.bls.gov/pub/time.series/en/` directory (404; absent from the [`time.series` listing](https://download.bls.gov/pub/time.series/)), so the yearly zips are the only bulk source.
 
-Files fetched by a bare `dd-scrape bls fetch --db qcew`, in this order (`_qcew.defaults` in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
+With no years or names, these are scraped, in this order (`_qcew.defaults` in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
 
 | Our name | URL | Lake table |
 |---|---|---|
@@ -32,18 +34,17 @@ Files fetched by a bare `dd-scrape bls fetch --db qcew`, in this order (`_qcew.d
 | `qcew.<YYYY>_annual_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_annual_singlefile.zip` | `annual_singlefile` |
 | `qcew.<YYYY>_qtrly_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_qtrly_singlefile.zip` | `qtrly_singlefile` |
 
-The five titles are hard-coded. The data files are discovered from one GET of the index page: only links of the exact shape `<YYYY>_<qtrly|annual>_singlefile.zip` are kept, so by-area, by-industry, by-size and SIC links never match. The page links quarterly files for 1990-2026 and annual files for 1990-2025. The directories under `/cew/data/files/` return 403, so the index page is the only discovery route. `dd-scrape bls discover --db qcew` lists the same names with size and `Last-Modified`.
+The five titles are hard-coded. The data files are discovered from one GET of the index page: only links of the exact shape `<YYYY>_<qtrly|annual>_singlefile.zip` are kept, so by-area, by-industry, by-size and SIC links never match. The page links quarterly files for 1990-2026 and annual files for 1990-2025. The directories under `/cew/data/files/` return 403, so the index page is the only discovery route. `uv run dd-scrape discover bls qcew` lists the same names with size and `Last-Modified`.
 
-Narrower fetches: name the files (`bls fetch qcew.2024_qtrly_singlefile`), or `--year 2025` (that year's data files, no titles), or `--quarter 2026-Q1` (the year's whole quarterly zip is downloaded, as BLS publishes nothing smaller, but only that quarter's rows are compared and landed, plus any quarter of the file the lake holds no row of at all).
+A year the index page links no file of is an error. There is no smaller subset than a file: BLS publishes a year's quarters in one zip.
 
-Fetch logic per file (`_qcew.fetch` in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
+Per file (`_qcew.scrape` in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
 
-1. Unless `--force`, one `HEAD`: if every quarter the partition holds (with `--quarter`, that quarter) holds rows of an upload stamped with the served `Last-Modified`, the latest upload or an older one, the file is `unchanged` and not downloaded. A file BLS rolls back to an upload the lake holds therefore lands nothing, and the newer upload stays current. A title or an annual file counts as one quarter.
-2. Otherwise the file is downloaded and cached as `.cache/raw/bls/qcew/<run start>/<name>_<Last-Modified>.gz`, with a `filename` column appended.
-3. In one DuckLake transaction the quarters of the upload the partition holds no rows of that upload for are inserted beside the uploads held (`--force`: every quarter of the upload, a second copy that readers then take; `--quarter`: that quarter and any quarter the partition holds no row of at all). Nothing is deleted, so a quarter BLS dropped from a newer upload stays readable from the older one. A quarter this run already landed from the same upload is left out, so `--year` and `--quarter` naming one file in one run land it once.
-4. The file's row count must equal the count the lake reports written, else the transaction rolls back.
+1. With `--if-changed`, a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)).
+2. The download is cached as `.cache/raw/bls/qcew/<run start>/<name>_<Last-Modified>.gz`, with a `filename` column appended.
+3. The whole file lands in one transaction. A file with no rows, with a row of another year than its name's, or whose row count is not what the lake wrote leaves the lake as it was.
 
-The lake must be migrated through V5 first; the sink never creates tables. A file that fails is logged and skipped, and the exit status is 1 if any failed.
+The file is the unit: a quarter that a newer upload of the file lacks is not current. The tables are created by the V5 migration, never by the sink.
 
 ## Lineage columns
 
@@ -52,8 +53,8 @@ Every row ends with the three lineage columns, in this order, none ever null:
 | Column | Type | Value |
 |---|---|---|
 | `dd_effective_date` | `date` | When, according to BLS, the datapoint was meant to be available: the first day of the month its first release is scheduled in. Per row from (`year`, `qtr`): Q1 -> August 1 of `year`, Q2 -> December 1 of `year`, Q3 -> March 1 of `year + 1`, Q4 and the annual `A` -> June 1 of `year + 1` (2026 Q1 -> `2026-08-01`; 2025 Q4 and annual 2025 -> `2026-06-01`). Any other `qtr` fails the file. Nominal: no release calendar is kept, so a late release (2025 Q2 on 2025-12-19 still reads `2025-12-01`) or a revision never moves it. A title row has no period, so it is the UTC calendar date of its own `dd_as_at_date` |
-| `dd_as_at_date` | `timestamptz` | When, according to BLS, the file was last modified: the `Last-Modified` of the `GET` that delivered it (for a yearly file, of the zip). One value per landing of a quarter; a partition can hold several uploads of each quarter, and readers take per (`filename`, `year`, `qtr`) the last `dd_sourced_at` holding the latest `dd_as_at_date` ([query](README.md#which-upload-is-current)). An upper bound on when a row last changed, not a per-row revision date: BLS re-stamps a whole file whatever changed in it |
-| `dd_sourced_at` | `timestamptz` | When we started to fetch the batch: the start of the `dd-scrape` run that downloaded the row, whole UTC seconds (the run directory's stamp). A file skipped as `unchanged` gains no rows, so its current upload keeps the value of the run that downloaded it |
+| `dd_as_at_date` | `timestamptz` | When, according to BLS, the file was last modified: the `Last-Modified` of the `GET` that delivered it (for a yearly file, of the zip). One value per landing. An upper bound on when a row last changed, not a per-row revision date: BLS re-stamps a whole file whatever changed in it |
+| `dd_sourced_at` | `timestamptz` | When we started to scrape the batch: the start of the run that downloaded the row, whole UTC seconds (the run directory's stamp) |
 
 Nothing relates a data row's effective date to its as-at date: the zips are stamped a week before their release, and the files of closed years carry the stamp of their final release. The model shared by every dataset is in [ARCHITECTURE.md](../../dev/ARCHITECTURE.md).
 
@@ -180,6 +181,6 @@ Policy:
 | Revision size | Establishment counts rarely move more than 1%, employment and wages more than 0.1%, national level ([revisions](https://www.bls.gov/cew/revisions/)) |
 | How revisions ship | In place: the same zip URL is overwritten with a full new file and a new `Last-Modified`. No vintages are kept and no per-row revision marker exists |
 | Files that change per release | The current year's quarterly zip always; the prior year's quarterly and annual zips at least until the Q1 release (all `2025_*` files were re-stamped 2026-08-21). Older years keep the stamp of their final release |
-| Title files | No published schedule (area and industry titles last changed 2026-09-01, the other three 2021-08-13). Picked up by the same `Last-Modified` comparison |
-| How our fetch picks them up | Rerun `dd-scrape bls fetch --db qcew` after each release. One `HEAD` per file finds those whose `Last-Modified` some held quarter holds no upload of; only those are downloaded and land beside the uploads held, so the revised values, with the new `dd_as_at_date` and `dd_sourced_at`, are current while `dd_effective_date` stays put. The index page is re-read every run, so a new year's files are picked up without a code change |
-| History of revisions in the lake | Every upload fetched: `dd_as_at_date` identifies the upload a row came from, and a superseded quarter stays beside the current one. A release never fetched is not retained |
+| Title files | No published schedule (area and industry titles last changed 2026-09-01, the other three 2021-08-13). Found by the same `Last-Modified` comparison |
+| How a scrape picks them up | Run `just scrape --if-changed bls qcew` after each release. One `HEAD` per file finds those whose `Last-Modified` no landing holds; only those are downloaded and land, so the revised values, with the new `dd_as_at_date` and `dd_sourced_at`, are current while `dd_effective_date` stays put. The index page is read on every run, so a new year's files are found without a code change |
+| History of revisions in the lake | Every upload scraped: `dd_as_at_date` identifies the upload a row came from, and a superseded landing stays beside the current one. A release never scraped is not retained |

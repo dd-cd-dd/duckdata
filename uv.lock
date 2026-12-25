@@ -341,6 +341,7 @@ name = "dd-clean"
 version = "0.1.0"
 source = { editable = "packages/dd_clean" }
 dependencies = [
+    { name = "dd-flock" },
     { name = "dd-scrape" },
     { name = "duckdata" },
     { name = "duckdb" },
@@ -353,6 +354,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "dd-flock", editable = "packages/dd_flock" },
     { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdata", editable = "packages/duckdata" },
     { name = "duckdb", specifier = ">=2.0.1" },
@@ -390,6 +392,7 @@ version = "0.1.0"
 source = { editable = "packages/dd_scrape" }
 dependencies = [
     { name = "attrs" },
+    { name = "dd-flock" },
     { name = "duckdata" },
     { name = "duckdb" },
     { name = "duckify" },
@@ -403,6 +406,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "attrs", specifier = ">=26.1.0" },
+    { name = "dd-flock", editable = "packages/dd_flock" },
     { name = "duckdata", editable = "packages/duckdata" },
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "duckify", editable = "packages/duckify" },

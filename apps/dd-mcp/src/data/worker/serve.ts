@@ -26,7 +26,7 @@ export interface Storage {
   /** A Store for a query's rows. */
   readonly keep: (name: string) => Promise<Store>;
   /** Register every saved file with DuckDB under its name, as the files are now. */
-  readonly refresh: () => Promise<void>;
+  readonly register: () => Promise<void>;
   /**
    * Make the saved file `name` with `write`, which has DuckDB write it at the path it is given.
    * The file's lock is taken first (waited for until `signal`) and held meanwhile, and the file is
@@ -42,7 +42,7 @@ export interface Storage {
 /** Storage where there is no OPFS: rows kept in memory, and no saved files. */
 export const noStorage = (why: string): Storage => ({
   keep: () => Promise.resolve(memoryStore()),
-  refresh: () => Promise.resolve(),
+  register: () => Promise.resolve(),
   save: () => Promise.reject(new Failed("storage", `OPFS is not available in this view: ${why}`)),
 });
 
@@ -133,7 +133,7 @@ export function serve(boot: Boot, send: (message: FromWorker) => void): (data: u
         let answered = false;
         droppable(id, (controller) =>
           inTurn(id, controller, async ({ db, conn, storage }, signal) => {
-            await storage.refresh();
+            await storage.register();
             const kept = new Kept(await storage.keep(`query-${String(id)}`));
             results.set(id, kept);
             try {
@@ -190,7 +190,7 @@ export function serve(boot: Boot, send: (message: FromWorker) => void): (data: u
           const { file, made } = await storage.save(name, controller.signal, (path) =>
             inTurn(id, controller, async ({ db, conn, storage: current }, signal) => {
               // A save of SQL may read saved files, as a query does.
-              if (typeof source === "string") await current.refresh();
+              if (typeof source === "string") await current.register();
               return save(db, conn, source, path, () => signal.aborted);
             }),
           );
