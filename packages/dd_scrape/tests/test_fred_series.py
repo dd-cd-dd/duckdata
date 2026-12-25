@@ -338,6 +338,10 @@ def test_if_changed_asks_only_about_the_series_fred_has_updated(
     assert observations(lake) == served(fred)
     assert [read(lake, name) for name in names] == [{"REVISED": 8, "SNAP": 7}] * 3
 
+    # a last_updated that goes back to one an older landing states is a change
+    fred.updated["SNAP"] = "2026-12-03 15:16:36-06"
+    assert scrape(tmp_path, 9, "if-changed", "SNAP") == {"observations": 0, **ones}
+
 
 def test_from_scratch_lands_everything_without_the_lakes_files(
     fred: Fred, lake: Lake, tmp_path: Path

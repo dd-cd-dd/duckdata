@@ -135,8 +135,6 @@ class Served(NamedTuple):
     modified: datetime
     """The zip's ``Last-Modified`` in UTC: the upload, and the rows' ``dd_as_at_date``."""
     member: str
-    member_size: int
-    """The member's uncompressed bytes."""
 
 
 def credentials() -> tuple[str, str]:
@@ -436,7 +434,7 @@ def _attempt(name: str, into: Path | None, held: frozenset[datetime]) -> RawFile
                 raise ValueError(
                     f"{name}: expected one data member, got {[m.filename for m in members]}"
                 )
-    served: Served = Served(name, total, modified, member.filename, member.file_size)
+    served: Served = Served(name, total, modified, member.filename)
     logger.info(
         f"{name}: {member.filename}, {member.compress_size:,} B deflated of "
         f"{member.file_size:,} B, zip {total:,} B uploaded {modified:%Y-%m-%dT%H:%M:%SZ}"

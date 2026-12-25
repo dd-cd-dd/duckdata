@@ -15,7 +15,7 @@ from typing import Final
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
+from dd_scrape._lineage import stamp
 from dd_scrape._run import (
     Dataset,
     Landed,
@@ -152,10 +152,6 @@ snake_case (94, "Index", is ``arm_index``: ``index`` is a DuckDB keyword), 111-1
 credit score notice (unverified), 114 unnamed and empty but on 723 rows of 2026Q2."""
 FILENAME: Final = "filename"
 """The partition column the sink adds to every row: the quarter file's name (``2020Q1``)."""
-SCHEMA: Final = pl.Schema(
-    {**dict.fromkeys(COLUMNS, pl.String), FILENAME: pl.String, **LINEAGE_SCHEMA}
-)
-"""What the sink writes: every source field verbatim as text, the partition, the lineage."""
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
 
 
@@ -226,18 +222,17 @@ def sink_file(name: str, src: Path, *, as_at: datetime, sourced_at: datetime) ->
             return insert(con, TABLE, frame, rows)
 
 
-def scrape(quarter: Quarter, run: Run, mode: Mode, *, named: bool) -> list[Landed]:
+def scrape(quarter: Quarter, run: Run, mode: Mode) -> list[Landed]:
     """Download ``quarter``'s file and land it; nothing where ``if-changed`` finds it held.
 
     The tail GET reads the ``Last-Modified`` served now. A quarter the API does not list is nothing
-    new while its release may be due, four months after it ends; one ``named``, or that a release
-    covers already, is a ``LookupError``.
+    new while its release may be due, four months after it ends, and a ``LookupError`` otherwise.
     """
     held = uploads(TABLE, filename=quarter.name) if mode == "if-changed" else frozenset[datetime]()
     match download(quarter.name, run.dir("fanniemae.sflp"), held=held):
         case RawFile(path=path, as_at=as_at):
             return [sink_file(quarter.name, path, as_at=as_at, sourced_at=run.sourced_at)]
-        case None if named or quarter not in walk(Quarter.of(run.sourced_at))[-3:]:
+        case None if quarter not in walk(Quarter.of(run.sourced_at))[-3:]:
             raise LookupError(f"{quarter.name}: the API lists no file")
         case _:
             return []
@@ -248,7 +243,7 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
     quarters = [Quarter.parse(t) for t in dict.fromkeys(subset)] or walk(
         Quarter.of(datetime.now(UTC))
     )
-    return [Task(q.name, partial(scrape, q, named=bool(subset))) for q in quarters]
+    return [Task(q.name, partial(scrape, q)) for q in quarters]
 
 
 def discover() -> Iterator[Listed]:

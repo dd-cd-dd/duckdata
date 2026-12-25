@@ -94,7 +94,10 @@ def checked(
         for token in subset:
             if d.subset is None:
                 raise ValueError(f"{key} is scraped whole: it takes no subset")
-            d.subset.check(token)
+            try:
+                d.subset.check(token)
+            except ValueError as e:
+                raise ValueError(f"{key} has no subset {token!r}: {d.subset.grammar}") from e
         if resume and not d.resumes:
             raise ValueError(f"{key} has no --resume: run it again without")
         if unset := [name for name in d.env if not os.environ.get(name)]:
@@ -205,6 +208,7 @@ def scrape(
         dataset's raw files on this machine (dd-scrape pull raw SOURCE DATASET).
     resume
         Continue a crawl's latest run rather than start one: what it holds is not asked for again.
+        Never one still running.
     cache
         Where downloads are kept: CACHE/raw/SOURCE/DATASET/TIMESTAMP/, the run's dd_sourced_at.
     """
@@ -219,13 +223,17 @@ def scrape(
     left: list[str] = []
     halt: BaseException | None = None  # the refusal or Ctrl-C that ended the whole run
     for key, d in datasets.items():
-        run, todo, failed, stopped = runs[key], list[Task](), list[str](), halt is not None
+        run, tasks, todo, failed = runs[key], list[Task](), list[Task](), list[str]()
+        began, stopped = resume, halt is not None
         try:
             if halt is None:
-                todo = list(d.tasks(subset))
+                if not (tasks := list(d.tasks(subset))):
+                    raise LookupError("the source lists no file to scrape")
+                todo = [*tasks]
                 run.dir(key).mkdir(parents=True, exist_ok=resume)  # no two runs in a second
-                logger.info(f"{key}: {len(todo)} to scrape into {run.dir(key)}")
-            for task in [*todo]:
+                began = True
+                logger.info(f"{key}: {len(tasks)} to scrape into {run.dir(key)}")
+            for task in tasks:
                 label: str = task.name or key
                 try:
                     landed = task.scrape(run, mode)
@@ -245,7 +253,7 @@ def scrape(
             stopped = True
             halt = e if refused(e) or isinstance(e, KeyboardInterrupt) else None
         if stopped or failed:
-            rest = [n for n in (*failed, *(t.name for t in todo)) if n and mode == "from-scratch"]
+            rest = [*failed, *(t.name for t in todo)]
             left.append(
                 shlex.join(
                     [
@@ -254,8 +262,8 @@ def scrape(
                         "scrape",
                         f"--{mode}",
                         *key.split("."),
-                        *(rest or subset),
-                        *["--resume"] * (d.resumes and run.dir(key).exists()),
+                        *(rest if mode == "from-scratch" and len(rest) < len(tasks) else subset),
+                        *["--resume"] * (d.resumes and began),
                         *["--cache", str(cache)] * (cache != CACHE_ROOT),
                     ]
                 )

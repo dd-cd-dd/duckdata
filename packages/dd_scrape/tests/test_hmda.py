@@ -74,6 +74,11 @@ def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
         ("Home Financing Center, Inc.", "36-4148587", "02842"),
         ("A\\C Aibonite\u00f1a Cr\ufffddito", "", "66086-0219"),
     ]
+    # the 2018 snapshot's own name for one column
+    old = lar({"activity_year": "2018"}).replace("combined_loan_to_value", "loan_to_value")
+    assert sink("hmda.snapshot_2018_lar", old) == 1
+    with pytest.raises(ValueError, match="columns"):
+        sink("hmda.snapshot_2018_lar", old.replace("loan_to_value", "ltv"), LATER)
     snapshots: int = lake("from lake.snapshots()").height
     for year in ("2024", '"2025"'):
         with pytest.raises(ValueError, match=r"of 2 rows, 0 .* and 1 are not activity_year 2025"):

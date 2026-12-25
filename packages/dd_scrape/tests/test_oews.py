@@ -95,6 +95,14 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     with pytest.raises(ValueError, match="HEAD answered 301"):
         oews.scrape(NAME, later, "if-changed")
 
+    # the one time.series file whose quotes are not data
+    head = "\t".join(oews.OE.schemas["oe.occupation"].names())
+    quoted = f'{head}\r\n11-1011\tChief Executives\t"Plan, direct, or ""run"" it."\t3\tT\t1\r\n'
+    serve(200, LM, quoted.encode())
+    assert oews.scrape("oe.occupation", run, "from-scratch")[0].rows == 1
+    described = lake(f"select occupation_description from {bls_table('oe.occupation')}")  # noqa: S608
+    assert described.item() == 'Plan, direct, or "run" it.'
+
     # every period is May's: a release of another month has no effective date
     serve(200, LM, b"release_date\tdescription\r\n2025A01\tNovember 2025\r\n")
     with pytest.raises(ValueError, match="do not start with 'May '"):

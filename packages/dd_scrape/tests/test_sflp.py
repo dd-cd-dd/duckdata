@@ -128,8 +128,11 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
         ("2020Q1", "2020-07-01", upload, run.sourced_at, 2)
         for upload, run in ((FIRST, one), (SECOND, two), (FIRST, four))
     ]
+    # another quarter is another unit, which the same run may land
+    (src := tmp_path / "member.csv").write_bytes(MEMBER)
+    assert [_lake.sink_file("2020Q2", src, as_at=FIRST, sourced_at=one.sourced_at)] == landed
     # a row short of a field lands nothing: polars alone would pad it
-    (src := tmp_path / "short.csv").write_bytes(MEMBER + MEMBER[1:])
+    src.write_bytes(MEMBER + MEMBER[1:])
     with pytest.raises(ValueError, match=r"of 4 rows, 1 have not 114 fields"):
         _lake.sink_file("2020Q1", src, as_at=SECOND, sourced_at=three.sourced_at)
 
@@ -140,11 +143,10 @@ def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
     run = started(RUNS[0], tmp_path)  # in 2026Q4
     for name in ("2026Q2", "2026Q3", "2026Q4"):
         quarter = Quarter.parse(name)
-        assert _lake.scrape(quarter, run, "from-scratch", named=False) == []
+        assert _lake.scrape(quarter, run, "from-scratch") == []
+    for name in ("2026Q1", "2027Q1"):
         with pytest.raises(LookupError, match=f"{name}: the API lists no file"):
-            _lake.scrape(quarter, run, "from-scratch", named=True)
-    with pytest.raises(LookupError, match="2026Q1: the API lists no file"):
-        _lake.scrape(Quarter(2026, 1), run, "from-scratch", named=False)
+            _lake.scrape(Quarter.parse(name), run, "from-scratch")
     walked = [t.name for t in DATASET.tasks(())]
     assert walked[:5] == ["2000Q1", "2000Q2", "2000Q3", "2000Q4", "2001Q1"]
     assert walked[-1] == Quarter.of(datetime.now(UTC)).name

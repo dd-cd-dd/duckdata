@@ -100,6 +100,10 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     ]
     assert gzip.decompress(raw[0].read_bytes()) == DATA
     assert raw[0].read_bytes()[4:8] == int(MODIFIED.timestamp()).to_bytes(4, "little")  # mtime
+    # a file whose columns are not its table's lands nothing
+    lake(f"alter table {data} add column other varchar")
+    with pytest.raises(ValueError, match=f"{data} holds"):
+        ces.scrape(CE, name, three, "from-scratch")
 
 
 def test_a_scrape_without_a_subset_takes_the_supersets_and_a_subset_the_files_named(

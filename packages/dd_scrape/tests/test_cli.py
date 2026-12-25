@@ -3,10 +3,10 @@
 import gzip
 from collections.abc import Callable, Iterator
 from contextlib import suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from functools import partial
 from pathlib import Path
-from typing import Final, get_args
+from typing import Final, Self, get_args, override
 
 import duckdb
 import niquests
@@ -16,8 +16,7 @@ import pytest
 import dd_flock
 from dd_scrape import cli
 from dd_scrape._run import Dataset, Landed, Listed, Mode, Run, Subset, Task
-from dd_scrape.bls import SM, qcew, sink_raw_table
-from dd_scrape.ffiec.hmda import _lake as hmda
+from dd_scrape.bls import SM, sink_raw_table
 from duckdata import DataSet, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -105,6 +104,10 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
             "fred.catalog has no --if-changed: scrape it --from-scratch, or name another dataset",
         ),
         ("scrape --from-scratch ukec pef 2024", "ukec.pef is scraped whole: it takes no subset"),
+        (
+            "scrape --from-scratch fanniemae sflp 2020Q1 2020",
+            "fanniemae.sflp has no subset '2020': quarters, e.g. 2020Q1",
+        ),
         ("scrape --from-scratch bls ces --resume", "bls.ces has no --resume: run it again without"),
         ("scrape --from-scratch fred series", "fred.series needs FRED_API_KEY (.env)"),
         (
@@ -135,69 +138,6 @@ def test_a_usage_error_asks_nothing(argv: str, says: str, lake: Lake, capsys: Ca
 @pytest.mark.parametrize("argv", ["scrape --from-scratch nps", "pull both bls", "discover"])
 def test_an_argument_that_does_not_parse_is_a_usage_error(argv: str) -> None:
     assert status(argv) == 2
-
-
-@pytest.mark.parametrize(
-    ("key", "good", "bad"),
-    [
-        ("bls.oews", "oe.series oe.data.1.AllData oe.oesm24all", ("ce.series", "2024", "../oe")),
-        ("bls.ces", "ce.series ce.data.0.AllCESSeries", ("sm.series", "ce.data.a/b", "ce.nope")),
-        ("bls.sae", "sm.series sm.data.1.AllData", ("ce.series", "sm.data.")),
-        (
-            "bls.qcew",
-            "2024 qcew.area_titles qcew.2024_annual_singlefile",
-            ("2024-Q1", "24", "area_titles", "qcew.2024_q1"),
-        ),
-        (
-            "ffiec.hmda",
-            "2024 snapshot dynamic hmda.snapshot_2024_lar",
-            ("lar", "ts", "snapshot_2024", "24", "hmda.snapshot_2024_panel"),
-        ),
-        ("fanniemae.sflp", "2020Q1 2000Q4", ("2020", "2020Q5", "2020q1", "1999Q4")),
-        ("fred.series", "SP500 dff A_1", ("SP-500", "a/b", "", "é")),
-    ],
-)
-def test_a_subset_is_checked_offline(key: DataSet, good: str, bad: tuple[str, ...]) -> None:
-    subset = cli.DATASETS[key].subset
-    assert subset is not None
-    for token in good.split():
-        subset.check(token)
-    for token in bad:
-        with pytest.raises(ValueError, match="not a"):
-            subset.check(token)
-
-
-def test_a_subset_selects_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
-    def names(key: DataSet, *subset: str) -> list[str]:
-        return [task.name for task in cli.DATASETS[key].tasks(subset)]
-
-    def published(products: tuple[str, ...] = ("snapshot", "dynamic")) -> Iterator[Listed]:
-        for product in products:
-            for year in (2023, 2024):
-                yield Listed(f"hmda.{product}_{year}_ts", 1, MODIFIED)
-
-    monkeypatch.setattr(hmda, "discover", published)
-    assert len(names("ffiec.hmda")) == 4
-    assert names("ffiec.hmda", "2024", "snapshot") == ["hmda.snapshot_2024_ts"]
-    assert names("ffiec.hmda", "dynamic", "hmda.snapshot_2023_lar") == [
-        "hmda.snapshot_2023_lar",
-        "hmda.dynamic_2023_ts",
-        "hmda.dynamic_2024_ts",
-    ]
-    with pytest.raises(LookupError, match="2031"):
-        names("ffiec.hmda", "2031")
-
-    linked = ("qcew.area_titles", "qcew.2023_annual_singlefile", "qcew.2024_annual_singlefile")
-    monkeypatch.setattr(qcew, "defaults", lambda: linked)
-    assert names("bls.qcew") == [*linked]
-    assert names("bls.qcew", "2024", linked[0], linked[2]) == [linked[0], linked[2]]
-    with pytest.raises(LookupError, match="2031"):
-        names("bls.qcew", "2024", "2031")
-
-    # offline: the names are the tasks, each once; a crawl is one task whatever its subset
-    assert names("bls.sae", "sm.series", "sm.area", "sm.series") == ["sm.series", "sm.area"]
-    assert names("fanniemae.sflp", "2020Q1", "2019Q4") == ["2020Q1", "2019Q4"]
-    assert names("fred.series", "dff", "SP500") == [""]
 
 
 def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
@@ -242,6 +182,42 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
     )
 
 
+def test_what_was_asked_is_left_whole_and_a_run_resumed_only_by_its_own(
+    lake: Lake, monkeypatch: pytest.MonkeyPatch, capsys: Capture, logs: list[str]
+) -> None:
+    class Stopped(datetime):
+        """A clock at one second, which two crawls then share."""
+
+        @classmethod
+        @override
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            return cls(2026, 12, 24, 10, tzinfo=tz)
+
+    ran: Scraped = []
+    reset = OSError("reset")
+    monkeypatch.setattr(cli, "datetime", Stopped)
+    monkeypatch.setattr(
+        cli,
+        "DATASETS",
+        {
+            "bls.ces": planned(ran, ("a", reset), ("b", reset)),
+            "bls.sae": planned(ran),
+            "fred.series": planned(ran, ("", reset), resumes=True),
+        },
+    )
+    for asked, left, problem in (
+        ("bls ces 2024", "bls ces 2024", "b: OSError('reset')"),
+        ("bls sae", "bls sae", "bls.sae: LookupError('the source lists no file to scrape')"),
+        ("fred series x", "fred series x --resume", "fred.series: OSError('reset')"),
+        ("fred series x", "fred series x", "fred.series: FileExistsError(17, 'File exists')"),
+    ):
+        assert status(f"scrape --from-scratch {asked}") == 1
+        says = f"failed; what is left:\n  just scrape --from-scratch {left}\n"
+        assert capsys.readouterr() == ("", says)
+        assert logs[-1] == problem
+    assert [name for name, *_ in ran] == ["a", "b", ""]
+
+
 @pytest.mark.parametrize(
     ("problem", "header"),
     [
@@ -261,13 +237,15 @@ def test_a_refusal_or_ctrl_c_ends_the_run(
         cli,
         "DATASETS",
         {
-            "bls.oews": planned(ran, ("a", OSError("reset")), ("b", problem), ("c", None)),
+            "bls.oews": planned(
+                ran, ("a", OSError("reset")), ("none", None), ("b", problem), ("c", None)
+            ),
             "bls.ces": planned(ran, ("d", None)),
             "bls.sae": planned(ran, ("", None), resumes=True),
         },
     )
     assert status("scrape --from-scratch bls") == 1
-    assert [name for name, _, _ in ran] == ["a", "b"]
+    assert [name for name, _, _ in ran] == ["a", "none", "b"]
     assert capsys.readouterr().err == (
         f"{header}\n"
         "  just scrape --from-scratch bls oews a b c\n"

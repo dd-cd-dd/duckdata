@@ -207,8 +207,8 @@ def land(run: Run, ids: list[str], mode: Mode) -> list[Landed]:
     FRED sent for one date over several ranges, each clipped to its range, are one row per change
     of value, under the start of the earliest.
 
-    An id that a later run has landed is left out: with ``if-changed`` that run added no row for a
-    value the lake held already, so an older value landed here would be read over it.
+    An id that a run started later has landed is left out: with ``if-changed`` that run added no
+    row for a value the lake held already, so an older value landed here would be read over it.
 
     A ``ValueError``, nothing landed, for an id without metadata, a listing whose pages do not hold
     the ``count`` FRED stated, or a run that landed already (``duckdata.claim``).
@@ -324,7 +324,7 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 
 DATASET: Final = Dataset(
-    "Every value, revision and label of the series of dd_scrape.fred.included (~22,500 requests, "
+    "Every value, revision and label of the series of dd_scrape.fred.included (~24,600 requests, "
     "3.5 hours from scratch)",
     tasks,
     Subset("series ids, e.g. SP500 DFF; not only included ones", check),
