@@ -70,7 +70,6 @@ from dd_clean.orcl.rcl._returns import (
     returns_checks,
 )
 from dd_clean.orcl.rcl._shared import Shared, UndecidedError, held, read_shared
-from duckdata import current
 
 type RegisterTable = Literal[
     "rcl.registrants",
@@ -173,10 +172,7 @@ def write(con: duckdb.DuckDBPyConnection, tables: Collection[RclTable] = TABLES)
     """
     crawl: Crawl = latest_crawl(con)
     crawled: str = RAW["public_profile"].name
-    if not con.sql(
-        f"select 1 from {crawled} at (version => {crawl.version:d}) "  # noqa: S608
-        f"where {current(crawled, version=crawl.version)} limit 1"
-    ).fetchall():
+    if not con.sql(f"select 1 from {crawled} at (version => {crawl.version:d}) limit 1").fetchall():  # noqa: S608
         raise ValueError(
             f"{crawled} is empty, no crawl to build from: run just scrape --from-scratch orcl rcl"
         )

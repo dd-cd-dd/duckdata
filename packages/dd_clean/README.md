@@ -30,7 +30,7 @@ builds as Arrow, never as Python objects.
 - **One submodule per source**, split into private modules by table:
   - `bls/`: `_oews.py`, `_oews_series.py`, `_ces.py`, `_sae.py`, `_qcew.py`.
   - `fred/`: `_raw.py` (the raw tables' schemas), `_series.py` (`series.observations`), `_meta_series.py`,
-    `_meta_releases.py`, `_meta_categories.py`, `_meta_sources.py`, `_meta_fred_tags.py`.
+    `_meta_releases.py`, `_meta_catalog.py`, `_meta_categories.py`, `_meta_sources.py`, `_meta_fred_tags.py`.
   - `ffiec/hmda/`: `_codes.py`, `_tables.py`, `_checks.py`, `_write.py`. A year of a loan-grain table does not fit in
     memory, so `_write.py` builds and checks it in bands of rowids and streams them, through a polars IO source, into
     one `insert` per table and year.

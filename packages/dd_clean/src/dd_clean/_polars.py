@@ -66,15 +66,25 @@ def verified(
     those of each unit's current landing (``duckdata.current``), of the unit ``files`` names if it
     names one; every row where a table has no units (``duckdata.unit_key``). ``con`` must come from
     ``duckdata.open_lake``: its UTC session is what makes ``timestamptz`` columns (the lineage
-    stamps) read as ``Datetime("us", "UTC")``. ``duckdb.CatalogException`` for a table that does
-    not exist.
+    stamps) read as ``Datetime("us", "UTC")``. A BLS file's raw table exists once the file has
+    landed: until then it is a ``ValueError`` that names the scrape, and any other table that does
+    not exist is ``duckdb.CatalogException``.
     """
     name: str = table.name
     schema: pl.Schema = nw.Schema(table.schema).to_polars()
     at: str = "" if version == "latest" else f" at (version => {version:d})"
-    relation: duckdb.DuckDBPyRelation = con.sql(
-        f"from {name}{at} where {current(name, version=version, **files)}"
-    )
+    try:
+        relation: duckdb.DuckDBPyRelation = con.sql(
+            f"from {name}{at} where {current(name, version=version, **files)}"
+        )
+    except duckdb.CatalogException as e:
+        match name.split("."):
+            case [_, "raw", "bls", dataset, _]:
+                raise ValueError(
+                    f"the lake has no {name}: just scrape --from-scratch bls {dataset}"
+                ) from e
+            case _:
+                raise
     got: pl.Schema = pl.DataFrame(relation.limit(0)).schema
     if got != schema:
         unexpected: dict[str, pl.DataType] = {c: d for c, d in got.items() if schema.get(c) != d}
