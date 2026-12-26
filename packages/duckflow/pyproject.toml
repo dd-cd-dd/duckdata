@@ -13,6 +13,7 @@ dependencies = [
     "dd-scrape",
     "duckdb>=2.0.1",
     "duckify",
+    "incubate",
 ]
 
 [project.scripts]

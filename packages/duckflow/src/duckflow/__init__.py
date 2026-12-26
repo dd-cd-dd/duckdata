@@ -4,8 +4,9 @@ Configuration is two sets of environment variables, read by ``environment``: ``D
 details and ``DD_*`` for duckdata details.
 
 DBOS keeps its state in schema ``dbos`` of the Postgres database that holds the lake's catalog. The
-incubator creates it (``incubator/V29__dbos_system_tables.sql``): the worker verifies it at launch
-and never migrates it, so run ``incubate migrate`` first.
+incubator creates it (``incubator/V29__dbos_system_tables.sql``). The worker never migrates it and
+does not launch on one older than its dbos needs, so ``just migrate``, not the workflow ``migrate``,
+hatches a lake or follows a new dbos.
 
 A workflow is started by enqueueing it on the worker's queue, from anything that reaches that
 database: ``select dbos.enqueue_workflow('check', 'duckflow')`` returns the workflow's id,
@@ -21,6 +22,7 @@ import duckdb
 from dbos import DBOS, DBOSConfig
 
 import duckify
+import incubate
 from dd_flock import publish
 from dd_scrape.cli import fresh, scrape
 
@@ -117,12 +119,40 @@ def update_bls(dataset: Literal["oews", "ces", "sae", "qcew"]) -> list[str]:
     return files
 
 
+@DBOS.step()
+def pending() -> list[str]:
+    """Line the checkout's migrations up against the lake, applying none.
+
+    Returns
+    -------
+    list[str]
+        The files ``incubate.migrate`` would apply, in order.
+    """
+    state: incubate.MigrationState = incubate.discover(incubate.load_incubator())
+    with state.storage.connection:
+        return [file.filename for file, status in state.migrations.items() if status == "pending"]
+
+
+@DBOS.workflow()
+def migrate() -> list[str]:
+    """Apply the checkout's pending migrations to the lake; do nothing if there are none.
+
+    Returns
+    -------
+    list[str]
+        The files that were pending.
+    """
+    if files := pending():
+        incubate.migrate()
+    return files
+
+
 @app.default
 def work() -> None:
     """Run the worker until SIGINT or SIGTERM.
 
-    Reads ``DBOS_SYSTEM_DATABASE_URL`` and ``DD_DUCKDB_THREADS``. Launch fails unless schema
-    ``dbos`` is at the version this dbos expects: ``incubate migrate`` creates it.
+    Reads ``DBOS_SYSTEM_DATABASE_URL`` and ``DD_DUCKDB_THREADS``. Launch fails if schema
+    ``dbos`` is missing or older than this dbos needs: ``just migrate`` brings it up to date.
     """
     dbos, _ = environment()
     config: DBOSConfig = {

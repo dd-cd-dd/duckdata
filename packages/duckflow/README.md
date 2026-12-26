@@ -8,6 +8,7 @@ crash carries on after the last step recorded.
 |---|---|
 | `check` | Proves the worker runs: returns 1 |
 | `update_bls` | Asks BLS which files of one dataset (`oews`, `ces`, `sae` or `qcew`) the lake lacks. If any, lands them in `lake.raw` and publishes the lake to Cloudflare. Returns their names |
+| `migrate` | Asks which files of `incubator/` the lake lacks. If any, applies them. Returns their names |
 
 ## Run the worker
 
@@ -23,6 +24,10 @@ second would start the first's running step again beside it.
 `update_bls` also needs `CLOUDFLARE_API_TOKEN`, in `.env` or the shell, and the dataset's raw files on this machine
 (`just pull raw bls ces`).
 
+`migrate` works only on the machine whose `duckdata/incubator.duckdb` records the lake's migrations. It reads the SQL
+files afresh, so a new one needs no restart; changed Python does. The worker itself needs schema `dbos`, so a new lake,
+or a dbos upgrade that comes with a migration, still takes `just migrate` with the worker stopped.
+
 ## Start a workflow
 
 Enqueue it with SQL on the catalog database. An argument is JSON, and the call returns the workflow's id:
@@ -35,10 +40,17 @@ from dbos.workflow_status s left join dbos.workflow_output o using (workflow_uui
 where s.workflow_uuid = '<id>';
 ```
 
-Nothing else may scrape or build that dataset, or publish from this checkout, while it runs.
+`migrate` takes no argument: `select dbos.enqueue_workflow('migrate', 'duckflow')`.
+
+While `update_bls` runs, nothing else may scrape or build that dataset, or publish from this checkout. While `migrate`
+runs, nothing else may write to the lake.
 
 ## After a failure
 
-A step that raises ends the workflow with status `ERROR`, and no later step runs. Fix what `error` says (for a scrape,
-the cause is in the worker's log) and enqueue the workflow again. If that run returns `[]`, run `just publish-lake`:
-what landed before it may not be published yet.
+A step that raises ends the workflow with status `ERROR`, and no later step runs. Fix what `error` says (the
+worker's log has the details) and enqueue the workflow again. If `update_bls` then returns `[]`, run
+`just publish-lake`: what landed before it may not be published yet.
+
+A migration that fails, or is cut short by stopping the worker, keeps the statements it had run but is not recorded, so
+the next `migrate` runs that file again from its top. Undo those statements first, and do not stop the worker during a
+`migrate`: the next start runs it again by itself.

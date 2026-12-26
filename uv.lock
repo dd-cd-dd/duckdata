@@ -578,6 +578,7 @@ dependencies = [
     { name = "dd-scrape" },
     { name = "duckdb" },
     { name = "duckify" },
+    { name = "incubate" },
 ]
 
 [package.metadata]
@@ -587,6 +588,7 @@ requires-dist = [
     { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "duckify", editable = "packages/duckify" },
+    { name = "incubate", editable = "packages/incubate" },
 ]
 
 [[package]]
