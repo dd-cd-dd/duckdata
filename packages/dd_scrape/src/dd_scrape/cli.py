@@ -1,8 +1,4 @@
-"""``dd-scrape SOURCE [DATASET] COMMAND``: the root app, and the list of sources it is made of.
-
-A source is a child app of the root and each of its datasets a child app of that
-(``dd_scrape._dataset``, which makes both).
-"""
+"""``dd-scrape SOURCE [DATASET] COMMAND``: the root app over the sources' (``_dataset.source``)."""
 
 import sys
 from collections.abc import Iterable
@@ -11,17 +7,8 @@ from typing import Final
 import duckdb
 
 from dd_scrape import bls, fanniemae, ffiec, fred, orcl, ukec
-from dd_scrape._dataset import ScrapeError, Source
+from dd_scrape._dataset import ScrapeError
 from duckify import App, Parameter
-
-SOURCES: Final[tuple[Source, ...]] = (
-    bls.SOURCE,
-    fanniemae.SOURCE,
-    ffiec.SOURCE,
-    fred.SOURCE,
-    orcl.SOURCE,
-    ukec.SOURCE,
-)
 
 
 def said(result: Iterable[object] | None) -> None:
@@ -30,7 +17,7 @@ def said(result: Iterable[object] | None) -> None:
         print(one, flush=True)
 
 
-def root(*sources: Source) -> App:
+def root(*sources: App) -> App:
     """The app ``dd-scrape`` over ``sources``."""
     app = App(
         name="dd-scrape",
@@ -42,11 +29,11 @@ def root(*sources: Source) -> App:
         result_action=(said, "sys_exit_zero"),
     )
     for source in sources:
-        app.command(source.app)
+        app.command(source)
     return app
 
 
-app: Final = root(*SOURCES)
+app: Final = root(bls.SOURCE, fanniemae.SOURCE, ffiec.SOURCE, fred.SOURCE, orcl.SOURCE, ukec.SOURCE)
 
 
 def main(*argv: str) -> None:

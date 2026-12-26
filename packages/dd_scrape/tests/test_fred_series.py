@@ -27,7 +27,6 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
 from dd_scrape.fred import _api, series
 from duckdata import SOURCED_AT, current
@@ -284,17 +283,13 @@ def started(tmp_path: Path, day: int) -> Run:
 
 def scrape(tmp_path: Path, day: int, *ids: str, if_changed: bool = False) -> dict[str, int]:
     """One scrape of ``ids``, else of both series, on that day: the rows landed per table."""
-    landing = plan(series.DATASET, series.DATASET.land, resumes=True).tasks(
-        ids or (*IDS,), Flags(if_changed=if_changed)
-    )[""]
-    return {target.rpartition(".")[2]: rows for target, rows in landing(started(tmp_path, day))}
+    run = started(tmp_path, day)._replace(subset=ids or (*IDS,), if_changed=if_changed)
+    return {target.rpartition(".")[2]: rows for target, rows in series.DATASET.scrape(run)}
 
 
-def crawled(tmp_path: Path, day: int) -> series.Held:
+def crawled(tmp_path: Path, day: int) -> Run:
     """What a run of that day holds, every response about both series; it has not landed."""
-    run = started(tmp_path, day)
-    held = series.DATASET.download((*IDS,), run, if_changed=False)
-    assert held is not None
+    [held] = series.download(started(tmp_path, day)._replace(subset=(*IDS,)))
     return held
 
 
@@ -365,27 +360,27 @@ def test_an_older_run_leaves_out_what_a_later_one_landed(
     fred.snap["SNAP"] = SNAP.copy()
     fred.updated["SNAP"] = "2026-12-05 15:16:36-06"
     assert scrape(tmp_path, 6, "SNAP", if_changed=True)["observations"] == 0
-    assert series.DATASET.land(older._replace(ids=["SNAP"])) == []
+    assert series.land(older._replace(subset=("SNAP",))) == []
     Path("duckdata").rename("elsewhere")
     with pytest.raises(FileNotFoundError, match="just pull raw fred series"):
-        series.DATASET.land(older)
+        series.land(older)
     shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
-    assert [rows for _, rows in series.DATASET.land(older)] == [9, 2, 2, 3]
+    assert [rows for _, rows in series.land(older)] == [9, 2, 2, 3]
     assert observations(lake) == served(fred)
 
 
 def test_an_incomplete_crawl_lands_nothing(fred: Fred, lake: Lake, tmp_path: Path) -> None:
     crawl = crawled(tmp_path, 4)
-    held = crawl.run.dir
+    held = crawl.dir
     [metadata_of_snap] = (held / "series").glob("SNAP_*")
     away = metadata_of_snap.rename(tmp_path / "away")
     with pytest.raises(ValueError, match=r"FRED sent no metadata of \['SNAP'\]"):
-        series.DATASET.land(crawl)
+        series.land(crawl)
     away.rename(metadata_of_snap)
     for name in ("tags", "observations"):  # the last table and the first
         max((held / name).glob("REVISED_*")).unlink()
         with pytest.raises(ValueError, match=rf"{name}: the pages of \['REVISED'\] do not hold"):
-            series.DATASET.land(crawl)
+            series.land(crawl)
     assert landed(lake) == dict.fromkeys(ROWS, 0)
 
 
@@ -395,9 +390,7 @@ def test_two_landings_of_one_run_at_once_commit_once(
     crawl = crawled(tmp_path, 4)
     overlapping(series)
     with ThreadPoolExecutor(2) as pool:
-        raced: list[Future[list[Landed]]] = [
-            pool.submit(series.DATASET.land, crawl) for _ in range(2)
-        ]
+        raced: list[Future[list[Landed]]] = [pool.submit(series.land, crawl) for _ in range(2)]
     failed: list[BaseException] = [e for f in raced if (e := f.exception()) is not None]
     assert [type(e) for e in failed] == [duckdb.TransactionException], failed
     assert landed(lake) == ROWS
@@ -406,14 +399,14 @@ def test_two_landings_of_one_run_at_once_commit_once(
 def test_a_subset_is_series_ids_in_any_case(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    series.DATASET.check("M1125AUSM343NNBR")
+    series.check("M1125AUSM343NNBR")
     for token in ("SP500/..", "a b", "", "DFF&limit=1"):
         with pytest.raises(ValueError, match="not a FRED series id"):
-            series.DATASET.check(token)
+            series.check(token)
 
     def crawl(*_: object) -> None: ...
 
     monkeypatch.setattr(_api, "crawl", crawl)
     run = Run("fred.series", datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
-    held = series.DATASET.download(("sp500", "DFF", "SP500"), run, if_changed=False)
-    assert held == (run, ["SP500", "DFF"], False)
+    held = series.download(run._replace(subset=("sp500", "DFF", "SP500")))
+    assert held == [run._replace(subset=("SP500", "DFF"))]

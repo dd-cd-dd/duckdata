@@ -6,7 +6,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
-from typing import Final, NamedTuple, Self, override
+from typing import Final, Self, override
 
 import duckdb
 import niquests
@@ -14,16 +14,21 @@ import polars as pl
 import pytest
 
 import dd_flock
-from dd_scrape import _dataset, cli
-from dd_scrape._dataset import Facts, Flags, Registered, ScrapeError, crawl, files, source
+from dd_scrape import _dataset, bls, cli
+from dd_scrape._dataset import Dataset, ScrapeError, drive, source, then, whole
 from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import SM
+from dd_scrape.fanniemae import sflp
+from dd_scrape.ffiec import hmda
+from dd_scrape.fred import catalog, series
+from dd_scrape.orcl import rcl
+from dd_scrape.ukec import pef
 from duckdata import open_lake, registry, tables
 
 type Lake = Callable[[str], pl.DataFrame]
 type Capture = pytest.CaptureFixture[str]
-type Scraped = list[tuple[str, Run, bool]]
-"""Every task a ``Planned`` dataset ran: its name, its run and whether ``--if-changed``."""
+type Scraped = list[tuple[str, Run]]
+"""Every part a ``planned`` dataset was asked for: its name and its run."""
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, tzinfo=UTC)
 FOOTNOTE: Final = ".cache/raw/bls/sae/20261107T080000Z/sm.footnote_20261014T123000Z.gz"
@@ -50,81 +55,89 @@ def status(argv: str) -> object:
     return e.value.code
 
 
-class Planned(NamedTuple):
-    """Files that raise what they are given, else land rows; "none" has nothing new."""
-
-    facts: Facts
-    ran: Scraped
-    todo: Mapping[str, BaseException | None] = {}
-    listing: Sequence[str | Exception] = ()
-    """What ``discover`` gives or raises, in turn."""
-
-    def check(self, token: str) -> None:
-        """Anything is a token."""
-
-    def discover(self) -> Iterator[Listed]:
-        for one in self.listing:
-            if isinstance(one, Exception):
-                raise one
-            yield Listed(one, 1_000, MODIFIED, "data")
-
-    def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
-        return {name: name for name in self.todo}
-
-    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
-        self.ran.append((part, run, if_changed))
-        if (problem := self.todo[part]) is not None:
-            raise problem
-        return None if part == "none" else RawFile(run, part, MODIFIED)
-
-    def land(self, raw: RawFile) -> list[Landed]:
-        return [Landed("lake.raw.x.y.z", 1234)]
-
-
 def planned(
     key: registry.KnownDatasetName,
     ran: Scraped,
     todo: Mapping[str, BaseException | None] = {},
     listing: Sequence[str | Exception] = (),
     *,
-    resumes: bool = False,
+    crawl: bool = False,
     stops: bool = False,
-) -> Registered:
-    """A ``Planned`` as its source takes it: a crawl where it ``resumes``."""
-    d = Planned(Facts(key, "x", "anything", stops=stops), ran, todo, listing)
-    return crawl(d) if resumes else files(d, d.discover)
+) -> Dataset:
+    """Files that raise what they are given, else land rows; "none" has nothing new.
+
+    A ``crawl`` is all of ``todo`` at once, ``listing`` what ``discover`` gives or raises in turn.
+    """
+
+    def discover(_: Run) -> Iterator[Listed]:
+        for one in listing:
+            if isinstance(one, Exception):
+                raise one
+            yield Listed(one, 1_000, MODIFIED, "data")
+
+    def download(run: Run) -> Iterator[RawFile]:
+        [name] = [*todo] if crawl else run.subset
+        ran.append((name, run))
+        if (problem := todo[name]) is not None:
+            raise problem
+        if name != "none":
+            yield RawFile(run, name, MODIFIED)
+
+    def land(_: RawFile) -> list[Landed]:
+        return [Landed("lake.raw.x.y.z", 1234)]
+
+    return Dataset(
+        key,
+        "x",
+        download=download,
+        scrape=then(download, land),
+        land=None if crawl else land,
+        discover=None if crawl else discover,
+        parts=whole if crawl else lambda run: run.split(todo),
+        check=str,
+        grammar="anything",
+        stops=stops,
+    )
 
 
-def mounted(monkeypatch: pytest.MonkeyPatch, *datasets: Registered) -> None:
+def mounted(monkeypatch: pytest.MonkeyPatch, *datasets: Dataset) -> None:
     """``dd-scrape`` is of ``datasets`` alone."""
-    by: dict[registry.SourceName, list[Registered]] = {
-        name: [d for d in datasets if d.landings.facts.key.startswith(f"{name}.")]
-        for name in registry.SOURCES
-    }
+    by = {name: [d for d in datasets if d.key.startswith(f"{name}.")] for name in registry.SOURCES}
     monkeypatch.setattr(
         cli, "app", cli.root(*(source(name, "x", *ds) for name, ds in by.items() if ds))
     )
 
 
 def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> None:
-    datasets = {d.landings.facts.key: d.landings for s in cli.SOURCES for d in s.datasets.values()}
+    datasets = {
+        d.key: d
+        for d in (
+            *bls.DATASETS.values(),
+            sflp.DATASET,
+            hmda.DATASET,
+            catalog.DATASET,
+            series.DATASET,
+            rcl.DATASET,
+            pef.DATASET,
+        )
+    }
     assert set(datasets) == set(registry.DATASETS)
-    assert set(datasets) == {f"{s.app.name[0]}.{name}" for s in cli.SOURCES for name in s.datasets}
     clean: set[registry.KnownDatasetName] = set()
     with open_lake() as con:
         for key in datasets:
             tables(con, "raw", key)  # its CatalogException: no migration makes the schema
             with suppress(duckdb.CatalogException):
                 clean |= {key} if tables(con, "data", key) else set()
-    assert clean == {key for key, d in datasets.items() if d.facts.clean}
+    assert clean == {key for key, d in datasets.items() if d.clean}
     for key, d in datasets.items():
         assert status(f"{key.replace('.', ' ')} --help") == 0
         out = capsys.readouterr().out
+        assert " ".join(d.about.split()) in " ".join(out.split())  # its own app, by its key
         shown = {c for c in COMMANDS if f"│ {c} " in out}
         assert shown == {"scrape", "download", "pull"} | (
-            set[str]() if d.resumes else {"discover", "land"}
+            {"discover", "land"} if d.land else set[str]()
         )
-        assert ("--if-changed" in out) == d.facts.compares
+        assert ("--if-changed" in out) == d.compares
 
 
 @pytest.mark.parametrize(
@@ -206,7 +219,7 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
 ) -> None:
     ran: Scraped = []
     reset = OSError("reset")
-    series = planned(
+    files = planned(
         key="fred.series", ran=ran, todo={"a": None, "b": reset, "none": None, "d": reset}
     )
     stops = planned(
@@ -214,8 +227,8 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
     )
     mounted(
         monkeypatch,
-        planned(resumes=True, key="fred.catalog", ran=ran, todo={"": reset}),
-        series,
+        planned(crawl=True, key="fred.catalog", ran=ran, todo={"": reset}),
+        files,
         stops,
     )
     assert status("fred scrape --from-scratch") == 1
@@ -228,12 +241,12 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
     )
     assert "fred.catalog: OSError('reset')" in logs
     assert "b: OSError('reset')" in logs
-    assert len({run.sourced_at for _, run, _ in ran}) == 1  # one stamp for the datasets of a run
+    assert len({run.sourced_at for _, run in ran}) == 1  # one stamp for the datasets of a run
 
     # --if-changed repeats what was asked; a cache and the stage are carried, quoted for the shell
     monkeypatch.setenv("DD_FLOCK_STAGE_PROJECT", "x")
     with pytest.raises(ScrapeError) as e:
-        series.scrape("x", "y", flags=Flags(if_changed=True, cache=Path("a b")))
+        drive("scrape", [files], ("x", "y"), if_changed=True, cache=Path("a b"))
     assert str(pickle.loads(pickle.dumps(e.value))) == (  # as DBOS records it  # noqa: S301
         "failed; what is left:\n  just staged scrape --if-changed fred series x y --cache 'a b'"
     )
@@ -241,7 +254,7 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
 
     ran.clear()
     assert status("fanniemae scrape --from-scratch") == 1
-    assert [name for name, _, _ in ran] == ["a", "b"]
+    assert [name for name, _ in ran] == ["a", "b"]
     assert capsys.readouterr().err == (
         "failed; what is left:\n  just scrape --from-scratch fanniemae sflp b c\n"
     )
@@ -265,7 +278,7 @@ def test_what_was_asked_is_left_whole_and_a_run_resumed_only_by_its_own(
         monkeypatch,
         planned(key="bls.ces", ran=ran, todo={"a": reset, "b": reset}),
         planned(key="bls.sae", ran=ran),
-        planned(resumes=True, key="fred.series", ran=ran, todo={"": reset}),
+        planned(crawl=True, key="fred.series", ran=ran, todo={"": reset}),
     )
     for asked, left, problem in (
         ("bls ces 2024", "bls ces 2024", "b: OSError('reset')"),
@@ -301,11 +314,11 @@ def test_a_refusal_or_ctrl_c_ends_the_run(
         monkeypatch,
         planned(key="bls.oews", ran=ran, todo=failing),
         planned(key="bls.ces", ran=ran, todo={"d": None}),
-        planned(resumes=True, key="bls.sae", ran=ran, todo={"": None}),
+        planned(crawl=True, key="bls.sae", ran=ran, todo={"": None}),
     )
     code, header = ends
     assert status("bls scrape --from-scratch") == code
-    assert [name for name, _, _ in ran] == ["a", "none", "b"]
+    assert [name for name, _ in ran] == ["a", "none", "b"]
     assert capsys.readouterr().err == (
         f"{header}\n"
         "  just scrape --from-scratch bls oews a b c\n"
@@ -318,7 +331,7 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     lake: Lake, monkeypatch: pytest.MonkeyPatch, capsys: Capture
 ) -> None:
     ran: Scraped = []
-    mounted(monkeypatch, planned(resumes=True, key="fred.catalog", ran=ran, todo={"": None}))
+    mounted(monkeypatch, planned(crawl=True, key="fred.catalog", ran=ran, todo={"": None}))
 
     def landed(stamp: str) -> None:
         lake(
@@ -337,7 +350,7 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     out: str = capsys.readouterr().out  # its lines, and not the list it returns
     assert out == f"{'fred.catalog':<32}         1,234 rows -> lake.raw.x.y.z\n"
     latest = Run("fred.catalog", datetime(2026, 12, 21, 10, tzinfo=UTC), Path(".cache"))
-    assert ran == [("", latest, False)]
+    assert ran == [("", latest)]
     assert status("fred catalog scrape --from-scratch --cache elsewhere") == 0
 
     for p in held:

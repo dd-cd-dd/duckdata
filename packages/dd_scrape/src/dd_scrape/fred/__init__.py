@@ -2,12 +2,13 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source, crawl, source
+from dd_scrape._dataset import source
 from dd_scrape.fred import catalog, series
+from duckify import App
 
-SOURCE: Final[Source] = source(
+SOURCE: Final[App] = source(
     "fred",
     "FRED, of the St. Louis Fed: economic series.",
-    crawl(catalog.DATASET),
-    crawl(series.DATASET),
+    catalog.DATASET,
+    series.DATASET,
 )

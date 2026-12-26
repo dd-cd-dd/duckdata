@@ -2,9 +2,10 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source, crawl, source
+from dd_scrape._dataset import source
 from dd_scrape.orcl import rcl
+from duckify import App
 
-SOURCE: Final[Source] = source(
-    "orcl", "The UK Registrar of Consultant Lobbyists: who lobbies for whom.", crawl(rcl.DATASET)
+SOURCE: Final[App] = source(
+    "orcl", "The UK Registrar of Consultant Lobbyists: who lobbies for whom.", rcl.DATASET
 )

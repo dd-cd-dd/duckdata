@@ -79,11 +79,11 @@ def test_what_is_fresh_is_landed_then_published(
         ] == [
             [
                 ("bls.fresh", [*CE.defaults]),
-                ("bls.ces.scrape", rows),
+                ("bls.scrape", rows),
                 (publish.__qualname__, None),
             ]
             for rows in (
-                [Landed(bls_table(CE.facts.key, name), 1) for name in CE.defaults],
+                [Landed(bls_table("bls.ces", name), 1) for name in CE.defaults],
                 list[Landed](),
             )
         ]

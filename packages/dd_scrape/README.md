@@ -58,8 +58,8 @@ read. A scrape does not build the clean tables: [`dd-clean`](../dd_clean/README.
   when one fails.
 - [Architecture](../../docs/dev/ARCHITECTURE.md): units, landings and change detection.
 - [Extraction patterns](../../docs/dev/extraction-patterns.md): the techniques tried, and which are used.
-- `src/dd_scrape/_dataset.py`: the protocol `Dataset[Part, Held]`, whose members a new dataset has (its class
-  derives from nothing), and the functions that make its commands: `files` where it lands file by file, `crawl` where it lands
-  all at once. A crawl of everything is a `Whole`.
-- `src/dd_scrape/_run.py`: the types the commands pass on.
-- A dataset joins the `SOURCE` of its source's package, and a new source joins `SOURCES` in `src/dd_scrape/cli.py`.
+- `src/dd_scrape/_dataset.py`: `DucklakeCommand[D, R]`, a function from what a command requires to what it gives;
+  `Dataset`, the commands of one dataset; and the app made of them. A dataset of files has `download: Run -> RawFile`
+  and `land: RawFile -> Landed`, a crawl `download: Run -> Run`, and the `scrape` of both is `then(download, land)`.
+- `src/dd_scrape/_run.py`: the four types the commands pass on: `Run`, `RawFile`, `Listed` and `Landed`.
+- A dataset joins the `SOURCE` of its source's package, and a new source joins `app` in `src/dd_scrape/cli.py`.

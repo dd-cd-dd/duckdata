@@ -2,11 +2,12 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source, files, source
+from dd_scrape._dataset import source
 from dd_scrape.fanniemae import sflp
+from duckify import App
 
-SOURCE: Final[Source] = source(
+SOURCE: Final[App] = source(
     "fanniemae",
     "Fannie Mae: loan-level mortgage performance.",
-    files(sflp.DATASET, sflp.DATASET.discover),
+    sflp.DATASET,
 )

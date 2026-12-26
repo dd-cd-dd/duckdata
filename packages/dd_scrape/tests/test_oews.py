@@ -10,9 +10,8 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
-from dd_scrape.bls import OE, bls_table
+from dd_scrape.bls import bls_table, oews
 from dd_scrape.bls._common import lacks
 from dd_scrape.bls._oews import HISTORY_RENAMES
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE
@@ -59,18 +58,14 @@ def workbook(*rows: Sequence[str]) -> bytes:
 def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     serve: Serve, lake: Lake, tmp_path: Path
 ) -> None:
-    run, later = (
-        Run(OE.facts.key, datetime(2026, 11, day, tzinfo=UTC), tmp_path) for day in (7, 8)
-    )
+    run, later = (Run("bls.oews", datetime(2026, 11, day, tzinfo=UTC), tmp_path) for day in (7, 8))
     for r in (run, later):
         r.dir.mkdir(parents=True)
 
     def scraped(name: str, run: Run, *, if_changed: bool = False) -> Sequence[Landed]:
-        return plan(OE, OE.land, resumes=False).tasks((name,), Flags(if_changed=if_changed))[name](
-            run
-        )
+        return [*oews.OEWS.scrape(run._replace(subset=(name,), if_changed=if_changed))]
 
-    columns = OE.schema(NAME).names()
+    columns = oews.schema(NAME).names()
     spelled = {new: old for old, new in HISTORY_RENAMES.items() if old != "jobs_1000_orig"}
     header = [spelled.get(c, c).upper().replace("_", " ") for c in columns]
     row = [
@@ -91,8 +86,8 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     assert lake("select 1 from duckdb_tables() where table_name = 'oesm11all'").is_empty()
 
     serve(200, size | LM, body)
-    assert scraped(NAME, run) == [Landed(bls_table(OE.facts.key, NAME), 2)]
-    held = lake(f"from {bls_table(OE.facts.key, NAME)}")
+    assert scraped(NAME, run) == [Landed(bls_table("bls.oews", NAME), 2)]
+    held = lake(f"from {bls_table('bls.oews', NAME)}")
     assert (
         held.select("area", "loc_quotient", "h_mean", "a_mean", "annual").rows()
         == [("99", "x", "*", "#", None)] * 2
@@ -101,17 +96,17 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     sent = serve(200, size | LM, body)
     assert scraped(NAME, later, if_changed=True) == []
     assert [(m, u) for m, u, _ in sent] == [("HEAD", URL)]
-    assert not lacks(OE.facts.key, NAME, OE.url(NAME))
+    assert not lacks("bls.oews", NAME, oews.url(NAME))
     serve(301, {"Location": "https://www.bls.gov/oes/home.htm"} | LM, b"")
     with pytest.raises(ValueError, match="HEAD answered 301"):
         scraped(NAME, later, if_changed=True)
 
     # the one time.series file whose quotes are not data
-    head = "\t".join(OE.current.schemas["oe.occupation"].names())
+    head = "\t".join(oews.OE.schemas["oe.occupation"].names())
     quoted = f'{head}\r\n11-1011\tChief Executives\t"Plan, direct, or ""run"" it."\t3\tT\t1\r\n'
     serve(200, LM, quoted.encode())
     assert scraped("oe.occupation", run)[0].rows == 1
-    occupation = bls_table(OE.facts.key, "oe.occupation")
+    occupation = bls_table("bls.oews", "oe.occupation")
     described = lake(f"select occupation_description from {occupation}")  # noqa: S608
     assert described.item() == 'Plan, direct, or "run" it.'
 

@@ -1,8 +1,8 @@
 """What the commands of a scrape pass on, and how rows land: shared by every source.
 
-``Run``, ``RawFile``, ``Landed`` and ``Listed`` are what ``dd_scrape._dataset``'s commands take and
-give. Each prints as one line (``str``), and a ``Run`` and a ``RawFile`` are read back from theirs,
-the path in the cache, so what one command prints the next can be given.
+``Run``, ``RawFile``, ``Landed`` and ``Listed`` are what a ``dd_scrape._dataset.DucklakeCommand``
+takes and gives. Each prints as one line (``str``), and a ``Run`` and a ``RawFile`` are read back
+from theirs, the path in the cache, so what one command prints the next can be given.
 
 A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name>_<as_at>.gz``:
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
@@ -14,6 +14,7 @@ from the responses it holds.
 
 import re
 import zipfile
+from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Final, NamedTuple, Self, override
@@ -32,17 +33,21 @@ RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 
 
 class Run(NamedTuple):
-    """One extraction of one dataset: its directory in the cache."""
+    """What is asked of one dataset at one time, and the directory in the cache that holds it."""
 
     dataset: KnownDatasetName
     sourced_at: datetime
     """Whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``. The datasets of
     one scrape of a source share it."""
     cache: Path = CACHE_ROOT
+    subset: tuple[str, ...] = ()
+    """The parts asked for, as the dataset names them; ``()`` for all of it."""
+    if_changed: bool = False
+    """Whether to leave out what the lake holds already."""
 
     @classmethod
     def read(cls, path: Path) -> Self:
-        """The run whose ``dir`` is ``path``, else a ``ValueError``."""
+        """The run whose ``dir`` is ``path``, else a ``ValueError``; no path says what was asked."""
         *cache, raw, source, name, stamp = ("", "", "", "", *path.parts)
         for dataset in DATASETS:
             if (raw, f"{source}.{name}") == ("raw", dataset):
@@ -56,6 +61,10 @@ class Run(NamedTuple):
         return self.cache.joinpath(
             "raw", *self.dataset.split("."), f"{self.sourced_at:{RUN_STAMP}}"
         )
+
+    def split(self, names: Iterable[str]) -> list[Self]:
+        """The run of each of ``names`` alone, a name that repeats taken once."""
+        return [self._replace(subset=(name,)) for name in dict.fromkeys(names)]
 
     @override
     def __str__(self) -> str:

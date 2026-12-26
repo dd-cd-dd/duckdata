@@ -25,7 +25,7 @@ import polars as pl
 
 from dd_clean._lake import LINEAGE_COLUMNS, Columns, Table, landed, verified
 from dd_clean._polars import read, refuse, replace, unique_key
-from dd_scrape.bls import OE, bls_table
+from dd_scrape.bls import bls_table, oews
 from duckdata import EFFECTIVE_DATE, LINEAGE, tables
 from duckdata.registry import table
 
@@ -67,7 +67,7 @@ class Vintage(NamedTuple):
 
 
 OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
-    name: landed(bls_table(OE.facts.key, name), OE.schema(name))
+    name: landed(bls_table("bls.oews", name), oews.schema(name))
     for name in get_args(OewsFile.__value__)
 }
 OEWS_VINTAGES: Final[Mapping[int, Vintage]] = {
@@ -273,7 +273,7 @@ _METHODOLOGY_CODE: Final = pl.col("year").replace_strict(
 def _workbook(year: int) -> Table:
     """The lake table of ``year``'s all-data workbook, as ``read`` takes it."""
     name: str = f"oe.oesm{year % 100:02}all"
-    return landed(bls_table(OE.facts.key, name), OE.schema(name))
+    return landed(bls_table("bls.oews", name), oews.schema(name))
 
 
 def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int]:

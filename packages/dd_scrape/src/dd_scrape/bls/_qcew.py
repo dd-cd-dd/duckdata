@@ -15,15 +15,15 @@ from typing import Final
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Facts
+from dd_scrape._dataset import Dataset, then
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Listed, RawFile, Run, insert
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     SESSION,
     bls_table,
-    download,
     effective_date,
+    fetch,
     head,
     lacks,
     page,
@@ -136,112 +136,121 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
         yield tail.rstrip(b"\r") + tag
 
 
-class Qcew:
-    """A singlefile per year and kind, and five tables of titles."""
-
-    facts: Final = Facts(
-        key="bls.qcew",
-        about="QCEW employment and wages by county and industry, 1990 on (78 files, ~11 GB zipped)",
-        grammar="years (2024) and file names (qcew.area_titles, qcew.2024_annual_singlefile)",
+def schema(name: str) -> pl.Schema:
+    """As ``TimeSeries.schema``: the one gate a name passes, else ``ValueError``."""
+    if name in TITLES:
+        code, title, _ = TITLES[name]
+        return pl.Schema(dict.fromkeys((code, title, "filename"), pl.String))
+    if (m := DATA_NAME_RE.fullmatch(name)) is not None:
+        return DATA_SCHEMAS[m[1]]
+    raise ValueError(
+        f"not a qcew file (one of {', '.join(TITLES)} or "
+        f"qcew.<year>_{{qtrly,annual}}_singlefile): {name!r}"
     )
 
-    def schema(self, name: str) -> pl.Schema:
-        """As ``TimeSeries.schema``: the one gate a name passes, else ``ValueError``."""
-        if name in TITLES:
-            code, title, _ = TITLES[name]
-            return pl.Schema(dict.fromkeys((code, title, "filename"), pl.String))
-        if (m := DATA_NAME_RE.fullmatch(name)) is not None:
-            return DATA_SCHEMAS[m[1]]
-        raise ValueError(
-            f"not a qcew file (one of {', '.join(TITLES)} or "
-            f"qcew.<year>_{{qtrly,annual}}_singlefile): {name!r}"
-        )
 
-    def url(self, name: str) -> str:
-        """A title's CSV, or a data file's yearly zip."""
-        if name in TITLES:
-            return f"https://www.bls.gov/cew/classifications/{TITLES[name][2]}"
-        self.schema(name)
-        stem: str = name.removeprefix("qcew.")
-        return f"https://data.bls.gov/cew/data/files/{stem[:4]}/csv/{stem}.zip"
-
-    def check(self, token: str) -> None:
-        """A year or a file name."""
-        if DATA_NAME_RE.fullmatch(f"qcew.{token}_qtrly_singlefile") is None:  # not a year
-            self.schema(token)
-
-    def discover(self) -> list[Listed]:
-        """The files of ``defaults()``, each sized by a HEAD."""
-        entries: list[Listed] = []
-        for name in defaults():
-            modified, size = head(self.url(name))
-            if size is None:
-                # www.bls.gov withholds the identity Content-Length of its smallest title CSVs
-                # (agg-level-titles, 2,750 B) while sending it for the rest: count the body
-                with SESSION.get(
-                    self.url(name), headers={"Accept-Encoding": "identity"}, stream=True
-                ).raise_for_status() as resp:
-                    size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
-            entries.append(Listed(name, size, modified, "table" if name in TITLES else "data"))
-        return entries
-
-    def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
-        """The files named and those of the years named; for ``()`` every file.
-
-        Years and ``()`` read the download page's links (one GET); a year it links nothing of is a
-        ``LookupError``.
-        """
-        files: list[str] = [t for t in subset if t.startswith("qcew.")]
-        years: list[str] = [t for t in subset if t.isdigit()]
-        if years or not subset:
-            linked: tuple[str, ...] = defaults()
-            files += [n for n in linked if not subset or n[5:9] in years]
-            if unlinked := [y for y in years if not any(n[5:9] == y for n in linked)]:
-                raise LookupError(f"{INDEX_URL} links no file of {', '.join(unlinked)}")
-        return {name: name for name in files}
-
-    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
-        """The CSV, unzipped, with its ``filename`` column."""
-        url: str = self.url(part)
-
-        def body(chunks: Iterable[bytes]) -> Iterable[bytes]:
-            return with_filename(part, unzipped(part, chunks) if url.endswith(".zip") else chunks)
-
-        if if_changed and not lacks(self.facts.key, part, url):
-            return None
-        return download(part, url, run, body)
-
-    def land(self, raw: RawFile) -> list[Landed]:
-        """Land the whole file ``raw``, as ``download`` stored it, in its ``bls_table``.
-
-        One transaction adds one landing to the file's partition. A ``ValueError``, nothing written,
-        for columns that are not ``schema(raw.name)``'s, a file of no rows, a data file's row of
-        another year than its name's, a run that landed the file already (``duckdata.claim``) or a
-        count the lake does not write (``insert``). A bad token, or a ``qtr`` the file's kind does
-        not publish, raises when the frame is read.
-        """
-        name: str = raw.name
-        lf: pl.LazyFrame = typed(raw, self.schema(name), separator=",")
-        other: pl.Expr = (
-            pl.lit(value=False)
-            if name in TITLES
-            else pl.col("year") != int(name.removeprefix("qcew.")[:4])
-        )
-        match lf.select(pl.len(), other.sum().alias("other")).collect().rows():
-            case [(int(rows), 0)] if rows > 0:
-                pass
-            case counted:
-                raise ValueError(f"{name}: (rows, rows of another year) are {counted}")
-        stamped: pl.LazyFrame = stamp(
-            lf,
-            effective_date=effective_date(name, raw.as_at),
-            as_at=raw.as_at,
-            sourced_at=raw.run.sourced_at,
-        )
-        target: str = bls_table(self.facts.key, name)
-        with open_lake("write") as con, transaction(con):
-            claim(con, target, raw.run.sourced_at, filename=name)
-            return [insert(con, target, stamped, rows)]
+def url(name: str) -> str:
+    """A title's CSV, or a data file's yearly zip."""
+    if name in TITLES:
+        return f"https://www.bls.gov/cew/classifications/{TITLES[name][2]}"
+    schema(name)
+    stem: str = name.removeprefix("qcew.")
+    return f"https://data.bls.gov/cew/data/files/{stem[:4]}/csv/{stem}.zip"
 
 
-QCEW: Final = Qcew()
+def check(token: str) -> None:
+    """A year or a file name."""
+    if DATA_NAME_RE.fullmatch(f"qcew.{token}_qtrly_singlefile") is None:  # not a year
+        schema(token)
+
+
+def discover(_: Run) -> list[Listed]:
+    """The files of ``defaults()``, each sized by a HEAD."""
+    entries: list[Listed] = []
+    for name in defaults():
+        modified, size = head(url(name))
+        if size is None:
+            # www.bls.gov withholds the identity Content-Length of its smallest title CSVs
+            # (agg-level-titles, 2,750 B) while sending it for the rest: count the body
+            with SESSION.get(
+                url(name), headers={"Accept-Encoding": "identity"}, stream=True
+            ).raise_for_status() as resp:
+                size = sum(len(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
+        entries.append(Listed(name, size, modified, "table" if name in TITLES else "data"))
+    return entries
+
+
+def parts(run: Run) -> list[Run]:
+    """The files named and those of the years named; for ``()`` every file.
+
+    Years and ``()`` read the download page's links (one GET); a year it links nothing of is a
+    ``LookupError``.
+    """
+    subset = run.subset
+    files: list[str] = [t for t in subset if t.startswith("qcew.")]
+    years: list[str] = [t for t in subset if t.isdigit()]
+    if years or not subset:
+        linked: tuple[str, ...] = defaults()
+        files += [n for n in linked if not subset or n[5:9] in years]
+        if unlinked := [y for y in years if not any(n[5:9] == y for n in linked)]:
+            raise LookupError(f"{INDEX_URL} links no file of {', '.join(unlinked)}")
+    return run.split(files)
+
+
+def download(run: Run) -> list[RawFile]:
+    """The CSV, unzipped, with its ``filename`` column."""
+    [name] = run.subset
+    at: str = url(name)
+
+    def body(chunks: Iterable[bytes]) -> Iterable[bytes]:
+        return with_filename(name, unzipped(name, chunks) if at.endswith(".zip") else chunks)
+
+    if run.if_changed and not lacks(run.dataset, name, at):
+        return []
+    return [fetch(name, at, run, body)]
+
+
+def land(raw: RawFile) -> list[Landed]:
+    """Land the whole file ``raw``, as ``download`` stored it, in its ``bls_table``.
+
+    One transaction adds one landing to the file's partition. A ``ValueError``, nothing written,
+    for columns that are not ``schema(raw.name)``'s, a file of no rows, a data file's row of
+    another year than its name's, a run that landed the file already (``duckdata.claim``) or a
+    count the lake does not write (``insert``). A bad token, or a ``qtr`` the file's kind does
+    not publish, raises when the frame is read.
+    """
+    name: str = raw.name
+    lf: pl.LazyFrame = typed(raw, schema(name), separator=",")
+    other: pl.Expr = (
+        pl.lit(value=False)
+        if name in TITLES
+        else pl.col("year") != int(name.removeprefix("qcew.")[:4])
+    )
+    match lf.select(pl.len(), other.sum().alias("other")).collect().rows():
+        case [(int(rows), 0)] if rows > 0:
+            pass
+        case counted:
+            raise ValueError(f"{name}: (rows, rows of another year) are {counted}")
+    stamped: pl.LazyFrame = stamp(
+        lf,
+        effective_date=effective_date(name, raw.as_at),
+        as_at=raw.as_at,
+        sourced_at=raw.run.sourced_at,
+    )
+    target: str = bls_table(raw.run.dataset, name)
+    with open_lake("write") as con, transaction(con):
+        claim(con, target, raw.run.sourced_at, filename=name)
+        return [insert(con, target, stamped, rows)]
+
+
+QCEW: Final = Dataset(
+    key="bls.qcew",
+    about="QCEW employment and wages by county and industry, 1990 on (78 files, ~11 GB zipped)",
+    grammar="years (2024) and file names (qcew.area_titles, qcew.2024_annual_singlefile)",
+    check=check,
+    parts=parts,
+    discover=discover,
+    download=download,
+    land=land,
+    scrape=then(download, land),
+)

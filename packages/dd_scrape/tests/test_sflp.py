@@ -19,7 +19,6 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.fanniemae.sflp import COLUMNS, DATASET, _lake, _source
 from dd_scrape.fanniemae.sflp._source import Quarter
@@ -97,7 +96,7 @@ def portal(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Portal:
 
 
 def started(at: datetime, cache: Path) -> Run:
-    run = Run(DATASET.facts.key, at, cache)
+    run = Run(DATASET.key, at, cache, ("2020Q1",))
     run.dir.mkdir(parents=True)
     return run
 
@@ -105,10 +104,6 @@ def started(at: datetime, cache: Path) -> Run:
 def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path: Path) -> None:
     """A link and the zip's tail tell the upload served; only one not held costs the body."""
     one, two, three, four = (started(at, tmp_path) for at in RUNS)
-    scrape, if_changed = (
-        plan(DATASET, DATASET.land, resumes=False).tasks(("2020Q1",), Flags(if_changed=x))["2020Q1"]
-        for x in (False, True)
-    )
     tail, body, landed = f"bytes=-{_source.TAIL_BYTES}", "bytes=0-", [Landed(_lake.TABLE, 2)]
 
     def asked() -> list[str]:
@@ -116,15 +111,18 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
         portal.asked.clear()
         return spans
 
-    assert if_changed(one) == landed
+    def scrape(run: Run, *, if_changed: bool = True) -> list[Landed]:
+        return [*DATASET.scrape(run._replace(if_changed=if_changed))]
+
+    assert scrape(one) == landed
     assert asked() == ["link", tail, body]
-    assert if_changed(two) == []
+    assert scrape(two) == []
     assert asked() == ["link", tail]
     portal.modified = SECOND
-    assert if_changed(two) == landed
+    assert scrape(two) == landed
     portal.modified = FIRST  # an older upload that the lake holds
-    assert if_changed(three) == []
-    assert scrape(four) == landed
+    assert scrape(three) == []
+    assert scrape(four, if_changed=False) == landed
     assert lake(
         f"select filename, dd_effective_date::varchar, {AS_AT_DATE}, {SOURCED_AT}, count(*) "  # noqa: S608
         f"from {_lake.TABLE} group by all order by {SOURCED_AT}"
@@ -134,11 +132,11 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
     ]
     # another quarter is another unit, which the same run may land
     (raw := RawFile(one, "2020Q2", FIRST)).path.write_bytes(MEMBER)
-    assert DATASET.land(raw) == landed
+    assert _lake.land(raw) == landed
     # a row short of a field lands nothing: polars alone would pad it
     (raw := RawFile(three, "2020Q1", SECOND)).path.write_bytes(MEMBER + MEMBER[1:])
     with pytest.raises(ValueError, match=r"of 4 rows, 1 have not 114 fields"):
-        DATASET.land(raw)
+        _lake.land(raw)
 
 
 def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
@@ -146,14 +144,13 @@ def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
 ) -> None:
     run = started(RUNS[0], tmp_path)  # in 2026Q4
     for name in ("2026Q2", "2026Q3", "2026Q4"):
-        assert DATASET.download(Quarter.parse(name), run, if_changed=False) is None
+        assert DATASET.download(run._replace(subset=(name,))) == []
     for name in ("2026Q1", "2027Q1"):
         with pytest.raises(LookupError, match=f"{name}: the API lists no file"):
-            DATASET.download(Quarter.parse(name), run, if_changed=False)
-    walked = [*DATASET.parts(())]
+            DATASET.download(run._replace(subset=(name,)))
+    walked = [name for part in DATASET.parts(run._replace(subset=())) for name in part.subset]
     assert walked[:5] == ["2000Q1", "2000Q2", "2000Q3", "2000Q4", "2001Q1"]
-    now = datetime.now(UTC)
-    assert walked[-1] == f"{now.year}Q{(now.month + 2) // 3}"
+    assert walked[-1] == "2026Q4"
     for token in ("1999Q4", "2020q1", "2020Q5", "2020", "../2020Q1"):
         with pytest.raises(ValueError, match="not an acquisition quarter"):
             DATASET.check(token)

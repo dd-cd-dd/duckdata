@@ -11,9 +11,9 @@ import polars as pl
 import pytest
 
 from dd_scrape import _dataset, bls, cli
-from dd_scrape._dataset import Flags, ScrapeError, plan
+from dd_scrape._dataset import ScrapeError
 from dd_scrape._run import Landed, RawFile, Run
-from dd_scrape.bls import CE, OE, SM, bls_table
+from dd_scrape.bls import CE, SM, bls_table, oews
 from dd_scrape.bls._common import lacks
 from duckdata import LINEAGE, SOURCED_AT, current
 
@@ -42,14 +42,12 @@ def test_each_mode_asks_for_and_lands_what_it_should(
 
     def scraped(name: str, at: datetime, *, if_changed: bool) -> Sequence[Landed]:
         """What the run of ``at`` landed of one file; a directory per dataset, one stamp."""
-        d = SM if name.startswith("sm.") else CE
-        run = Run(d.facts.key, at, tmp_path)
+        d = bls.DATASETS["sae" if name.startswith("sm.") else "ces"]
+        run = Run(d.key, at, tmp_path, (name,), if_changed)
         run.dir.mkdir(parents=True, exist_ok=True)
-        return plan(d, d.land, resumes=False).tasks((name,), Flags(if_changed=if_changed))[name](
-            run
-        )
+        return [*d.scrape(run)]
 
-    table, url = bls_table(SM.facts.key, "sm.footnote"), f"{URL}/sm/sm.footnote"
+    table, url = bls_table("bls.sae", "sm.footnote"), f"{URL}/sm/sm.footnote"
     size = {"Content-Length": str(len(BODY))}
     # the lake has no such table: no HEAD, the landing creates it, its lineage never null
     sent = serve(200, size | LM, BODY)
@@ -88,7 +86,7 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     assert scraped("sm.footnote", THIRD, if_changed=True) == []
     assert [m for m, *_ in sent] == ["HEAD"]
     # the check says the same without landing: held, and never landed
-    assert [lacks(SM.facts.key, name, SM.url(name)) for name in ("sm.footnote", "sm.series")] == [
+    assert [lacks("bls.sae", name, SM.url(name)) for name in ("sm.footnote", "sm.series")] == [
         False,
         True,
     ]
@@ -126,25 +124,30 @@ def test_a_scrape_without_a_subset_takes_the_supersets_and_a_subset_the_files_na
     serve: Serve,
 ) -> None:
     """The OEWS workbooks are those BLS's page links, which must be every year from 2011."""
-    assert [*CE.parts(())] == [*CE.schemas, "ce.data.0.AllCESSeries"]
-    assert [*SM.parts(("sm.series",) * 2)] == ["sm.series"]
+
+    def parts(dataset: bls.Name, *subset: str) -> list[str]:
+        d = bls.DATASETS[dataset]
+        return [name for part in d.parts(Run(d.key, FIRST, subset=subset)) for name in part.subset]
+
+    assert parts("ces") == [*CE.schemas, "ce.data.0.AllCESSeries"]
+    assert parts("sae", "sm.series", "sm.series") == ["sm.series"]
 
     def links(*years: int) -> None:
         zips = "".join(f'<a href="/oes/special-requests/oesm{y}all.zip">' for y in years)
         serve(200, {}, f'{zips}<a href="/oes/special-requests/oesm13nat.zip">'.encode())
 
     links(12, 11)
-    assert [*OE.parts(())] == [
-        *OE.current.schemas, "oe.data.1.AllData", "oe.oesm11all", "oe.oesm12all"
+    assert parts("oews") == [
+        *oews.OE.schemas, "oe.data.1.AllData", "oe.oesm11all", "oe.oesm12all"
     ]  # fmt: skip
     links(11, 13)
     with pytest.raises(ValueError, match="with no gap"):
-        OE.parts(())
-    assert [*OE.parts(("oe.oesm24all",))] == ["oe.oesm24all"]
+        parts("oews")
+    assert parts("oews", "oe.oesm24all") == ["oe.oesm24all"]
     for dataset, stray in (
-        (CE, "sm.series"),
-        (SM, "sm.data.1/../x"),
-        (OE, "oe.oesm25nat"),
+        (bls.DATASETS["ces"], "sm.series"),
+        (bls.DATASETS["sae"], "sm.data.1/../x"),
+        (bls.DATASETS["oews"], "oe.oesm25nat"),
     ):
         with pytest.raises(ValueError, match=r"not a (ce|sm|oe) file"):
             dataset.check(stray)
@@ -160,7 +163,9 @@ def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
         f' 1/16/2026 10:30 PM           12 {href}ce.txt">ce.txt</A><br>'
     )
     sent = serve(200, {}, page.encode())
-    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.discover()] == [
+    assert [
+        (f.name, f.size, f.modified.isoformat(), f.note) for f in CE.discover(Run("bls.ces", FIRST))
+    ] == [
         ("ce.series", 2193, "2026-05-15T14:00:00+00:00", "table"),
         ("ce.txt", 12, "2026-01-17T03:30:00+00:00", "doc"),
     ]

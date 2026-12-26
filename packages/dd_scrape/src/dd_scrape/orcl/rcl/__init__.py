@@ -8,7 +8,7 @@ from typing import Final
 
 from loguru import logger
 
-from dd_scrape._dataset import Facts, Whole
+from dd_scrape._dataset import Dataset, then
 from dd_scrape._run import Run
 from dd_scrape.orcl.rcl._accounts import accounts
 from dd_scrape.orcl.rcl._lake import land
@@ -41,7 +41,7 @@ def bulk(into: Path) -> int:
     return len(links) + 1
 
 
-def crawl(run: Run) -> None:
+def download(run: Run) -> list[Run]:
     """Hold the bulk files, the statements of accounts, both listings and every profile."""
     into: Path = run.dir
     if not (into / "search").exists():
@@ -52,15 +52,14 @@ def crawl(run: Run) -> None:
         ids: list[str] = search(listing, into)
         profiles(listing, ids, into)
         logger.info(f"{len(ids)} {listing}' profiles")
+    return [run]
 
 
-DATASET: Final = Whole(
-    Facts(
-        key="orcl.rcl",
-        about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
-        "(~13,600 requests, half an hour)",
-        compares=False,
-    ),
-    fetch=crawl,
-    sink=land,
+DATASET: Final = Dataset(
+    key="orcl.rcl",
+    about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
+    "(~13,600 requests, half an hour)",
+    compares=False,
+    download=download,
+    scrape=then(download, land),
 )

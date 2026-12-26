@@ -12,7 +12,7 @@ from typing import Final, Literal, NamedTuple
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Facts, Whole
+from dd_scrape._dataset import Dataset, then
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import Landed, Run, insert
 from dd_scrape.fred import _api
@@ -159,9 +159,10 @@ def fetch(api: _api.Api, r: Request) -> list[Request]:
     return [*(r._replace(offset=offset) for offset in pages), *seeded]
 
 
-def crawl(run: Run) -> None:
+def download(run: Run) -> list[Run]:
     """Hold every response the ``ROOTS`` lead to."""
     _api.crawl(run.dir, ROOTS, fetch)
+    return [run]
 
 
 def land(run: Run) -> list[Landed]:
@@ -201,15 +202,13 @@ def land(run: Run) -> list[Landed]:
     return landed
 
 
-DATASET: Final = Whole(
-    Facts(
-        key="fred.catalog",
-        about="FRED's catalog: every release, source, category and series (~12,000 requests, 100 "
-        "minutes)",
-        compares=False,
-        clean=False,
-        env=("FRED_API_KEY",),
-    ),
-    fetch=crawl,
-    sink=land,
+DATASET: Final = Dataset(
+    key="fred.catalog",
+    about="FRED's catalog: every release, source, category and series (~12,000 requests, 100 "
+    "minutes)",
+    compares=False,
+    clean=False,
+    env=("FRED_API_KEY",),
+    download=download,
+    scrape=then(download, land),
 )

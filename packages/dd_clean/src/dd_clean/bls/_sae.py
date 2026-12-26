@@ -75,7 +75,7 @@ type SaeIndustryLevel = Literal[
 """Which rows add up: ``supersector`` to ``total``, ``government_ownership`` to government."""
 
 SAE_FILES: Final[Mapping[SaeFile, Table]] = {
-    name: landed(bls_table(SM.facts.key, name), SM.schema(name))
+    name: landed(bls_table("bls.sae", name), SM.schema(name))
     for name in get_args(SaeFile.__value__)
 }
 SAE_MEASURES: Final[Mapping[str, str]] = {

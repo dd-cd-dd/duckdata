@@ -12,9 +12,8 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
-from dd_scrape.bls import QCEW, qcew
+from dd_scrape.bls import qcew
 from dd_scrape.bls._common import lacks
 from duckdata import AS_AT_DATE, SOURCED_AT, current
 
@@ -58,7 +57,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
 ) -> None:
     """What each mode requests, lands and leaves current, of uploads with different quarters."""
     runs = [
-        Run(QCEW.facts.key, datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path)
+        Run("bls.qcew", datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path)
         for day in range(1, 6)
     ]
     for run in runs:
@@ -71,10 +70,8 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         with zipfile.ZipFile(buf := io.BytesIO(), "w") as zf:
             zf.writestr("singlefile.csv", singlefile(*quarters, year=name[5:9]))
         sent = serve(200, {"Last-Modified": format_datetime(at, usegmt=True)}, buf.getvalue())
-        landing = plan(QCEW, QCEW.land, resumes=False).tasks(
-            (name,), Flags(if_changed=mode == "if-changed")
-        )[name]
-        return landing(run), [method for method, *_ in sent]
+        asked = run._replace(subset=(name,), if_changed=mode == "if-changed")
+        return [*qcew.QCEW.scrape(asked)], [method for method, *_ in sent]
 
     def read() -> list[tuple[object, ...]]:
         return lake(
@@ -89,7 +86,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
     other = "qcew.2023_qtrly_singlefile"
     assert scraped(one, "if-changed", FIRST, "1", name=other) == ([Landed(TABLE, 1)], ["GET"])
     assert scraped(two, "if-changed", FIRST, "1", "2", "3") == ([], ["HEAD"])
-    assert not lacks(QCEW.facts.key, NAME, QCEW.url(NAME))
+    assert not lacks("bls.qcew", NAME, qcew.url(NAME))
     assert scraped(two, "from-scratch", FIRST, "1", "2", "3") == ([Landed(TABLE, 3)], ["GET"])
     assert read() == [(q, FIRST, two.sourced_at) for q in "123"]
     # the unit is the file: a quarter that a newer upload lacks is not current
@@ -109,20 +106,21 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         zf.writestr("singlefile.csv", singlefile("1", "2", year="2023"))
     serve(200, {"Last-Modified": format_datetime(SECOND, usegmt=True)}, buf.getvalue())
     with pytest.raises(ValueError, match=r"are \[\(2, 2\)\]"):
-        plan(QCEW, QCEW.land, resumes=False).tasks((NAME,), Flags(if_changed=False))[NAME](five)
+        list(qcew.QCEW.scrape(five._replace(subset=(NAME,))))
     assert lake(f"from {TABLE}").height == held == 10
 
 
 def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
     """The yearly files are those the download page links; a token is checked before it is read."""
     data = [f"qcew.{y}_{k}_singlefile" for y in (2023, 2024) for k in ("annual", "qtrly")]
-    hrefs = [*map(QCEW.url, data), "https://data.bls.gov/cew/data/files/2024/sic/x.zip"]
+    hrefs = [*map(qcew.url, data), "https://data.bls.gov/cew/data/files/2024/sic/x.zip"]
     page = "".join(f'<a href="{href}">' for href in hrefs).encode()
 
     def names(*subset: str) -> tuple[list[str], int]:
         """The files, and how many requests naming them took."""
         sent = serve(200, {}, page)
-        return [*QCEW.parts(subset)], len(sent)
+        runs = qcew.parts(Run("bls.qcew", FIRST, subset=subset))
+        return [name for run in runs for name in run.subset], len(sent)
 
     assert names() == ([*qcew.TITLES, *data], 1)
     assert names("2024") == (data[2:], 1)
@@ -132,9 +130,9 @@ def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
         names("2024", "1989", "2025")
     serve(200, {}, b"")
     with pytest.raises(LookupError, match="links no data file"):
-        QCEW.parts(())
+        qcew.parts(Run("bls.qcew", FIRST))
     for token in ("2024", "qcew.area_titles", data[0]):
-        QCEW.check(token)
+        qcew.check(token)
     for token in (
         "2024Q1",
         "24",
@@ -143,4 +141,4 @@ def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
         "area_titles",
     ):
         with pytest.raises(ValueError, match="not a qcew file"):
-            QCEW.check(token)
+            qcew.check(token)

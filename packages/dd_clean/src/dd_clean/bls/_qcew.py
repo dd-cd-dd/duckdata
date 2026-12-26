@@ -43,7 +43,7 @@ import polars as pl
 from dd_clean._lake import LINEAGE_COLUMNS, Table, landed, verified
 from dd_clean._polars import read, refuse, replace, unique_key
 from dd_flock.staging import transaction
-from dd_scrape.bls import QCEW, bls_table, qcew
+from dd_scrape.bls import bls_table, qcew
 from duckdata import EFFECTIVE_DATE, LINEAGE
 from duckdata.registry import table
 
@@ -114,13 +114,13 @@ class QcewDataTable(NamedTuple):
 
 
 QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
-    name: landed(bls_table(QCEW.facts.key, name), schema)
+    name: landed(bls_table("bls.qcew", name), schema)
     for name, schema in (
         ("qcew.qtrly_singlefile", qcew.DATA_SCHEMAS["qtrly"]),
         ("qcew.annual_singlefile", qcew.DATA_SCHEMAS["annual"]),
-        ("qcew.area_titles", QCEW.schema("qcew.area_titles")),
-        ("qcew.industry_titles", QCEW.schema("qcew.industry_titles")),
-        ("qcew.ownership_titles", QCEW.schema("qcew.ownership_titles")),
+        ("qcew.area_titles", qcew.schema("qcew.area_titles")),
+        ("qcew.industry_titles", qcew.schema("qcew.industry_titles")),
+        ("qcew.ownership_titles", qcew.schema("qcew.ownership_titles")),
     )
 }
 QCEW_SOURCES: Final[Mapping[QcewGrain, QcewFile]] = {

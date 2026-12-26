@@ -16,15 +16,14 @@ from test_qcew import NAME as QCEW_NAME
 from test_qcew import TABLE as QCEW_TABLE
 from test_qcew import singlefile
 
-from dd_scrape._dataset import Dataset
+from dd_scrape._dataset import DucklakeCommand
 from dd_scrape._run import Landed, RawFile, Run, insert
-from dd_scrape.bls import QCEW, SM, _common, qcew
+from dd_scrape.bls import SM, _common, qcew
 from dd_scrape.fanniemae.sflp import _lake as sflp
-from dd_scrape.fanniemae.sflp._source import Quarter
 from dd_scrape.ffiec.hmda import _lake as hmda
-from dd_scrape.ffiec.hmda._files import HmdaFile
 from dd_scrape.ffiec.hmda._schemas import TS_COLUMNS
 from duckdata import AS_AT_DATE, SOURCED_AT, current
+from duckdata.registry import KnownDatasetName
 
 type Lake = Callable[[str], pl.DataFrame]
 type Overlap = Callable[[ModuleType], None]
@@ -43,7 +42,8 @@ class File(NamedTuple):
 
     module: ModuleType
     table: str
-    dataset: Dataset[str, RawFile] | Dataset[HmdaFile, RawFile] | Dataset[Quarter, RawFile]
+    dataset: KnownDatasetName
+    sink: DucklakeCommand[RawFile, Landed]
     name: str
     header: bytes
     rows: bytes
@@ -54,27 +54,27 @@ class File(NamedTuple):
 
     def land_only(self, body: bytes, cache: Path, run: datetime, as_at: datetime) -> list[Landed]:
         """Land ``body``, held in ``cache`` first."""
-        raw = RawFile(Run(self.dataset.facts.key, run, cache), self.name, as_at)
+        raw = RawFile(Run(self.dataset, run, cache), self.name, as_at)
         raw.run.dir.mkdir(parents=True, exist_ok=True)
         raw.path.write_bytes(gzip.compress(body))
-        return self.dataset.land(raw)
+        return [*self.sink(raw)]
 
 
 FILES: Final[dict[Kind, File]] = {
     "bls": File(
-        _common, "lake.raw.bls.sae.footnote", SM,
+        _common, "lake.raw.bls.sae.footnote", "bls.sae", SM.land,
         "sm.footnote", b"footnote_code\tfootnote_text\r\n", b"A\tData unavailable.\r\n" * 2,
     ),
     "qcew": File(
-        qcew, QCEW_TABLE, QCEW, QCEW_NAME, singlefile(named=True),
+        qcew, QCEW_TABLE, "bls.qcew", qcew.land, QCEW_NAME, singlefile(named=True),
         singlefile("1", "2", named=True).removeprefix(singlefile(named=True)),
     ),
     "hmda": File(
-        hmda, "lake.raw.ffiec.hmda.ts", hmda.DATASET, "hmda.snapshot_2025_ts",
+        hmda, "lake.raw.ffiec.hmda.ts", "ffiec.hmda", hmda.land, "hmda.snapshot_2025_ts",
         "|".join(TS_COLUMNS).encode() + b"\n", (b"2025" + b"|1" * 9 + b"\n") * 2,
     ),
     "sflp": File(
-        sflp, sflp.TABLE, sflp.DATASET, "2020Q1", b"",
+        sflp, sflp.TABLE, "fanniemae.sflp", sflp.land, "2020Q1", b"",
         "|".join("032020" if c == "monthly_reporting_period" else "" for c in sflp.COLUMNS)
         .encode() + b"\r\n" + b"||032020" + b"|" * 111 + b"\r\n",
     ),

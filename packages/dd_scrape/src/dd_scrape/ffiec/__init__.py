@@ -2,11 +2,12 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source, files, source
+from dd_scrape._dataset import source
 from dd_scrape.ffiec import hmda
+from duckify import App
 
-SOURCE: Final[Source] = source(
+SOURCE: Final[App] = source(
     "ffiec",
     "The US bank examination council: mortgage applications.",
-    files(hmda.DATASET, hmda.DATASET.discover),
+    hmda.DATASET,
 )

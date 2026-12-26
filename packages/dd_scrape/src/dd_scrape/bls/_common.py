@@ -1,4 +1,4 @@
-"""What the BLS datasets share: the session, raw files, names, and ``TimeSeries``, the class of two.
+"""What the BLS datasets share: the session, raw files, names, and ``TimeSeries``.
 
 A ``TimeSeries`` is a database of ``/pub/time.series/``: CES and SAE are one each and OEWS holds
 one, beside its workbooks; QCEW is none. Landing inserts: a table keeps every upload of its file
@@ -29,7 +29,6 @@ from tenacity import (
 from urllib3 import Retry
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Facts
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Listed, RawFile, Run, insert, uploads
 from duckdata import LINEAGE, claim, open_lake, tables
@@ -94,7 +93,7 @@ def page(url: str) -> str:
 
 @RETRY
 def head(url: str, *, follow: bool = True) -> tuple[datetime, int | None]:
-    """One HEAD of ``url``: the ``Last-Modified`` a ``download`` now would stamp, and the size.
+    """One HEAD of ``url``: the ``Last-Modified`` a ``fetch`` now would stamp, and the size.
 
     The size is ``None`` where the server withholds it. ``follow`` is false for a history zip: BLS
     answers a missing one with a 301 to a page that is a 200 with a ``Last-Modified`` of its own.
@@ -110,7 +109,7 @@ def head(url: str, *, follow: bool = True) -> tuple[datetime, int | None]:
 
 
 @RETRY
-def download(
+def fetch(
     name: str,
     url: str,
     run: Run,
@@ -145,7 +144,7 @@ def unzipped(name: str, chunks: Iterable[bytes], suffix: str = "") -> Iterator[b
     The zip is read into memory whole because ``zipfile`` must seek (324 MB at most, the 2023 QCEW
     quarterly); the member streams out CRC-checked, so a corrupt one raises at its end. No member
     or several is a ``ValueError``, a body that is not a zip a ``zipfile.BadZipFile``; both, like
-    the read of ``chunks`` itself, happen at the first ``next``: inside ``download``.
+    the read of ``chunks`` itself, happen at the first ``next``: inside ``fetch``.
     """
     buf: io.BytesIO = io.BytesIO()
     buf.writelines(chunks)
@@ -289,7 +288,6 @@ def lacks(dataset: KnownDatasetName, name: str, url: str) -> bool:
 class TimeSeries(NamedTuple):
     """A ``time.series`` database: the files of its one directory."""
 
-    facts: Facts
     prefix: Literal["oe", "ce", "sm"]
     schemas: Mapping[str, pl.Schema]
     """The fixed tables (mappings and series file), not the data files; in the order to scrape."""
@@ -313,7 +311,7 @@ class TimeSeries(NamedTuple):
         return stem != name and stem.isascii() and stem.replace(".", "").isalnum()
 
     def schema(self, name: str) -> pl.Schema:
-        """The exact schema of the file ``name`` as ``download`` stores it, else ``ValueError``.
+        """The exact schema of the file ``name`` as ``fetch`` stores it, else ``ValueError``.
 
         The one gate a name passes before the network, the disk or the lake.
         """
@@ -331,11 +329,7 @@ class TimeSeries(NamedTuple):
         self.schema(name)
         return f"https://download.bls.gov/pub/time.series/{self.prefix}/{name}"
 
-    def check(self, token: str) -> None:
-        """A file name."""
-        self.schema(token)
-
-    def discover(self) -> list[Listed]:
+    def discover(self, _: Run) -> list[Listed]:
         """Every file of the database's directory as table, data, doc or unknown; one GET."""
         return [
             Listed(
@@ -361,16 +355,17 @@ class TimeSeries(NamedTuple):
             )
         ]
 
-    def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
+    def parts(self, run: Run) -> list[Run]:
         """The files named, or ``defaults``; offline."""
-        return {name: name for name in subset or self.defaults}
+        return run.split(run.subset or self.defaults)
 
-    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
+    def download(self, run: Run) -> list[RawFile]:
         """The file, its body as sent."""
-        url = self.url(part)
-        if if_changed and not lacks(self.facts.key, part, url):
-            return None
-        return download(part, url, run)
+        [name] = run.subset
+        url = self.url(name)
+        if run.if_changed and not lacks(run.dataset, name, url):
+            return []
+        return [fetch(name, url, run)]
 
     def land(self, raw: RawFile) -> list[Landed]:
         """Land the file ``raw`` in its ``bls_table``."""

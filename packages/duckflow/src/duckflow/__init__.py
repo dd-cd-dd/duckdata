@@ -24,8 +24,8 @@ from dbos import DBOS, DBOSConfig
 import duckify
 import incubate
 from dd_flock import publish
-from dd_scrape._dataset import Flags
-from dd_scrape.bls import SOURCE, Name, fresh
+from dd_scrape._dataset import Result, drive
+from dd_scrape.bls import DATASETS, Name, fresh
 
 NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
@@ -102,6 +102,18 @@ def check() -> int:
     return select_one()
 
 
+@DBOS.step(name="bls.scrape")
+def scrape(dataset: Name, files: list[str]) -> list[Result]:
+    """Land ``files`` of BLS's ``dataset``, as ``dd-scrape bls DATASET scrape --if-changed`` does.
+
+    Returns
+    -------
+    list[Result]
+        The rows landed.
+    """
+    return drive("scrape", [DATASETS[dataset]], tuple(files), if_changed=True)
+
+
 @DBOS.workflow()
 def update_bls(dataset: Name) -> list[str]:
     """Land what BLS has uploaded anew of ``dataset``, then publish the lake; else do nothing.
@@ -115,7 +127,7 @@ def update_bls(dataset: Name) -> list[str]:
         The fresh files.
     """
     if files := fresh(dataset):
-        SOURCE.datasets[dataset].scrape(*files, flags=Flags(if_changed=True))
+        scrape(dataset, files)
         publish()
     return files
 

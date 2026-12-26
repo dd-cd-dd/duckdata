@@ -2,9 +2,8 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source, crawl, source
+from dd_scrape._dataset import source
 from dd_scrape.ukec import pef
+from duckify import App
 
-SOURCE: Final[Source] = source(
-    "ukec", "The UK Electoral Commission: political finance.", crawl(pef.DATASET)
-)
+SOURCE: Final[App] = source("ukec", "The UK Electoral Commission: political finance.", pef.DATASET)
