@@ -217,8 +217,9 @@ flowchart LR
 values. A run over several datasets shares one `dd_sourced_at` across their directories, and an
 existing directory is an error (two runs of one dataset in the same second must not share one).
 
-The cache is lineage only: nothing reads an earlier run, and its directories can be deleted freely.
-The exception is a [crawl](#landings), whose directory holds one file per response
+The cache is lineage only: no scrape reads an earlier run, and its directories can be deleted freely,
+with two exceptions. The command `land` is given a file that `download` left: keep that run's
+directory until its files have landed. The other is a [crawl](#landings), whose directory holds one file per response
 (`<endpoint>/<request>.json.gz` for FRED) so that `--resume` can continue the latest one, asking only
 for what it lacks. Keep a crawl's directory until it has landed.
 

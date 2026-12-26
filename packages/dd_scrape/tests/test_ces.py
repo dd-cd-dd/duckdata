@@ -3,14 +3,14 @@
 import gzip
 import pickle
 from collections.abc import Callable, Mapping, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from pathlib import Path
-from typing import Final
+from typing import Final, Self, override
 
 import polars as pl
 import pytest
 
-from dd_scrape import cli
+from dd_scrape import _dataset, cli
 from dd_scrape._dataset import ScrapeError
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.bls import CE, OE, SM, bls_table
@@ -46,7 +46,7 @@ def test_each_mode_asks_for_and_lands_what_it_should(
         run.dir.mkdir(parents=True, exist_ok=True)
         return d.landings((name,), if_changed=if_changed)[name](run)
 
-    table, url = bls_table("sm.footnote"), f"{URL}/sm/sm.footnote"
+    table, url = bls_table(SM.key, "sm.footnote"), f"{URL}/sm/sm.footnote"
     size = {"Content-Length": str(len(BODY))}
     # the lake has no such table: no HEAD, the landing creates it, its lineage never null
     sent = serve(200, size | LM, BODY)
@@ -162,9 +162,25 @@ def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
 
 
 def test_what_download_prints_is_what_land_takes(
-    lake: Lake, serve: Serve, capsys: pytest.CaptureFixture[str], logs: list[str]
+    lake: Lake,
+    serve: Serve,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    logs: list[str],
 ) -> None:
     """One file through the two commands, as one ``scrape`` would have landed it."""
+    runs: list[datetime] = []
+
+    class Ticking(datetime):
+        """A second later at each run, as two runs of one second would share a directory."""
+
+        @classmethod
+        @override
+        def now(cls, tz: tzinfo | None = None) -> Self:
+            runs.append(THIRD + timedelta(seconds=len(runs)))
+            return cls.fromtimestamp(runs[-1].timestamp(), tz)
+
+    monkeypatch.setattr(_dataset, "datetime", Ticking)
     tables = "select table_name from duckdb_tables() where schema_name = 'raw.bls.sae'"
 
     def status(argv: str) -> object:
@@ -196,3 +212,4 @@ def test_what_download_prints_is_what_land_takes(
         "",
         "failed; what is left:\n  just download --from-scratch bls sae sm.footnote\n",
     )
+    assert "404" in logs[-1]

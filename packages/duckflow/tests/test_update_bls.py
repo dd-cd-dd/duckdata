@@ -82,7 +82,10 @@ def test_what_is_fresh_is_landed_then_published(
                 ("bls.ces.scrape", rows),
                 (publish.__qualname__, None),
             ]
-            for rows in ([Landed(bls_table(name), 1) for name in CE.defaults], list[Landed]())
+            for rows in (
+                [Landed(bls_table(CE.key, name), 1) for name in CE.defaults],
+                list[Landed](),
+            )
         ]
     finally:
         DBOS.destroy()

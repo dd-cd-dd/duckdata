@@ -85,8 +85,8 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     assert lake("select 1 from duckdb_tables() where table_name = 'oesm11all'").is_empty()
 
     serve(200, size | LM, body)
-    assert scraped(NAME, run) == [Landed(bls_table(NAME), 2)]
-    held = lake(f"from {bls_table(NAME)}")
+    assert scraped(NAME, run) == [Landed(bls_table(OE.key, NAME), 2)]
+    held = lake(f"from {bls_table(OE.key, NAME)}")
     assert (
         held.select("area", "loc_quotient", "h_mean", "a_mean", "annual").rows()
         == [("99", "x", "*", "#", None)] * 2
@@ -105,7 +105,7 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     quoted = f'{head}\r\n11-1011\tChief Executives\t"Plan, direct, or ""run"" it."\t3\tT\t1\r\n'
     serve(200, LM, quoted.encode())
     assert scraped("oe.occupation", run)[0].rows == 1
-    described = lake(f"select occupation_description from {bls_table('oe.occupation')}")  # noqa: S608
+    described = lake(f"select occupation_description from {bls_table(OE.key, 'oe.occupation')}")  # noqa: S608
     assert described.item() == 'Plan, direct, or "run" it.'
 
     # every period is May's: a release of another month has no effective date

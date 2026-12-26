@@ -45,7 +45,7 @@ type CesFile = Literal[
 """In landing order, less the other 54 ``ce.data.*`` files: each is a subset of the last."""
 type CesTable = Literal["ces.monthly", "ces.annual", "ces.diffusion", "ces.collection_rates"]
 CES_FILES: Final[Mapping[CesFile, Table]] = {
-    name: landed(bls_table(name), CE.schema(name)) for name in get_args(CesFile.__value__)
+    name: landed(bls_table(CE.key, name), CE.schema(name)) for name in get_args(CesFile.__value__)
 }
 CES_MEASURES: Final[Mapping[str, str]] = {
     # jobs

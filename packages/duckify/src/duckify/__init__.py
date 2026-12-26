@@ -77,7 +77,7 @@ else:
             if DBOS.workflow_id is None:  # run_step needs a DBOS instance, a command does not
                 return method(self, *args, **kwargs)
             name = f"{self}.{method.__name__}"
-            return DBOS.run_step({"name": name}, method, self, *args, **kwargs)
+            return DBOS.run_step({"name": name}, partial(method, self, *args, **kwargs))
 
         return call
 

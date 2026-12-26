@@ -209,7 +209,7 @@ class Qcew(Bls):
 
     @override
     def sink(self, raw: RawFile) -> list[Landed]:
-        """Land the whole file ``raw``, as ``get`` stored it, in ``bls_table(raw.name)``.
+        """Land the whole file ``raw``, as ``get`` stored it, in its ``bls_table``.
 
         One transaction adds one landing to the file's partition. A ``ValueError``, nothing written,
         for columns that are not ``schema(raw.name)``'s, a file of no rows, a data file's row of
@@ -235,7 +235,7 @@ class Qcew(Bls):
             as_at=raw.as_at,
             sourced_at=raw.run.sourced_at,
         )
-        target: str = bls_table(name)
+        target: str = bls_table(self.key, name)
         with open_lake("write") as con, transaction(con):
             claim(con, target, raw.run.sourced_at, filename=name)
             return [insert(con, target, stamped, rows)]

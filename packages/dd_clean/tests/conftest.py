@@ -782,7 +782,7 @@ def raw_lake(
         m.setenv("PGDATABASE", name)
         with open_lake("write") as con, transaction(con):
             for target, df in (
-                *((bls_table(n), df) for n, df in RAW.items()),
+                *((bls_table(CE.key, n), df) for n, df in RAW.items()),
                 *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
                 *RAW_RCL.items(),

@@ -6,7 +6,7 @@ as it asks, a DBOS step (``duckify.step``):
 =============  =======================  ==========================================================
 command        takes                    gives
 =============  =======================  ==========================================================
-``discover``   nothing                  ``Listed``, whose name is a token of a subset
+``discover``   nothing                  ``Listed``, a token of a subset unless a doc or unknown
 ``fresh``      nothing (BLS)            the tokens of what ``--if-changed`` would land
 ``download``   a subset, ``Flags``      ``RawFile``, or what a crawl holds
 ``land``       a ``RawFile``            ``Landed``
@@ -185,7 +185,8 @@ class Dataset(ABC):
             help=f"{self.about}.\n\nTakes {takes}. Subset: {self.grammar or 'none, scraped whole'}."
             f"{' Raw only.' * (not self.clean)}",
         )
-        app.command(self.scrape, result_action="sys_exit_zero")  # it printed as it went
+        shown = usage(self, "scrape", [self], subset=bool(self.grammar))
+        app.command(self.scrape, result_action="sys_exit_zero", usage=shown)  # it has printed
         app.command(self.pull)
         return app
 
@@ -229,7 +230,8 @@ class Downloaded[Held](Dataset):
     @override
     def app(self) -> App:
         app = super().app()
-        app.command(self.download, result_action="sys_exit_zero")
+        shown = usage(self, "download", [self], subset=bool(self.grammar))
+        app.command(self.download, result_action="sys_exit_zero", usage=shown)
         return app
 
 
@@ -266,7 +268,8 @@ class Files[Part](Downloaded[RawFile]):
     def discover(self) -> Iterator[Listed]:
         """List what the source publishes: each file's name, size and Last-Modified, and what it is.
 
-        Lands nothing. A name listed is a subset token of scrape and download.
+        Lands nothing. A name listed is a subset token of scrape and download, unless it is noted
+        doc or unknown.
         """
         return discovered([self])
 
@@ -276,9 +279,7 @@ class Files[Part](Downloaded[RawFile]):
         self,
         raw: Annotated[
             RawFile,
-            Parameter(
-                converter=lambda _, tokens: _raw_file(tokens), n_tokens=1, accepts_keys=False
-            ),
+            Parameter(converter=_raw_file, n_tokens=1, accepts_keys=False),
         ],
         /,
     ) -> list[Landed]:
@@ -353,7 +354,8 @@ class Source[D: Dataset = Dataset](NamedTuple):
         for d in self.datasets:
             if d.key == f"{self.name}.{name}":
                 return d
-        raise ValueError(f"{self} has no dataset {name!r}: {', '.join(map(str, self.datasets))}")
+        names = ", ".join(d.key.partition(".")[2] for d in self.datasets)
+        raise ValueError(f"{self} has no dataset {name!r}: {names}")
 
     @step
     def scrape(self, *, flags: Flags) -> list[Landed]:
@@ -384,16 +386,36 @@ class Source[D: Dataset = Dataset](NamedTuple):
             child = d.app()
             child.sort_key = at
             app.command(child)
-        app.command(self.scrape, result_action="sys_exit_zero")
+        shown = usage(self, "scrape", self.datasets, subset=False)
+        app.command(self.scrape, result_action="sys_exit_zero", usage=shown)
         app.command(self.pull)
         if any(not d.resumes for d in self.datasets):
             app.command(self.discover)
         return app
 
 
-def _raw_file(tokens: Sequence[Token]) -> RawFile:
+def _raw_file(_: object, tokens: Sequence[Token]) -> RawFile:
     """``land``'s argument read: cyclopts prints its ``ValueError`` and exits 2."""
     return RawFile.read(tokens[0].value)
+
+
+def usage(
+    scope: Dataset | Source, command: str, datasets: Sequence[Dataset], *, subset: bool
+) -> str:
+    """The usage line of ``command`` of ``scope``: the flags all of its ``datasets`` take."""
+    return " ".join(
+        [
+            "Usage: dd-scrape",
+            *str(scope).split("."),
+            command,
+            "(--from-scratch|--if-changed)"
+            if all(d.compares for d in datasets)
+            else "--from-scratch",
+            *["[SUBSET...]"] * subset,
+            *["[--resume]"] * all(d.resumes for d in datasets),
+            "[--cache PATH]",
+        ]
+    )
 
 
 def keyed(d: Dataset) -> None:
@@ -551,7 +573,7 @@ def discovered(datasets: Sequence[Dataset]) -> Iterator[Listed]:
         raise ScrapeError("\n".join(failed))
 
 
-def pulled(scope: str, datasets: Sequence[Dataset], layer: Literal["raw", "clean"]) -> None:
+def pulled(scope: str, datasets: Sequence[Dataset], layer: Layer) -> None:
     """Download the files of ``scope``, a source or a dataset, that ``datasets`` are all of."""
     if layer == "clean" and not any(d.clean for d in datasets):
         raise ValueError(f"{scope} is raw only: it has no clean tables")

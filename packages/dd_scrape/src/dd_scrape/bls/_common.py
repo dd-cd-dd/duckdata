@@ -38,12 +38,6 @@ from duckdata import LINEAGE, claim, open_lake, tables
 from duckdata.registry import KnownDatasetName, table
 from duckify import App, step
 
-BLS_DATASETS: Final[Mapping[str, KnownDatasetName]] = {
-    "oe": "bls.oews",
-    "ce": "bls.ces",
-    "sm": "bls.sae",
-    "qcew": "bls.qcew",
-}
 DATA_SCHEMA: Final = pl.Schema(
     {
         "series_id": pl.String,
@@ -168,17 +162,15 @@ def unzipped(name: str, chunks: Iterable[bytes], suffix: str = "") -> Iterator[b
             yield from iter(lambda: body.read(CHUNK_BYTES), b"")
 
 
-def bls_table(name: str) -> str:
-    """The lake table of the file ``name``: ``oe.data.1.AllData`` -> ``...oews.data_1_alldata``.
+def bls_table(dataset: KnownDatasetName, name: str) -> str:
+    """The table of ``dataset``'s file ``name``: ``oe.data.1.AllData`` -> ``...data_1_alldata``.
 
     A QCEW data file drops its year, as a kind's yearly files share one table:
     ``qcew.2024_qtrly_singlefile`` -> ``...qcew.qtrly_singlefile``. A name its dataset's schema
     gate admits is ASCII letters, digits, dots and underscores, so the table needs no quoting.
     """
-    code, _, stem = name.partition(".")
-    return table(
-        "raw", BLS_DATASETS[code], re.sub(r"^[0-9]{4}_", "", stem).lower().replace(".", "_")
-    )
+    stem: str = name.partition(".")[2]
+    return table("raw", dataset, re.sub(r"^[0-9]{4}_", "", stem).lower().replace(".", "_"))
 
 
 def typed(
@@ -277,7 +269,7 @@ def sink_table(raw: RawFile, frame: pl.LazyFrame, rows: int) -> list[Landed]:
         sourced_at=raw.run.sourced_at,
     )
     want: pl.Schema = stamped.collect_schema()
-    target: str = bls_table(raw.name)
+    target: str = bls_table(raw.run.dataset, raw.name)
     with open_lake("write") as con, transaction(con):
         if target.rpartition(".")[2] not in tables(con, "raw", raw.run.dataset):
             con.register("header", pl.LazyFrame(schema=want).collect_batches(lazy=True))
@@ -311,7 +303,7 @@ class Bls(Files[str]):
     def lacks(self, name: str) -> bool:
         """Whether the lake lacks the upload of ``name`` BLS serves; one HEAD at most."""
         file = {"filename": name} if name.startswith("qcew.") else {}
-        held = uploads(bls_table(name), **file)
+        held = uploads(bls_table(self.key, name), **file)
         return (
             not held or head(self.url(name), follow=not name.startswith("oe.oesm"))[0] not in held
         )

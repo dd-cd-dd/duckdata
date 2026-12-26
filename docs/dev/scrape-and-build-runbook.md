@@ -11,7 +11,8 @@ How to bring datasets up to date with their sources, check the result and publis
 | `just pull raw\|clean SOURCE [DATASET]` | Downloads the lake files this machine lacks |
 | `just publish-lake` | Puts the lake online ([publishing](ARCHITECTURE.md#publishing)) |
 
-`just scrape --help` lists the datasets, their modes and how a subset is spelled. With no DATASET a command takes all of
+`uv run dd-scrape SOURCE --help` lists a source's datasets, and `uv run dd-scrape SOURCE DATASET --help` the modes one
+takes and how its subset is spelled. With no DATASET a command takes all of
 the source's, QCEW included.
 
 A whole update of one dataset, and the same with every transaction staged on Cloudflare before it commits, so that any

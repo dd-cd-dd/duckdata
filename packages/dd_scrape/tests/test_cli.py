@@ -16,7 +16,7 @@ import pytest
 from attrs import frozen
 
 import dd_flock
-from dd_scrape import _dataset, cli
+from dd_scrape import _dataset, bls, cli
 from dd_scrape._dataset import Dataset, Flags, ScrapeError, Source
 from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import SM
@@ -157,6 +157,20 @@ def test_a_usage_error_asks_nothing(argv: str, says: str, lake: Lake, capsys: Ca
     assert status(argv) == 2
     assert capsys.readouterr() == ("", f"dd-scrape: {says}\n")
     assert not Path(".cache").exists()
+
+
+def test_a_source_names_its_datasets_and_usage_shows_what_one_takes(capsys: Capture) -> None:
+    with pytest.raises(ValueError, match="bls has no dataset 'cse': oews, ces, sae, qcew"):
+        bls.SOURCE.dataset("cse")
+    for argv, takes in (
+        ("bls ces scrape", "(--from-scratch|--if-changed) [SUBSET...] [--cache PATH]"),
+        ("fred series download", "(--from-scratch|--if-changed) [SUBSET...] [--resume] [--cache"),
+        ("fred catalog scrape", "--from-scratch [--resume] [--cache PATH]"),
+        ("fred scrape", "--from-scratch [--resume] [--cache PATH]"),
+        ("fanniemae scrape", "(--from-scratch|--if-changed) [--cache PATH]"),
+    ):
+        assert status(f"{argv} --help") == 0
+        assert f"Usage: dd-scrape {argv} {takes}" in " ".join(capsys.readouterr().out.split())
 
 
 @pytest.mark.parametrize(

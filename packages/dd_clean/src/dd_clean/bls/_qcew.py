@@ -114,7 +114,7 @@ class QcewDataTable(NamedTuple):
 
 
 QCEW_FILES: Final[Mapping[QcewFile, Table]] = {
-    name: landed(bls_table(name), schema)
+    name: landed(bls_table(QCEW.key, name), schema)
     for name, schema in (
         ("qcew.qtrly_singlefile", qcew.DATA_SCHEMAS["qtrly"]),
         ("qcew.annual_singlefile", qcew.DATA_SCHEMAS["annual"]),

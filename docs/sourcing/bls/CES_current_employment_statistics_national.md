@@ -69,7 +69,7 @@ Every table ends with the three lineage columns, never null ([model](../../dev/A
 | `dd_as_at_date` | The file's `Last-Modified`; one value per landing |
 | `dd_sourced_at` | Start of the run that downloaded the file; one value per landing |
 
-The schema `duckdata.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `duckdata.raw` and `duckdata.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. A lake without that schema is refused before any request. The `.cache/raw/bls/ces/` run directories are lineage only; nothing reads them back.
+The schema `duckdata.raw.bls.ces` is created by `incubator/V3__raw_bls_ces.sql` (its parents `duckdata.raw` and `duckdata.raw.bls` by `V1__lake.sql`); the tables are created by the sink and are not declared in SQL. A lake without that schema is refused before any request. The `.cache/raw/bls/ces/` run directories are lineage only; no scrape reads them back.
 
 ## The full directory
 
