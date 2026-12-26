@@ -14,7 +14,7 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import _common
 from dd_scrape.ffiec.hmda import DATASET, _files
@@ -124,7 +124,9 @@ def test_each_mode_downloads_what_it_should(
         monkeypatch.setitem(
             _files.SESSION.adapters, "https://", _common.SESSION.adapters["https://"]
         )
-        landing = plan(DATASET, DATASET.land).tasks((TS_2025,), mode == "if-changed")[TS_2025]
+        landing = plan(DATASET, DATASET.land, resumes=False).tasks(
+            (TS_2025,), Flags(if_changed=mode == "if-changed")
+        )[TS_2025]
         return landing(run), [method for method, *_ in sent]
 
     newer = datetime(2026, 7, 1, tzinfo=UTC)

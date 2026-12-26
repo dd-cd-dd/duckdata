@@ -19,7 +19,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.fanniemae.sflp import COLUMNS, DATASET, _lake, _source
 from dd_scrape.fanniemae.sflp._source import Quarter
@@ -106,7 +106,8 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
     """A link and the zip's tail tell the upload served; only one not held costs the body."""
     one, two, three, four = (started(at, tmp_path) for at in RUNS)
     scrape, if_changed = (
-        plan(DATASET, DATASET.land).tasks(("2020Q1",), x)["2020Q1"] for x in (False, True)
+        plan(DATASET, DATASET.land, resumes=False).tasks(("2020Q1",), Flags(if_changed=x))["2020Q1"]
+        for x in (False, True)
     )
     tail, body, landed = f"bytes=-{_source.TAIL_BYTES}", "bytes=0-", [Landed(_lake.TABLE, 2)]
 

@@ -91,7 +91,7 @@ def planned(
     stops: bool = False,
 ) -> Registered:
     """A ``Planned`` as its source takes it: a crawl where it ``resumes``."""
-    d = Planned(Facts(key, "x", "anything", resumes=resumes, stops=stops), ran, todo, listing)
+    d = Planned(Facts(key, "x", "anything", stops=stops), ran, todo, listing)
     return crawl(d) if resumes else files(d, d.discover)
 
 
@@ -107,9 +107,7 @@ def mounted(monkeypatch: pytest.MonkeyPatch, *datasets: Registered) -> None:
 
 
 def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> None:
-    datasets = {
-        d.landings.facts.key: d.landings.facts for s in cli.SOURCES for d in s.datasets.values()
-    }
+    datasets = {d.landings.facts.key: d.landings for s in cli.SOURCES for d in s.datasets.values()}
     assert set(datasets) == set(registry.DATASETS)
     assert set(datasets) == {f"{s.app.name[0]}.{name}" for s in cli.SOURCES for name in s.datasets}
     clean: set[registry.KnownDatasetName] = set()
@@ -118,7 +116,7 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
             tables(con, "raw", key)  # its CatalogException: no migration makes the schema
             with suppress(duckdb.CatalogException):
                 clean |= {key} if tables(con, "data", key) else set()
-    assert clean == {key for key, d in datasets.items() if d.clean}
+    assert clean == {key for key, d in datasets.items() if d.facts.clean}
     for key, d in datasets.items():
         assert status(f"{key.replace('.', ' ')} --help") == 0
         out = capsys.readouterr().out
@@ -126,7 +124,7 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
         assert shown == {"scrape", "download", "pull"} | (
             set[str]() if d.resumes else {"discover", "land"}
         )
-        assert ("--if-changed" in out) == d.compares
+        assert ("--if-changed" in out) == d.facts.compares
 
 
 @pytest.mark.parametrize(

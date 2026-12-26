@@ -209,7 +209,6 @@ DATASET: Final = Whole(
         compares=False,
         clean=False,
         env=("FRED_API_KEY",),
-        resumes=True,
     ),
     fetch=crawl,
     sink=land,

@@ -18,7 +18,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, catalog
 from duckdata import SOURCED_AT, current
@@ -115,7 +115,9 @@ def fred(monkeypatch: pytest.MonkeyPatch) -> Fred:
 def scrape(run: Run) -> dict[str, int]:
     """One crawl of ``run``: the rows landed per table."""
     run.dir.mkdir(parents=True, exist_ok=True)
-    landing = plan(catalog.DATASET, catalog.DATASET.land).tasks((), False)[""]
+    landing = plan(catalog.DATASET, catalog.DATASET.land, resumes=True).tasks(
+        (), Flags(if_changed=False)
+    )[""]
     return {target.rpartition(".")[2]: rows for target, rows in landing(run)}
 
 

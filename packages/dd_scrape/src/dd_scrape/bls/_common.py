@@ -365,13 +365,12 @@ class TimeSeries(NamedTuple):
         """The files named, or ``defaults``; offline."""
         return {name: name for name in subset or self.defaults}
 
-    def lacks(self, name: str) -> bool:
-        """Whether the lake lacks the upload of ``name`` BLS serves."""
-        return lacks(self.facts.key, name, self.url(name))
-
     def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """The file, its body as sent."""
-        return None if if_changed and not self.lacks(part) else download(part, self.url(part), run)
+        url = self.url(part)
+        if if_changed and not lacks(self.facts.key, part, url):
+            return None
+        return download(part, url, run)
 
     def land(self, raw: RawFile) -> list[Landed]:
         """Land the file ``raw`` in its ``bls_table``."""

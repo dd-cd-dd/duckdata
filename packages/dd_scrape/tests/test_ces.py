@@ -11,9 +11,10 @@ import polars as pl
 import pytest
 
 from dd_scrape import _dataset, bls, cli
-from dd_scrape._dataset import ScrapeError, plan
+from dd_scrape._dataset import Flags, ScrapeError, plan
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.bls import CE, OE, SM, bls_table
+from dd_scrape.bls._common import lacks
 from duckdata import LINEAGE, SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -44,7 +45,9 @@ def test_each_mode_asks_for_and_lands_what_it_should(
         d = SM if name.startswith("sm.") else CE
         run = Run(d.facts.key, at, tmp_path)
         run.dir.mkdir(parents=True, exist_ok=True)
-        return plan(d, d.land).tasks((name,), if_changed)[name](run)
+        return plan(d, d.land, resumes=False).tasks((name,), Flags(if_changed=if_changed))[name](
+            run
+        )
 
     table, url = bls_table(SM.facts.key, "sm.footnote"), f"{URL}/sm/sm.footnote"
     size = {"Content-Length": str(len(BODY))}
@@ -85,7 +88,10 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     assert scraped("sm.footnote", THIRD, if_changed=True) == []
     assert [m for m, *_ in sent] == ["HEAD"]
     # the check says the same without landing: held, and never landed
-    assert [SM.lacks(name) for name in ("sm.footnote", "sm.series")] == [False, True]
+    assert [lacks(SM.facts.key, name, SM.url(name)) for name in ("sm.footnote", "sm.series")] == [
+        False,
+        True,
+    ]
     # refused, it raises what DBOS can record
     serve(403, {}, b"")
     with pytest.raises(ScrapeError, match="403") as e:

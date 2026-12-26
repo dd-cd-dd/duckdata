@@ -10,9 +10,10 @@ from typing import Final
 import polars as pl
 import pytest
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
 from dd_scrape.bls import OE, bls_table
+from dd_scrape.bls._common import lacks
 from dd_scrape.bls._oews import HISTORY_RENAMES
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE
 
@@ -65,7 +66,9 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
         r.dir.mkdir(parents=True)
 
     def scraped(name: str, run: Run, *, if_changed: bool = False) -> Sequence[Landed]:
-        return plan(OE, OE.land).tasks((name,), if_changed)[name](run)
+        return plan(OE, OE.land, resumes=False).tasks((name,), Flags(if_changed=if_changed))[name](
+            run
+        )
 
     columns = OE.schema(NAME).names()
     spelled = {new: old for old, new in HISTORY_RENAMES.items() if old != "jobs_1000_orig"}
@@ -98,7 +101,7 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     sent = serve(200, size | LM, body)
     assert scraped(NAME, later, if_changed=True) == []
     assert [(m, u) for m, u, _ in sent] == [("HEAD", URL)]
-    assert not OE.lacks(NAME)
+    assert not lacks(OE.facts.key, NAME, OE.url(NAME))
     serve(301, {"Location": "https://www.bls.gov/oes/home.htm"} | LM, b"")
     with pytest.raises(ValueError, match="HEAD answered 301"):
         scraped(NAME, later, if_changed=True)

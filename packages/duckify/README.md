@@ -8,11 +8,11 @@ Importing duckify checks once whether dbos is importable (the `dbos` extra: `duc
 
 ```python
 from dbos import DBOS
-from dd_scrape.cli import scrape
+from dd_flock import publish
 
 @DBOS.workflow()
-def scrape_ces() -> None:
-    scrape("bls", "ces", if_changed=True)  # recorded as step dd_scrape.cli.scrape
+def nightly() -> None:
+    publish()  # recorded as step dd_flock.publish
 ```
 
 `step` sets the options of `DBOS.step`. Its type is `duckify.StepOptions`, DBOS's own `StepOptions` closed to other keys; annotate options that commands share with it:

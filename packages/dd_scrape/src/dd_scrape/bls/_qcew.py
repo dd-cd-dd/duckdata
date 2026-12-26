@@ -200,10 +200,6 @@ class Qcew:
                 raise LookupError(f"{INDEX_URL} links no file of {', '.join(unlinked)}")
         return {name: name for name in files}
 
-    def lacks(self, name: str) -> bool:
-        """Whether the lake lacks the upload of ``name`` BLS serves."""
-        return lacks(self.facts.key, name, self.url(name))
-
     def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """The CSV, unzipped, with its ``filename`` column."""
         url: str = self.url(part)
@@ -211,7 +207,9 @@ class Qcew:
         def body(chunks: Iterable[bytes]) -> Iterable[bytes]:
             return with_filename(part, unzipped(part, chunks) if url.endswith(".zip") else chunks)
 
-        return None if if_changed and not self.lacks(part) else download(part, url, run, body)
+        if if_changed and not lacks(self.facts.key, part, url):
+            return None
+        return download(part, url, run, body)
 
     def land(self, raw: RawFile) -> list[Landed]:
         """Land the whole file ``raw``, as ``download`` stored it, in its ``bls_table``.

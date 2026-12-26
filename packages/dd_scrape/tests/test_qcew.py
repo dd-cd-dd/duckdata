@@ -12,9 +12,10 @@ import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
 from dd_scrape.bls import QCEW, qcew
+from dd_scrape.bls._common import lacks
 from duckdata import AS_AT_DATE, SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -70,7 +71,9 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         with zipfile.ZipFile(buf := io.BytesIO(), "w") as zf:
             zf.writestr("singlefile.csv", singlefile(*quarters, year=name[5:9]))
         sent = serve(200, {"Last-Modified": format_datetime(at, usegmt=True)}, buf.getvalue())
-        landing = plan(QCEW, QCEW.land).tasks((name,), mode == "if-changed")[name]
+        landing = plan(QCEW, QCEW.land, resumes=False).tasks(
+            (name,), Flags(if_changed=mode == "if-changed")
+        )[name]
         return landing(run), [method for method, *_ in sent]
 
     def read() -> list[tuple[object, ...]]:
@@ -86,7 +89,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
     other = "qcew.2023_qtrly_singlefile"
     assert scraped(one, "if-changed", FIRST, "1", name=other) == ([Landed(TABLE, 1)], ["GET"])
     assert scraped(two, "if-changed", FIRST, "1", "2", "3") == ([], ["HEAD"])
-    assert not QCEW.lacks(NAME)
+    assert not lacks(QCEW.facts.key, NAME, QCEW.url(NAME))
     assert scraped(two, "from-scratch", FIRST, "1", "2", "3") == ([Landed(TABLE, 3)], ["GET"])
     assert read() == [(q, FIRST, two.sourced_at) for q in "123"]
     # the unit is the file: a quarter that a newer upload lacks is not current
@@ -106,7 +109,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         zf.writestr("singlefile.csv", singlefile("1", "2", year="2023"))
     serve(200, {"Last-Modified": format_datetime(SECOND, usegmt=True)}, buf.getvalue())
     with pytest.raises(ValueError, match=r"are \[\(2, 2\)\]"):
-        plan(QCEW, QCEW.land).tasks((NAME,), False)[NAME](five)
+        plan(QCEW, QCEW.land, resumes=False).tasks((NAME,), Flags(if_changed=False))[NAME](five)
     assert lake(f"from {TABLE}").height == held == 10
 
 

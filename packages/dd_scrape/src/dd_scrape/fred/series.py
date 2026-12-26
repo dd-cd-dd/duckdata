@@ -226,7 +226,6 @@ class Series:
         grammar="series ids, e.g. SP500 DFF; not only included ones, but only those are scraped by "
         "default",
         env=("FRED_API_KEY",),
-        resumes=True,
     )
 
     def check(self, token: str) -> None:

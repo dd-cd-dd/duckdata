@@ -60,7 +60,6 @@ DATASET: Final = Whole(
         about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
         "(~13,600 requests, half an hour)",
         compares=False,
-        resumes=True,
     ),
     fetch=crawl,
     sink=land,

@@ -1,7 +1,8 @@
 """What a dataset is, and the generics that make its commands: shared by every source.
 
-A dataset is a class of its own, derived from nothing, that has the members of the protocol
-``Dataset[Part, Held]``. pyrefly holds them together by the two type parameters, each what one
+A dataset is an object that has the members of the protocol ``Dataset[Part, Held]``: of a class of
+its own, or a ``Whole`` (a crawl of everything) or a BLS ``TimeSeries``. None of these classes
+derives from another. pyrefly holds the members together by the two type parameters, each what one
 command gives and the next takes:
 
     parts(subset) -> Part        download(Part, Run) -> Held        land(Held) -> Landed
@@ -11,7 +12,7 @@ asked. ``Held`` is what a download leaves on disk: a ``RawFile``, or what a craw
 
 ``plan`` joins ``download`` to what takes its ``Held``, and in doing so is the last to know either
 type: a ``Plan[Out]`` says only what comes out, so ``drive`` runs those of several datasets as one.
-``crawl`` and ``files`` make a dataset's child app of ``dd-scrape``, and ``source`` a source's.
+``files`` or ``crawl`` makes a dataset's child app of ``dd-scrape``, and ``source`` a source's.
 
 Each command is a DBOS step named by where it is, ``bls.ces.scrape``; but ``discover`` yields as it
 asks, which no workflow can record.
@@ -96,14 +97,12 @@ class Facts(NamedTuple):
     """Whether ``lake.data`` has tables built from it."""
     env: tuple[str, ...] = ()
     """The environment variables it cannot run without."""
-    resumes: bool = False
-    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
     stops: bool = False
     """The first failure ends the dataset's run, whatever it was."""
 
 
 class Dataset[Part, Held](Protocol):
-    """What a dataset's class has; it says so by having it, not by naming this."""
+    """What a dataset has; its class says so by having it, not by naming this."""
 
     @property
     def facts(self) -> Facts: ...
@@ -161,15 +160,16 @@ class Plan[Out](NamedTuple):
 
     facts: Facts
     check: Callable[[str], object]
-    tasks: Callable[[tuple[str, ...], bool], Mapping[str, Callable[[Run], Sequence[Out]]]]
-    """The task of each part of a subset, given whether ``--if-changed``; one gives nothing where
-    there is nothing new."""
+    tasks: Callable[[tuple[str, ...], Flags], Mapping[str, Callable[[Run], Sequence[Out]]]]
+    """The task of each part of a subset; one gives nothing where there is nothing new."""
+    resumes: bool
+    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
 
 
-class Command[Out](Protocol):
-    """``scrape`` or ``download``, as called from Python."""
+class Scrape(Protocol):
+    """A dataset's ``scrape``, as called from Python."""
 
-    def __call__(self, *subset: str, flags: Flags) -> list[Out]: ...
+    def __call__(self, *subset: str, flags: Flags) -> list[Landed]: ...
 
 
 class Registered(NamedTuple):
@@ -177,7 +177,7 @@ class Registered(NamedTuple):
 
     app: App
     landings: Plan[Landed]
-    scrape: Command[Landed]
+    scrape: Scrape
     discover: Callable[[], Iterable[Listed]] | None = None
     """Every file the source publishes, as it is asked; ``None`` for a crawl, which has no list."""
 
@@ -190,32 +190,26 @@ class Source(NamedTuple):
 
 
 def plan[Part, Held, Out](
-    d: Dataset[Part, Held], then: Callable[[Held], Iterable[Out]]
+    d: Dataset[Part, Held], then: Callable[[Held], Iterable[Out]], *, resumes: bool
 ) -> Plan[Out]:
     """``d.download`` of each part, and ``then`` of what it holds."""
 
-    def task(part: Part, if_changed: bool, run: Run) -> list[Out]:  # noqa: FBT001
-        held = d.download(part, run, if_changed=if_changed)
+    def task(part: Part, flags: Flags, run: Run) -> list[Out]:
+        held = d.download(part, run, if_changed=flags.if_changed)
         return [] if held is None else [*then(held)]
 
-    def tasks(
-        subset: tuple[str, ...],
-        if_changed: bool,  # noqa: FBT001
-    ) -> dict[str, Callable[[Run], list[Out]]]:
-        return {name: partial(task, part, if_changed) for name, part in d.parts(subset).items()}
+    def tasks(subset: tuple[str, ...], flags: Flags) -> dict[str, Callable[[Run], list[Out]]]:
+        return {name: partial(task, part, flags) for name, part in d.parts(subset).items()}
 
-    return Plan(d.facts, d.check, tasks)
+    return Plan(d.facts, d.check, tasks, resumes)
 
 
-def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
-    """The commands of a dataset that lands all at once: ``scrape``, ``download`` and ``pull``.
-
-    There is no ``land``: a run directory does not say whether its crawl ended, and one cut short
-    must not land as if it were whole. ``scrape --resume`` asks for what is missing first.
-    """
+def commands[Part, Held](d: Dataset[Part, Held], *, resumes: bool) -> Registered:
+    """The commands of every dataset: ``scrape``, ``download`` and ``pull``."""
     facts = d.facts
-    downloads, landings = plan(d, lambda held: (held,)), plan(d, d.land)
-    takes = f"{'--if-changed or ' * facts.compares}--from-scratch{', --resume' * facts.resumes}"
+    downloads = plan(d, lambda held: (held,), resumes=resumes)
+    landings = plan(d, d.land, resumes=resumes)
+    takes = f"{'--if-changed or ' * facts.compares}--from-scratch{', --resume' * resumes}"
     app = App(
         name=facts.key.partition(".")[2],
         help=f"{facts.about}.\n\nTakes {takes}. Subset: {facts.grammar or 'none, scraped whole'}."
@@ -223,7 +217,7 @@ def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
     )
 
     @app.command(
-        usage=usage(facts.key, "scrape", [facts]),
+        usage=usage(facts.key, "scrape", [landings]),
         result_action="sys_exit_zero",  # it has printed what it gives
         step={"name": f"{facts.key}.scrape"},
     )
@@ -247,7 +241,7 @@ def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
         return drive("scrape", [landings], subset, flags)
 
     @app.command(
-        usage=usage(facts.key, "download", [facts]),
+        usage=usage(facts.key, "download", [downloads]),
         result_action="sys_exit_zero",
         step={"name": f"{facts.key}.download"},
     )
@@ -276,13 +270,22 @@ def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
     return Registered(app, landings, scrape)
 
 
+def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
+    """The commands of a dataset that lands all at once: every dataset's, with ``--resume``.
+
+    There is no ``land``: a run directory does not say whether its crawl ended, and one cut short
+    must not land as if it were whole. ``scrape --resume`` asks for what is missing first.
+    """
+    return commands(d, resumes=True)
+
+
 def files[Part](d: Dataset[Part, RawFile], discover: Callable[[], Iterable[Listed]]) -> Registered:
-    """The commands of a dataset of files that land one by one: ``crawl``'s, and two more.
+    """The commands of a dataset of files that land one by one: every dataset's, and two more.
 
     ``land`` takes a path that ``download`` printed, and ``discover`` lists what the function of
     that name gives.
     """
-    made = crawl(d)._replace(discover=discover)
+    made = commands(d, resumes=False)._replace(discover=discover)
     key = d.facts.key
 
     @made.app.command(name="discover", step={"name": f"{key}.discover"})
@@ -322,13 +325,14 @@ def files[Part](d: Dataset[Part, RawFile], discover: Callable[[], Iterable[Liste
 def source(name: SourceName, about: str, *datasets: Registered) -> Source:
     """The datasets' apps in one, in the order they are scraped, and the commands that take all."""
     app = App(name=name, help=about)
-    facts = [d.landings.facts for d in datasets]
+    landings = [d.landings for d in datasets]
+    facts = [d.facts for d in landings]
     for at, d in enumerate(datasets):
         d.app.sort_key = at
         app.command(d.app)
 
     @app.command(
-        usage=usage(name, "scrape", facts),
+        usage=usage(name, "scrape", landings),
         result_action="sys_exit_zero",
         step={"name": f"{name}.scrape"},
     )
@@ -337,7 +341,7 @@ def source(name: SourceName, about: str, *datasets: Registered) -> Source:
 
         Each as its own scrape does it, with the same exit status. A refusal ends them all.
         """
-        return drive("scrape", [d.landings for d in datasets], (), flags)
+        return drive("scrape", landings, (), flags)
 
     @app.command(step={"name": f"{name}.pull"})
     def pull(layer: Layer, /) -> None:
@@ -363,18 +367,18 @@ def _raw_file(_: object, tokens: Sequence[Token]) -> RawFile:
     return RawFile.read(tokens[0].value)
 
 
-def usage(scope: str, command: str, datasets: Sequence[Facts]) -> str:
-    """The usage line of ``command`` of ``scope``: the flags all of its ``datasets`` take."""
+def usage[Out](scope: str, command: str, plans: Sequence[Plan[Out]]) -> str:
+    """The usage line of ``command`` of ``scope``: the flags all of its ``plans`` take."""
     return " ".join(
         [
             "Usage: dd-scrape",
             *scope.split("."),
             command,
             "(--from-scratch|--if-changed)"
-            if all(d.compares for d in datasets)
+            if all(p.facts.compares for p in plans)
             else "--from-scratch",
-            *["[SUBSET...]"] * any(d.grammar and d.key == scope for d in datasets),
-            *["[--resume]"] * all(d.resumes for d in datasets),
+            *["[SUBSET...]"] * any(p.facts.grammar and p.facts.key == scope for p in plans),
+            *["[--resume]"] * all(p.resumes for p in plans),
             "[--cache PATH]",
         ]
     )
@@ -396,7 +400,7 @@ def checked[Out](plans: Sequence[Plan[Out]], subset: tuple[str, ...], flags: Fla
     """
     now: datetime = datetime.now(UTC).replace(microsecond=0)
     runs: list[Run] = []
-    for d, check, _ in plans:
+    for d, check, _, resumes in plans:
         if flags.if_changed and not d.compares:
             other = ", or name another dataset" * (len(plans) > 1)
             raise ValueError(f"{d.key} has no --if-changed: scrape it --from-scratch{other}")
@@ -407,7 +411,7 @@ def checked[Out](plans: Sequence[Plan[Out]], subset: tuple[str, ...], flags: Fla
                 raise ValueError(
                     f"{d.key} has no subset {token!r}: {d.grammar or 'scraped whole'}"
                 ) from e
-        if flags.resume and not d.resumes:
+        if flags.resume and not resumes:
             raise ValueError(f"{d.key} has no --resume: run it again without")
         keyed(d)
         run = Run(d.key, now, flags.cache)
@@ -417,10 +421,10 @@ def checked[Out](plans: Sequence[Plan[Out]], subset: tuple[str, ...], flags: Fla
             run = Run.read(run.dir.with_name(last))
         runs.append(run)
     with open_lake() as con:
-        for (d, *_), run in zip(plans, runs, strict=True):
+        for (d, _, _, resumes), run in zip(plans, runs, strict=True):
             stamp = f"{run.sourced_at:%Y-%m-%dT%H:%M:%SZ}"
             names = tables(con, "raw", d.key)  # its CatalogException: the lake is not migrated
-            for name in names if d.resumes else ():
+            for name in names if resumes else ():
                 # a crawl is current by its stamp alone; neither query opens the file of another run
                 target = table("raw", d.key, name)
                 clash, problem = (
@@ -457,13 +461,13 @@ def drive[Out](
     mode: Final = "--if-changed" if flags.if_changed else "--from-scratch"
     gave, left = list[Out](), list[str]()
     halt: BaseException | None = None  # the refusal or Ctrl-C that ended the whole run
-    for (d, _, planned), run in zip(plans, runs, strict=True):
+    for (d, _, planned, resumes), run in zip(plans, runs, strict=True):
         tasks: Mapping[str, Callable[[Run], Sequence[Out]]] = {}
         rest, failed = list[str](), list[str]()
         began, stopped = flags.resume, halt is not None
         try:
             if halt is None:
-                if not (tasks := planned(subset, flags.if_changed)):
+                if not (tasks := planned(subset, flags)):
                     raise LookupError("the source lists no file to scrape")
                 rest = [*tasks]
                 run.dir.mkdir(parents=True, exist_ok=flags.resume)  # no two runs in a second
@@ -501,7 +505,7 @@ def drive[Out](
                         mode,
                         *d.key.split("."),
                         *(names if some else subset),
-                        *["--resume"] * (d.resumes and began),
+                        *["--resume"] * (resumes and began),
                         *["--cache", str(flags.cache)] * (flags.cache != CACHE_ROOT),
                     ]
                 )

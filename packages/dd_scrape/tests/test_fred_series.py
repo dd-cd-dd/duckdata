@@ -27,7 +27,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._dataset import plan
+from dd_scrape._dataset import Flags, plan
 from dd_scrape._run import Landed, Run
 from dd_scrape.fred import _api, series
 from duckdata import SOURCED_AT, current
@@ -284,7 +284,9 @@ def started(tmp_path: Path, day: int) -> Run:
 
 def scrape(tmp_path: Path, day: int, *ids: str, if_changed: bool = False) -> dict[str, int]:
     """One scrape of ``ids``, else of both series, on that day: the rows landed per table."""
-    landing = plan(series.DATASET, series.DATASET.land).tasks(ids or (*IDS,), if_changed)[""]
+    landing = plan(series.DATASET, series.DATASET.land, resumes=True).tasks(
+        ids or (*IDS,), Flags(if_changed=if_changed)
+    )[""]
     return {target.rpartition(".")[2]: rows for target, rows in landing(started(tmp_path, day))}
 
 

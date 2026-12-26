@@ -140,15 +140,11 @@ class Oews(NamedTuple):
         """
         return self.current.parts(subset or (*self.current.defaults, *history_files()))
 
-    def lacks(self, name: str) -> bool:
-        """Whether the lake lacks the upload of ``name`` BLS serves."""
-        return lacks(self.facts.key, name, self.url(name))
-
     def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """The workbook, unzipped, or the ``time.series`` file."""
         if HISTORY_NAME_RE.fullmatch(part) is None:
             return self.current.download(part, run, if_changed=if_changed)
-        if if_changed and not self.lacks(part):
+        if if_changed and not lacks(self.facts.key, part, self.url(part)):
             return None
         xlsx = partial(unzipped, part, suffix=".xlsx")
         # level 0: an .xlsx is deflated already

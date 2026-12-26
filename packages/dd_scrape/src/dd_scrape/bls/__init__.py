@@ -12,7 +12,7 @@ from dd_scrape._dataset import Flags, ScrapeError, Source, checked, files, sourc
 from dd_scrape._run import FAILURES, told
 from dd_scrape.bls import _qcew as qcew
 from dd_scrape.bls._ces import CE, SM
-from dd_scrape.bls._common import TimeSeries, bls_table, effective_date
+from dd_scrape.bls._common import TimeSeries, bls_table, effective_date, lacks
 from dd_scrape.bls._oews import OE, Oews
 from dd_scrape.bls._qcew import QCEW, Qcew
 
@@ -58,6 +58,6 @@ def fresh(dataset: Name, /) -> list[str]:
     d = DATASETS[dataset]
     checked([SOURCE.datasets[dataset].landings], (), Flags(if_changed=True))
     try:
-        return [name for name in d.parts(()) if d.lacks(name)]
+        return [name for name in d.parts(()) if lacks(d.facts.key, name, d.url(name))]
     except FAILURES as e:  # an HTTPError does not pickle, so no step records it
         raise ScrapeError(f"dd-scrape: {d.facts.key}: {told(e)}") from e

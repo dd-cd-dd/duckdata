@@ -25,7 +25,6 @@ DATASET: Final = Whole(
         "requests, 16 minutes)",
         compares=False,
         clean=False,
-        resumes=True,
     ),
     fetch=crawl,
     sink=land,
