@@ -4,18 +4,29 @@ Importing duckify checks once whether dbos is importable. If it is, ``@app.comma
 ``@app.default``, bare or called, wrap each plain function as a DBOS step named
 ``<module>.<qualname>`` as they register it, and return that step: imported and called in a
 workflow, a command is checkpointed; called anywhere else, it is a plain call that needs no DBOS.
-Without dbos, both decorators are cyclopts' own. Sub-apps, import paths and cyclopts' own bound
-methods pass through untouched.
+Both take ``step``, the options of ``DBOS.step``: ``@app.command(step={"retries_allowed": True})``.
+Without dbos, both decorators are cyclopts' own and ``step`` does nothing. Sub-apps, import paths
+and cyclopts' own bound methods pass through untouched.
 """
 
 from collections.abc import Callable, Iterable
+from functools import partial
 from types import FunctionType
-from typing import overload, override
+from typing import TYPE_CHECKING, overload, override
 
 import cyclopts
 from cyclopts import Parameter, Token
 
-__all__ = ["App", "Parameter", "Token"]
+if TYPE_CHECKING:
+    import dbos
+
+    class StepOptions(dbos.StepOptions, closed=True):
+        """The options of ``DBOS.step``; closed, as only a closed TypedDict unpacks into a call."""
+
+else:
+    StepOptions = dict[str, object]  # importable without dbos
+
+__all__ = ["App", "Parameter", "StepOptions", "Token"]
 
 try:
     from dbos import DBOS
@@ -23,22 +34,30 @@ except ModuleNotFoundError as missing:
     if missing.name != "dbos":  # dbos is installed but broken: say so rather than go inert
         raise
 
-    def step[T](obj: T) -> T | Callable[..., object]:
+    def as_step[T](obj: T, _step: StepOptions | None) -> T | Callable[..., object]:
         """``obj`` itself: dbos is not installed."""
         return obj
 
 else:
 
-    def step[T](obj: T) -> T | Callable[..., object]:
+    def as_step[T](obj: T, step: StepOptions | None) -> T | Callable[..., object]:
         """``obj`` as a DBOS step named ``<module>.<qualname>`` if a plain function, else ``obj``.
 
         cyclopts registers a command by calling ``default`` on a fresh app, so a command passes here
         twice: the second time, DBOS's ``dbos_function_name`` marks it wrapped, as it marks any
         function DBOS decorated.
+
+        Raises
+        ------
+        TypeError
+            Options are given for an ``obj`` that is not wrapped, which would drop them.
         """
         if not isinstance(obj, FunctionType) or hasattr(obj, "dbos_function_name"):
+            if step is not None:
+                raise TypeError(f"step options given for {obj!r}, which duckify does not wrap")
             return obj
-        return DBOS.step(name=f"{obj.__module__}.{obj.__qualname__}")(obj)
+        options: StepOptions = {"name": f"{obj.__module__}.{obj.__qualname__}", **(step or {})}
+        return DBOS.step(**options)(obj)
 
 
 class App(cyclopts.App):
@@ -51,6 +70,7 @@ class App(cyclopts.App):
         name: str | Iterable[str] | None = None,
         *,
         alias: str | Iterable[str] | None = None,
+        step: StepOptions | None = None,
         **kwargs: object,
     ) -> T: ...
     @overload
@@ -60,6 +80,7 @@ class App(cyclopts.App):
         name: str | Iterable[str] | None = None,
         *,
         alias: str | Iterable[str] | None = None,
+        step: StepOptions | None = None,
         **kwargs: object,
     ) -> Callable[[T], T]: ...
     @overload
@@ -69,6 +90,7 @@ class App(cyclopts.App):
         name: str | Iterable[str] | None = None,
         *,
         alias: str | Iterable[str] | None = None,
+        step: None = None,
         **kwargs: object,
     ) -> None: ...
     @override
@@ -78,17 +100,28 @@ class App(cyclopts.App):
         name: str | Iterable[str] | None = None,
         *,
         alias: str | Iterable[str] | None = None,
+        step: StepOptions | None = None,
         **kwargs: object,
     ) -> object:
-        return super().command(step(obj), name, alias=alias, **kwargs)
+        if obj is None:
+            return partial(self.command, name=name, alias=alias, step=step, **kwargs)
+        return super().command(as_step(obj, step), name, alias=alias, **kwargs)
 
     @overload
     def default[T: Callable[..., object]](
-        self, obj: T, *, validator: Callable[..., object] | None = None
+        self,
+        obj: T,
+        *,
+        validator: Callable[..., object] | None = None,
+        step: StepOptions | None = None,
     ) -> T: ...
     @overload
     def default[T: Callable[..., object]](
-        self, obj: None = None, *, validator: Callable[..., object] | None = None
+        self,
+        obj: None = None,
+        *,
+        validator: Callable[..., object] | None = None,
+        step: StepOptions | None = None,
     ) -> Callable[[T], T]: ...
     @override
     def default(
@@ -96,5 +129,8 @@ class App(cyclopts.App):
         obj: Callable[..., object] | None = None,
         *,
         validator: Callable[..., object] | None = None,
+        step: StepOptions | None = None,
     ) -> object:
-        return super().default(step(obj), validator=validator)
+        if obj is None:
+            return partial(self.default, validator=validator, step=step)
+        return super().default(as_step(obj, step), validator=validator)

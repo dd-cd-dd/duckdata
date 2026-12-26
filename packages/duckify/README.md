@@ -15,12 +15,19 @@ def scrape_ces() -> None:
     scrape("bls", "ces", if_changed=True)  # recorded as step dd_scrape.cli.scrape
 ```
 
-Called anywhere else, by the CLI, a test or a script, a step is a plain call: it needs no `DBOS()` and no database. Without dbos, both decorators are cyclopts' own and return the function they were given.
+`step` sets the options of `DBOS.step`. Its type is `duckify.StepOptions`, DBOS's own `StepOptions` closed to other keys; annotate options that commands share with it:
+
+```python
+@app.command(name="scrape", step={"retries_allowed": True, "max_attempts": 5})
+def scrape(source: str) -> list[str]: ...
+```
+
+Called anywhere else, by the CLI, a test or a script, a step is a plain call: it needs no `DBOS()` and no database, and its options do nothing. Without dbos, both decorators are cyclopts' own and return the function they were given.
 
 Edges:
 
-- Only plain functions are wrapped. Sub-apps (`app.command(sub)`), import paths (`app.command("mod:fn")`) and cyclopts' own bound methods pass through, and a function DBOS already decorated stays as it is.
-- A step's name is where its code lives, so moving or renaming a command renames its step, and a pending workflow recorded under the old name will not replay. A module run as `python -m` names its steps `__main__.<qualname>`.
+- Only plain functions are wrapped. Sub-apps (`app.command(sub)`), import paths (`app.command("mod:fn")`) and cyclopts' own bound methods pass through, and a function DBOS already decorated stays as it is. Giving `step` for a sub-app or a decorated function raises `TypeError`.
+- A step's name is where its code lives, so moving or renaming a command renames its step, and a pending workflow recorded under the old name will not replay, unless `step={"name": ...}` keeps that name. A module run as `python -m` names its steps `__main__.<qualname>`.
 - A decorated name holds the step, not the function, which is `scrape.__wrapped__`.
 - Inside a workflow, DBOS pickles a step's arguments and result, so a command called there must take, return and raise what pickles.
 - A step fails only by raising. An exit status returned is a success, and `sys.exit` is not recorded at all, so a command raises, and the script around the app turns that into a status (`dd_scrape.cli.main`).
