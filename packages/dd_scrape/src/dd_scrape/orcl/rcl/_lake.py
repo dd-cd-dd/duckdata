@@ -9,7 +9,6 @@ DuckLake transaction. The rules for the lineage columns are the sourcing page's
 import gzip
 from collections import defaultdict
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Final, Literal
 
 import duckdb
@@ -139,8 +138,8 @@ def csvs(files: dict[str, RawFile]) -> dict[Table, pl.DataFrame]:
     The header must be the file kind's exactly, the current register's indented.
     """
     parts: dict[Table, list[pl.DataFrame]] = defaultdict(list)
-    for name, (path, as_at) in files.items():
-        read: pl.DataFrame = pl.read_csv(gzip.decompress(path.read_bytes()), infer_schema=False)
+    for name, raw in files.items():
+        read: pl.DataFrame = pl.read_csv(gzip.decompress(raw.path.read_bytes()), infer_schema=False)
         kind: Table
         match CSV_NAME.fullmatch(name), read.columns:
             case found, ["Consultancy Name", "Client name"] if found and found[1]:
@@ -152,16 +151,16 @@ def csvs(files: dict[str, RawFile]) -> dict[Table, pl.DataFrame]:
                 effective = created.max().dt.truncate("1mo").dt.date()
             case found, ["    Name", "Type", "CreatedDate"] if found:
                 kind, read.columns = "currentregister", ["name", "type", "created_date"]
-                effective = pl.lit(as_at.date(), pl.Date)
+                effective = pl.lit(raw.as_at.date(), pl.Date)
             case _, columns:
-                raise ValueError(f"{path.name}: header {columns}")
+                raise ValueError(f"{raw.path.name}: header {columns}")
         parts[kind].append(
             read.select(
                 pl.lit(name).alias("filename"),
                 pl.int_range(1, pl.len() + 1, dtype=pl.Int32).alias("row_no"),
                 pl.all(),
                 effective.alias("effective"),
-                pl.lit(as_at, DTYPES["as_at"]).alias("as_at"),
+                pl.lit(raw.as_at, DTYPES["as_at"]).alias("as_at"),
             )
         )
     return {kind: pl.concat(frames) for kind, frames in parts.items()}
@@ -229,8 +228,8 @@ def take(files: dict[str, RawFile], name: str) -> tuple[bytes, datetime]:
     """The body held as ``name`` and its as-at, taken out of ``files``."""
     if name not in files:
         raise ValueError(f"no {name}_*.gz in the run")
-    path, as_at = files.pop(name)
-    return gzip.decompress(path.read_bytes()), as_at
+    raw = files.pop(name)
+    return gzip.decompress(raw.path.read_bytes()), raw.as_at
 
 
 def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tuple[object, ...]]]:
@@ -281,18 +280,18 @@ def lobbyists(ids: list[str], files: dict[str, RawFile]) -> dict[Table, list[tup
     return rows
 
 
-def frames(into: Path) -> dict[Table, pl.DataFrame]:
-    """Every table of the run directory ``into``.
+def frames(run: Run) -> dict[Table, pl.DataFrame]:
+    """Every table of what ``run`` holds.
 
     The search listings give the ids. Every id must have its files, every paged list must chain,
     and every file must be read, or it is a ``ValueError``.
     """
     files: dict[str, RawFile] = {}
-    for path in sorted(into.rglob("*.gz")):
-        name, _, stamped = str(path.relative_to(into)).removesuffix(".gz").rpartition("_")
+    for path in sorted(run.dir.rglob("*.gz")):
+        name, _, stamped = str(path.relative_to(run.dir)).removesuffix(".gz").rpartition("_")
         if name in files:
-            raise ValueError(f"{into}: {name} is held twice")
-        files[name] = RawFile(path, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
+            raise ValueError(f"{run}: {name} is held twice")
+        files[name] = RawFile(run, name, datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
 
     rows: dict[Table, list[tuple[object, ...]]] = defaultdict(list)
     body, as_at = take(files, INDEX)
@@ -301,7 +300,7 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
         rows["annual_returns_downloads"].append((n, *link, as_at))
     bulk: dict[str, RawFile] = {k: files.pop(k) for k in [*files] if "/" not in k}
     if len(bulk) != 1 + sum(link.href.startswith(FILE_HOST) for link in links):
-        raise ValueError(f"{into}: {len(bulk)} CSVs, not the current register and each one linked")
+        raise ValueError(f"{run}: {len(bulk)} CSVs, not the current register and each one linked")
 
     ids: dict[_pages.Listing, list[str]] = {"lobbyists": [], "clients": []}
     for listing, found in ids.items():
@@ -355,7 +354,7 @@ def frames(into: Path) -> dict[Table, pl.DataFrame]:
         {k.removeprefix("accounts/"): files.pop(k) for k in [*files] if k.startswith("accounts/")}
     )
     if files:
-        raise ValueError(f"{into}: {len(files)} files no list reaches, e.g. {[*files][:3]}")
+        raise ValueError(f"{run}: {len(files)} files no list reaches, e.g. {[*files][:3]}")
     return built
 
 
@@ -366,7 +365,7 @@ def land(run: Run) -> list[Landed]:
     (``duckdata.claim``). Each frame is stamped (``stamp``): ``effective`` and ``as_at`` become
     ``dd_effective_date`` and ``dd_as_at_date``, the run's start ``dd_sourced_at``.
     """
-    built: dict[Table, pl.DataFrame] = frames(run.dir("orcl.rcl"))
+    built: dict[Table, pl.DataFrame] = frames(run)
     landed: list[Landed] = []
     with open_lake("write") as con, transaction(con):
         for name, frame in built.items():

@@ -34,7 +34,7 @@ Other files in the directory:
 | `oe.data.0.Current` | Byte-identical to `oe.data.1.AllData` (observed 2026-11-03; whether they can differ is unverified). Scraped only when named: `just scrape --if-changed bls oews oe.data.0.Current` -> `duckdata.raw.bls.oews.data_0_current` |
 | `oe.txt`, `oe.contacts` | Prose. Listed by `discover` as `doc`, never downloaded |
 
-`uv run dd-scrape discover bls oews` classifies each directory entry as `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc` or `unknown`. It is informational: `scrape` does not call it. A data file BLS adds can be scraped by name without a code change; a new mapping file cannot. A name of the right shape that BLS does not serve is an HTTP 404.
+`uv run dd-scrape bls oews discover` classifies each directory entry as `table` (a hard-coded fixed table), `data` (name of the shape `oe.data.<ASCII letters, digits, dots>`), `doc` or `unknown`. It is informational: `scrape` does not call it. A data file BLS adds can be scraped by name without a code change; a new mapping file cannot. A name of the right shape that BLS does not serve is an HTTP 404.
 
 Each file is scraped as [CES](CES_current_employment_statistics_national.md#scraping-and-change-detection)'s are, a workbook too: with `--if-changed`, a `Last-Modified` equal to the `dd_as_at_date` of any landing held is nothing new, and a file lands whole in one transaction.
 

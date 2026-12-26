@@ -16,7 +16,7 @@ Access notes shared by the CFPB hosts, observed from our host on 2026-11-09 (det
 
 What the dataset contains and how to query its clean tables: [FFIEC knowledge-base README](../../knowledge-base/ffiec/README.md).
 
-Scraper: `packages/dd_scrape/src/dd_scrape/ffiec/hmda/` (`uv run dd-scrape discover ffiec hmda`, `just scrape <--from-scratch|--if-changed> ffiec hmda`). Migration: `incubator/V6__raw_ffiec_hmda.sql`. Clean tables: `packages/dd_clean/src/dd_clean/ffiec/hmda/` (`just build ffiec hmda`), migration `incubator/V22__data_ffiec_hmda.sql`.
+Scraper: `packages/dd_scrape/src/dd_scrape/ffiec/hmda/` (`uv run dd-scrape ffiec hmda discover`, `just scrape <--from-scratch|--if-changed> ffiec hmda`). Migration: `incubator/V6__raw_ffiec_hmda.sql`. Clean tables: `packages/dd_clean/src/dd_clean/ffiec/hmda/` (`just build ffiec hmda`), migration `incubator/V22__data_ffiec_hmda.sql`.
 
 ## Discovering more
 

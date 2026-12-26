@@ -391,6 +391,7 @@ name = "dd-scrape"
 version = "0.1.0"
 source = { editable = "packages/dd_scrape" }
 dependencies = [
+    { name = "attrs" },
     { name = "dd-flock" },
     { name = "duckdata" },
     { name = "duckdb" },
@@ -404,6 +405,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "attrs", specifier = ">=26.1.0" },
     { name = "dd-flock", editable = "packages/dd_flock" },
     { name = "duckdata", editable = "packages/duckdata" },
     { name = "duckdb", specifier = ">=2.0.1" },

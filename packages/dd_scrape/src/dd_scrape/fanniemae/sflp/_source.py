@@ -37,7 +37,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
-from dd_scrape._run import FAILURES, RUN_STAMP, Listed, RawFile, refused
+from dd_scrape._run import FAILURES, Listed, RawFile, Run, refused
 
 AUTH_URL: Final = "https://auth.pingone.com/4c2b23f9-52b1-4f8f-aa1f-1d477590770c/as/token"
 API_INTERVAL_S: Final = 36.0
@@ -319,7 +319,7 @@ def _rewrap(uri: str, member: zipfile.ZipInfo, served: Listed, dest: Path) -> No
     reraise=True,
 )
 def _attempt(
-    quarter: Quarter, into: Path | None, held: frozenset[datetime]
+    quarter: Quarter, into: Run | None, held: frozenset[datetime]
 ) -> RawFile | Listed | None:
     """One attempt of ``download``, whole.
 
@@ -331,7 +331,7 @@ def _attempt(
        presigned URL's signature covers the method, so a HEAD on it is a 403.
     3. ``Listed`` if ``into`` is ``None`` or the zip's ``Last-Modified``, the rows'
        ``dd_as_at_date``, is in ``held`` (the uploads the lake holds of the quarter).
-    4. Else the body (``_rewrap``) into ``into/<name>_<as_at>.gz``, deleted again on any
+    4. Else the body (``_rewrap``) into its ``RawFile`` of ``into``, deleted again on any
        exception. No inflate, no spool: only compressed bytes reach the disk, and a corrupt stream
        fails the sink's line pass.
     """
@@ -372,19 +372,19 @@ def _attempt(
     )
     if into is None or modified in held:
         return served
-    dest: Path = into / f"{quarter.name}_{modified:{RUN_STAMP}}.gz"
+    raw = RawFile(into, quarter.name, modified)
     try:
-        _rewrap(uri, member, served, dest)
+        _rewrap(uri, member, served, raw.path)
     except BaseException:
-        dest.unlink(missing_ok=True)
+        raw.path.unlink(missing_ok=True)
         raise
-    return RawFile(dest, modified)
+    return raw
 
 
 def download(
-    quarter: Quarter, into: Path | None, *, held: frozenset[datetime]
+    quarter: Quarter, into: Run | None, *, held: frozenset[datetime]
 ) -> RawFile | Listed | None:
-    """The file of ``quarter`` as a gzip in ``into``, or ``None`` if it is not published.
+    """The file of ``quarter`` as a gzip of the run ``into``, or ``None`` if it is not published.
 
     ``Listed`` alone, no body asked for, where ``into`` is ``None`` or the upload served is one of
     ``held``. Every failure is a ``PermissionError`` where the source refused us and an ``OSError``

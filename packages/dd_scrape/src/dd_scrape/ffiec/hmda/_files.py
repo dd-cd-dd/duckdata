@@ -14,9 +14,8 @@ import tempfile
 import time
 import zipfile
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 from typing import Final, NamedTuple, Self
 
 import niquests
@@ -24,7 +23,7 @@ from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential_jitter
 from urllib3 import Retry
 
-from dd_scrape._run import RUN_STAMP, Listed, RawFile, Run
+from dd_scrape._run import Listed, RawFile, Run
 from dd_scrape.ffiec.hmda._schemas import Kind, Product
 from duckdata.registry import table
 
@@ -144,7 +143,7 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
 
     Per product, HEAD each year's TS then LAR from ``FIRST_YEAR`` up to the first year with
     neither. Today 2018-2025 for both products: 18 HEADs each (16 files plus the two 404s). The
-    order (product, year, TS before LAR) is the order ``scrape`` works in.
+    order (product, year, TS before LAR) is the order a scrape works in.
     """
     for product in products:
         for year in range(FIRST_YEAR, 2100):
@@ -163,7 +162,7 @@ def discover(products: tuple[Product, ...] = PRODUCTS) -> Iterator[Listed]:
 def download(file: HmdaFile, run: Run) -> RawFile:
     """GET the zip of ``file`` and rewrap its one member's deflate stream as a gzip in the run dir.
 
-    That directory is ``run.dir("ffiec.hmda")``, which must exist. The body is spooled in
+    That directory, ``run.dir``, must exist. The body is spooled in
     ``CHUNK_BYTES`` chunks into an anonymous ``TemporaryFile`` there (up to ~1.52 GB of disk, no
     RAM; removed on close) and must be exactly ``Content-Length`` bytes, else ``ValueError``.
     ``zipfile`` then reads the central directory (ZIP64 and data descriptors need nothing
@@ -181,8 +180,7 @@ def download(file: HmdaFile, run: Run) -> RawFile:
     sink's line pass (polars checks the deflate stream and the CRC) before the lake is opened. On
     any exception the partial ``.gz`` is deleted: the member is never on disk un-gzipped.
     """
-    run_dir: Path = run.dir("ffiec.hmda")
-    with tempfile.TemporaryFile(dir=run_dir) as spool:
+    with tempfile.TemporaryFile(dir=run.dir) as spool:
         with SESSION.get(file.url, stream=True).raise_for_status() as resp:
             modified: str | None = resp.headers.get("Last-Modified")
             size: str | None = resp.headers.get("Content-Length")
@@ -190,7 +188,7 @@ def download(file: HmdaFile, run: Run) -> RawFile:
                 raise ValueError(
                     f"{file.name}: HTTP {resp.status_code} without Last-Modified or Content-Length"
                 )
-            as_at: datetime = parsedate_to_datetime(modified).astimezone(UTC)
+            raw = RawFile(run, file.name, parsedate_to_datetime(modified).astimezone(UTC))
             spooled: int = sum(spool.write(chunk) for chunk in resp.iter_content(CHUNK_BYTES))
         if spooled != int(size):
             raise ValueError(f"{file.name}: body {spooled:,} B, Content-Length {int(size):,} B")
@@ -224,12 +222,11 @@ def download(file: HmdaFile, run: Run) -> RawFile:
                 raise ValueError(
                     f"{file.name}: no local header at {member.header_offset}: {local!r}"
                 )
-        dest: Path = run_dir / f"{file.name}_{as_at:{RUN_STAMP}}.gz"
         try:
-            with dest.open("wb") as gz:
+            with raw.path.open("wb") as gz:
                 gz.write(
                     b"\x1f\x8b\x08\x00"  # magic, deflate, no flags
-                    + struct.pack("<I", int(as_at.timestamp()))
+                    + struct.pack("<I", int(raw.as_at.timestamp()))
                     + b"\x00\xff"  # no extra flags, OS unknown
                 )
                 left: int = member.compress_size
@@ -237,6 +234,6 @@ def download(file: HmdaFile, run: Run) -> RawFile:
                     left -= gz.write(chunk)  # a short member makes a truncated gzip
                 gz.write(struct.pack("<II", member.CRC, member.file_size & 0xFFFFFFFF))
         except BaseException:
-            dest.unlink(missing_ok=True)
+            raw.path.unlink(missing_ok=True)
             raise
-    return RawFile(dest, as_at)
+    return raw

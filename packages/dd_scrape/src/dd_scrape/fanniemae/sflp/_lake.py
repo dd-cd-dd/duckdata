@@ -8,25 +8,14 @@ the current one (``duckdata.current``).
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from functools import partial
-from typing import Final
+from typing import Final, override
 
 import polars as pl
 
 from dd_flock.staging import transaction
+from dd_scrape._dataset import Files
 from dd_scrape._lineage import stamp
-from dd_scrape._run import (
-    Dataset,
-    Landed,
-    Listed,
-    Mode,
-    RawFile,
-    Run,
-    Subset,
-    Task,
-    insert,
-    uploads,
-)
+from dd_scrape._run import Landed, Listed, RawFile, Run, insert, uploads
 from dd_scrape.fanniemae.sflp._source import Quarter, download, walk
 from duckdata import claim, open_lake
 from duckdata.registry import table
@@ -152,109 +141,120 @@ COLUMNS: Final[tuple[str, ...]] = (
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
 
 
-def sink_file(name: str, raw: RawFile, sourced_at: datetime) -> Landed:
-    """Land ``raw`` in the ``filename = name`` partition of ``TABLE``.
+class Sflp(Files[Quarter]):
+    """A zip per acquisition quarter, found and downloaded by one link request."""
 
-    ``raw`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its physical
-    lines (polars streams the gzip, never inflating it to disk) counts the rows and refuses, as a
-    ``ValueError``, any file with a row of other than 113 pipes: polars would pad a short row with
-    invented ``""``. A corrupt deflate stream or CRC fails that pass too. ``stamp`` refuses a naive
-    stamp.
+    @override
+    def check(self, token: str) -> Quarter:
+        return Quarter.parse(token)
 
-    polars then streams the ``.gz`` (``|``, no header, no quoting, everything ``String``, empty kept
-    as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction, which adds one landing
-    (``duckdata.claim``, then ``insert``, which commits only the line count). Every
-    row gets ``dd_effective_date`` = the first day of the fourth month after its reporting period's
-    quarter (``012000`` -> 2000-07-01), the four-month-lag release (FAQ Q10); ``dd_as_at_date`` =
-    ``raw.as_at``; ``dd_sourced_at`` = ``sourced_at``. A reporting period that is not ``MMYYYY``
-    fails in the stream as a ``duckdb.Error`` and rolls the insert back. The connection runs with 2
-    threads and a 65,536-row partitioned-write flush, which bound the insert's memory
-    (``docs/dev/lake-patterns.md``). The table is never created here.
-    """
-    line: pl.Expr = pl.col("line")
-    match (
-        pl.scan_csv(
-            raw.path,
-            separator="\x1f",
-            quote_char=None,
-            has_header=False,
-            infer_schema=False,
-            encoding="utf8",
-            new_columns=["line"],
+    @override
+    def published(self) -> Iterator[Listed]:
+        """Every published quarter's zip: a link request and a 128 KiB tail GET each, 36 s apart."""
+        for quarter in walk(datetime.now(UTC)):
+            # None is a quarter not published
+            if isinstance(listed := download(quarter, None, held=frozenset()), Listed):
+                yield listed
+
+    @override
+    def parts(self, subset: tuple[str, ...]) -> dict[str, Quarter]:
+        """The quarters named, or every one to the current; offline."""
+        return {q.name: q for q in map(Quarter.parse, subset)} or {
+            q.name: q for q in walk(datetime.now(UTC))
+        }
+
+    @override
+    def fetch(self, part: Quarter, run: Run, *, if_changed: bool) -> RawFile | None:
+        """Nothing where ``--if-changed`` finds the ``Last-Modified`` of the tail GET held.
+
+        A quarter the API does not list is nothing new while its release may be due, four months
+        after it ends, and a ``LookupError`` otherwise.
+        """
+        held = uploads(TABLE, filename=part.name) if if_changed else frozenset[datetime]()
+        match download(part, run, held=held):
+            case RawFile() as raw:
+                return raw
+            case None if part not in walk(run.sourced_at)[-3:]:
+                raise LookupError(f"{part.name}: the API lists no file")
+            case _:
+                return None
+
+    @override
+    def sink(self, raw: RawFile) -> list[Landed]:
+        """Land ``raw`` in the ``filename = raw.name`` partition of ``TABLE``.
+
+        ``raw`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its
+        physical lines (polars streams the gzip, never inflating it to disk) counts the rows and
+        refuses, as a ``ValueError``, any file with a row of other than 113 pipes: polars would pad
+        a short row with invented ``""``. A corrupt deflate stream or CRC fails that pass too.
+        ``stamp`` refuses a naive stamp.
+
+        polars then streams the ``.gz`` (``|``, no header, no quoting, everything ``String``, empty
+        kept as ``""``, strict UTF-8, CR of a CRLF stripped) into one transaction, which adds one
+        landing (``duckdata.claim``, then ``insert``, which commits only the line count). Every row
+        gets ``dd_effective_date`` = the first day of the fourth month after its reporting period's
+        quarter (``012000`` -> 2000-07-01), the four-month-lag release (FAQ Q10); ``dd_as_at_date``
+        = ``raw.as_at``; ``dd_sourced_at`` = its run's. A reporting period that is not ``MMYYYY``
+        fails in the stream as a ``duckdb.Error`` and rolls the insert back. The connection runs
+        with 2 threads and a 65,536-row partitioned-write flush, which bound the insert's memory
+        (``docs/dev/lake-patterns.md``). The table is never created here.
+        """
+        name, sourced_at = raw.name, raw.run.sourced_at
+        line: pl.Expr = pl.col("line")
+        match (
+            pl.scan_csv(
+                raw.path,
+                separator="\x1f",
+                quote_char=None,
+                has_header=False,
+                infer_schema=False,
+                encoding="utf8",
+                new_columns=["line"],
+            )
+            .select(pl.len(), (line.str.count_matches("|", literal=True) != len(COLUMNS) - 1).sum())
+            .collect(engine="streaming")
+            .rows()
+        ):
+            case [(int(rows), 0)] if rows > 0:
+                pass
+            case [(int(rows), int(ragged))]:
+                raise ValueError(
+                    f"{name}: of {rows:,} rows, {ragged:,} have not {len(COLUMNS)} fields"
+                )
+            case counted:
+                raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
+        frame: pl.LazyFrame = stamp(
+            pl.scan_csv(
+                raw.path,
+                separator="|",
+                has_header=False,
+                new_columns=list(COLUMNS),
+                quote_char=None,
+                infer_schema=False,
+                encoding="utf8",
+                empty_string_is_null=False,
+                raise_if_empty=True,
+            ).select(*COLUMNS, pl.lit(name, pl.String).alias("filename")),
+            effective_date=pl.col("monthly_reporting_period")
+            .str.to_date("%m%Y", strict=True)
+            .dt.truncate("1q")
+            .dt.offset_by("6mo"),
+            as_at=raw.as_at,
+            sourced_at=sourced_at,
         )
-        .select(pl.len(), (line.str.count_matches("|", literal=True) != len(COLUMNS) - 1).sum())
-        .collect(engine="streaming")
-        .rows()
-    ):
-        case [(int(rows), 0)] if rows > 0:
-            pass
-        case [(int(rows), int(ragged))]:
-            raise ValueError(f"{name}: of {rows:,} rows, {ragged:,} have not {len(COLUMNS)} fields")
-        case counted:
-            raise ValueError(f"{name}: counting the file's lines gave {counted!r}")
-    frame: pl.LazyFrame = stamp(
-        pl.scan_csv(
-            raw.path,
-            separator="|",
-            has_header=False,
-            new_columns=list(COLUMNS),
-            quote_char=None,
-            infer_schema=False,
-            encoding="utf8",
-            empty_string_is_null=False,
-            raise_if_empty=True,
-        ).select(*COLUMNS, pl.lit(name, pl.String).alias("filename")),
-        effective_date=pl.col("monthly_reporting_period")
-        .str.to_date("%m%Y", strict=True)
-        .dt.truncate("1q")
-        .dt.offset_by("6mo"),
-        as_at=raw.as_at,
-        sourced_at=sourced_at,
-    )
-    with open_lake("write") as con:
-        con.execute("set threads = 2")
-        con.execute("set partitioned_write_flush_threshold = 65536")
-        with transaction(con):
-            claim(con, TABLE, sourced_at, filename=name)
-            return insert(con, TABLE, frame, rows)
+        with open_lake("write") as con:
+            con.execute("set threads = 2")
+            con.execute("set partitioned_write_flush_threshold = 65536")
+            with transaction(con):
+                claim(con, TABLE, sourced_at, filename=name)
+                return [insert(con, TABLE, frame, rows)]
 
 
-def scrape(quarter: Quarter, run: Run, mode: Mode) -> list[Landed]:
-    """Download ``quarter``'s file and land it; nothing where ``if-changed`` finds it held.
-
-    The tail GET reads the ``Last-Modified`` served now. A quarter the API does not list is nothing
-    new while its release may be due, four months after it ends, and a ``LookupError`` otherwise.
-    """
-    held = uploads(mode, TABLE, filename=quarter.name)
-    match download(quarter, run.dir("fanniemae.sflp"), held=held):
-        case RawFile() as raw:
-            return [sink_file(quarter.name, raw, run.sourced_at)]
-        case None if quarter not in walk(run.sourced_at)[-3:]:
-            raise LookupError(f"{quarter.name}: the API lists no file")
-        case _:
-            return []
-
-
-def tasks(subset: tuple[str, ...]) -> list[Task]:
-    """The quarters named, or every one to the current."""
-    quarters = [Quarter.parse(t) for t in dict.fromkeys(subset)] or walk(datetime.now(UTC))
-    return [Task(q.name, partial(scrape, q)) for q in quarters]
-
-
-def discover() -> Iterator[Listed]:
-    """Every published quarter's zip: a link request and a 128 KiB tail GET each, 36 s apart."""
-    for quarter in walk(datetime.now(UTC)):
-        # None is a quarter not published
-        if isinstance(listed := download(quarter, None, held=frozenset()), Listed):
-            yield listed
-
-
-DATASET: Final = Dataset(
-    "Single-Family Loan Performance, a file per acquisition quarter from 2000Q1 (106 files, 65 GB "
-    "zipped; one request per 36 s, so over an hour even with nothing new)",
-    tasks,
-    Subset("quarters, e.g. 2020Q1", Quarter.parse),
-    discover=discover,
+DATASET: Final = Sflp(
+    key="fanniemae.sflp",
+    about="Single-Family Loan Performance, a file per acquisition quarter from 2000Q1 (106 files, "
+    "65 GB zipped; one request per 36 s, so over an hour even with nothing new)",
+    grammar="quarters, e.g. 2020Q1",
     clean=False,
     env=("FANNIE_MAE_CLIENT_ID", "FANNIE_MAE_CLIENT_SECRET"),
     stops=True,  # its limits are unknown

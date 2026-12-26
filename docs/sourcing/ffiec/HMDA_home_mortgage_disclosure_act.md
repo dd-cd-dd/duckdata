@@ -23,7 +23,7 @@ Unless a statement cites a page, facts about the files and the server are our ow
 
 File names (`packages/dd_scrape/src/dd_scrape/ffiec/hmda/_files.py`) follow the grammar `hmda\.(snapshot|dynamic)_(20[0-9]{2})_(lar|ts)` with year >= 2018; the name is the only input to the URL, the cache path and the lake partition. Example: `hmda.snapshot_2025_lar` -> `https://files.ffiec.cfpb.gov/static-data/snapshot/2025/2025_public_lar_pipe.zip` -> `duckdata.raw.ffiec.hmda.lar`, `filename = 'hmda.snapshot_2025_lar'`.
 
-- Discovery (`uv run dd-scrape discover ffiec hmda`): per product, from 2018, `HEAD` the year's TS then LAR URL and stop at the first year where both are 404. `scrape` works through the same list, unless only file names are given.
+- Discovery (`uv run dd-scrape ffiec hmda discover`): per product, from 2018, `HEAD` the year's TS then LAR URL and stop at the first year where both are 404. `scrape` works through the same list, unless only file names are given.
 - Subset: years and products intersect, so `2024 snapshot` is that year's two snapshot files; a file name adds that file. A year without a file is an error. `snapshot` leaves out the weekly dynamic files, about 2 GB for the three years still changing, which no clean table reads.
 - Change check, with `--if-changed`: a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)). A held file that answers 404 is a failure.
 - Download: the zip's single data member is rewrapped, without inflating, as `<cache>/raw/ffiec/hmda/<run start>/<name>_<Last-Modified stamp>.gz`.

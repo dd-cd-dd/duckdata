@@ -106,7 +106,7 @@ def test_request_repeats_what_may_pass_and_calls_a_403_or_a_lasting_429_a_refusa
 def test_a_crawl_lands_whole_beside_the_last_whose_files_are_elsewhere(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    runs = [Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path) for day in (4, 5, 6)]
+    runs = [Run("orcl.rcl", datetime(2026, 12, day, tzinfo=UTC), tmp_path) for day in (4, 5, 6)]
     names: tuple[_lake.Table, ...] = get_args(_lake.Table.__value__)
     targets: dict[_lake.Table, str] = {name: table("raw", "orcl.rcl", name) for name in names}
     built: dict[_lake.Table, pl.DataFrame] = {
@@ -116,7 +116,7 @@ def test_a_crawl_lands_whole_beside_the_last_whose_files_are_elsewhere(
         for name, target in targets.items()
         for schema in [lake(f"from {target} limit 0").schema]
     }
-    monkeypatch.setattr(_lake, "frames", {run.dir("orcl.rcl"): built for run in runs}.__getitem__)
+    monkeypatch.setattr(_lake, "frames", dict.fromkeys(runs, built).__getitem__)
     first, second, third = runs
 
     assert _lake.land(first) == [Landed(target, 1) for target in targets.values()]

@@ -4,11 +4,12 @@ See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
 
 from pathlib import Path
-from typing import Final
+from typing import Final, override
 
 from loguru import logger
 
-from dd_scrape._run import Dataset, Landed, Mode, Run, Task
+from dd_scrape._dataset import Crawl
+from dd_scrape._run import Landed, Run
 from dd_scrape.orcl.rcl._accounts import accounts
 from dd_scrape.orcl.rcl._lake import land
 from dd_scrape.orcl.rcl._pages import LISTINGS, downloads
@@ -40,29 +41,30 @@ def bulk(into: Path) -> int:
     return len(links) + 1
 
 
-def scrape(run: Run, _: Mode) -> list[Landed]:
-    """Download the register and the statements of accounts into ``run`` and land them."""
-    into: Path = run.dir("orcl.rcl")
-    if not (into / "search").exists():
-        logger.info(f"{bulk(into)} bulk CSVs")
-        (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
-    logger.info(f"{accounts(into)} statements of accounts")
-    for listing in LISTINGS:
-        ids: list[str] = search(listing, into)
-        profiles(listing, ids, into)
-        logger.info(f"{len(ids)} {listing}' profiles")
-    return land(run)
+class Rcl(Crawl):
+    """One crawl, of everything."""
+
+    @override
+    def fetch(self, subset: tuple[str, ...], run: Run, *, if_changed: bool) -> Run:
+        into: Path = run.dir
+        if not (into / "search").exists():
+            logger.info(f"{bulk(into)} bulk CSVs")
+            (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
+        logger.info(f"{accounts(into)} statements of accounts")
+        for listing in LISTINGS:
+            ids: list[str] = search(listing, into)
+            profiles(listing, ids, into)
+            logger.info(f"{len(ids)} {listing}' profiles")
+        return run
+
+    @override
+    def sink(self, held: Run) -> list[Landed]:
+        return land(held)
 
 
-def tasks(_: tuple[str, ...]) -> list[Task]:
-    """The one crawl."""
-    return [Task("", scrape)]
-
-
-DATASET: Final = Dataset(
-    "The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts (~13,600 "
-    "requests, half an hour)",
-    tasks,
-    modes=("from-scratch",),
-    resumes=True,
+DATASET: Final = Rcl(
+    key="orcl.rcl",
+    about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
+    "(~13,600 requests, half an hour)",
+    compares=False,
 )

@@ -1,8 +1,8 @@
 """dd_scrape: external sources scraped into the lake's raw layer.
 
-``dd_scrape.cli`` is the command line and the list of datasets; ``dd_scrape._run`` is what a scrape
-is, the same for all of them. Each source is a subpackage (``bls``, ``fanniemae``, ``ffiec``,
-``fred``, ``orcl``, ``ukec``) and each of its datasets a module or subpackage there, whose
-``Dataset`` says how it is scraped into ``lake.raw.<source>.<dataset>``. ``docs/sourcing`` says what
-each source publishes.
+``dd_scrape.cli`` is the root app and the list of sources; ``dd_scrape._dataset`` is what a source
+and a dataset are, and ``dd_scrape._run`` what their commands pass on. Each source is a subpackage
+(``bls``, ``fanniemae``, ``ffiec``, ``fred``, ``orcl``, ``ukec``) with a ``SOURCE``, and each of its
+datasets a module or subpackage there, with a class whose members scrape it into
+``lake.raw.<source>.<dataset>``. ``docs/sourcing`` says what each source publishes.
 """

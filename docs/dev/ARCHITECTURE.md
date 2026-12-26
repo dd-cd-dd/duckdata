@@ -212,7 +212,7 @@ flowchart LR
 .cache/raw/ffiec/hmda/20261111T180012Z/hmda.dynamic_2025_lar_20261108T120030Z.gz
 ```
 
-`Run.dir(dataset)` (`dd_scrape._run`) is a run's directory for one dataset. The directory stamp is
+`Run.dir` (`dd_scrape._run`) is the directory of one dataset's run. The directory stamp is
 `dd_sourced_at` and the file stamp `dd_as_at_date`, so a cache path states two of the three lineage
 values. A run over several datasets shares one `dd_sourced_at` across their directories, and an
 existing directory is an error (two runs of one dataset in the same second must not share one).

@@ -5,7 +5,7 @@ keeps one response as one file and ``crawl`` schedules the requests each held re
 
 A held response is one gzipped line: FRED's JSON object as sent, behind two keys of ours, ``id``
 (the id asked for) and ``last_modified`` (the response's ``Last-Modified``), so the files are all a
-dataset's ``land`` reads. A file that exists is complete (it read as the page expected, was written
+dataset's ``sink`` reads. A file that exists is complete (it read as the page expected, was written
 aside, fsynced and renamed), so a run that died is resumed by crawling into its directory again.
 """
 

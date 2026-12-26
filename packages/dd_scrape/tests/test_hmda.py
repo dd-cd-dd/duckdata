@@ -4,23 +4,24 @@ subset selects."""
 import gzip
 import io
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from email.utils import format_datetime
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 import duckdb
 import polars as pl
 import pytest
 
-from dd_scrape._run import Landed, Listed, Mode, RawFile, Run
+from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import _common
-from dd_scrape.ffiec.hmda import DATASET, _files, _lake
+from dd_scrape.ffiec.hmda import DATASET, _files
 from dd_scrape.ffiec.hmda._schemas import LAR_COLUMNS, TS_COLUMNS
 from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT
 
 type Lake = Callable[[str], pl.DataFrame]
+type Mode = Literal["if-changed", "from-scratch"]
 type Serve = Callable[[int, Mapping[str, str], bytes], list[tuple[str, str, dict[str, str]]]]
 
 AT, LATER, LATEST = (datetime(2026, 11, day, 8, 0, 0, tzinfo=UTC) for day in (9, 10, 11))
@@ -56,8 +57,11 @@ def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
     refused by the line pass, a failed cast rolls back the insert."""
 
     def sink(name: str, text: str, at: datetime = AT) -> int:
-        (src := tmp_path / f"{name}.gz").write_bytes(gzip.compress(text.encode()))
-        return _lake.sink_file(name, RawFile(src, MODIFIED), at).rows
+        raw = RawFile(Run(DATASET.key, at, tmp_path), name, MODIFIED)
+        raw.run.dir.mkdir(parents=True, exist_ok=True)
+        raw.path.write_bytes(gzip.compress(text.encode()))
+        [landed] = DATASET.sink(raw)
+        return landed.rows
 
     dynamic: str = "hmda.dynamic_2025_lar"
     assert sink(dynamic, lar({}, {}, {})) == 3
@@ -107,10 +111,10 @@ def test_each_mode_downloads_what_it_should(
 
     def scraped(
         at: datetime, mode: Mode, modified: datetime, status: int = 200
-    ) -> tuple[list[Landed], list[str]]:
+    ) -> tuple[Sequence[Landed], list[str]]:
         """What a scrape landed, and the methods of its requests, FFIEC serving that upload."""
-        run = Run(at, tmp_path)
-        run.dir("ffiec.hmda").mkdir(parents=True, exist_ok=True)
+        run = Run(DATASET.key, at, tmp_path)
+        run.dir.mkdir(parents=True, exist_ok=True)
         headers = {
             "Content-Length": str(len(body)),
             "Last-Modified": format_datetime(modified, usegmt=True),
@@ -119,9 +123,8 @@ def test_each_mode_downloads_what_it_should(
         monkeypatch.setitem(
             _files.SESSION.adapters, "https://", _common.SESSION.adapters["https://"]
         )
-        return _lake.scrape(_files.HmdaFile.parse(TS_2025), run, mode), [
-            method for method, *_ in sent
-        ]
+        landing = DATASET.landings((TS_2025,), if_changed=mode == "if-changed")[TS_2025]
+        return landing(run), [method for method, *_ in sent]
 
     newer = datetime(2026, 7, 1, tzinfo=UTC)
     three = [Landed(TS_TABLE, 3)]
@@ -149,7 +152,7 @@ def test_a_subset_is_file_names_years_and_products(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(_files, "head", head)
 
     def names(*subset: str) -> list[str]:
-        return [t.name.removeprefix("hmda.") for t in DATASET.tasks(subset)]
+        return [name.removeprefix("hmda.") for name in DATASET.parts(subset)]
 
     snapshot = [f"snapshot_{y}_{k}" for y in (2018, 2019) for k in ("ts", "lar")]
     dynamic = [name.replace("snapshot", "dynamic") for name in snapshot]
@@ -164,9 +167,8 @@ def test_a_subset_is_file_names_years_and_products(monkeypatch: pytest.MonkeyPat
     assert asked == []
     with pytest.raises(LookupError, match="2020"):
         names("2019", "2020")
-    assert DATASET.subset is not None
     for token in ("2024", "snapshot", "dynamic", LAR_2025):
-        DATASET.subset.check(token)
+        DATASET.check(token)
     for token in ("lar", "ts", "snapshot_2024", "2017", "\u00b2", "hmda.snapshot_2025_lar\n"):
         with pytest.raises(ValueError, match="not an hmda file"):
-            DATASET.subset.check(token)
+            DATASET.check(token)

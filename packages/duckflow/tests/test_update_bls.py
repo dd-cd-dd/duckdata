@@ -13,10 +13,10 @@ from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
 import duckflow
+from dd_scrape._dataset import ScrapeError
 from dd_scrape._run import Landed
 from dd_scrape.bls import CE, bls_table
 from dd_scrape.bls._common import SESSION
-from dd_scrape.cli import ScrapeError
 
 
 class Bls(HTTPAdapter):
@@ -74,11 +74,15 @@ def test_what_is_fresh_is_landed_then_published(
         assert rerun.get_result() == [*CE.defaults]
         assert published == [landed.workflow_id, rerun.workflow_id]
         assert [
-            [step["output"] for step in DBOS.list_workflow_steps(run.workflow_id)]
+            [(s["function_name"], s["output"]) for s in DBOS.list_workflow_steps(run.workflow_id)]
             for run in (landed, rerun)
         ] == [
-            [[*CE.defaults], [Landed(bls_table(name), 1) for name in CE.defaults], None],
-            [[*CE.defaults], [], None],
+            [
+                ("bls.ces.fresh", [*CE.defaults]),
+                ("bls.ces.scrape", rows),
+                (publish.__qualname__, None),
+            ]
+            for rows in ([Landed(bls_table(name), 1) for name in CE.defaults], list[Landed]())
         ]
     finally:
         DBOS.destroy()

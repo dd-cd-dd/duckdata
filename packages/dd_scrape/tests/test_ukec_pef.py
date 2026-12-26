@@ -108,7 +108,7 @@ def test_a_response_is_read_in_the_lakes_types_and_a_key_the_source_adds_is_name
 
 def crawled(lake: Lake, run: Run) -> Path:
     """``run``'s directory, holding a crawl of one row a register: every key the lake declares."""
-    into = run.dir("ukec.pef")
+    into = run.dir
     into.mkdir(parents=True)
 
     def value(dtype: Dtype) -> object:
@@ -157,7 +157,9 @@ def crawled(lake: Lake, run: Run) -> Path:
 def test_a_crawl_lands_whole_beside_the_last_whose_files_are_elsewhere(
     lake: Lake, tmp_path: Path
 ) -> None:
-    first, second, third = (Run(datetime(2026, 12, d, tzinfo=UTC), tmp_path) for d in (21, 22, 23))
+    first, second, third = (
+        Run("ukec.pef", datetime(2026, 12, d, tzinfo=UTC), tmp_path) for d in (21, 22, 23)
+    )
     with open_lake() as con:
         targets = {table("raw", "ukec.pef", name) for name in tables(con, "raw", "ukec.pef")}
     crawled(lake, first)

@@ -21,10 +21,15 @@ migrate:
 # A failure leaves whole landings and tables: scrape prints the command for what is left, a build is
 # run again. One writer per dataset; different datasets may run side by side
 # (docs/dev/scrape-and-build-runbook.md).
-[doc('Scrape into lake.raw: just scrape <--from-scratch|--if-changed> SOURCE [DATASET [SUBSET...]]; --help lists the datasets')]
+[doc('Scrape into lake.raw: just scrape <--from-scratch|--if-changed> SOURCE [DATASET [SUBSET...]]; uv run dd-scrape --help lists the sources')]
 [group('lake')]
-scrape *args:
-    uv run dd-scrape scrape "$@"
+scrape mode source *args:
+    if [[ "${3:--}" == -* ]]; then uv run dd-scrape "$2" scrape "$1" "${@:3}"; else uv run dd-scrape "$2" "$3" scrape "$1" "${@:4}"; fi
+
+[doc('Download a dataset to .cache and land nothing; arguments as for scrape, but a DATASET is needed')]
+[group('lake')]
+download mode source dataset *args:
+    uv run dd-scrape "$2" "$3" download "$1" "${@:4}"
 
 [doc('Build lake.data from lake.raw: just build SOURCE [DATASET or TABLE...], as just build bls ces')]
 [group('lake')]
@@ -33,8 +38,8 @@ build source *tables:
 
 [doc('Download the lake files this machine lacks: just pull <raw|clean> SOURCE [DATASET]')]
 [group('lake')]
-pull *args:
-    uv run dd-scrape pull "$@"
+pull layer source dataset="":
+    uv run dd-scrape "$2" ${3:+"$3"} pull "$1"
 
 [doc('Hatch and migrate the lake, then scrape and build OEWS, CES and SAE')]
 [group('lake')]

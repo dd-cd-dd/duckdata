@@ -34,7 +34,7 @@ With no years or names, these are scraped, in this order (`_qcew.defaults` in `p
 | `qcew.<YYYY>_annual_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_annual_singlefile.zip` | `annual_singlefile` |
 | `qcew.<YYYY>_qtrly_singlefile` | `https://data.bls.gov/cew/data/files/<YYYY>/csv/<YYYY>_qtrly_singlefile.zip` | `qtrly_singlefile` |
 
-The five titles are hard-coded. The data files are discovered from one GET of the index page: only links of the exact shape `<YYYY>_<qtrly|annual>_singlefile.zip` are kept, so by-area, by-industry, by-size and SIC links never match. The page links quarterly files for 1990-2026 and annual files for 1990-2025. The directories under `/cew/data/files/` return 403, so the index page is the only discovery route. `uv run dd-scrape discover bls qcew` lists the same names with size and `Last-Modified`.
+The five titles are hard-coded. The data files are discovered from one GET of the index page: only links of the exact shape `<YYYY>_<qtrly|annual>_singlefile.zip` are kept, so by-area, by-industry, by-size and SIC links never match. The page links quarterly files for 1990-2026 and annual files for 1990-2025. The directories under `/cew/data/files/` return 403, so the index page is the only discovery route. `uv run dd-scrape bls qcew discover` lists the same names with size and `Last-Modified`.
 
 A year the index page links no file of is an error. There is no smaller subset than a file: BLS publishes a year's quarters in one zip.
 

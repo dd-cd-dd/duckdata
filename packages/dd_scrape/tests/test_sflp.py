@@ -96,15 +96,17 @@ def portal(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Portal:
 
 
 def started(at: datetime, cache: Path) -> Run:
-    run = Run(at, cache)
-    run.dir("fanniemae.sflp").mkdir(parents=True)
+    run = Run(DATASET.key, at, cache)
+    run.dir.mkdir(parents=True)
     return run
 
 
 def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path: Path) -> None:
     """A link and the zip's tail tell the upload served; only one not held costs the body."""
     one, two, three, four = (started(at, tmp_path) for at in RUNS)
-    [task] = DATASET.tasks(("2020Q1",))
+    scrape, if_changed = (
+        DATASET.landings(("2020Q1",), if_changed=x)["2020Q1"] for x in (False, True)
+    )
     tail, body, landed = f"bytes=-{_source.TAIL_BYTES}", "bytes=0-", [Landed(_lake.TABLE, 2)]
 
     def asked() -> list[str]:
@@ -112,15 +114,15 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
         portal.asked.clear()
         return spans
 
-    assert task.scrape(one, "if-changed") == landed
+    assert if_changed(one) == landed
     assert asked() == ["link", tail, body]
-    assert task.scrape(two, "if-changed") == []
+    assert if_changed(two) == []
     assert asked() == ["link", tail]
     portal.modified = SECOND
-    assert task.scrape(two, "if-changed") == landed
+    assert if_changed(two) == landed
     portal.modified = FIRST  # an older upload that the lake holds
-    assert task.scrape(three, "if-changed") == []
-    assert task.scrape(four, "from-scratch") == landed
+    assert if_changed(three) == []
+    assert scrape(four) == landed
     assert lake(
         f"select filename, dd_effective_date::varchar, {AS_AT_DATE}, {SOURCED_AT}, count(*) "  # noqa: S608
         f"from {_lake.TABLE} group by all order by {SOURCED_AT}"
@@ -129,12 +131,12 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
         for upload, run in ((FIRST, one), (SECOND, two), (FIRST, four))
     ]
     # another quarter is another unit, which the same run may land
-    (src := tmp_path / "member.csv").write_bytes(MEMBER)
-    assert [_lake.sink_file("2020Q2", RawFile(src, FIRST), one.sourced_at)] == landed
+    (raw := RawFile(one, "2020Q2", FIRST)).path.write_bytes(MEMBER)
+    assert DATASET.sink(raw) == landed
     # a row short of a field lands nothing: polars alone would pad it
-    src.write_bytes(MEMBER + MEMBER[1:])
+    (raw := RawFile(three, "2020Q1", SECOND)).path.write_bytes(MEMBER + MEMBER[1:])
     with pytest.raises(ValueError, match=r"of 4 rows, 1 have not 114 fields"):
-        _lake.sink_file("2020Q1", RawFile(src, SECOND), three.sourced_at)
+        DATASET.sink(raw)
 
 
 def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
@@ -142,19 +144,17 @@ def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
 ) -> None:
     run = started(RUNS[0], tmp_path)  # in 2026Q4
     for name in ("2026Q2", "2026Q3", "2026Q4"):
-        quarter = Quarter.parse(name)
-        assert _lake.scrape(quarter, run, "from-scratch") == []
+        assert DATASET.fetch(Quarter.parse(name), run, if_changed=False) is None
     for name in ("2026Q1", "2027Q1"):
         with pytest.raises(LookupError, match=f"{name}: the API lists no file"):
-            _lake.scrape(Quarter.parse(name), run, "from-scratch")
-    walked = [t.name for t in DATASET.tasks(())]
+            DATASET.fetch(Quarter.parse(name), run, if_changed=False)
+    walked = [*DATASET.parts(())]
     assert walked[:5] == ["2000Q1", "2000Q2", "2000Q3", "2000Q4", "2001Q1"]
     now = datetime.now(UTC)
     assert walked[-1] == f"{now.year}Q{(now.month + 2) // 3}"
-    assert DATASET.subset is not None
     for token in ("1999Q4", "2020q1", "2020Q5", "2020", "../2020Q1"):
         with pytest.raises(ValueError, match="not an acquisition quarter"):
-            DATASET.subset.check(token)
+            DATASET.check(token)
 
 
 @pytest.mark.parametrize(
@@ -176,11 +176,11 @@ def test_a_failure_quotes_no_secret_and_a_refusal_is_asked_once(
     failing, error, requests = failure
     monkeypatch.setenv("FANNIE_MAE_PROXY", "https://proxy.test/pr0xy/")
     portal.failing = failing
-    into: Path = started(RUNS[0], tmp_path).dir("fanniemae.sflp")
+    into = started(RUNS[0], tmp_path)
     with pytest.raises(OSError, match=str(failing[1])) as e:
         _source.download(Quarter(2020, 1), into, held=frozenset())
     assert type(e.value) is error
     assert len(portal.asked) == requests
-    assert not list(into.iterdir())
+    assert not list(into.dir.iterdir())
     for text in (repr(e.value), *logs):
         assert not re.search("s1gned|pr0xy|t0ken|secret", text), text

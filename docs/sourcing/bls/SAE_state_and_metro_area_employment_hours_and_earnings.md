@@ -18,7 +18,7 @@ Observations below are dated 2026-11-09 unless stated otherwise; the files serve
 | Directory | `https://download.bls.gov/pub/time.series/sm/` (the trailing slash is required; without it the server redirects) |
 | File URL | directory + file name, e.g. `https://download.bls.gov/pub/time.series/sm/sm.series` |
 | Code | `packages/dd_scrape/src/dd_scrape/bls/_ces.py` (descriptor `SM`), `_common.py` (session, sink) |
-| Commands | `uv run dd-scrape discover bls sae`; `just scrape <--from-scratch\|--if-changed> bls sae [NAME...]` |
+| Commands | `uv run dd-scrape bls sae discover`; `just scrape <--from-scratch\|--if-changed> bls sae [NAME...]` |
 
 ### Files scraped by default
 
@@ -95,7 +95,7 @@ series_id                     ^Iyear^Iperiod^I       value^Ifootnote_codes^M$
 SMS00000000000000021          ^I1991^IM01^I        38.2^I^M$
 ```
 
-How the reader lands it (`_common.sink_raw_table`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the file), every value is trimmed of surrounding whitespace, then cast strictly.
+How the reader lands it (`_common.TimeSeries.sink`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the file), every value is trimmed of surrounding whitespace, then cast strictly.
 
 | Column(s) | Landed type | Null |
 |---|---|---|

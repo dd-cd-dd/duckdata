@@ -2,7 +2,7 @@
 
 import gzip
 import pickle
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Final
@@ -11,8 +11,9 @@ import polars as pl
 import pytest
 
 from dd_scrape import cli
-from dd_scrape._run import Landed, Run
-from dd_scrape.bls import CE, OE, SM, bls_table, ces, oews
+from dd_scrape._dataset import ScrapeError
+from dd_scrape._run import Landed, RawFile, Run
+from dd_scrape.bls import CE, OE, SM, bls_table
 from duckdata import LINEAGE, SOURCED_AT, current
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -33,23 +34,23 @@ DATA: Final = (
 )
 
 
-def started(at: datetime, cache: Path) -> Run:
-    run = Run(at, cache)
-    for dataset in ("bls.ces", "bls.sae"):  # one run, one stamp, a directory per dataset
-        run.dir(dataset).mkdir(parents=True)
-    return run
-
-
 def test_each_mode_asks_for_and_lands_what_it_should(
     serve: Serve, lake: Lake, tmp_path: Path, logs: list[str]
 ) -> None:
     """``sm.footnote`` through its life, then a ``ce`` data file."""
-    one, two, three = (started(at, tmp_path) for at in (FIRST, SECOND, THIRD))
+
+    def scraped(name: str, at: datetime, *, if_changed: bool) -> Sequence[Landed]:
+        """What the run of ``at`` landed of one file; a directory per dataset, one stamp."""
+        d = SM if name.startswith("sm.") else CE
+        run = Run(d.key, at, tmp_path)
+        run.dir.mkdir(parents=True, exist_ok=True)
+        return d.landings((name,), if_changed=if_changed)[name](run)
+
     table, url = bls_table("sm.footnote"), f"{URL}/sm/sm.footnote"
     size = {"Content-Length": str(len(BODY))}
     # the lake has no such table: no HEAD, the landing creates it, its lineage never null
     sent = serve(200, size | LM, BODY)
-    assert ces.scrape(SM, "sm.footnote", one, "if-changed") == [Landed(table, 40)]
+    assert scraped("sm.footnote", FIRST, if_changed=True) == [Landed(table, 40)]
     assert [(m, u) for m, u, _ in sent] == [("GET", url)]
     assert lake(f"describe {table}").select("column_name", "null").rows() == [
         ("footnote_code", "YES"), ("footnote_text", "YES"), *((c, "NO") for c in LINEAGE)
@@ -57,10 +58,10 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     # the lake holds the upload BLS serves: one HEAD, nothing downloaded or written
     snapshots: pl.DataFrame = lake("from lake.snapshots()")
     sent = serve(200, size | LM, BODY)
-    assert ces.scrape(SM, "sm.footnote", two, "if-changed") == []
+    assert scraped("sm.footnote", SECOND, if_changed=True) == []
     assert lake("from lake.snapshots()").equals(snapshots)
     # from scratch asks only for the file, and lands the same upload beside itself
-    assert ces.scrape(SM, "sm.footnote", two, "from-scratch") == [Landed(table, 40)]
+    assert scraped("sm.footnote", SECOND, if_changed=False) == [Landed(table, 40)]
     assert [(m, u) for m, u, _ in sent] == [("HEAD", url), ("GET", url)]
     assert {h["User-Agent"].split("/")[0] for *_, h in sent} == {"dd-scrape"}  # Akamai 403s others
     assert [line for line in logs if url in line] == [f"GET {url}", f"HEAD {url}", f"GET {url}"]
@@ -75,27 +76,27 @@ def test_each_mode_asks_for_and_lands_what_it_should(
         "Last-Modified": "Fri, 06 Nov 2026 13:30:00 GMT",
     }
     sent = serve(200, newer, short)
-    assert ces.scrape(SM, "sm.footnote", three, "if-changed") == [Landed(table, 1)]
+    assert scraped("sm.footnote", THIRD, if_changed=True) == [Landed(table, 1)]
     assert [m for m, *_ in sent] == ["HEAD", "GET"]
     read: str = f"select {SOURCED_AT} from {current(table)}"  # noqa: S608
     assert lake(read).rows() == [(THIRD,)]
     # BLS rolls back to an upload the lake holds: nothing new, the newer still current
     sent = serve(200, size | LM, BODY)
-    assert ces.scrape(SM, "sm.footnote", three, "if-changed") == []
+    assert scraped("sm.footnote", THIRD, if_changed=True) == []
     assert [m for m, *_ in sent] == ["HEAD"]
     # the check says the same without landing: held, and never landed
-    assert [t.fresh() for t in ces.STATE.tasks(("sm.footnote", "sm.series"))] == [False, True]
+    assert [SM.lacks(name) for name in ("sm.footnote", "sm.series")] == [False, True]
     # refused, it raises what DBOS can record
     serve(403, {}, b"")
-    with pytest.raises(cli.ScrapeError, match="403") as e:
-        cli.fresh("sae")
+    with pytest.raises(ScrapeError, match="403") as e:
+        SM.fresh()
     assert "403" in str(pickle.loads(pickle.dumps(e.value)))  # noqa: S301
     assert lake(read).rows() == [(THIRD,)]
     # a data file, gzip on the wire; effective the month after 2026 M09, whenever it was posted
     name = "ce.data.00a.TotalNonfarm.Employment"
     serve(200, {"Content-Encoding": "gzip"} | LM, gzip.compress(DATA))
     data = "lake.raw.bls.ces.data_00a_totalnonfarm_employment"
-    assert ces.scrape(CE, name, two, "from-scratch") == [Landed(data, 1)]
+    assert scraped(name, SECOND, if_changed=False) == [Landed(data, 1)]
     assert lake(f"select {', '.join(LINEAGE)} from {data}").rows() == [  # noqa: S608
         (date(2026, 10, 1), MODIFIED, SECOND)
     ]
@@ -112,36 +113,35 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     # a file whose columns are not its table's lands nothing
     lake(f"alter table {data} add column other varchar")
     with pytest.raises(ValueError, match=f"{data} holds"):
-        ces.scrape(CE, name, three, "from-scratch")
+        scraped(name, THIRD, if_changed=False)
 
 
 def test_a_scrape_without_a_subset_takes_the_supersets_and_a_subset_the_files_named(
     serve: Serve,
 ) -> None:
     """The OEWS workbooks are those BLS's page links, which must be every year from 2011."""
-    assert [t.name for t in ces.NATIONAL.tasks(())] == [*CE.schemas, "ce.data.0.AllCESSeries"]
-    assert [t.name for t in ces.STATE.tasks(("sm.series",) * 2)] == ["sm.series"]
+    assert [*CE.parts(())] == [*CE.schemas, "ce.data.0.AllCESSeries"]
+    assert [*SM.parts(("sm.series",) * 2)] == ["sm.series"]
 
     def links(*years: int) -> None:
         zips = "".join(f'<a href="/oes/special-requests/oesm{y}all.zip">' for y in years)
         serve(200, {}, f'{zips}<a href="/oes/special-requests/oesm13nat.zip">'.encode())
 
     links(12, 11)
-    assert [t.name for t in oews.DATASET.tasks(())] == [
+    assert [*OE.parts(())] == [
         *OE.schemas, "oe.data.1.AllData", "oe.oesm11all", "oe.oesm12all"
     ]  # fmt: skip
     links(11, 13)
     with pytest.raises(ValueError, match="with no gap"):
-        oews.DATASET.tasks(())
-    assert [t.name for t in oews.DATASET.tasks(("oe.oesm24all",))] == ["oe.oesm24all"]
+        OE.parts(())
+    assert [*OE.parts(("oe.oesm24all",))] == ["oe.oesm24all"]
     for dataset, stray in (
-        (ces.NATIONAL, "sm.series"),
-        (ces.STATE, "sm.data.1/../x"),
-        (oews.DATASET, "oe.oesm25nat"),
+        (CE, "sm.series"),
+        (SM, "sm.data.1/../x"),
+        (OE, "oe.oesm25nat"),
     ):
-        assert dataset.subset is not None
         with pytest.raises(ValueError, match=r"not a (ce|sm|oe) file"):
-            dataset.subset.check(stray)
+            dataset.check(stray)
 
 
 def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
@@ -154,8 +154,45 @@ def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
         f' 1/16/2026 10:30 PM           12 {href}ce.txt">ce.txt</A><br>'
     )
     sent = serve(200, {}, page.encode())
-    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.discover()] == [
+    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.published()] == [
         ("ce.series", 2193, "2026-05-15T14:00:00+00:00", "table"),
         ("ce.txt", 12, "2026-01-17T03:30:00+00:00", "doc"),
     ]
     assert [(m, u) for m, u, _ in sent] == [("GET", f"{URL}/ce/")]
+
+
+def test_what_download_prints_is_what_land_takes(
+    lake: Lake, serve: Serve, capsys: pytest.CaptureFixture[str], logs: list[str]
+) -> None:
+    """One file through the two commands, as one ``scrape`` would have landed it."""
+    tables = "select table_name from duckdb_tables() where schema_name = 'raw.bls.sae'"
+
+    def status(argv: str) -> object:
+        with pytest.raises(SystemExit) as e:
+            cli.main(*argv.split())
+        return e.value.code
+
+    body = b"footnote_code\tfootnote_text\r\nA\tNo data.\r\n"
+    serve(200, {"Last-Modified": "Wed, 14 Oct 2026 12:30:00 GMT"}, body)
+    assert status("bls sae download --from-scratch sm.footnote") == 0
+    path = capsys.readouterr().out.removesuffix("\n")
+    raw = RawFile.read(path)
+    assert (raw.name, raw.as_at, str(raw), raw.path.is_file()) == (
+        "sm.footnote", MODIFIED, path, True
+    )  # fmt: skip
+    assert "footnote" not in {name for (name,) in lake(tables).rows()}
+    assert status(f"bls sae land {path}") == 0
+    assert capsys.readouterr().out == "            1 rows -> lake.raw.bls.sae.footnote\n"
+    assert lake(f"select {', '.join(LINEAGE)} from lake.raw.bls.sae.footnote").rows() == [  # noqa: S608
+        (MODIFIED.date(), MODIFIED, raw.run.sourced_at)
+    ]
+    # nothing new prints nothing for land to take, and says so on stderr
+    assert status("bls sae download --if-changed sm.footnote") == 0
+    assert capsys.readouterr().out == ""
+    assert "sm.footnote: nothing new" in logs
+    serve(404, {}, b"")
+    assert status("bls sae download --from-scratch sm.footnote") == 1
+    assert capsys.readouterr() == (
+        "",
+        "failed; what is left:\n  just download --from-scratch bls sae sm.footnote\n",
+    )

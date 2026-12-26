@@ -1,16 +1,14 @@
-"""CES: ``CE`` (national) and ``SM`` (state and metro), in one module.
+"""CES: ``CE`` (national) and ``SM`` (state and metro, the dataset ``bls.sae``), in one module.
 
-They share mapping layouts and the series tail, so every function takes the database. See
+They share mapping layouts and the series tail. See
 ``docs/sourcing/bls/CES_current_employment_statistics_national.md`` and its SAE sibling.
 """
 
-from functools import partial
 from typing import Final
 
 import polars as pl
 
-from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task
-from dd_scrape.bls._common import BlsDatabase, download, fresh, sink_raw_table
+from dd_scrape.bls._common import TimeSeries
 
 _SERIES_COLUMNS_TAIL: Final = {
     "begin_year": pl.Int16,
@@ -19,7 +17,10 @@ _SERIES_COLUMNS_TAIL: Final = {
     "end_period": pl.String,
 }
 
-CE: Final = BlsDatabase(
+CE: Final = TimeSeries(
+    key="bls.ces",
+    about="CES national employment, hours and earnings (8 files)",
+    grammar="file names, e.g. ce.series ce.data.0.AllCESSeries",
     prefix="ce",
     # every fixed tabular file in /pub/time.series/ce/, in the order to scrape (mappings, then the
     # series file); the 55 ce.data.* files use DATA_SCHEMA
@@ -59,7 +60,10 @@ CE: Final = BlsDatabase(
     docs=frozenset({"ce.txt", "ce.contacts"}),
 )
 
-SM: Final = BlsDatabase(
+SM: Final = TimeSeries(
+    key="bls.sae",
+    about="CES state and metro employment, hours and earnings (10 files)",
+    grammar="file names, e.g. sm.series sm.data.1.AllData",
     prefix="sm",
     # every fixed tabular file in /pub/time.series/sm/, in the order to scrape (mappings, then the
     # series file); the 86 sm.data.* files use DATA_SCHEMA
@@ -90,33 +94,4 @@ SM: Final = BlsDatabase(
     # the union of the 61 per-state files; 0.Current is this from 2006 on
     all_data=("sm.data.1.AllData",),
     docs=frozenset({"sm.txt", "sm.contacts"}),
-)
-
-
-def scrape(db: BlsDatabase, name: str, run: Run, mode: Mode) -> list[Landed]:
-    """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held."""
-    if mode == "if-changed" and not fresh(name, db.url(name)):
-        return []
-    return [sink_raw_table(db, name, download(name, db.url(name), run), run.sourced_at)]
-
-
-def tasks(db: BlsDatabase, subset: tuple[str, ...]) -> list[Task]:
-    """The files named, or every fixed table and then the ``All*`` file; offline."""
-    return [
-        Task(n, partial(scrape, db, n), partial(fresh, n, db.url(n)))
-        for n in dict.fromkeys(subset or db.defaults)
-    ]
-
-
-NATIONAL, STATE = (
-    Dataset(
-        about,
-        partial(tasks, db),
-        Subset(f"file names, e.g. {db.prefix}.series {db.all_data[0]}", db.schema),
-        discover=db.discover,
-    )
-    for db, about in (
-        (CE, "CES national employment, hours and earnings (8 files)"),
-        (SM, "CES state and metro employment, hours and earnings (10 files)"),
-    )
 )

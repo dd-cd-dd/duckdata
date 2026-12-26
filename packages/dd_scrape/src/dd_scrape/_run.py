@@ -1,25 +1,29 @@
-"""What a scrape is, shared by every source: the run, its tasks, and how a task lands.
+"""What the commands of a scrape pass on, and how rows land: shared by every source.
+
+``Run``, ``RawFile``, ``Landed`` and ``Listed`` are what ``dd_scrape._dataset``'s commands take and
+give. Each prints as one line (``str``), and a ``Run`` and a ``RawFile`` are read back from theirs,
+the path in the cache, so what one command prints the next can be given.
 
 A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name>_<as_at>.gz``:
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
 stamp is the rows' ``dd_sourced_at`` and the file stamp their ``dd_as_at_date``. It is lineage
-only: nothing reads an earlier run, change detection compares against the lake. The exceptions
-are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl`` and ``dd_scrape.ukec.pef``, whose ``--resume``
-continues a run from the responses it holds.
+only: a scrape reads no earlier run, and change detection compares against the lake. The exceptions
+are the command ``land``, which is given a file, and a crawl's ``--resume``, which continues a run
+from the responses it holds.
 """
 
+import re
 import zipfile
-from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Final, Literal, NamedTuple, Self
+from typing import Final, NamedTuple, Self, override
 
 import duckdb
 import niquests
 import polars as pl
 
 from duckdata import AS_AT_DATE, open_lake
-from duckdata.registry import KnownDatasetName
+from duckdata.registry import DATASETS, KnownDatasetName
 
 CACHE_ROOT: Final = Path(".cache")
 """Relative to the working directory; untrusted data that only polars ever reads."""
@@ -28,41 +32,62 @@ RUN_STAMP: Final = "%Y%m%dT%H%M%SZ"
 
 
 class Run(NamedTuple):
-    """One extraction: its start and the cache root its directories live in."""
+    """One extraction of one dataset: its directory in the cache."""
 
+    dataset: KnownDatasetName
     sourced_at: datetime
-    """Whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of every ``dir``."""
-    cache: Path
+    """Whole UTC seconds: every row's ``dd_sourced_at`` and the stamp of ``dir``. The datasets of
+    one scrape of a source share it."""
+    cache: Path = CACHE_ROOT
 
     @classmethod
-    def latest(cls, dataset: KnownDatasetName, cache: Path) -> Self:
-        """The run ``--resume`` continues: the last started, in either mode, or a ``ValueError``."""
-        runs: Path = cls(datetime.now(UTC), cache).dir(dataset).parent
-        if not (stamp := max((p.name for p in runs.glob("*T*Z")), default="")):
-            raise ValueError(f"no run to resume under {runs}")
-        return cls(datetime.strptime(stamp, RUN_STAMP).replace(tzinfo=UTC), cache)
+    def read(cls, path: Path) -> Self:
+        """The run whose ``dir`` is ``path``, else a ``ValueError``."""
+        *cache, raw, source, name, stamp = ("", "", "", "", *path.parts)
+        for dataset in DATASETS:
+            if (raw, f"{source}.{name}") == ("raw", dataset):
+                at = datetime.strptime(stamp, RUN_STAMP).replace(tzinfo=UTC)
+                return cls(dataset, at, Path(*cache))
+        raise ValueError(f"{str(path)!r} is not CACHE/raw/SOURCE/DATASET/TIMESTAMP")
 
-    def dir(self, dataset: KnownDatasetName) -> Path:
-        """Where this run's raw downloads of ``dataset`` land.
+    @property
+    def dir(self) -> Path:
+        """``<cache>/raw/<source>/<dataset>/<stamp>``: where its raw downloads land."""
+        return self.cache.joinpath(
+            "raw", *self.dataset.split("."), f"{self.sourced_at:{RUN_STAMP}}"
+        )
 
-        ``raw/<source>/<dataset>/<stamp>`` under ``cache``: one run over several datasets shares
-        one stamp across their directories.
-        """
-        return self.cache.joinpath("raw", *dataset.split("."), f"{self.sourced_at:{RUN_STAMP}}")
+    @override
+    def __str__(self) -> str:
+        return str(self.dir)
 
 
 class RawFile(NamedTuple):
-    """What a ``download`` returns: the raw bytes to read and their lineage."""
+    """One file a run downloaded: the raw bytes to land, and their lineage."""
 
-    path: Path
-    """``run.dir(dataset) / "<name>_<as_at stamp>.gz"``, freshly written."""
+    run: Run
+    name: str
+    """The source's name for it, which is also the subset token that selects it alone."""
     as_at: datetime
-    """The response's ``Last-Modified`` in UTC: the stamp in ``path``'s name and every sunk row's
-    ``dd_as_at_date``."""
+    """The response's ``Last-Modified`` in UTC: every row's ``dd_as_at_date``."""
 
+    @classmethod
+    def read(cls, path: str) -> Self:
+        """The file whose ``path`` is ``path``, else a ``ValueError``."""
+        file = Path(path)
+        if (m := re.fullmatch(r"(.+)_([0-9]{8}T[0-9]{6}Z)\.gz", file.name)) is None:
+            raise ValueError(f"{path!r} is not RUN/NAME_TIMESTAMP.gz")
+        at = datetime.strptime(m[2], RUN_STAMP).replace(tzinfo=UTC)
+        return cls(Run.read(file.parent), m[1], at)
 
-type Mode = Literal["from-scratch", "if-changed"]
-"""``from-scratch`` reads no file of the lake; ``if-changed`` must, to leave out what it holds."""
+    @property
+    def path(self) -> Path:
+        """``<run dir>/<name>_<as_at stamp>.gz``."""
+        return self.run.dir / f"{self.name}_{self.as_at:{RUN_STAMP}}.gz"
+
+    @override
+    def __str__(self) -> str:
+        return str(self.path)
 
 
 class Landed(NamedTuple):
@@ -71,16 +96,9 @@ class Landed(NamedTuple):
     table: str
     rows: int
 
-
-class Task(NamedTuple):
-    """What one transaction lands: a source file, or a crawl of all that was asked."""
-
-    name: str
-    """The subset token that selects this task alone; empty for a crawl."""
-    scrape: Callable[[Run, Mode], list[Landed]]
-    """Downloads into the run's directory and lands; empty where there is nothing new."""
-    fresh: Callable[[], bool] = lambda: True
-    """Whether ``if-changed`` would land it; only BLS's tasks tell, any other says true."""
+    @override
+    def __str__(self) -> str:
+        return f"{self.rows:>13,} rows -> {self.table}"
 
 
 class Listed(NamedTuple):
@@ -91,36 +109,10 @@ class Listed(NamedTuple):
     modified: datetime
     note: str = ""
 
-
-class Subset(NamedTuple):
-    """The tokens that name parts of a dataset."""
-
-    grammar: str
-    """For ``--help``."""
-    check: Callable[[str], object]
-    """A token outside the grammar is its ``ValueError``; offline, called before anything else."""
-
-
-class Dataset(NamedTuple):
-    """One row of ``dd_scrape.cli.DATASETS``: how ``scrape`` and ``discover`` treat a dataset."""
-
-    about: str
-    """What it is and what a whole scrape costs, for ``--help``."""
-    tasks: Callable[[tuple[str, ...]], Iterable[Task]]
-    """The tasks that checked tokens select, all of them for ``()``: distinct, in the order to
-    scrape. The one place that may ask the source what it publishes."""
-    subset: Subset | None = None
-    """``None`` where the dataset is only ever scraped whole."""
-    modes: tuple[Mode, ...] = ("from-scratch", "if-changed")
-    clean: bool = True
-    """Whether ``lake.data`` has tables built from it."""
-    discover: Callable[[], Iterable[Listed]] | None = None
-    env: tuple[str, ...] = ()
-    """The environment variables it cannot run without."""
-    resumes: bool = False
-    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
-    stops: bool = False
-    """The first failure ends the dataset's run, whatever it was."""
+    @override
+    def __str__(self) -> str:
+        at = f"{self.modified:%Y-%m-%dT%H:%M:%SZ}"
+        return f"{self.name:<45} {self.size:>15,} B  {at}  {self.note}"
 
 
 FAILURES: Final = (
@@ -165,15 +157,12 @@ def insert(con: duckdb.DuckDBPyConnection, name: str, frame: pl.LazyFrame, rows:
     return Landed(name, rows)
 
 
-def uploads(mode: Mode, name: str, /, **unit: str) -> frozenset[datetime]:
-    """The ``dd_as_at_date`` of every upload the lake holds of one file.
+def uploads(name: str, /, **unit: str) -> frozenset[datetime]:
+    """The ``dd_as_at_date`` of every upload the lake holds of one file: for ``--if-changed`` alone.
 
-    ``unit`` names the file in a table that holds several. Empty for ``from-scratch``, which reads
-    no file of the lake, and where the table is not there: a BLS file never landed. Read as
-    ``epoch_us``, which skips DuckDB's pytz round trip.
+    ``unit`` names the file in a table that holds several. Empty where the table is not there: a
+    BLS file never landed. Read as ``epoch_us``, which skips DuckDB's pytz round trip.
     """
-    if mode == "from-scratch":
-        return frozenset()
     with open_lake() as con:
         try:
             found: list[tuple[int]] = con.execute(

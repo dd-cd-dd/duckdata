@@ -24,7 +24,8 @@ from dbos import DBOS, DBOSConfig
 import duckify
 import incubate
 from dd_flock import publish
-from dd_scrape.cli import fresh, scrape
+from dd_scrape._dataset import Flags
+from dd_scrape.bls import SOURCE as BLS
 
 NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
@@ -113,8 +114,9 @@ def update_bls(dataset: Literal["oews", "ces", "sae", "qcew"]) -> list[str]:
     list[str]
         The fresh files.
     """
-    if files := DBOS.run_step(None, fresh, dataset):
-        scrape("bls", dataset, *files, if_changed=True)
+    d = BLS.dataset(dataset)
+    if files := d.fresh():
+        d.scrape(*files, flags=Flags(if_changed=True))
         publish()
     return files
 

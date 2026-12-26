@@ -14,7 +14,6 @@ import shutil
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Final, override
@@ -28,7 +27,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
-from dd_scrape._run import Landed, Mode, Run
+from dd_scrape._run import Landed, Run
 from dd_scrape.fred import _api, series
 from duckdata import SOURCED_AT, current
 
@@ -277,35 +276,33 @@ def read(lake: Lake, name: series.Table) -> dict[str, int]:
 
 def started(tmp_path: Path, day: int) -> Run:
     """A run of that day of December."""
-    run = Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path)
-    run.dir("fred.series").mkdir(parents=True, exist_ok=True)
+    run = Run("fred.series", datetime(2026, 12, day, tzinfo=UTC), tmp_path)
+    run.dir.mkdir(parents=True, exist_ok=True)
     return run
 
 
-def scrape(tmp_path: Path, day: int, mode: Mode, *ids: str) -> dict[str, int]:
+def scrape(tmp_path: Path, day: int, *ids: str, if_changed: bool = False) -> dict[str, int]:
     """One scrape of ``ids``, else of both series, on that day: the rows landed per table."""
-    return {
-        target.rpartition(".")[2]: rows
-        for target, rows in series.scrape([*(ids or IDS)], started(tmp_path, day), mode)
-    }
+    landing = series.DATASET.landings(ids or (*IDS,), if_changed=if_changed)[""]
+    return {target.rpartition(".")[2]: rows for target, rows in landing(started(tmp_path, day))}
 
 
-def crawled(tmp_path: Path, day: int) -> Run:
-    """A run of that day that holds every response about both series and has not landed."""
+def crawled(tmp_path: Path, day: int) -> series.Held:
+    """What a run of that day holds, every response about both series; it has not landed."""
     run = started(tmp_path, day)
-    roots = [series.Request("vintagedates", i) for i in IDS]
-    _api.crawl(run.dir("fred.series"), roots, series.fetch)
-    return run
+    held = series.DATASET.fetch((*IDS,), run, if_changed=False)
+    assert held is not None
+    return held
 
 
 def test_if_changed_asks_only_about_the_series_fred_has_updated(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
-    assert scrape(tmp_path, 4, "if-changed") == ROWS  # nothing held: every id is crawled
+    assert scrape(tmp_path, 4, if_changed=True) == ROWS  # nothing held: every id is crawled
     for sid in IDS:  # an older last_updated never sits beside newer observations
         assert fred.asked.index(f"series {sid}") < fred.asked.index(f"series/observations {sid}")
     fred.asked.clear()
-    assert scrape(tmp_path, 5, "if-changed") == {}
+    assert scrape(tmp_path, 5, if_changed=True) == {}
     assert sorted(fred.asked) == ["release/series 18", "release/series 189"]
 
     # a day corrected, one added and the oldest dropped: the two new values are all that lands
@@ -314,7 +311,7 @@ def test_if_changed_asks_only_about_the_series_fred_has_updated(
     fred.updated["SNAP"] = "2026-12-05 15:16:36-06"
     fred.asked.clear()
     ones = {"series": 1, "release": 1, "tags": 1}
-    assert scrape(tmp_path, 6, "if-changed") == {"observations": 2, **ones}
+    assert scrape(tmp_path, 6, if_changed=True) == {"observations": 2, **ones}
     assert not [what for what in fred.asked if what.endswith("REVISED")]
     corrected = ("SNAP", "2026-12-03", None, "11.25")
     assert observations(lake) == first - {corrected} | served(fred)
@@ -324,34 +321,34 @@ def test_if_changed_asks_only_about_the_series_fred_has_updated(
     # a value that goes back to an earlier one lands again, or the one between would be read
     fred.snap["SNAP"] = [*SNAP, (TODAY, "12.5")]
     fred.updated["SNAP"] = "2026-12-06 15:16:36-06"
-    assert scrape(tmp_path, 7, "if-changed") == {"observations": 1, **ones}
+    assert scrape(tmp_path, 7, if_changed=True) == {"observations": 1, **ones}
     assert observations(lake) == served(fred)
 
     # an id its release does not list is asked about; of a revision, only the new vintage lands
     fred.unlisted.add("REVISED")
     fred.revised["REVISED"] += [(day, "2020-06-10", "6") for day in ("2020-04-01", "2020-05-01")]
     del fred.tags["REVISED"][0]
-    assert scrape(tmp_path, 8, "if-changed") == dict.fromkeys(ROWS, 2)
+    assert scrape(tmp_path, 8, if_changed=True) == dict.fromkeys(ROWS, 2)
     assert observations(lake) == served(fred)
     assert [read(lake, name) for name in names] == [{"REVISED": 8, "SNAP": 7}] * 3
 
     # a last_updated that goes back to one an older landing states is a change
     fred.updated["SNAP"] = "2026-12-03 15:16:36-06"
-    assert scrape(tmp_path, 9, "if-changed", "SNAP") == {"observations": 0, **ones}
+    assert scrape(tmp_path, 9, "SNAP", if_changed=True) == {"observations": 0, **ones}
 
 
 def test_from_scratch_lands_everything_without_the_lakes_files(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
-    assert scrape(tmp_path, 4, "from-scratch") == ROWS
+    assert scrape(tmp_path, 4) == ROWS
     Path("duckdata").rename("elsewhere")
-    assert scrape(tmp_path, 5, "from-scratch") == ROWS
+    assert scrape(tmp_path, 5) == ROWS
     shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
     assert landed(lake) == {name: 2 * rows for name, rows in ROWS.items()}
     assert observations(lake) == served(fred)
     assert read(lake, "tags") == {"REVISED": 5, "SNAP": 5}
     with pytest.raises(ValueError, match="the run of 2026-12-05T00:00:00Z has landed already"):
-        scrape(tmp_path, 5, "from-scratch", "SNAP")
+        scrape(tmp_path, 5, "SNAP")
 
 
 def test_an_older_run_leaves_out_what_a_later_one_landed(
@@ -359,55 +356,61 @@ def test_an_older_run_leaves_out_what_a_later_one_landed(
 ) -> None:
     """The older run saw a value FRED held for a day; the later run, landed first, found the
     value the lake holds and so added no row: the older one's would be read over it."""
-    assert scrape(tmp_path, 4, "from-scratch") == ROWS
+    assert scrape(tmp_path, 4) == ROWS
     fred.snap["SNAP"] = [*SNAP[:3], ("2026-12-03", "777")]
     older = crawled(tmp_path, 5)
     fred.snap["SNAP"] = SNAP.copy()
     fred.updated["SNAP"] = "2026-12-05 15:16:36-06"
-    assert scrape(tmp_path, 6, "if-changed", "SNAP")["observations"] == 0
-    assert series.land(older, ["SNAP"], "from-scratch") == []
+    assert scrape(tmp_path, 6, "SNAP", if_changed=True)["observations"] == 0
+    assert series.DATASET.sink(older._replace(ids=["SNAP"])) == []
     Path("duckdata").rename("elsewhere")
     with pytest.raises(FileNotFoundError, match="just pull raw fred series"):
-        series.land(older, IDS, "from-scratch")
+        series.DATASET.sink(older)
     shutil.copytree("elsewhere", "duckdata", dirs_exist_ok=True)
-    assert [rows for _, rows in series.land(older, IDS, "from-scratch")] == [9, 2, 2, 3]
+    assert [rows for _, rows in series.DATASET.sink(older)] == [9, 2, 2, 3]
     assert observations(lake) == served(fred)
 
 
 def test_an_incomplete_crawl_lands_nothing(fred: Fred, lake: Lake, tmp_path: Path) -> None:
-    run = crawled(tmp_path, 4)
-    held = run.dir("fred.series")
+    crawl = crawled(tmp_path, 4)
+    held = crawl.run.dir
     [metadata_of_snap] = (held / "series").glob("SNAP_*")
     away = metadata_of_snap.rename(tmp_path / "away")
     with pytest.raises(ValueError, match=r"FRED sent no metadata of \['SNAP'\]"):
-        series.land(run, IDS, "from-scratch")
+        series.DATASET.sink(crawl)
     away.rename(metadata_of_snap)
     for name in ("tags", "observations"):  # the last table and the first
         max((held / name).glob("REVISED_*")).unlink()
         with pytest.raises(ValueError, match=rf"{name}: the pages of \['REVISED'\] do not hold"):
-            series.land(run, IDS, "from-scratch")
+            series.DATASET.sink(crawl)
     assert landed(lake) == dict.fromkeys(ROWS, 0)
 
 
 def test_two_landings_of_one_run_at_once_commit_once(
     fred: Fred, lake: Lake, tmp_path: Path, overlapping: Overlap
 ) -> None:
-    run = crawled(tmp_path, 4)
+    crawl = crawled(tmp_path, 4)
     overlapping(series)
     with ThreadPoolExecutor(2) as pool:
         raced: list[Future[list[Landed]]] = [
-            pool.submit(series.land, run, IDS, "from-scratch") for _ in range(2)
+            pool.submit(series.DATASET.sink, crawl) for _ in range(2)
         ]
     failed: list[BaseException] = [e for f in raced if (e := f.exception()) is not None]
     assert [type(e) for e in failed] == [duckdb.TransactionException], failed
     assert landed(lake) == ROWS
 
 
-def test_a_subset_is_series_ids_in_any_case() -> None:
-    series.check("M1125AUSM343NNBR")
+def test_a_subset_is_series_ids_in_any_case(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    series.DATASET.check("M1125AUSM343NNBR")
     for token in ("SP500/..", "a b", "", "DFF&limit=1"):
         with pytest.raises(ValueError, match="not a FRED series id"):
-            series.check(token)
-    [task] = series.tasks(("sp500", "DFF", "SP500"))
-    assert isinstance(task.scrape, partial)
-    assert task.scrape.args == (["SP500", "DFF"],)
+            series.DATASET.check(token)
+
+    def crawl(*_: object) -> None: ...
+
+    monkeypatch.setattr(_api, "crawl", crawl)
+    run = Run("fred.series", datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
+    held = series.DATASET.fetch(("sp500", "DFF", "SP500"), run, if_changed=False)
+    assert held == (run, ["SP500", "DFF"], False)

@@ -23,8 +23,30 @@ dataset's raw files on this machine:
 just scrape --if-changed bls ces
 ```
 
-Not every dataset takes both modes, or a subset. `dd-scrape scrape --help` lists what each takes and costs, and
-`dd-scrape discover SOURCE` the files a source publishes. A scrape that fails prints the command for what is left.
+Not every dataset takes both modes, or a subset: `dd-scrape SOURCE DATASET --help` says what it takes and costs. A
+scrape that fails prints the command for what is left.
+
+## Commands
+
+The recipes above call `dd-scrape SOURCE [DATASET] COMMAND`: each source is a child app, each of its datasets a child
+app of that, and a dataset's commands are the methods of its class. What one prints, the next takes:
+
+| Command | Takes | Prints |
+| --- | --- | --- |
+| `discover` | Nothing | The files the source publishes. Not for a crawl |
+| `fresh` | Nothing. BLS only | The files `scrape --if-changed` would land |
+| `download` | A mode and a subset, as `scrape` | The path of each file it downloaded, or a crawl's run directory |
+| `land` | The path of one downloaded file. Not for a crawl | The rows landed |
+| `scrape` | A mode and a subset | The rows landed: `download`, then `land` of each file |
+| `pull` | `raw` or `clean` | Nothing |
+
+```sh
+uv run dd-scrape bls sae download --from-scratch sm.footnote
+uv run dd-scrape bls sae land .cache/raw/bls/sae/20261226T100000Z/sm.footnote_20261014T123000Z.gz
+```
+
+A downloaded crawl is landed by `scrape --resume`, which first asks for whatever is missing. A source by itself takes
+`scrape`, `pull` and, unless it is all crawls, `discover`.
 
 A landing is added beside what the lake holds and commits whole or not at all; `duckdata.current` picks the one to
 read. A scrape does not build the clean tables: [`dd-clean`](../dd_clean/README.md) does.
@@ -36,4 +58,6 @@ read. A scrape does not build the clean tables: [`dd-clean`](../dd_clean/README.
   when one fails.
 - [Architecture](../../docs/dev/ARCHITECTURE.md): units, landings and change detection.
 - [Extraction patterns](../../docs/dev/extraction-patterns.md): the techniques tried, and which are used.
-- `src/dd_scrape/cli.py`: `DATASETS`, the list a new dataset joins; `src/dd_scrape/_run.py`: what it provides.
+- `src/dd_scrape/_dataset.py`: the generics `Files[Part]` and `Crawl[Held]`, one of which a new dataset derives from;
+  `src/dd_scrape/_run.py`: the types its commands pass on. The dataset joins the `SOURCE` of its source's package, and a
+  new source joins `SOURCES` in `src/dd_scrape/cli.py`.

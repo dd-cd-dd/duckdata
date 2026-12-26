@@ -113,8 +113,9 @@ def fred(monkeypatch: pytest.MonkeyPatch) -> Fred:
 
 def scrape(run: Run) -> dict[str, int]:
     """One crawl of ``run``: the rows landed per table."""
-    run.dir("fred.catalog").mkdir(parents=True, exist_ok=True)
-    return {target.rpartition(".")[2]: rows for target, rows in catalog.scrape(run, "from-scratch")}
+    run.dir.mkdir(parents=True, exist_ok=True)
+    landing = catalog.DATASET.landings((), if_changed=False)[""]
+    return {target.rpartition(".")[2]: rows for target, rows in landing(run)}
 
 
 def held(lake: Lake) -> dict[str, int]:
@@ -127,7 +128,9 @@ def held(lake: Lake) -> dict[str, int]:
 def test_a_crawl_lands_beside_the_last_whose_files_are_elsewhere(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
-    first, second = (Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path) for day in (4, 5))
+    first, second = (
+        Run("fred.catalog", datetime(2026, 12, day, tzinfo=UTC), tmp_path) for day in (4, 5)
+    )
     assert scrape(first) == ROWS
     asked = [*(f"{listing} 0" for listing in SERVED), "release/series 18 2"]  # the one second page
     assert sorted(fred.asked) == sorted(asked)
@@ -140,20 +143,20 @@ def test_a_crawl_lands_beside_the_last_whose_files_are_elsewhere(
         assert stamps.rows() == [(second.sourced_at,)] * rows
     assert held(lake) == {name: 2 * rows for name, rows in ROWS.items()}
     with pytest.raises(ValueError, match="the run of 2026-12-05T00:00:00Z has landed already"):
-        catalog.land(second)
+        catalog.DATASET.sink(second)
 
 
 def test_a_crawl_stops_at_a_403_and_goes_on_from_what_it_holds(
     fred: Fred, lake: Lake, tmp_path: Path
 ) -> None:
-    run = Run(datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
+    run = Run("fred.catalog", datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
     fred.fails = {"releases": [502, 502], "category/series 32991": [403]}
     with pytest.raises(PermissionError, match=r"HTTP 403 no answer to \*\*\*"):  # not the key
         scrape(run)
     assert fred.asked.count("releases 0") == 3
     assert fred.asked.count("category/series 32991 0") == 1
     assert held(lake) == dict.fromkeys(ROWS, 0)
-    responses = [*run.dir("fred.catalog").rglob("*.json.gz")]
+    responses = [*run.dir.rglob("*.json.gz")]
     fred.asked.clear()
     assert scrape(run) == ROWS
     assert "category/series 32991 0" in fred.asked
@@ -164,10 +167,10 @@ def test_a_short_listing_in_the_last_table_lands_nothing(
     fred: Fred, lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(catalog, "LIMIT", 1)
-    run = Run(datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
-    run.dir("fred.catalog").mkdir(parents=True)
-    _api.crawl(run.dir("fred.catalog"), catalog.ROOTS, catalog.fetch)
-    (run.dir("fred.catalog") / "category_series/32991_1.json.gz").unlink()
+    run = Run("fred.catalog", datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
+    run.dir.mkdir(parents=True)
+    catalog.DATASET.fetch((), run, if_changed=False)
+    (run.dir / "category_series/32991_1.json.gz").unlink()
     with pytest.raises(ValueError, match=r"category_series: the pages of \[32991\] do not hold"):
-        catalog.land(run)
+        catalog.DATASET.sink(run)
     assert held(lake) == dict.fromkeys(ROWS, 0)

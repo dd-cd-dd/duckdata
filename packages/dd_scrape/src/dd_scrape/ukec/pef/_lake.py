@@ -88,7 +88,7 @@ def land(run: Run) -> list[Landed]:
     ``--resume`` asks for them again. A key sent that the lake does not declare, or declared and
     not sent, is a ``ValueError`` too, as is a run that has landed already (``duckdata.claim``).
     """
-    run_dir: Path = run.dir("ukec.pef")
+    run_dir: Path = run.dir
     landed: list[Landed] = []
     with open_lake("write") as con, transaction(con):
 
