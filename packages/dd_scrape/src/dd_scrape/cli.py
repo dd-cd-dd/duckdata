@@ -1,7 +1,7 @@
 """``dd-scrape SOURCE [DATASET] COMMAND``: the root app, and the list of sources it is made of.
 
-A source is a child app of the root and each of its datasets a child app of that, whose commands
-are the members of its class (``dd_scrape._dataset``).
+A source is a child app of the root and each of its datasets a child app of that
+(``dd_scrape._dataset``, which makes both).
 """
 
 import sys
@@ -42,7 +42,7 @@ def root(*sources: Source) -> App:
         result_action=(said, "sys_exit_zero"),
     )
     for source in sources:
-        app.command(source.app())
+        app.command(source.app)
     return app
 
 

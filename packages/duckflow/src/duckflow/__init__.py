@@ -16,7 +16,7 @@ database: ``select dbos.enqueue_workflow('check', 'duckflow')`` returns the work
 import os
 import signal
 import threading
-from typing import Final, Literal, TypedDict
+from typing import Final, TypedDict
 
 import duckdb
 from dbos import DBOS, DBOSConfig
@@ -25,7 +25,7 @@ import duckify
 import incubate
 from dd_flock import publish
 from dd_scrape._dataset import Flags
-from dd_scrape.bls import SOURCE as BLS
+from dd_scrape.bls import SOURCE, Name, fresh
 
 NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
@@ -103,7 +103,7 @@ def check() -> int:
 
 
 @DBOS.workflow()
-def update_bls(dataset: Literal["oews", "ces", "sae", "qcew"]) -> list[str]:
+def update_bls(dataset: Name) -> list[str]:
     """Land what BLS has uploaded anew of ``dataset``, then publish the lake; else do nothing.
 
     The recorded check gates the publish, not what the scrape returns: a scrape run again after a
@@ -114,9 +114,8 @@ def update_bls(dataset: Literal["oews", "ces", "sae", "qcew"]) -> list[str]:
     list[str]
         The fresh files.
     """
-    d = BLS.dataset(dataset)
-    if files := d.fresh():
-        d.scrape(*files, flags=Flags(if_changed=True))
+    if files := fresh(dataset):
+        SOURCE.datasets[dataset].scrape(*files, flags=Flags(if_changed=True))
         publish()
     return files
 

@@ -8,12 +8,12 @@ the current one (``duckdata.current``).
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
-from typing import Final, override
+from typing import Final
 
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Files
+from dd_scrape._dataset import Facts
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Listed, RawFile, Run, insert, uploads
 from dd_scrape.fanniemae.sflp._source import Quarter, download, walk
@@ -141,30 +141,36 @@ COLUMNS: Final[tuple[str, ...]] = (
 TABLE: Final = table("raw", "fanniemae.sflp", "performance")
 
 
-class Sflp(Files[Quarter]):
+class Sflp:
     """A zip per acquisition quarter, found and downloaded by one link request."""
 
-    @override
+    facts: Final = Facts(
+        key="fanniemae.sflp",
+        about="Single-Family Loan Performance, a file per acquisition quarter from 2000Q1 (106 "
+        "files, 65 GB zipped; one request per 36 s, so over an hour even with nothing new)",
+        grammar="quarters, e.g. 2020Q1",
+        clean=False,
+        env=("FANNIE_MAE_CLIENT_ID", "FANNIE_MAE_CLIENT_SECRET"),
+        stops=True,  # its limits are unknown
+    )
+
     def check(self, token: str) -> Quarter:
         return Quarter.parse(token)
 
-    @override
-    def published(self) -> Iterator[Listed]:
+    def discover(self) -> Iterator[Listed]:
         """Every published quarter's zip: a link request and a 128 KiB tail GET each, 36 s apart."""
         for quarter in walk(datetime.now(UTC)):
             # None is a quarter not published
             if isinstance(listed := download(quarter, None, held=frozenset()), Listed):
                 yield listed
 
-    @override
     def parts(self, subset: tuple[str, ...]) -> dict[str, Quarter]:
         """The quarters named, or every one to the current; offline."""
         return {q.name: q for q in map(Quarter.parse, subset)} or {
             q.name: q for q in walk(datetime.now(UTC))
         }
 
-    @override
-    def fetch(self, part: Quarter, run: Run, *, if_changed: bool) -> RawFile | None:
+    def download(self, part: Quarter, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """Nothing where ``--if-changed`` finds the ``Last-Modified`` of the tail GET held.
 
         A quarter the API does not list is nothing new while its release may be due, four months
@@ -179,8 +185,7 @@ class Sflp(Files[Quarter]):
             case _:
                 return None
 
-    @override
-    def sink(self, raw: RawFile) -> list[Landed]:
+    def land(self, raw: RawFile) -> list[Landed]:
         """Land ``raw`` in the ``filename = raw.name`` partition of ``TABLE``.
 
         ``raw`` is the gzip ``download`` wrote. Before the lake is opened, one pass over its
@@ -250,12 +255,4 @@ class Sflp(Files[Quarter]):
                 return [insert(con, TABLE, frame, rows)]
 
 
-DATASET: Final = Sflp(
-    key="fanniemae.sflp",
-    about="Single-Family Loan Performance, a file per acquisition quarter from 2000Q1 (106 files, "
-    "65 GB zipped; one request per 36 s, so over an hour even with nothing new)",
-    grammar="quarters, e.g. 2020Q1",
-    clean=False,
-    env=("FANNIE_MAE_CLIENT_ID", "FANNIE_MAE_CLIENT_SECRET"),
-    stops=True,  # its limits are unknown
-)
+DATASET: Final = Sflp()

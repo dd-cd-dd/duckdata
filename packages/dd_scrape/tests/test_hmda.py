@@ -14,6 +14,7 @@ import duckdb
 import polars as pl
 import pytest
 
+from dd_scrape._dataset import plan
 from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import _common
 from dd_scrape.ffiec.hmda import DATASET, _files
@@ -57,10 +58,10 @@ def test_the_sink_adds_to_its_partition_only_and_refuses_a_malformed_file(
     refused by the line pass, a failed cast rolls back the insert."""
 
     def sink(name: str, text: str, at: datetime = AT) -> int:
-        raw = RawFile(Run(DATASET.key, at, tmp_path), name, MODIFIED)
+        raw = RawFile(Run(DATASET.facts.key, at, tmp_path), name, MODIFIED)
         raw.run.dir.mkdir(parents=True, exist_ok=True)
         raw.path.write_bytes(gzip.compress(text.encode()))
-        [landed] = DATASET.sink(raw)
+        [landed] = DATASET.land(raw)
         return landed.rows
 
     dynamic: str = "hmda.dynamic_2025_lar"
@@ -113,7 +114,7 @@ def test_each_mode_downloads_what_it_should(
         at: datetime, mode: Mode, modified: datetime, status: int = 200
     ) -> tuple[Sequence[Landed], list[str]]:
         """What a scrape landed, and the methods of its requests, FFIEC serving that upload."""
-        run = Run(DATASET.key, at, tmp_path)
+        run = Run(DATASET.facts.key, at, tmp_path)
         run.dir.mkdir(parents=True, exist_ok=True)
         headers = {
             "Content-Length": str(len(body)),
@@ -123,7 +124,7 @@ def test_each_mode_downloads_what_it_should(
         monkeypatch.setitem(
             _files.SESSION.adapters, "https://", _common.SESSION.adapters["https://"]
         )
-        landing = DATASET.landings((TS_2025,), if_changed=mode == "if-changed")[TS_2025]
+        landing = plan(DATASET, DATASET.land).tasks((TS_2025,), mode == "if-changed")[TS_2025]
         return landing(run), [method for method, *_ in sent]
 
     newer = datetime(2026, 7, 1, tzinfo=UTC)

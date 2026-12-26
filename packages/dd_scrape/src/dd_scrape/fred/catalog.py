@@ -3,16 +3,16 @@
 ``docs/sourcing/fred/requests.md`` measured the request plan (``SWEEPS``); the pacing, the retry
 rules, the held responses and the run are ``dd_scrape.fred._api``'s. ``fetch`` holds one response
 as one file in the run directory (``id`` is 0 where the endpoint takes none) and says what it
-leads to, and ``Catalog.sink`` adds what those files hold to the six tables in one transaction.
+leads to, and ``land`` adds what those files hold to the six tables in one transaction.
 """
 
 from collections.abc import Mapping
-from typing import Final, Literal, NamedTuple, override
+from typing import Final, Literal, NamedTuple
 
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Crawl
+from dd_scrape._dataset import Facts, Whole
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import Landed, Run, insert
 from dd_scrape.fred import _api
@@ -159,57 +159,58 @@ def fetch(api: _api.Api, r: Request) -> list[Request]:
     return [*(r._replace(offset=offset) for offset in pages), *seeded]
 
 
-class Catalog(Crawl):
-    """One crawl, of everything."""
-
-    @override
-    def fetch(self, subset: tuple[str, ...], run: Run, *, if_changed: bool) -> Run:
-        _api.crawl(run.dir, ROOTS, fetch)
-        return run
-
-    @override
-    def sink(self, held: Run) -> list[Landed]:
-        """Add the run's held responses to the six tables in one transaction.
-
-        A ``ValueError``, nothing landed, if the pages of a listing do not hold the ``count`` FRED
-        stated on each of them, or if the run has landed already (``duckdata.claim``).
-
-        ``dd_as_at_date`` is the ``Last-Modified`` of the response that carried the row and
-        ``dd_effective_date`` its UTC date: the catalog states no period.
-        """
-        landed: list[Landed] = []
-        with open_lake("write") as con, transaction(con):
-            for name, sweep in SWEEPS.items():
-                target = table("raw", "fred.catalog", name)
-                claim(con, target, held.sourced_at)
-                files = held.dir / name
-                pages = pl.scan_ndjson(files / "*.json.gz", schema=sweep.page)
-                sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len()).collect()
-                short = sizes.filter(pl.col("count") != pl.col("n").sum().over("id"))
-                if bad := short["id"].unique().sort().to_list():
-                    raise ValueError(
-                        f"{name}: the pages of {bad} do not hold the count FRED stated: delete "
-                        f"{files}/<id>_*.json.gz for each, then run again with --resume"
-                    )
-                items = stamp(
-                    pages.select(
-                        *(pl.col("id").alias(by) for by in sweep.by), "last_modified", sweep.items
-                    )
-                    .explode(sweep.items)
-                    .unnest(sweep.items),
-                    effective_date=_api.AS_AT.dt.date(),
-                    as_at=_api.AS_AT,
-                    sourced_at=held.sourced_at,
-                ).select(sweep.columns.names())
-                landed.append(insert(con, target, items, sum(sizes["n"])))
-        return landed
+def crawl(run: Run) -> None:
+    """Hold every response the ``ROOTS`` lead to."""
+    _api.crawl(run.dir, ROOTS, fetch)
 
 
-DATASET: Final = Catalog(
-    key="fred.catalog",
-    about="FRED's catalog: every release, source, category and series (~12,000 requests, 100 "
-    "minutes)",
-    compares=False,
-    clean=False,
-    env=("FRED_API_KEY",),
+def land(run: Run) -> list[Landed]:
+    """Add the run's held responses to the six tables in one transaction.
+
+    A ``ValueError``, nothing landed, if the pages of a listing do not hold the ``count`` FRED
+    stated on each of them, or if the run has landed already (``duckdata.claim``).
+
+    ``dd_as_at_date`` is the ``Last-Modified`` of the response that carried the row and
+    ``dd_effective_date`` its UTC date: the catalog states no period.
+    """
+    landed: list[Landed] = []
+    with open_lake("write") as con, transaction(con):
+        for name, sweep in SWEEPS.items():
+            target = table("raw", "fred.catalog", name)
+            claim(con, target, run.sourced_at)
+            files = run.dir / name
+            pages = pl.scan_ndjson(files / "*.json.gz", schema=sweep.page)
+            sizes = pages.select("id", "count", n=pl.col(sweep.items).list.len()).collect()
+            short = sizes.filter(pl.col("count") != pl.col("n").sum().over("id"))
+            if bad := short["id"].unique().sort().to_list():
+                raise ValueError(
+                    f"{name}: the pages of {bad} do not hold the count FRED stated: delete "
+                    f"{files}/<id>_*.json.gz for each, then run again with --resume"
+                )
+            items = stamp(
+                pages.select(
+                    *(pl.col("id").alias(by) for by in sweep.by), "last_modified", sweep.items
+                )
+                .explode(sweep.items)
+                .unnest(sweep.items),
+                effective_date=_api.AS_AT.dt.date(),
+                as_at=_api.AS_AT,
+                sourced_at=run.sourced_at,
+            ).select(sweep.columns.names())
+            landed.append(insert(con, target, items, sum(sizes["n"])))
+    return landed
+
+
+DATASET: Final = Whole(
+    Facts(
+        key="fred.catalog",
+        about="FRED's catalog: every release, source, category and series (~12,000 requests, 100 "
+        "minutes)",
+        compares=False,
+        clean=False,
+        env=("FRED_API_KEY",),
+        resumes=True,
+    ),
+    fetch=crawl,
+    sink=land,
 )

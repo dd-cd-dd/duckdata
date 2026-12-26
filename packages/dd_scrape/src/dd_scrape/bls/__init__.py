@@ -5,17 +5,59 @@ Each database code has its own schema there, and is a dataset of its own: ``OE``
 ``oe.oesm<YY>all`` workbooks) is part of ``OE``.
 """
 
-from typing import Final
+from collections.abc import Mapping
+from typing import Final, Literal
 
-from dd_scrape._dataset import Source
+from dd_scrape._dataset import Flags, ScrapeError, Source, checked, files, source
+from dd_scrape._run import FAILURES, told
 from dd_scrape.bls import _qcew as qcew
 from dd_scrape.bls._ces import CE, SM
-from dd_scrape.bls._common import Bls, bls_table, effective_date
-from dd_scrape.bls._oews import OE
-from dd_scrape.bls._qcew import QCEW
+from dd_scrape.bls._common import TimeSeries, bls_table, effective_date
+from dd_scrape.bls._oews import OE, Oews
+from dd_scrape.bls._qcew import QCEW, Qcew
 
-__all__ = ["CE", "OE", "QCEW", "SM", "SOURCE", "bls_table", "effective_date", "qcew"]
+__all__ = [
+    "CE",
+    "OE",
+    "QCEW",
+    "SM",
+    "SOURCE",
+    "Name",
+    "bls_table",
+    "effective_date",
+    "fresh",
+    "qcew",
+]
 
-SOURCE: Final[Source[Bls]] = Source(
-    "bls", "The US Bureau of Labor Statistics: jobs, wages and hours.", (OE, CE, SM, QCEW)
+type Name = Literal["oews", "ces", "sae", "qcew"]
+
+DATASETS: Final[Mapping[Name, TimeSeries | Oews | Qcew]] = {
+    "oews": OE,
+    "ces": CE,
+    "sae": SM,
+    "qcew": QCEW,
+}
+SOURCE: Final[Source] = source(
+    "bls",
+    "The US Bureau of Labor Statistics: jobs, wages and hours.",
+    *(files(d, d.discover) for d in DATASETS.values()),
 )
+
+
+@SOURCE.app.command(step={"name": "bls.fresh"})
+def fresh(dataset: Name, /) -> list[str]:
+    """List the files that scrape --if-changed would land, one HEAD each; land nothing.
+
+    They are a subset to scrape. Needs the dataset's raw files on this machine (pull raw).
+
+    Parameters
+    ----------
+    dataset
+        One of BLS's.
+    """
+    d = DATASETS[dataset]
+    checked([SOURCE.datasets[dataset].landings], (), Flags(if_changed=True))
+    try:
+        return [name for name in d.parts(()) if d.lacks(name)]
+    except FAILURES as e:  # an HTTPError does not pickle, so no step records it
+        raise ScrapeError(f"dd-scrape: {d.facts.key}: {told(e)}") from e

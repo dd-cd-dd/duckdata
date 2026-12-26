@@ -10,21 +10,22 @@ Suppression is ``disclosure_code = "N"`` with every measure written as ``0``, ke
 
 import re
 from collections.abc import Iterable, Iterator, Mapping
-from typing import Final, override
+from typing import Final
 
 import polars as pl
 
 from dd_flock.staging import transaction
+from dd_scrape._dataset import Facts
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Listed, RawFile, Run, insert
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
     SESSION,
-    Bls,
     bls_table,
     download,
     effective_date,
     head,
+    lacks,
     page,
     typed,
     unzipped,
@@ -135,11 +136,17 @@ def with_filename(name: str, chunks: Iterable[bytes]) -> Iterator[bytes]:
         yield tail.rstrip(b"\r") + tag
 
 
-class Qcew(Bls):
+class Qcew:
     """A singlefile per year and kind, and five tables of titles."""
 
-    @override
+    facts: Final = Facts(
+        key="bls.qcew",
+        about="QCEW employment and wages by county and industry, 1990 on (78 files, ~11 GB zipped)",
+        grammar="years (2024) and file names (qcew.area_titles, qcew.2024_annual_singlefile)",
+    )
+
     def schema(self, name: str) -> pl.Schema:
+        """As ``TimeSeries.schema``: the one gate a name passes, else ``ValueError``."""
         if name in TITLES:
             code, title, _ = TITLES[name]
             return pl.Schema(dict.fromkeys((code, title, "filename"), pl.String))
@@ -150,7 +157,6 @@ class Qcew(Bls):
             f"qcew.<year>_{{qtrly,annual}}_singlefile): {name!r}"
         )
 
-    @override
     def url(self, name: str) -> str:
         """A title's CSV, or a data file's yearly zip."""
         if name in TITLES:
@@ -159,14 +165,12 @@ class Qcew(Bls):
         stem: str = name.removeprefix("qcew.")
         return f"https://data.bls.gov/cew/data/files/{stem[:4]}/csv/{stem}.zip"
 
-    @override
     def check(self, token: str) -> None:
         """A year or a file name."""
         if DATA_NAME_RE.fullmatch(f"qcew.{token}_qtrly_singlefile") is None:  # not a year
             self.schema(token)
 
-    @override
-    def published(self) -> list[Listed]:
+    def discover(self) -> list[Listed]:
         """The files of ``defaults()``, each sized by a HEAD."""
         entries: list[Listed] = []
         for name in defaults():
@@ -181,7 +185,6 @@ class Qcew(Bls):
             entries.append(Listed(name, size, modified, "table" if name in TITLES else "data"))
         return entries
 
-    @override
     def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
         """The files named and those of the years named; for ``()`` every file.
 
@@ -197,19 +200,21 @@ class Qcew(Bls):
                 raise LookupError(f"{INDEX_URL} links no file of {', '.join(unlinked)}")
         return {name: name for name in files}
 
-    @override
-    def get(self, name: str, run: Run) -> RawFile:
+    def lacks(self, name: str) -> bool:
+        """Whether the lake lacks the upload of ``name`` BLS serves."""
+        return lacks(self.facts.key, name, self.url(name))
+
+    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """The CSV, unzipped, with its ``filename`` column."""
-        url: str = self.url(name)
+        url: str = self.url(part)
 
         def body(chunks: Iterable[bytes]) -> Iterable[bytes]:
-            return with_filename(name, unzipped(name, chunks) if url.endswith(".zip") else chunks)
+            return with_filename(part, unzipped(part, chunks) if url.endswith(".zip") else chunks)
 
-        return download(name, url, run, body)
+        return None if if_changed and not self.lacks(part) else download(part, url, run, body)
 
-    @override
-    def sink(self, raw: RawFile) -> list[Landed]:
-        """Land the whole file ``raw``, as ``get`` stored it, in its ``bls_table``.
+    def land(self, raw: RawFile) -> list[Landed]:
+        """Land the whole file ``raw``, as ``download`` stored it, in its ``bls_table``.
 
         One transaction adds one landing to the file's partition. A ``ValueError``, nothing written,
         for columns that are not ``schema(raw.name)``'s, a file of no rows, a data file's row of
@@ -235,14 +240,10 @@ class Qcew(Bls):
             as_at=raw.as_at,
             sourced_at=raw.run.sourced_at,
         )
-        target: str = bls_table(self.key, name)
+        target: str = bls_table(self.facts.key, name)
         with open_lake("write") as con, transaction(con):
             claim(con, target, raw.run.sourced_at, filename=name)
             return [insert(con, target, stamped, rows)]
 
 
-QCEW: Final = Qcew(
-    key="bls.qcew",
-    about="QCEW employment and wages by county and industry, 1990 on (78 files, ~11 GB zipped)",
-    grammar="years (2024) and file names (qcew.area_titles, qcew.2024_annual_singlefile)",
-)
+QCEW: Final = Qcew()

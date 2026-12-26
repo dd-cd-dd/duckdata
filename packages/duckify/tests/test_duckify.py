@@ -7,13 +7,13 @@ when the decorator runs, before any app is mounted under another.
 import subprocess
 import sys
 from collections.abc import Callable
-from typing import Annotated, Final, Literal, assert_type, override
+from typing import Annotated, Final, Literal, assert_type
 
 import pytest
 from dbos import DBOS
 from duckify_elsewhere import scrape as elsewhere_scrape
 
-from duckify import App, Parameter, StepOptions, step
+from duckify import App, Parameter, StepOptions
 
 root: Final = App(name="demo")
 bls: Final = App(name="bls")
@@ -66,29 +66,6 @@ def work() -> str:
     return "worked"
 
 
-class Shelf:
-    """An object whose commands are its methods."""
-
-    def __init__(self, name: str) -> None:
-        self.name: str = name
-
-    @override
-    def __str__(self) -> str:
-        return f"shelf.{self.name}"
-
-    @step
-    def add(self, *books: str, twice: bool = False) -> list[str]:
-        """Add books."""
-        return [self.name, *books * (1 + twice)]
-
-    @step
-    def fill(self) -> list[str]:
-        """A step that calls another: one record."""
-        return self.add("a", "b")
-
-
-low: Final = Shelf("low")
-root.command(low.add)
 root.command(bls)
 root.command(ffiec)
 ffiec.command(hmda)
@@ -105,9 +82,6 @@ def pipeline() -> bool:
         ["ffiec", "hmda", "scrape", "--kind", "lar", "--kind", "ts"],
         result_action="return_value",
     )
-    assert_type(low.add("a", twice=True), list[str])
-    Shelf("high").fill()
-    root(["add", "b"], result_action="return_value")
     return verify("lake")
 
 
@@ -118,7 +92,6 @@ def test_the_cli_sees_each_command_as_cyclopts_does(capsys: pytest.CaptureFixtur
     assert root(argv, result_action="return_value") == ["oe.series", "ce", "2024", "resume=True"]
     assert root(["ffiec", "hmda", "scrape"], result_action="return_value") == 1
     assert root([], result_action="return_value") == "worked"
-    assert root(["add", "a", "--twice"], result_action="return_value") == ["low", "a", "a"]
     capsys.readouterr()
     root(["bls", "scrape", "--help"], result_action="return_value")
     shown: str = capsys.readouterr().out
@@ -146,9 +119,6 @@ def test_each_command_is_recorded_as_a_step_named_by_its_module_and_qualname(
             ("test_duckify.fetch", 2),
             ("demo.work", "worked"),
             ("test_duckify.hmda_scrape", 2),
-            ("shelf.low.add", ["low", "a", "a"]),
-            ("shelf.high.fill", ["high", "a", "b"]),
-            ("shelf.low.add", ["low", "b"]),
             ("test_duckify.verify", True),
         ]
     finally:
@@ -177,7 +147,6 @@ def neg(a: int) -> int:
 def hello() -> str:
     return "hello"
 assert app.command(sub) is sub
-assert duckify.step(add) is add
 minus = sub.command(name="minus", step={"max_attempts": 2})
 returned = [sub.command(add), minus(neg), app.default(hello)]
 assert app(["sub", "add", "2"], result_action="return_value") == 3

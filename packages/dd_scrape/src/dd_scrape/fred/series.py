@@ -2,7 +2,7 @@
 
 ``docs/sourcing/fred/series.md`` has the request plan; the pacing, the retry rules, the held
 responses and the run are ``dd_scrape.fred._api``'s. ``fetch`` holds one response as one file in the
-run directory and says what it leads to, ``Series.sink`` adds what those files say to the four
+run directory and says what it leads to, ``Series.land`` adds what those files say to the four
 tables in one transaction, and ``changed`` picks the series FRED has updated since the lake's
 landing.
 
@@ -22,7 +22,7 @@ import polars.selectors as cs
 from loguru import logger
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Crawl
+from dd_scrape._dataset import Facts
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import Landed, Run, insert
 from dd_scrape.fred import _api, catalog
@@ -216,26 +216,37 @@ class Held(NamedTuple):
         return str(self.run)
 
 
-class Series(Crawl[Held]):
+class Series:
     """One crawl, of the ids named or of ``INCLUDED``."""
 
-    @override
+    facts: Final = Facts(
+        key="fred.series",
+        about="Every value, revision and label of the series of dd_scrape.fred.included (~24,600 "
+        "requests, 3.5 hours from scratch)",
+        grammar="series ids, e.g. SP500 DFF; not only included ones, but only those are scraped by "
+        "default",
+        env=("FRED_API_KEY",),
+        resumes=True,
+    )
+
     def check(self, token: str) -> None:
         """A series id, in any case: it becomes part of a URL and a file name."""
         if re.fullmatch(r"[A-Za-z0-9_]+", token) is None:
             raise ValueError(f"not a FRED series id: {token!r}")
 
-    @override
-    def fetch(self, subset: tuple[str, ...], run: Run, *, if_changed: bool) -> Held | None:
+    def parts(self, subset: tuple[str, ...]) -> dict[str, tuple[str, ...]]:
+        """The one crawl, of all the ids."""
+        return {"": subset}
+
+    def download(self, part: tuple[str, ...], run: Run, /, *, if_changed: bool) -> Held | None:
         """All FRED holds about each id, with ``--if-changed`` about the ``changed``."""
-        ids: list[str] = list(dict.fromkeys(i.upper() for i in subset or INCLUDED))
+        ids: list[str] = list(dict.fromkeys(i.upper() for i in part or INCLUDED))
         if if_changed and not (ids := changed(run, ids)):
             return None
         _api.crawl(run.dir, [Request("vintagedates", i) for i in ids], fetch)
         return Held(run, ids, if_changed)
 
-    @override
-    def sink(self, held: Held) -> list[Landed]:
+    def land(self, held: Held) -> list[Landed]:
         """Add what the run holds about ``held.ids`` to the four tables in one transaction.
 
         ``series``, ``release`` and ``tags`` gain a landing of every id. ``observations`` gains
@@ -343,11 +354,4 @@ class Series(Crawl[Held]):
         return landed
 
 
-DATASET: Final = Series(
-    key="fred.series",
-    about="Every value, revision and label of the series of dd_scrape.fred.included (~24,600 "
-    "requests, 3.5 hours from scratch)",
-    grammar="series ids, e.g. SP500 DFF; not only included ones, but only those are scraped by "
-    "default",
-    env=("FRED_API_KEY",),
-)
+DATASET: Final = Series()

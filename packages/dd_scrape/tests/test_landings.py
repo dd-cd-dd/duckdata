@@ -16,7 +16,7 @@ from test_qcew import NAME as QCEW_NAME
 from test_qcew import TABLE as QCEW_TABLE
 from test_qcew import singlefile
 
-from dd_scrape._dataset import Files
+from dd_scrape._dataset import Dataset
 from dd_scrape._run import Landed, RawFile, Run, insert
 from dd_scrape.bls import QCEW, SM, _common, qcew
 from dd_scrape.fanniemae.sflp import _lake as sflp
@@ -38,12 +38,12 @@ MODIFIED: Final = datetime(2026, 10, 14, 12, 30, 0, tzinfo=UTC)
 
 
 class File(NamedTuple):
-    """The module whose ``transaction`` and ``insert`` a dataset's ``sink`` calls, its table, and
+    """The module whose ``transaction`` and ``insert`` a dataset's ``land`` calls, its table, and
     the file ``name`` as ``download`` stores it: its header, then two rows."""
 
     module: ModuleType
     table: str
-    dataset: Files[str] | Files[HmdaFile] | Files[Quarter]
+    dataset: Dataset[str, RawFile] | Dataset[HmdaFile, RawFile] | Dataset[Quarter, RawFile]
     name: str
     header: bytes
     rows: bytes
@@ -54,10 +54,10 @@ class File(NamedTuple):
 
     def land_only(self, body: bytes, cache: Path, run: datetime, as_at: datetime) -> list[Landed]:
         """Land ``body``, held in ``cache`` first."""
-        raw = RawFile(Run(self.dataset.key, run, cache), self.name, as_at)
+        raw = RawFile(Run(self.dataset.facts.key, run, cache), self.name, as_at)
         raw.run.dir.mkdir(parents=True, exist_ok=True)
         raw.path.write_bytes(gzip.compress(body))
-        return self.dataset.sink(raw)
+        return self.dataset.land(raw)
 
 
 FILES: Final[dict[Kind, File]] = {

@@ -29,12 +29,12 @@ scrape that fails prints the command for what is left.
 ## Commands
 
 The recipes above call `dd-scrape SOURCE [DATASET] COMMAND`: each source is a child app, each of its datasets a child
-app of that, and a dataset's commands are the methods of its class. What one prints, the next takes:
+app of that. What one command prints, the next takes:
 
 | Command | Takes | Prints |
 | --- | --- | --- |
 | `discover` | Nothing | The files the source publishes. Not for a crawl |
-| `fresh` | Nothing. BLS only | The files `scrape --if-changed` would land |
+| `fresh` | A dataset. Of the source `bls` only: `dd-scrape bls fresh ces` | The files `scrape --if-changed` would land |
 | `download` | A mode and a subset, as `scrape` | The path of each file it downloaded, or a crawl's run directory |
 | `land` | The path of one downloaded file. Not for a crawl | The rows landed |
 | `scrape` | A mode and a subset | The rows landed: `download`, then `land` of each file |
@@ -58,6 +58,8 @@ read. A scrape does not build the clean tables: [`dd-clean`](../dd_clean/README.
   when one fails.
 - [Architecture](../../docs/dev/ARCHITECTURE.md): units, landings and change detection.
 - [Extraction patterns](../../docs/dev/extraction-patterns.md): the techniques tried, and which are used.
-- `src/dd_scrape/_dataset.py`: the generics `Files[Part]` and `Crawl[Held]`, one of which a new dataset derives from;
-  `src/dd_scrape/_run.py`: the types its commands pass on. The dataset joins the `SOURCE` of its source's package, and a
-  new source joins `SOURCES` in `src/dd_scrape/cli.py`.
+- `src/dd_scrape/_dataset.py`: the protocol `Dataset[Part, Held]`, whose members a new dataset's class has (it derives
+  from nothing), and the functions that make its commands: `files` where it lands file by file, `crawl` where it lands
+  all at once. A crawl of everything is a `Whole`.
+- `src/dd_scrape/_run.py`: the types the commands pass on.
+- A dataset joins the `SOURCE` of its source's package, and a new source joins `SOURCES` in `src/dd_scrape/cli.py`.

@@ -2,9 +2,12 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source
+from dd_scrape._dataset import Source, crawl, source
 from dd_scrape.fred import catalog, series
 
-SOURCE: Final = Source(
-    "fred", "FRED, of the St. Louis Fed: economic series.", (catalog.DATASET, series.DATASET)
+SOURCE: Final[Source] = source(
+    "fred",
+    "FRED, of the St. Louis Fed: economic series.",
+    crawl(catalog.DATASET),
+    crawl(series.DATASET),
 )

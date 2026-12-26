@@ -10,8 +10,8 @@ from typing import Final, Self, override
 import polars as pl
 import pytest
 
-from dd_scrape import _dataset, cli
-from dd_scrape._dataset import ScrapeError
+from dd_scrape import _dataset, bls, cli
+from dd_scrape._dataset import ScrapeError, plan
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.bls import CE, OE, SM, bls_table
 from duckdata import LINEAGE, SOURCED_AT, current
@@ -42,11 +42,11 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     def scraped(name: str, at: datetime, *, if_changed: bool) -> Sequence[Landed]:
         """What the run of ``at`` landed of one file; a directory per dataset, one stamp."""
         d = SM if name.startswith("sm.") else CE
-        run = Run(d.key, at, tmp_path)
+        run = Run(d.facts.key, at, tmp_path)
         run.dir.mkdir(parents=True, exist_ok=True)
-        return d.landings((name,), if_changed=if_changed)[name](run)
+        return plan(d, d.land).tasks((name,), if_changed)[name](run)
 
-    table, url = bls_table(SM.key, "sm.footnote"), f"{URL}/sm/sm.footnote"
+    table, url = bls_table(SM.facts.key, "sm.footnote"), f"{URL}/sm/sm.footnote"
     size = {"Content-Length": str(len(BODY))}
     # the lake has no such table: no HEAD, the landing creates it, its lineage never null
     sent = serve(200, size | LM, BODY)
@@ -89,7 +89,7 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     # refused, it raises what DBOS can record
     serve(403, {}, b"")
     with pytest.raises(ScrapeError, match="403") as e:
-        SM.fresh()
+        bls.fresh("sae")
     assert "403" in str(pickle.loads(pickle.dumps(e.value)))  # noqa: S301
     assert lake(read).rows() == [(THIRD,)]
     # a data file, gzip on the wire; effective the month after 2026 M09, whenever it was posted
@@ -129,7 +129,7 @@ def test_a_scrape_without_a_subset_takes_the_supersets_and_a_subset_the_files_na
 
     links(12, 11)
     assert [*OE.parts(())] == [
-        *OE.schemas, "oe.data.1.AllData", "oe.oesm11all", "oe.oesm12all"
+        *OE.current.schemas, "oe.data.1.AllData", "oe.oesm11all", "oe.oesm12all"
     ]  # fmt: skip
     links(11, 13)
     with pytest.raises(ValueError, match="with no gap"):
@@ -154,7 +154,7 @@ def test_a_listing_prints_utc_minus_5_and_is_read_as_utc(serve: Serve) -> None:
         f' 1/16/2026 10:30 PM           12 {href}ce.txt">ce.txt</A><br>'
     )
     sent = serve(200, {}, page.encode())
-    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.published()] == [
+    assert [(f.name, f.size, f.modified.isoformat(), f.note) for f in CE.discover()] == [
         ("ce.series", 2193, "2026-05-15T14:00:00+00:00", "table"),
         ("ce.txt", 12, "2026-01-17T03:30:00+00:00", "doc"),
     ]

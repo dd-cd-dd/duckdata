@@ -75,7 +75,8 @@ type SaeIndustryLevel = Literal[
 """Which rows add up: ``supersector`` to ``total``, ``government_ownership`` to government."""
 
 SAE_FILES: Final[Mapping[SaeFile, Table]] = {
-    name: landed(bls_table(SM.key, name), SM.schema(name)) for name in get_args(SaeFile.__value__)
+    name: landed(bls_table(SM.facts.key, name), SM.schema(name))
+    for name in get_args(SaeFile.__value__)
 }
 SAE_MEASURES: Final[Mapping[str, str]] = {
     "employment_not_seasonally_adjusted": "U01",

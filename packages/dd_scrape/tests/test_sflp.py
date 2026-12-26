@@ -19,6 +19,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
+from dd_scrape._dataset import plan
 from dd_scrape._run import Landed, RawFile, Run
 from dd_scrape.fanniemae.sflp import COLUMNS, DATASET, _lake, _source
 from dd_scrape.fanniemae.sflp._source import Quarter
@@ -96,7 +97,7 @@ def portal(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Portal:
 
 
 def started(at: datetime, cache: Path) -> Run:
-    run = Run(DATASET.key, at, cache)
+    run = Run(DATASET.facts.key, at, cache)
     run.dir.mkdir(parents=True)
     return run
 
@@ -105,7 +106,7 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
     """A link and the zip's tail tell the upload served; only one not held costs the body."""
     one, two, three, four = (started(at, tmp_path) for at in RUNS)
     scrape, if_changed = (
-        DATASET.landings(("2020Q1",), if_changed=x)["2020Q1"] for x in (False, True)
+        plan(DATASET, DATASET.land).tasks(("2020Q1",), x)["2020Q1"] for x in (False, True)
     )
     tail, body, landed = f"bytes=-{_source.TAIL_BYTES}", "bytes=0-", [Landed(_lake.TABLE, 2)]
 
@@ -132,11 +133,11 @@ def test_each_mode_downloads_what_it_should(portal: Portal, lake: Lake, tmp_path
     ]
     # another quarter is another unit, which the same run may land
     (raw := RawFile(one, "2020Q2", FIRST)).path.write_bytes(MEMBER)
-    assert DATASET.sink(raw) == landed
+    assert DATASET.land(raw) == landed
     # a row short of a field lands nothing: polars alone would pad it
     (raw := RawFile(three, "2020Q1", SECOND)).path.write_bytes(MEMBER + MEMBER[1:])
     with pytest.raises(ValueError, match=r"of 4 rows, 1 have not 114 fields"):
-        DATASET.sink(raw)
+        DATASET.land(raw)
 
 
 def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
@@ -144,10 +145,10 @@ def test_a_quarter_not_listed_is_nothing_new_only_while_its_release_may_be_due(
 ) -> None:
     run = started(RUNS[0], tmp_path)  # in 2026Q4
     for name in ("2026Q2", "2026Q3", "2026Q4"):
-        assert DATASET.fetch(Quarter.parse(name), run, if_changed=False) is None
+        assert DATASET.download(Quarter.parse(name), run, if_changed=False) is None
     for name in ("2026Q1", "2027Q1"):
         with pytest.raises(LookupError, match=f"{name}: the API lists no file"):
-            DATASET.fetch(Quarter.parse(name), run, if_changed=False)
+            DATASET.download(Quarter.parse(name), run, if_changed=False)
     walked = [*DATASET.parts(())]
     assert walked[:5] == ["2000Q1", "2000Q2", "2000Q3", "2000Q4", "2001Q1"]
     now = datetime.now(UTC)

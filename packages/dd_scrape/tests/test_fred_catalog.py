@@ -18,6 +18,7 @@ from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3.response import HTTPResponse
 
+from dd_scrape._dataset import plan
 from dd_scrape._run import Run
 from dd_scrape.fred import _api, catalog
 from duckdata import SOURCED_AT, current
@@ -114,7 +115,7 @@ def fred(monkeypatch: pytest.MonkeyPatch) -> Fred:
 def scrape(run: Run) -> dict[str, int]:
     """One crawl of ``run``: the rows landed per table."""
     run.dir.mkdir(parents=True, exist_ok=True)
-    landing = catalog.DATASET.landings((), if_changed=False)[""]
+    landing = plan(catalog.DATASET, catalog.DATASET.land).tasks((), False)[""]
     return {target.rpartition(".")[2]: rows for target, rows in landing(run)}
 
 
@@ -143,7 +144,7 @@ def test_a_crawl_lands_beside_the_last_whose_files_are_elsewhere(
         assert stamps.rows() == [(second.sourced_at,)] * rows
     assert held(lake) == {name: 2 * rows for name, rows in ROWS.items()}
     with pytest.raises(ValueError, match="the run of 2026-12-05T00:00:00Z has landed already"):
-        catalog.DATASET.sink(second)
+        catalog.DATASET.land(second)
 
 
 def test_a_crawl_stops_at_a_403_and_goes_on_from_what_it_holds(
@@ -169,8 +170,8 @@ def test_a_short_listing_in_the_last_table_lands_nothing(
     monkeypatch.setattr(catalog, "LIMIT", 1)
     run = Run("fred.catalog", datetime(2026, 12, 4, tzinfo=UTC), tmp_path)
     run.dir.mkdir(parents=True)
-    catalog.DATASET.fetch((), run, if_changed=False)
+    catalog.crawl(run)
     (run.dir / "category_series/32991_1.json.gz").unlink()
     with pytest.raises(ValueError, match=r"category_series: the pages of \[32991\] do not hold"):
-        catalog.DATASET.sink(run)
+        catalog.DATASET.land(run)
     assert held(lake) == dict.fromkeys(ROWS, 0)

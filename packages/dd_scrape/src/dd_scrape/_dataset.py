@@ -1,63 +1,40 @@
-"""What a dataset is: a class whose members are its commands, and the one driver of all of them.
+"""What a dataset is, and the generics that make its commands: shared by every source.
 
-A command is a typed method that takes what another gives, and but for ``discover``, which yields
-as it asks, a DBOS step (``duckify.step``):
+A dataset is a class of its own, derived from nothing, that has the members of the protocol
+``Dataset[Part, Held]``. pyrefly holds them together by the two type parameters, each what one
+command gives and the next takes:
 
-=============  =======================  ==========================================================
-command        takes                    gives
-=============  =======================  ==========================================================
-``discover``   nothing                  ``Listed``, a token of a subset unless a doc or unknown
-``fresh``      nothing (BLS)            the tokens of what ``--if-changed`` would land
-``download``   a subset, ``Flags``      ``RawFile``, or what a crawl holds
-``land``       a ``RawFile``            ``Landed``
-``scrape``     a subset, ``Flags``      ``Landed``: ``download``, each into ``land``
-``pull``       a layer                  nothing: the published lake files are on this machine
-=============  =======================  ==========================================================
+    parts(subset) -> Part        download(Part, Run) -> Held        land(Held) -> Landed
 
-A dataset derives from one of two generics, by how its source gives it, and writes only what is its
-own; pyrefly holds its parts together through the type parameter:
+``Part`` names what can fail alone and the next still run: a source file, or a crawl of all that was
+asked. ``Held`` is what a download leaves on disk: a ``RawFile``, or what a crawl says it holds.
 
-- ``Files[Part]``: files that land one by one. ``parts`` -> ``Part`` -> ``fetch`` -> ``RawFile`` ->
-  ``sink`` -> ``Landed``.
-- ``Crawl[Held]``: responses that land all at once. ``fetch`` -> ``Held`` -> ``sink`` ->
-  ``Landed``.
+``plan`` joins ``download`` to what takes its ``Held``, and in doing so is the last to know either
+type: a ``Plan[Out]`` says only what comes out, so ``drive`` runs those of several datasets as one.
+``crawl`` and ``files`` make a dataset's child app of ``dd-scrape``, and ``source`` a source's.
 
-Both are a ``Downloaded[Held]``, the join of ``download`` and ``land``; a file's ``Held`` is a
-``RawFile``.
-
-``Dataset`` is either without its type parameter, and ``Source`` several of them: a child app of
-``dd-scrape`` each. ``drive`` runs the tasks of one or several, and says what is left of them.
+Each command is a DBOS step named by where it is, ``bls.ces.scrape``; but ``discover`` yields as it
+asks, which no workflow can record.
 """
 
 import os
 import shlex
 import sys
-from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Annotated, ClassVar, Final, Literal, NamedTuple, final, override
+from typing import Annotated, Final, Literal, NamedTuple, Protocol
 
 import duckdb
-from attrs import frozen
 from loguru import logger
 
 import dd_flock
 from dd_flock import lakes
-from dd_scrape._run import (
-    CACHE_ROOT,
-    FAILURES,
-    Landed,
-    Listed,
-    RawFile,
-    Run,
-    refused,
-    told,
-)
+from dd_scrape._run import CACHE_ROOT, FAILURES, Landed, Listed, RawFile, Run, refused, told
 from duckdata import SOURCED_AT, open_lake, tables
 from duckdata.registry import KnownDatasetName, SourceName, table
-from duckify import App, Parameter, Token, step
+from duckify import App, Parameter, Token
 
 
 @Parameter(name="*")
@@ -96,9 +73,6 @@ type Layer = Annotated[
     Literal["raw", "clean"],
     Parameter(help="raw, as scraped, or clean, the tables built from it."),
 ]
-type Tasks[Out] = Mapping[str, Callable[[Run], Sequence[Out]]]
-"""What can fail alone and the next still run, by the subset token that selects it alone: a source
-file, or ``""`` for a crawl of all that was asked. Empty of ``Out`` where there is nothing new."""
 
 
 class ScrapeError(Exception):
@@ -108,9 +82,8 @@ class ScrapeError(Exception):
     """
 
 
-@frozen(kw_only=True, eq=False)
-class Dataset(ABC):
-    """One dataset, whatever its type parameter: its facts, and the commands every one has."""
+class Facts(NamedTuple):
+    """What is known of a dataset before anything is asked of its source."""
 
     key: KnownDatasetName
     about: str
@@ -123,31 +96,138 @@ class Dataset(ABC):
     """Whether ``lake.data`` has tables built from it."""
     env: tuple[str, ...] = ()
     """The environment variables it cannot run without."""
+    resumes: bool = False
+    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
     stops: bool = False
     """The first failure ends the dataset's run, whatever it was."""
-    resumes: ClassVar[bool] = False
-    """A crawl: ``--resume`` continues its latest run from the responses it holds."""
 
-    @override
-    def __str__(self) -> str:
-        """Its key, which names its steps: ``bls.ces.scrape``."""
-        return self.key
 
-    def check(self, token: str) -> object:
-        """A token outside ``grammar`` is its ``ValueError``; offline, called before all else."""
-        return token
+class Dataset[Part, Held](Protocol):
+    """What a dataset's class has; it says so by having it, not by naming this."""
 
-    def published(self) -> Iterable[Listed]:
-        """Every file the source publishes, as it is asked; a crawl has none to list."""
-        return ()
+    @property
+    def facts(self) -> Facts: ...
 
-    @abstractmethod
-    def landings(self, subset: tuple[str, ...], *, if_changed: bool) -> Tasks[Landed]:
-        """What checked tokens select, all of it for ``()``, downloaded and landed."""
+    def check(self, token: str, /) -> object:
+        """A token outside ``facts.grammar`` is its ``ValueError``; offline, called first."""
 
-    @final
-    @step
-    def scrape(self, *subset: str, flags: Flags) -> list[Landed]:
+    def parts(self, subset: tuple[str, ...], /) -> Mapping[str, Part]:
+        """What checked tokens select, all of it for ``()``, in the order to scrape.
+
+        By the token that selects each alone, or ``""`` for a crawl. Of a dataset of files, the one
+        place that may ask the source what it publishes.
+        """
+
+    def download(self, part: Part, run: Run, /, *, if_changed: bool) -> Held | None:
+        """Download ``part`` into ``run.dir``; ``None`` where there is nothing new to land.
+
+        A crawl does not ask again for what ``run.dir`` holds already.
+        """
+
+    def land(self, held: Held, /) -> list[Landed]:
+        """Land ``held`` whole, in one transaction, beside what the lake holds."""
+
+
+class Whole(NamedTuple):
+    """A ``Dataset[None, Run]``: one crawl of everything, whose run directory is all it holds."""
+
+    facts: Facts
+    fetch: Callable[[Run], object]
+    """Hold every response in ``run.dir``, asking for none it holds already."""
+    sink: Callable[[Run], list[Landed]]
+
+    def check(self, token: str, /) -> None:
+        """It has no parts to name."""
+        raise ValueError(token)
+
+    def parts(self, _: tuple[str, ...], /) -> dict[str, None]:
+        """The one."""
+        return {"": None}
+
+    def download(self, _: None, run: Run, /, *, if_changed: bool) -> Run:
+        """``fetch``; it cannot tell what changed."""
+        if if_changed:
+            raise ValueError(f"{self.facts.key} has no --if-changed")
+        self.fetch(run)
+        return run
+
+    def land(self, held: Run, /) -> list[Landed]:
+        """``sink``."""
+        return self.sink(held)
+
+
+class Plan[Out](NamedTuple):
+    """What a command does with one dataset, giving ``Out``: a ``Dataset`` without its types."""
+
+    facts: Facts
+    check: Callable[[str], object]
+    tasks: Callable[[tuple[str, ...], bool], Mapping[str, Callable[[Run], Sequence[Out]]]]
+    """The task of each part of a subset, given whether ``--if-changed``; one gives nothing where
+    there is nothing new."""
+
+
+class Command[Out](Protocol):
+    """``scrape`` or ``download``, as called from Python."""
+
+    def __call__(self, *subset: str, flags: Flags) -> list[Out]: ...
+
+
+class Registered(NamedTuple):
+    """A dataset as its source takes it."""
+
+    app: App
+    landings: Plan[Landed]
+    scrape: Command[Landed]
+    discover: Callable[[], Iterable[Listed]] | None = None
+    """Every file the source publishes, as it is asked; ``None`` for a crawl, which has no list."""
+
+
+class Source(NamedTuple):
+    """Who publishes the datasets: their child app, and each by its name within it."""
+
+    app: App
+    datasets: Mapping[str, Registered]
+
+
+def plan[Part, Held, Out](
+    d: Dataset[Part, Held], then: Callable[[Held], Iterable[Out]]
+) -> Plan[Out]:
+    """``d.download`` of each part, and ``then`` of what it holds."""
+
+    def task(part: Part, if_changed: bool, run: Run) -> list[Out]:  # noqa: FBT001
+        held = d.download(part, run, if_changed=if_changed)
+        return [] if held is None else [*then(held)]
+
+    def tasks(
+        subset: tuple[str, ...],
+        if_changed: bool,  # noqa: FBT001
+    ) -> dict[str, Callable[[Run], list[Out]]]:
+        return {name: partial(task, part, if_changed) for name, part in d.parts(subset).items()}
+
+    return Plan(d.facts, d.check, tasks)
+
+
+def crawl[Part, Held](d: Dataset[Part, Held]) -> Registered:
+    """The commands of a dataset that lands all at once: ``scrape``, ``download`` and ``pull``.
+
+    There is no ``land``: a run directory does not say whether its crawl ended, and one cut short
+    must not land as if it were whole. ``scrape --resume`` asks for what is missing first.
+    """
+    facts = d.facts
+    downloads, landings = plan(d, lambda held: (held,)), plan(d, d.land)
+    takes = f"{'--if-changed or ' * facts.compares}--from-scratch{', --resume' * facts.resumes}"
+    app = App(
+        name=facts.key.partition(".")[2],
+        help=f"{facts.about}.\n\nTakes {takes}. Subset: {facts.grammar or 'none, scraped whole'}."
+        f"{' Raw only.' * (not facts.clean)}",
+    )
+
+    @app.command(
+        usage=usage(facts.key, "scrape", [facts]),
+        result_action="sys_exit_zero",  # it has printed what it gives
+        step={"name": f"{facts.key}.scrape"},
+    )
+    def scrape(*subset: str, flags: Flags) -> list[Landed]:
         """Scrape the dataset, or a subset of it, and add it to the raw layer.
 
         A file, or a whole crawl, lands in one transaction or not at all. One line on stdout per
@@ -164,56 +244,14 @@ class Dataset(ABC):
         subset
             Parts of the dataset, as its own --help spells them. Default: all of it.
         """
-        todo = (self, partial(self.landings, subset, if_changed=flags.if_changed))
-        return drive("scrape", [todo], subset, flags)
+        return drive("scrape", [landings], subset, flags)
 
-    @final
-    @step
-    def pull(self, layer: Layer, /) -> None:
-        """Download the lake files this machine lacks, as published.
-
-        Exit status: 0 when every file is here; 1 when any is not, run it again for the rest; 2 for
-        a wrong argument.
-        """
-        pulled(self.key, [self], layer)
-
-    def app(self) -> App:
-        """The dataset's child app; a subclass adds the commands it adds."""
-        takes = f"{'--if-changed or ' * self.compares}--from-scratch{', --resume' * self.resumes}"
-        app = App(
-            name=self.key.partition(".")[2],
-            help=f"{self.about}.\n\nTakes {takes}. Subset: {self.grammar or 'none, scraped whole'}."
-            f"{' Raw only.' * (not self.clean)}",
-        )
-        shown = usage(self, "scrape", [self], subset=bool(self.grammar))
-        app.command(self.scrape, result_action="sys_exit_zero", usage=shown)  # it has printed
-        app.command(self.pull)
-        return app
-
-
-class Downloaded[Held](Dataset):
-    """A dataset whose ``downloads`` give the ``Held`` its ``sink`` takes: the join of the two."""
-
-    @abstractmethod
-    def downloads(self, subset: tuple[str, ...], *, if_changed: bool) -> Tasks[Held]:
-        """What checked tokens select, all of it for ``()``, downloaded and not landed."""
-
-    @abstractmethod
-    def sink(self, held: Held, /) -> list[Landed]:
-        """Land ``held`` whole, in one transaction, beside what the lake holds."""
-
-    @final
-    @override
-    def landings(self, subset: tuple[str, ...], *, if_changed: bool) -> Tasks[Landed]:
-        def land(download: Callable[[Run], Sequence[Held]], run: Run) -> list[Landed]:
-            return [added for held in download(run) for added in self.sink(held)]
-
-        downloads = self.downloads(subset, if_changed=if_changed)
-        return {name: partial(land, download) for name, download in downloads.items()}
-
-    @final
-    @step
-    def download(self, *subset: str, flags: Flags) -> list[Held]:
+    @app.command(
+        usage=usage(facts.key, "download", [facts]),
+        result_action="sys_exit_zero",
+        step={"name": f"{facts.key}.download"},
+    )
+    def download(*subset: str, flags: Flags) -> list[Held]:
         """Download the dataset, or a subset of it, and land nothing.
 
         Prints what it holds: the path of each file, which land takes, or the run directory of a
@@ -224,63 +262,41 @@ class Downloaded[Held](Dataset):
         subset
             Parts of the dataset, as its own --help spells them. Default: all of it.
         """
-        todo = (self, partial(self.downloads, subset, if_changed=flags.if_changed))
-        return drive("download", [todo], subset, flags)
+        return drive("download", [downloads], subset, flags)
 
-    @override
-    def app(self) -> App:
-        app = super().app()
-        shown = usage(self, "download", [self], subset=bool(self.grammar))
-        app.command(self.download, result_action="sys_exit_zero", usage=shown)
-        return app
+    @app.command(step={"name": f"{facts.key}.pull"})
+    def pull(layer: Layer, /) -> None:
+        """Download the lake files this machine lacks, as published.
 
-
-class Files[Part](Downloaded[RawFile]):
-    """A dataset of files that land one by one; ``Part`` is what names one to ``fetch``."""
-
-    @abstractmethod
-    @override
-    def published(self) -> Iterable[Listed]: ...
-
-    @abstractmethod
-    def parts(self, subset: tuple[str, ...]) -> Mapping[str, Part]:
-        """The files that checked tokens select, all for ``()``, by name in the order to scrape.
-
-        The one place that may ask the source what it publishes.
+        Exit status: 0 when every file is here; 1 when any is not, run it again for the rest; 2 for
+        a wrong argument.
         """
+        pulled(facts.key, [facts], layer)
 
-    @abstractmethod
-    def fetch(self, part: Part, run: Run, *, if_changed: bool) -> RawFile | None:
-        """Download ``part`` into ``run.dir``; ``None`` where there is nothing new to land."""
+    return Registered(app, landings, scrape)
 
-    @final
-    @override
-    def downloads(self, subset: tuple[str, ...], *, if_changed: bool) -> Tasks[RawFile]:
-        """``fetch`` of each of ``parts``."""
 
-        def download(part: Part, run: Run) -> Sequence[RawFile]:
-            raw = self.fetch(part, run, if_changed=if_changed)
-            return () if raw is None else (raw,)
+def files[Part](d: Dataset[Part, RawFile], discover: Callable[[], Iterable[Listed]]) -> Registered:
+    """The commands of a dataset of files that land one by one: ``crawl``'s, and two more.
 
-        return {name: partial(download, part) for name, part in self.parts(subset).items()}
+    ``land`` takes a path that ``download`` printed, and ``discover`` lists what the function of
+    that name gives.
+    """
+    made = crawl(d)._replace(discover=discover)
+    key = d.facts.key
 
-    @final
-    def discover(self) -> Iterator[Listed]:
+    @made.app.command(name="discover", step={"name": f"{key}.discover"})
+    def listing() -> Iterator[Listed]:
         """List what the source publishes: each file's name, size and Last-Modified, and what it is.
 
         Lands nothing. A name listed is a subset token of scrape and download, unless it is noted
         doc or unknown.
         """
-        return discovered([self])
+        return discovered([made])
 
-    @final
-    @step
+    @made.app.command(step={"name": f"{key}.land"})
     def land(
-        self,
-        raw: Annotated[
-            RawFile,
-            Parameter(converter=_raw_file, n_tokens=1, accepts_keys=False),
-        ],
+        raw: Annotated[RawFile, Parameter(converter=_raw_file, n_tokens=1, accepts_keys=False)],
         /,
     ) -> list[Landed]:
         """Add one downloaded file to the raw layer, under the run and the upload its path names.
@@ -292,106 +308,54 @@ class Files[Part](Downloaded[RawFile]):
         raw
             A path that download printed: CACHE/raw/SOURCE/DATASET/TIMESTAMP/NAME_TIMESTAMP.gz.
         """
-        if raw.run.dataset != self.key:
-            raise ValueError(f"{raw} is of {raw.run.dataset}, not {self}")
-        self.check(raw.name)
+        if raw.run.dataset != key:
+            raise ValueError(f"{raw} is of {raw.run.dataset}, not {key}")
+        d.check(raw.name)
         try:
-            return self.sink(raw)
+            return d.land(raw)
         except FAILURES as e:
             raise ScrapeError(f"dd-scrape: {raw.name}: {told(e)}") from e
 
-    @override
-    def app(self) -> App:
-        app = super().app()
-        app.command(self.discover)
-        app.command(self.land)
-        return app
+    return made
 
 
-class Crawl[Held = Run](Downloaded[Held]):
-    """A dataset of many responses that land all at once; ``Held`` is what ``fetch`` says it holds.
+def source(name: SourceName, about: str, *datasets: Registered) -> Source:
+    """The datasets' apps in one, in the order they are scraped, and the commands that take all."""
+    app = App(name=name, help=about)
+    facts = [d.landings.facts for d in datasets]
+    for at, d in enumerate(datasets):
+        d.app.sort_key = at
+        app.command(d.app)
 
-    It has no command ``land``: a run directory does not say whether its crawl ended, and one cut
-    short must not land as if it were whole. ``scrape --resume`` asks for what is missing first.
-    """
-
-    resumes: ClassVar[bool] = True
-
-    @abstractmethod
-    def fetch(self, subset: tuple[str, ...], run: Run, *, if_changed: bool) -> Held | None:
-        """Hold every response about ``subset`` in ``run.dir``; ``None`` where nothing is new.
-
-        What ``run.dir`` holds already is not asked for again.
-        """
-
-    @final
-    @override
-    def downloads(self, subset: tuple[str, ...], *, if_changed: bool) -> Tasks[Held]:
-        """The one ``fetch``."""
-
-        def download(run: Run) -> Sequence[Held]:
-            held = self.fetch(subset, run, if_changed=if_changed)
-            return () if held is None else (held,)
-
-        return {"": download}
-
-
-class Source[D: Dataset = Dataset](NamedTuple):
-    """Who publishes the datasets: their child app, and the commands that take them all."""
-
-    name: SourceName
-    about: str
-    datasets: tuple[D, ...]
-    """In the order they are scraped."""
-
-    @override
-    def __str__(self) -> str:
-        """Its name, which names its steps: ``bls.scrape``."""
-        return self.name
-
-    def dataset(self, name: str) -> D:
-        """The dataset ``name``, as ``ces`` of ``bls``, else a ``ValueError``."""
-        for d in self.datasets:
-            if d.key == f"{self.name}.{name}":
-                return d
-        names = ", ".join(d.key.partition(".")[2] for d in self.datasets)
-        raise ValueError(f"{self} has no dataset {name!r}: {names}")
-
-    @step
-    def scrape(self, *, flags: Flags) -> list[Landed]:
+    @app.command(
+        usage=usage(name, "scrape", facts),
+        result_action="sys_exit_zero",
+        step={"name": f"{name}.scrape"},
+    )
+    def scrape(*, flags: Flags) -> list[Landed]:
         """Scrape every dataset of the source, in order, as one run: one dd_sourced_at.
 
         Each as its own scrape does it, with the same exit status. A refusal ends them all.
         """
-        todo = [(d, partial(d.landings, (), if_changed=flags.if_changed)) for d in self.datasets]
-        return drive("scrape", todo, (), flags)
+        return drive("scrape", [d.landings for d in datasets], (), flags)
 
-    @step
-    def pull(self, layer: Layer, /) -> None:
+    @app.command(step={"name": f"{name}.pull"})
+    def pull(layer: Layer, /) -> None:
         """Download the lake files of every dataset that this machine lacks, as published.
 
         Exit status: 0 when every file is here; 1 when any is not, run it again for the rest; 2 for
         a wrong argument.
         """
-        pulled(self.name, self.datasets, layer)
+        pulled(name, facts, layer)
 
-    def discover(self) -> Iterator[Listed]:
-        """List what the source publishes of every dataset of files, as each one's discover does."""
-        return discovered([d for d in self.datasets if not d.resumes])
+    if any(d.discover for d in datasets):
 
-    def app(self) -> App:
-        """The source's child app: its datasets' apps, and its own commands."""
-        app = App(name=self.name, help=self.about)
-        for at, d in enumerate(self.datasets):
-            child = d.app()
-            child.sort_key = at
-            app.command(child)
-        shown = usage(self, "scrape", self.datasets, subset=False)
-        app.command(self.scrape, result_action="sys_exit_zero", usage=shown)
-        app.command(self.pull)
-        if any(not d.resumes for d in self.datasets):
-            app.command(self.discover)
-        return app
+        @app.command(step={"name": f"{name}.discover"})
+        def discover() -> Iterator[Listed]:
+            """List what the source publishes of every dataset of files, as each one's discover."""
+            return discovered(datasets)
+
+    return Source(app, {f.key.partition(".")[2]: d for f, d in zip(facts, datasets, strict=True)})
 
 
 def _raw_file(_: object, tokens: Sequence[Token]) -> RawFile:
@@ -399,32 +363,30 @@ def _raw_file(_: object, tokens: Sequence[Token]) -> RawFile:
     return RawFile.read(tokens[0].value)
 
 
-def usage(
-    scope: Dataset | Source, command: str, datasets: Sequence[Dataset], *, subset: bool
-) -> str:
+def usage(scope: str, command: str, datasets: Sequence[Facts]) -> str:
     """The usage line of ``command`` of ``scope``: the flags all of its ``datasets`` take."""
     return " ".join(
         [
             "Usage: dd-scrape",
-            *str(scope).split("."),
+            *scope.split("."),
             command,
             "(--from-scratch|--if-changed)"
             if all(d.compares for d in datasets)
             else "--from-scratch",
-            *["[SUBSET...]"] * subset,
+            *["[SUBSET...]"] * any(d.grammar and d.key == scope for d in datasets),
             *["[--resume]"] * all(d.resumes for d in datasets),
             "[--cache PATH]",
         ]
     )
 
 
-def keyed(d: Dataset) -> None:
-    """A ``ValueError`` unless each variable of ``d.env`` is set."""
-    if unset := [name for name in d.env if not os.environ.get(name)]:
-        raise ValueError(f"{d} needs {' and '.join(unset)} (.env)")
+def keyed(facts: Facts) -> None:
+    """A ``ValueError`` unless each variable of ``facts.env`` is set."""
+    if unset := [name for name in facts.env if not os.environ.get(name)]:
+        raise ValueError(f"{facts.key} needs {' and '.join(unset)} (.env)")
 
 
-def checked(datasets: Sequence[Dataset], subset: tuple[str, ...], flags: Flags) -> list[Run]:
+def checked[Out](plans: Sequence[Plan[Out]], subset: tuple[str, ...], flags: Flags) -> list[Run]:
     """The run of each dataset, once nothing is left that a request would find out too late.
 
     ``ValueError``, ``FileNotFoundError`` or ``duckdb.Error``, no source asked: a mode, a token or
@@ -434,19 +396,19 @@ def checked(datasets: Sequence[Dataset], subset: tuple[str, ...], flags: Flags) 
     """
     now: datetime = datetime.now(UTC).replace(microsecond=0)
     runs: list[Run] = []
-    for d in datasets:
+    for d, check, _ in plans:
         if flags.if_changed and not d.compares:
-            other = ", or name another dataset" * (len(datasets) > 1)
-            raise ValueError(f"{d} has no --if-changed: scrape it --from-scratch{other}")
+            other = ", or name another dataset" * (len(plans) > 1)
+            raise ValueError(f"{d.key} has no --if-changed: scrape it --from-scratch{other}")
         for token in subset:
-            if not d.grammar:
-                raise ValueError(f"{d} is scraped whole: it takes no subset")
             try:
-                d.check(token)
+                check(token)
             except ValueError as e:
-                raise ValueError(f"{d} has no subset {token!r}: {d.grammar}") from e
+                raise ValueError(
+                    f"{d.key} has no subset {token!r}: {d.grammar or 'scraped whole'}"
+                ) from e
         if flags.resume and not d.resumes:
-            raise ValueError(f"{d} has no --resume: run it again without")
+            raise ValueError(f"{d.key} has no --resume: run it again without")
         keyed(d)
         run = Run(d.key, now, flags.cache)
         if flags.resume:  # the last started, in either mode
@@ -455,7 +417,7 @@ def checked(datasets: Sequence[Dataset], subset: tuple[str, ...], flags: Flags) 
             run = Run.read(run.dir.with_name(last))
         runs.append(run)
     with open_lake() as con:
-        for d, run in zip(datasets, runs, strict=True):
+        for (d, *_), run in zip(plans, runs, strict=True):
             stamp = f"{run.sourced_at:%Y-%m-%dT%H:%M:%SZ}"
             names = tables(con, "raw", d.key)  # its CatalogException: the lake is not migrated
             for name in names if d.resumes else ():
@@ -464,7 +426,7 @@ def checked(datasets: Sequence[Dataset], subset: tuple[str, ...], flags: Flags) 
                 clash, problem = (
                     (
                         f"from {target} where {SOURCED_AT} = ? limit 1",
-                        f"{d}: the latest run, {stamp}, has landed: scrape without --resume",
+                        f"{d.key}: the latest run, {stamp}, has landed: scrape without --resume",
                     )
                     if flags.resume
                     else (
@@ -475,38 +437,38 @@ def checked(datasets: Sequence[Dataset], subset: tuple[str, ...], flags: Flags) 
                 if con.execute(clash, [run.sourced_at]).fetchall():
                     raise ValueError(problem)
         if flags.if_changed:
-            lakes.require(con, *(f"lake.raw.{d}" for d in datasets))
+            lakes.require(con, *(f"lake.raw.{d.key}" for d, *_ in plans))
     return runs
 
 
 def drive[Out](
     command: Literal["scrape", "download"],
-    todo: Sequence[tuple[Dataset, Callable[[], Tasks[Out]]]],
+    plans: Sequence[Plan[Out]],
     subset: tuple[str, ...],
     flags: Flags,
 ) -> list[Out]:
-    """Run the tasks of each dataset of ``todo``, one stamp for all, printing what each gives.
+    """Run the tasks of each of ``plans``, one stamp for all, printing what each gives.
 
     A task that fails leaves the next to run, unless its dataset ``stops``; a refusal or Ctrl-C ends
     them all. Then a ``ScrapeError``, or that ``KeyboardInterrupt``, with the ``command`` for what
     is left of each dataset. ``subset`` is what was asked of the one dataset, if anything was.
     """
-    runs = checked([d for d, _ in todo], subset, flags)
+    runs = checked(plans, subset, flags)
     mode: Final = "--if-changed" if flags.if_changed else "--from-scratch"
     gave, left = list[Out](), list[str]()
     halt: BaseException | None = None  # the refusal or Ctrl-C that ended the whole run
-    for (d, plan), run in zip(todo, runs, strict=True):
-        tasks: Tasks[Out] = {}
+    for (d, _, planned), run in zip(plans, runs, strict=True):
+        tasks: Mapping[str, Callable[[Run], Sequence[Out]]] = {}
         rest, failed = list[str](), list[str]()
         began, stopped = flags.resume, halt is not None
         try:
             if halt is None:
-                if not (tasks := plan()):
+                if not (tasks := planned(subset, flags.if_changed)):
                     raise LookupError("the source lists no file to scrape")
                 rest = [*tasks]
                 run.dir.mkdir(parents=True, exist_ok=flags.resume)  # no two runs in a second
                 began = True
-                logger.info(f"{d}: {len(tasks)} to {command} into {run}")
+                logger.info(f"{d.key}: {len(tasks)} to {command} into {run}")
             for name, task in tasks.items():
                 label: str = name or d.key
                 try:
@@ -553,27 +515,28 @@ def drive[Out](
     return gave
 
 
-def discovered(datasets: Sequence[Dataset]) -> Iterator[Listed]:
-    """What each of ``datasets`` has ``published``, the next one's too where one fails.
+def discovered(datasets: Sequence[Registered]) -> Iterator[Listed]:
+    """What each of ``datasets`` that has a list publishes, the next one's too where one fails.
 
     Then a ``ScrapeError``; a refusal ends the list. A key not set is a ``ValueError``, before any
     request.
     """
-    for d in datasets:
-        keyed(d)
+    listings = [(d.landings.facts, d.discover) for d in datasets if d.discover]
+    for facts, _ in listings:
+        keyed(facts)
     failed: list[str] = []
-    for d in datasets:
+    for facts, discover in listings:
         try:
-            yield from d.published()
+            yield from discover()
         except FAILURES as e:
-            failed.append(f"dd-scrape: {d}: {told(e)}")
+            failed.append(f"dd-scrape: {facts.key}: {told(e)}")
             if refused(e):
                 break
     if failed:
         raise ScrapeError("\n".join(failed))
 
 
-def pulled(scope: str, datasets: Sequence[Dataset], layer: Layer) -> None:
+def pulled(scope: str, datasets: Sequence[Facts], layer: Layer) -> None:
     """Download the files of ``scope``, a source or a dataset, that ``datasets`` are all of."""
     if layer == "clean" and not any(d.clean for d in datasets):
         raise ValueError(f"{scope} is raw only: it has no clean tables")

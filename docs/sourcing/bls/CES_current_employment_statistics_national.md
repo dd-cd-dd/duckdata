@@ -112,7 +112,7 @@ series_id        ^Iyear^Iperiod^I       value^Ifootnote_codes^M$
 CES0000000001    ^I1939^IM01^I       29923^I^M$
 ```
 
-How the reader lands it (`_common.TimeSeries.sink`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the file), every value is trimmed of surrounding whitespace, then cast strictly.
+How the reader lands it (`_common.TimeSeries.land`): every column is read as a string with no schema inference, header names are trimmed and must equal the expected column list exactly (a renamed, added or missing column fails the file), every value is trimmed of surrounding whitespace, then cast strictly.
 
 | Column(s) | Landed type | Null |
 |---|---|---|

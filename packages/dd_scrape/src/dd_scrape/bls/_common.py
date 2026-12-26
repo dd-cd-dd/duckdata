@@ -1,8 +1,8 @@
-"""What the BLS datasets share: the session, raw files, names, and ``Bls``, the class of all four.
+"""What the BLS datasets share: the session, raw files, names, and ``TimeSeries``, the class of two.
 
-``TimeSeries`` is a ``Bls`` whose files are a database of ``/pub/time.series/``: OEWS, CES and SAE,
-not QCEW. A sink inserts: a table keeps every upload of its file that was landed, and readers take
-the current one (``duckdata.current``).
+A ``TimeSeries`` is a database of ``/pub/time.series/``: CES and SAE are one each and OEWS holds
+one, beside its workbooks; QCEW is none. Landing inserts: a table keeps every upload of its file
+that was landed, and readers take the current one (``duckdata.current``).
 """
 
 import gzip
@@ -12,15 +12,13 @@ import os
 import re
 import time
 import zipfile
-from abc import abstractmethod
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
-from typing import Final, Literal, final, override
+from typing import Final, Literal, NamedTuple
 
 import niquests
 import polars as pl
-from attrs import frozen
 from loguru import logger
 from tenacity import (
     retry,
@@ -31,12 +29,11 @@ from tenacity import (
 from urllib3 import Retry
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Files, Flags, ScrapeError, checked
+from dd_scrape._dataset import Facts
 from dd_scrape._lineage import stamp
-from dd_scrape._run import FAILURES, Landed, Listed, RawFile, Run, insert, told, uploads
+from dd_scrape._run import Landed, Listed, RawFile, Run, insert, uploads
 from duckdata import LINEAGE, claim, open_lake, tables
 from duckdata.registry import KnownDatasetName, table
-from duckify import App, step
 
 DATA_SCHEMA: Final = pl.Schema(
     {
@@ -282,66 +279,17 @@ def sink_table(raw: RawFile, frame: pl.LazyFrame, rows: int) -> list[Landed]:
         return [insert(con, target, stamped, rows)]
 
 
-class Bls(Files[str]):
-    """Files known by name, whose upload one HEAD tells: what gives them the command ``fresh``."""
-
-    @abstractmethod
-    def schema(self, name: str) -> pl.Schema:
-        """The exact schema of the file ``name`` as ``download`` stores it, else ``ValueError``.
-
-        The one gate a name passes before the network, the disk or the lake.
-        """
-
-    @abstractmethod
-    def url(self, name: str) -> str:
-        """The URL of the file ``name``, which ``schema`` checks first."""
-
-    @override
-    def check(self, token: str) -> object:
-        return self.schema(token)
-
-    def lacks(self, name: str) -> bool:
-        """Whether the lake lacks the upload of ``name`` BLS serves; one HEAD at most."""
-        file = {"filename": name} if name.startswith("qcew.") else {}
-        held = uploads(bls_table(self.key, name), **file)
-        return (
-            not held or head(self.url(name), follow=not name.startswith("oe.oesm"))[0] not in held
-        )
-
-    def get(self, name: str, run: Run) -> RawFile:
-        """Download the file ``name``, its body as sent."""
-        return download(name, self.url(name), run)
-
-    @final
-    @override
-    def fetch(self, part: str, run: Run, *, if_changed: bool) -> RawFile | None:
-        """Nothing where ``--if-changed`` finds the upload served held."""
-        return None if if_changed and not self.lacks(part) else self.get(part, run)
-
-    @final
-    @step
-    def fresh(self) -> list[str]:
-        """List the files that scrape --if-changed would land, one HEAD each; land nothing.
-
-        They are a subset to scrape. Needs the dataset's raw files on this machine (pull raw).
-        """
-        checked([self], (), Flags(if_changed=True))
-        try:
-            return [name for name in self.parts(()) if self.lacks(name)]
-        except FAILURES as e:  # an HTTPError does not pickle, so no step records it
-            raise ScrapeError(f"dd-scrape: {self}: {told(e)}") from e
-
-    @override
-    def app(self) -> App:
-        app = super().app()
-        app.command(self.fresh)
-        return app
+def lacks(dataset: KnownDatasetName, name: str, url: str) -> bool:
+    """Whether the lake lacks the upload at ``url`` of the file ``name``; one HEAD at most."""
+    file = {"filename": name} if dataset == "bls.qcew" else {}
+    held = uploads(bls_table(dataset, name), **file)
+    return not held or head(url, follow=not name.startswith("oe.oesm"))[0] not in held
 
 
-@frozen(kw_only=True, eq=False)
-class TimeSeries(Bls):
+class TimeSeries(NamedTuple):
     """A ``time.series`` database: the files of its one directory."""
 
+    facts: Facts
     prefix: Literal["oe", "ce", "sm"]
     schemas: Mapping[str, pl.Schema]
     """The fixed tables (mappings and series file), not the data files; in the order to scrape."""
@@ -364,8 +312,11 @@ class TimeSeries(Bls):
         stem: str = name.removeprefix(f"{self.prefix}.data.")
         return stem != name and stem.isascii() and stem.replace(".", "").isalnum()
 
-    @override
     def schema(self, name: str) -> pl.Schema:
+        """The exact schema of the file ``name`` as ``download`` stores it, else ``ValueError``.
+
+        The one gate a name passes before the network, the disk or the lake.
+        """
         if name in self.schemas:
             return self.schemas[name]
         if self.is_data(name):
@@ -375,13 +326,16 @@ class TimeSeries(Bls):
             f"{self.prefix}.data.<letters, digits, dots>): {name!r}"
         )
 
-    @override
     def url(self, name: str) -> str:
+        """The URL of the file ``name``, which ``schema`` checks first."""
         self.schema(name)
         return f"https://download.bls.gov/pub/time.series/{self.prefix}/{name}"
 
-    @override
-    def published(self) -> list[Listed]:
+    def check(self, token: str) -> None:
+        """A file name."""
+        self.schema(token)
+
+    def discover(self) -> list[Listed]:
         """Every file of the database's directory as table, data, doc or unknown; one GET."""
         return [
             Listed(
@@ -407,13 +361,20 @@ class TimeSeries(Bls):
             )
         ]
 
-    @override
     def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
         """The files named, or ``defaults``; offline."""
         return {name: name for name in subset or self.defaults}
 
-    @override
-    def sink(self, raw: RawFile) -> list[Landed]:
+    def lacks(self, name: str) -> bool:
+        """Whether the lake lacks the upload of ``name`` BLS serves."""
+        return lacks(self.facts.key, name, self.url(name))
+
+    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
+        """The file, its body as sent."""
+        return None if if_changed and not self.lacks(part) else download(part, self.url(part), run)
+
+    def land(self, raw: RawFile) -> list[Landed]:
+        """Land the file ``raw`` in its ``bls_table``."""
         # oe.occupation is the one RFC-4180 quoted file: elsewhere a quote is data
         quote_char: str | None = '"' if raw.name == "oe.occupation" else None
         lf: pl.LazyFrame = typed(raw, self.schema(raw.name), separator="\t", quote_char=quote_char)

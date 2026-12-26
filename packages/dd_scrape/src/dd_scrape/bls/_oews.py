@@ -11,13 +11,23 @@ import gzip
 import re
 from collections.abc import Mapping
 from functools import partial
-from typing import Final, override
+from typing import Final, NamedTuple
 
 import fastexcel
 import polars as pl
 
+from dd_scrape._dataset import Facts
 from dd_scrape._run import Landed, Listed, RawFile, Run
-from dd_scrape.bls._common import TimeSeries, download, head, page, sink_table, typed, unzipped
+from dd_scrape.bls._common import (
+    TimeSeries,
+    download,
+    head,
+    lacks,
+    page,
+    sink_table,
+    typed,
+    unzipped,
+)
 
 HISTORY_NAME_RE: Final = re.compile(r"oe\.oesm([0-9]{2})all")
 """Matched whole: it also guards a name typed at the CLI before it is part of a URL or a path."""
@@ -64,7 +74,7 @@ HISTORY_RENAMES: Final[Mapping[str, str]] = {
     "pct_tot": "pct_total",  # 2011, 2012
     "jobs_1000_orig": "jobs_1000",  # 2019 (its own field descriptions call it jobs_1000)
 }
-"""BLS's spellings drifted; keyed as ``Oews.sink`` normalises them."""
+"""BLS's spellings drifted; keyed as ``Oews.land`` normalises them."""
 
 
 def history_files() -> tuple[str, ...]:
@@ -82,10 +92,16 @@ def history_files() -> tuple[str, ...]:
     return tuple(names)
 
 
-class Oews(TimeSeries):
+class Oews(NamedTuple):
     """The ``time.series`` files of the current release, and a history workbook per year."""
 
-    @override
+    current: TimeSeries
+
+    @property
+    def facts(self) -> Facts:
+        """Those of ``current``, which speak for the workbooks too."""
+        return self.current.facts
+
     def schema(self, name: str) -> pl.Schema:
         """A history file is all ``String``, the ``HISTORY_COLUMNS`` its year has.
 
@@ -93,20 +109,23 @@ class Oews(TimeSeries):
         ``oe.oesm11all``, and a year it lacks passes here and fails its request.
         """
         if (m := HISTORY_NAME_RE.fullmatch(name)) is None:
-            return super().schema(name)
+            return self.current.schema(name)
         year: int = 2000 + int(m[1])
         return pl.Schema({c: pl.String for c in HISTORY_COLUMNS if HISTORY_SINCE.get(c, 0) <= year})
 
-    @override
     def url(self, name: str) -> str:
+        """The workbook's yearly zip, or the ``time.series`` file."""
         if HISTORY_NAME_RE.fullmatch(name) is None:
-            return super().url(name)
+            return self.current.url(name)
         return f"https://www.bls.gov/oes/special-requests/{name.removeprefix('oe.')}.zip"
 
-    @override
-    def published(self) -> list[Listed]:
+    def check(self, token: str) -> None:
+        """A file name."""
+        self.schema(token)
+
+    def discover(self) -> list[Listed]:
         """The ``time.series`` files, then every history file as ``data``, one HEAD each."""
-        entries: list[Listed] = super().published()
+        entries: list[Listed] = self.current.discover()
         for name in history_files():
             modified, size = head(self.url(name), follow=False)
             if size is None:
@@ -114,24 +133,28 @@ class Oews(TimeSeries):
             entries.append(Listed(name, size, modified, "data"))
         return entries
 
-    @override
     def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
-        """The files named, or ``defaults`` and every history workbook (one GET).
+        """The files named, or ``current``'s and every history workbook (one GET).
 
         BLS re-posts every year's workbook at each release, so all of them land again once a year.
         """
-        return super().parts(subset or (*self.defaults, *history_files()))
+        return self.current.parts(subset or (*self.current.defaults, *history_files()))
 
-    @override
-    def get(self, name: str, run: Run) -> RawFile:
-        if HISTORY_NAME_RE.fullmatch(name) is None:
-            return super().get(name, run)
-        xlsx = partial(unzipped, name, suffix=".xlsx")
+    def lacks(self, name: str) -> bool:
+        """Whether the lake lacks the upload of ``name`` BLS serves."""
+        return lacks(self.facts.key, name, self.url(name))
+
+    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
+        """The workbook, unzipped, or the ``time.series`` file."""
+        if HISTORY_NAME_RE.fullmatch(part) is None:
+            return self.current.download(part, run, if_changed=if_changed)
+        if if_changed and not self.lacks(part):
+            return None
+        xlsx = partial(unzipped, part, suffix=".xlsx")
         # level 0: an .xlsx is deflated already
-        return download(name, self.url(name), run, xlsx, follow=False, level=0)
+        return download(part, self.url(part), run, xlsx, follow=False, level=0)
 
-    @override
-    def sink(self, raw: RawFile) -> list[Landed]:
+    def land(self, raw: RawFile) -> list[Landed]:
         """Land a history workbook, or a ``time.series`` file as they all do.
 
         ``fastexcel`` reads the workbook's first sheet (by position: its name changes yearly) with
@@ -157,7 +180,7 @@ class Oews(TimeSeries):
                     f"{name}: descriptions {drifted} do not start with 'May ': the OEWS reference "
                     "month moved, and effective_date assumes A01 is May"
                 )
-            return super().sink(raw)
+            return self.current.land(raw)
         with gzip.open(raw.path) as fh:
             df: pl.DataFrame = (
                 fastexcel.read_excel(fh.read()).load_sheet(0, dtypes="string").to_polars()
@@ -173,67 +196,72 @@ class Oews(TimeSeries):
 
 
 OE: Final = Oews(
-    key="bls.oews",
-    about="OEWS wages: the current release and the yearly workbooks from May 2011 (26 files)",
-    grammar="file names, e.g. oe.series oe.data.1.AllData oe.oesm24all",
-    prefix="oe",
-    # every fixed tabular file in /pub/time.series/oe/, in the order to scrape; the data
-    # files use DATA_SCHEMA; codes stay String (leading zeros, "11--12")
-    schemas={
-        "oe.area": pl.Schema(
-            {
-                "state_code": pl.String,
-                "area_code": pl.String,
-                "areatype_code": pl.String,
-                "area_name": pl.String,
-            }
+    TimeSeries(
+        facts=Facts(
+            key="bls.oews",
+            about="OEWS wages: the current release and the yearly workbooks from May 2011 "
+            "(26 files)",
+            grammar="file names, e.g. oe.series oe.data.1.AllData oe.oesm24all",
         ),
-        "oe.areatype": pl.Schema({"areatype_code": pl.String, "areatype_name": pl.String}),
-        "oe.datatype": pl.Schema({"datatype_code": pl.String, "datatype_name": pl.String}),
-        "oe.footnote": pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String}),
-        "oe.industry": pl.Schema(
-            {
-                "industry_code": pl.String,
-                "industry_name": pl.String,
-                "display_level": pl.Int8,
-                "selectable": pl.Boolean,
-                "sort_sequence": pl.Int16,
-            }
-        ),
-        "oe.occupation": pl.Schema(
-            {
-                "occupation_code": pl.String,
-                "occupation_name": pl.String,
-                "occupation_description": pl.String,
-                "display_level": pl.Int8,
-                "selectable": pl.Boolean,
-                "sort_sequence": pl.Int16,
-            }
-        ),
-        "oe.release": pl.Schema({"release_date": pl.String, "description": pl.String}),
-        "oe.seasonal": pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String}),
-        "oe.sector": pl.Schema({"sector_code": pl.String, "sector_name": pl.String}),
-        "oe.series": pl.Schema(
-            {
-                "series_id": pl.String,
-                "seasonal": pl.String,
-                "areatype_code": pl.String,
-                "industry_code": pl.String,
-                "occupation_code": pl.String,
-                "datatype_code": pl.String,
-                "state_code": pl.String,
-                "area_code": pl.String,
-                "sector_code": pl.String,
-                "series_title": pl.String,
-                "footnote_codes": pl.String,
-                "begin_year": pl.Int16,
-                "begin_period": pl.String,
-                "end_year": pl.Int16,
-                "end_period": pl.String,
-            }
-        ),
-    },
-    # oe.data.0.Current is a byte-identical subset: scraped only by name
-    all_data=("oe.data.1.AllData",),
-    docs=frozenset({"oe.txt", "oe.contacts"}),
+        prefix="oe",
+        # every fixed tabular file in /pub/time.series/oe/, in the order to scrape; the data
+        # files use DATA_SCHEMA; codes stay String (leading zeros, "11--12")
+        schemas={
+            "oe.area": pl.Schema(
+                {
+                    "state_code": pl.String,
+                    "area_code": pl.String,
+                    "areatype_code": pl.String,
+                    "area_name": pl.String,
+                }
+            ),
+            "oe.areatype": pl.Schema({"areatype_code": pl.String, "areatype_name": pl.String}),
+            "oe.datatype": pl.Schema({"datatype_code": pl.String, "datatype_name": pl.String}),
+            "oe.footnote": pl.Schema({"footnote_code": pl.String, "footnote_text": pl.String}),
+            "oe.industry": pl.Schema(
+                {
+                    "industry_code": pl.String,
+                    "industry_name": pl.String,
+                    "display_level": pl.Int8,
+                    "selectable": pl.Boolean,
+                    "sort_sequence": pl.Int16,
+                }
+            ),
+            "oe.occupation": pl.Schema(
+                {
+                    "occupation_code": pl.String,
+                    "occupation_name": pl.String,
+                    "occupation_description": pl.String,
+                    "display_level": pl.Int8,
+                    "selectable": pl.Boolean,
+                    "sort_sequence": pl.Int16,
+                }
+            ),
+            "oe.release": pl.Schema({"release_date": pl.String, "description": pl.String}),
+            "oe.seasonal": pl.Schema({"seasonal_code": pl.String, "seasonal_text": pl.String}),
+            "oe.sector": pl.Schema({"sector_code": pl.String, "sector_name": pl.String}),
+            "oe.series": pl.Schema(
+                {
+                    "series_id": pl.String,
+                    "seasonal": pl.String,
+                    "areatype_code": pl.String,
+                    "industry_code": pl.String,
+                    "occupation_code": pl.String,
+                    "datatype_code": pl.String,
+                    "state_code": pl.String,
+                    "area_code": pl.String,
+                    "sector_code": pl.String,
+                    "series_title": pl.String,
+                    "footnote_codes": pl.String,
+                    "begin_year": pl.Int16,
+                    "begin_period": pl.String,
+                    "end_year": pl.Int16,
+                    "end_period": pl.String,
+                }
+            ),
+        },
+        # oe.data.0.Current is a byte-identical subset: scraped only by name
+        all_data=("oe.data.1.AllData",),
+        docs=frozenset({"oe.txt", "oe.contacts"}),
+    )
 )

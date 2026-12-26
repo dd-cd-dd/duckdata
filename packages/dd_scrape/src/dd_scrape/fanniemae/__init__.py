@@ -2,7 +2,11 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source
+from dd_scrape._dataset import Source, files, source
 from dd_scrape.fanniemae import sflp
 
-SOURCE: Final = Source("fanniemae", "Fannie Mae: loan-level mortgage performance.", (sflp.DATASET,))
+SOURCE: Final[Source] = source(
+    "fanniemae",
+    "Fannie Mae: loan-level mortgage performance.",
+    files(sflp.DATASET, sflp.DATASET.discover),
+)

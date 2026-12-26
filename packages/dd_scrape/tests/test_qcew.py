@@ -12,6 +12,7 @@ import duckdb
 import polars as pl
 import pytest
 
+from dd_scrape._dataset import plan
 from dd_scrape._run import Landed, Run
 from dd_scrape.bls import QCEW, qcew
 from duckdata import AS_AT_DATE, SOURCED_AT, current
@@ -56,7 +57,8 @@ def test_a_file_lands_whole_beside_the_uploads_held(
 ) -> None:
     """What each mode requests, lands and leaves current, of uploads with different quarters."""
     runs = [
-        Run(QCEW.key, datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path) for day in range(1, 6)
+        Run(QCEW.facts.key, datetime(2025, 10, day, 8, 0, 0, tzinfo=UTC), tmp_path)
+        for day in range(1, 6)
     ]
     for run in runs:
         run.dir.mkdir(parents=True)
@@ -68,7 +70,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         with zipfile.ZipFile(buf := io.BytesIO(), "w") as zf:
             zf.writestr("singlefile.csv", singlefile(*quarters, year=name[5:9]))
         sent = serve(200, {"Last-Modified": format_datetime(at, usegmt=True)}, buf.getvalue())
-        landing = QCEW.landings((name,), if_changed=mode == "if-changed")[name]
+        landing = plan(QCEW, QCEW.land).tasks((name,), mode == "if-changed")[name]
         return landing(run), [method for method, *_ in sent]
 
     def read() -> list[tuple[object, ...]]:
@@ -104,7 +106,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
         zf.writestr("singlefile.csv", singlefile("1", "2", year="2023"))
     serve(200, {"Last-Modified": format_datetime(SECOND, usegmt=True)}, buf.getvalue())
     with pytest.raises(ValueError, match=r"are \[\(2, 2\)\]"):
-        QCEW.landings((NAME,), if_changed=False)[NAME](five)
+        plan(QCEW, QCEW.land).tasks((NAME,), False)[NAME](five)
     assert lake(f"from {TABLE}").height == held == 10
 
 

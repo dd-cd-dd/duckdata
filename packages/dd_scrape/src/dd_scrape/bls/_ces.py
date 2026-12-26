@@ -8,6 +8,7 @@ from typing import Final
 
 import polars as pl
 
+from dd_scrape._dataset import Facts
 from dd_scrape.bls._common import TimeSeries
 
 _SERIES_COLUMNS_TAIL: Final = {
@@ -18,9 +19,11 @@ _SERIES_COLUMNS_TAIL: Final = {
 }
 
 CE: Final = TimeSeries(
-    key="bls.ces",
-    about="CES national employment, hours and earnings (8 files)",
-    grammar="file names, e.g. ce.series ce.data.0.AllCESSeries",
+    facts=Facts(
+        key="bls.ces",
+        about="CES national employment, hours and earnings (8 files)",
+        grammar="file names, e.g. ce.series ce.data.0.AllCESSeries",
+    ),
     prefix="ce",
     # every fixed tabular file in /pub/time.series/ce/, in the order to scrape (mappings, then the
     # series file); the 55 ce.data.* files use DATA_SCHEMA
@@ -61,9 +64,11 @@ CE: Final = TimeSeries(
 )
 
 SM: Final = TimeSeries(
-    key="bls.sae",
-    about="CES state and metro employment, hours and earnings (10 files)",
-    grammar="file names, e.g. sm.series sm.data.1.AllData",
+    facts=Facts(
+        key="bls.sae",
+        about="CES state and metro employment, hours and earnings (10 files)",
+        grammar="file names, e.g. sm.series sm.data.1.AllData",
+    ),
     prefix="sm",
     # every fixed tabular file in /pub/time.series/sm/, in the order to scrape (mappings, then the
     # series file); the 86 sm.data.* files use DATA_SCHEMA

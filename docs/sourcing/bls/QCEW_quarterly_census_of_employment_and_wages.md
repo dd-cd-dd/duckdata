@@ -38,7 +38,7 @@ The five titles are hard-coded. The data files are discovered from one GET of th
 
 A year the index page links no file of is an error. There is no smaller subset than a file: BLS publishes a year's quarters in one zip.
 
-Per file (`Bls.fetch` in `packages/dd_scrape/src/dd_scrape/bls/_common.py`, then `Qcew.get` and `Qcew.sink` in `_qcew.py` beside it):
+Per file (`Qcew.download`, then `Qcew.land`, in `packages/dd_scrape/src/dd_scrape/bls/_qcew.py`):
 
 1. With `--if-changed`, a file the lake holds is downloaded only if a `HEAD` shows an upload that has not landed ([the rule](../../dev/ARCHITECTURE.md#change-detection)).
 2. The download is cached as `.cache/raw/bls/qcew/<run start>/<name>_<Last-Modified>.gz`, with a `filename` column appended.

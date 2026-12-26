@@ -7,12 +7,12 @@ transaction, beside the uploads it holds, and readers take the current one (``du
 
 from collections.abc import Iterator
 from datetime import date
-from typing import Final, override
+from typing import Final
 
 import polars as pl
 
 from dd_flock.staging import transaction
-from dd_scrape._dataset import Files
+from dd_scrape._dataset import Facts
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Listed, RawFile, Run, insert, uploads
 from dd_scrape.ffiec.hmda._files import PRODUCTS, HmdaFile, discover, download, head
@@ -20,20 +20,24 @@ from dd_scrape.ffiec.hmda._schemas import COLUMNS, SCHEMAS
 from duckdata import claim, open_lake
 
 
-class Hmda(Files[HmdaFile]):
+class Hmda:
     """A zip per product, year and kind, at a URL its name gives."""
 
-    @override
+    facts: Final = Facts(
+        key="ffiec.hmda",
+        about="HMDA mortgage applications, LAR and TS files from 2018 (32 files, ~15 GB zipped)",
+        grammar="file names (hmda.snapshot_2024_lar), years (2024), and snapshot (the yearly files "
+        "the clean tables read) or dynamic (rebuilt weekly); 2024 snapshot is that year's snapshot",
+    )
+
     def check(self, token: str) -> None:
         """A file name, a year, ``snapshot`` or ``dynamic``."""
         if token not in PRODUCTS:
             HmdaFile.parse(f"hmda.snapshot_{token}_ts" if token.isdigit() else token)
 
-    @override
-    def published(self) -> Iterator[Listed]:
+    def discover(self) -> Iterator[Listed]:
         return discover()
 
-    @override
     def parts(self, subset: tuple[str, ...]) -> dict[str, HmdaFile]:
         """The files named and the published ones of the years and products named, all for ``()``.
 
@@ -50,8 +54,7 @@ class Hmda(Files[HmdaFile]):
             files += [f for f in found if not years or f.year in years]
         return {f.name: f for f in files}
 
-    @override
-    def fetch(self, part: HmdaFile, run: Run, *, if_changed: bool) -> RawFile | None:
+    def download(self, part: HmdaFile, run: Run, /, *, if_changed: bool) -> RawFile | None:
         """Nothing where ``--if-changed`` finds the upload served held.
 
         A HEAD that is a 404 for a file the lake holds is a ``FileNotFoundError``.
@@ -63,8 +66,7 @@ class Hmda(Files[HmdaFile]):
                 return None
         return download(part, run)
 
-    @override
-    def sink(self, raw: RawFile) -> list[Landed]:
+    def land(self, raw: RawFile) -> list[Landed]:
         """Land ``raw`` in the ``filename = raw.name`` partition of its kind's table.
 
         ``raw`` is the gzipped member ``download`` wrote. Every row is stamped by ``stamp``:
@@ -156,9 +158,4 @@ class Hmda(Files[HmdaFile]):
                 return [insert(con, file.table, frame, rows)]
 
 
-DATASET: Final = Hmda(
-    key="ffiec.hmda",
-    about="HMDA mortgage applications, LAR and TS files from 2018 (32 files, ~15 GB zipped)",
-    grammar="file names (hmda.snapshot_2024_lar), years (2024), and snapshot (the yearly files the "
-    "clean tables read) or dynamic (rebuilt weekly); 2024 snapshot is that year's snapshot",
-)
+DATASET: Final = Hmda()

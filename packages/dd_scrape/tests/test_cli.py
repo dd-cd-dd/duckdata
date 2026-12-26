@@ -5,19 +5,17 @@ import pickle
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime, tzinfo
-from functools import partial
 from pathlib import Path
-from typing import ClassVar, Final, Self, override
+from typing import Final, NamedTuple, Self, override
 
 import duckdb
 import niquests
 import polars as pl
 import pytest
-from attrs import frozen
 
 import dd_flock
-from dd_scrape import _dataset, bls, cli
-from dd_scrape._dataset import Dataset, Flags, ScrapeError, Source
+from dd_scrape import _dataset, cli
+from dd_scrape._dataset import Facts, Flags, Registered, ScrapeError, crawl, files, source
 from dd_scrape._run import Landed, Listed, RawFile, Run
 from dd_scrape.bls import SM
 from duckdata import open_lake, registry, tables
@@ -29,7 +27,7 @@ type Scraped = list[tuple[str, Run, bool]]
 
 MODIFIED: Final = datetime(2026, 10, 14, 12, 30, tzinfo=UTC)
 FOOTNOTE: Final = ".cache/raw/bls/sae/20261107T080000Z/sm.footnote_20261014T123000Z.gz"
-COMMANDS: Final = ("scrape", "download", "land", "pull", "discover", "fresh")
+COMMANDS: Final = ("scrape", "download", "land", "pull", "discover")
 KEYS: Final = ("FRED_API_KEY", "FANNIE_MAE_CLIENT_ID", "FANNIE_MAE_CLIENT_SECRET")
 
 
@@ -52,55 +50,68 @@ def status(argv: str) -> object:
     return e.value.code
 
 
-@frozen(kw_only=True, eq=False)
-class Planned(Dataset):
-    """Tasks that raise what they are given, else land rows; "none" lands none."""
+class Planned(NamedTuple):
+    """Files that raise what they are given, else land rows; "none" has nothing new."""
 
-    about: str = "x"
-    grammar: str = "anything"
+    facts: Facts
     ran: Scraped
-    tasks: Mapping[str, BaseException | None] = {}
+    todo: Mapping[str, BaseException | None] = {}
     listing: Sequence[str | Exception] = ()
-    """What ``published`` gives or raises, in turn."""
+    """What ``discover`` gives or raises, in turn."""
 
-    @override
-    def published(self) -> Iterator[Listed]:
+    def check(self, token: str) -> None:
+        """Anything is a token."""
+
+    def discover(self) -> Iterator[Listed]:
         for one in self.listing:
             if isinstance(one, Exception):
                 raise one
             yield Listed(one, 1_000, MODIFIED, "data")
 
-    @override
-    def landings(
-        self, subset: tuple[str, ...], *, if_changed: bool
-    ) -> dict[str, Callable[[Run], list[Landed]]]:
-        def land(name: str, problem: BaseException | None, run: Run) -> list[Landed]:
-            self.ran.append((name, run, if_changed))
-            if problem is not None:
-                raise problem
-            return [] if name == "none" else [Landed("lake.raw.x.y.z", 1234)]
+    def parts(self, subset: tuple[str, ...]) -> dict[str, str]:
+        return {name: name for name in self.todo}
 
-        return {name: partial(land, name, problem) for name, problem in self.tasks.items()}
+    def download(self, part: str, run: Run, /, *, if_changed: bool) -> RawFile | None:
+        self.ran.append((part, run, if_changed))
+        if (problem := self.todo[part]) is not None:
+            raise problem
+        return None if part == "none" else RawFile(run, part, MODIFIED)
 
-
-class PlannedCrawl(Planned):
-    resumes: ClassVar[bool] = True
+    def land(self, raw: RawFile) -> list[Landed]:
+        return [Landed("lake.raw.x.y.z", 1234)]
 
 
-def mounted(monkeypatch: pytest.MonkeyPatch, *datasets: Dataset) -> None:
+def planned(
+    key: registry.KnownDatasetName,
+    ran: Scraped,
+    todo: Mapping[str, BaseException | None] = {},
+    listing: Sequence[str | Exception] = (),
+    *,
+    resumes: bool = False,
+    stops: bool = False,
+) -> Registered:
+    """A ``Planned`` as its source takes it: a crawl where it ``resumes``."""
+    d = Planned(Facts(key, "x", "anything", resumes=resumes, stops=stops), ran, todo, listing)
+    return crawl(d) if resumes else files(d, d.discover)
+
+
+def mounted(monkeypatch: pytest.MonkeyPatch, *datasets: Registered) -> None:
     """``dd-scrape`` is of ``datasets`` alone."""
-    by: dict[registry.SourceName, list[Dataset]] = {
-        name: [d for d in datasets if d.key.startswith(f"{name}.")] for name in registry.SOURCES
+    by: dict[registry.SourceName, list[Registered]] = {
+        name: [d for d in datasets if d.landings.facts.key.startswith(f"{name}.")]
+        for name in registry.SOURCES
     }
     monkeypatch.setattr(
-        cli, "app", cli.root(*(Source(name, "x", tuple(ds)) for name, ds in by.items() if ds))
+        cli, "app", cli.root(*(source(name, "x", *ds) for name, ds in by.items() if ds))
     )
 
 
 def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> None:
-    datasets = {d.key: d for source in cli.SOURCES for d in source.datasets}
+    datasets = {
+        d.landings.facts.key: d.landings.facts for s in cli.SOURCES for d in s.datasets.values()
+    }
     assert set(datasets) == set(registry.DATASETS)
-    assert all(d.key.startswith(f"{s.name}.") for s in cli.SOURCES for d in s.datasets)
+    assert set(datasets) == {f"{s.app.name[0]}.{name}" for s in cli.SOURCES for name in s.datasets}
     clean: set[registry.KnownDatasetName] = set()
     with open_lake() as con:
         for key in datasets:
@@ -114,7 +125,7 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
         shown = {c for c in COMMANDS if f"│ {c} " in out}
         assert shown == {"scrape", "download", "pull"} | (
             set[str]() if d.resumes else {"discover", "land"}
-        ) | ({"fresh"} if key.startswith("bls.") else set[str]())
+        )
         assert ("--if-changed" in out) == d.compares
 
 
@@ -126,8 +137,8 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
             "fred scrape --if-changed",
             "fred.catalog has no --if-changed: scrape it --from-scratch, or name another dataset",
         ),
-        ("ukec pef scrape --from-scratch 2024", "ukec.pef is scraped whole: it takes no subset"),
-        ("ukec pef download --from-scratch 2024", "ukec.pef is scraped whole: it takes no subset"),
+        ("ukec pef scrape --from-scratch 2024", "ukec.pef has no subset '2024': scraped whole"),
+        ("ukec pef download --from-scratch 2024", "ukec.pef has no subset '2024': scraped whole"),
         (
             "fanniemae sflp scrape --from-scratch 2020Q1 2020",
             "fanniemae.sflp has no subset '2020': quarters, e.g. 2020Q1",
@@ -159,9 +170,7 @@ def test_a_usage_error_asks_nothing(argv: str, says: str, lake: Lake, capsys: Ca
     assert not Path(".cache").exists()
 
 
-def test_a_source_names_its_datasets_and_usage_shows_what_one_takes(capsys: Capture) -> None:
-    with pytest.raises(ValueError, match="bls has no dataset 'cse': oews, ces, sae, qcew"):
-        bls.SOURCE.dataset("cse")
+def test_usage_shows_what_a_dataset_or_a_source_takes(capsys: Capture) -> None:
     for argv, takes in (
         ("bls ces scrape", "(--from-scratch|--if-changed) [SUBSET...] [--cache PATH]"),
         ("fred series download", "(--from-scratch|--if-changed) [SUBSET...] [--resume] [--cache"),
@@ -178,6 +187,7 @@ def test_a_source_names_its_datasets_and_usage_shows_what_one_takes(capsys: Capt
     [
         "nps scrape --from-scratch",
         "bls cse scrape --if-changed",
+        "bls fresh cse",
         "bls scrape",
         "bls ces scrape",
         "bls ces scrape --if-changed --from-scratch",
@@ -198,14 +208,17 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
 ) -> None:
     ran: Scraped = []
     reset = OSError("reset")
-    series = Planned(
-        key="fred.series", ran=ran, tasks={"a": None, "b": reset, "none": None, "d": reset}
+    series = planned(
+        key="fred.series", ran=ran, todo={"a": None, "b": reset, "none": None, "d": reset}
     )
-    stops = Planned(
-        key="fanniemae.sflp", ran=ran, tasks={"a": None, "b": reset, "c": None}, stops=True
+    stops = planned(
+        key="fanniemae.sflp", ran=ran, todo={"a": None, "b": reset, "c": None}, stops=True
     )
     mounted(
-        monkeypatch, PlannedCrawl(key="fred.catalog", ran=ran, tasks={"": reset}), series, stops
+        monkeypatch,
+        planned(resumes=True, key="fred.catalog", ran=ran, todo={"": reset}),
+        series,
+        stops,
     )
     assert status("fred scrape --from-scratch") == 1
     out, err = capsys.readouterr()
@@ -252,9 +265,9 @@ def test_what_was_asked_is_left_whole_and_a_run_resumed_only_by_its_own(
     monkeypatch.setattr(_dataset, "datetime", Stopped)
     mounted(
         monkeypatch,
-        Planned(key="bls.ces", ran=ran, tasks={"a": reset, "b": reset}),
-        Planned(key="bls.sae", ran=ran),
-        PlannedCrawl(key="fred.series", ran=ran, tasks={"": reset}),
+        planned(key="bls.ces", ran=ran, todo={"a": reset, "b": reset}),
+        planned(key="bls.sae", ran=ran),
+        planned(resumes=True, key="fred.series", ran=ran, todo={"": reset}),
     )
     for asked, left, problem in (
         ("bls ces 2024", "bls ces 2024", "b: OSError('reset')"),
@@ -288,9 +301,9 @@ def test_a_refusal_or_ctrl_c_ends_the_run(
     failing = {"a": OSError("reset"), "none": None, "b": problem, "c": None}
     mounted(
         monkeypatch,
-        Planned(key="bls.oews", ran=ran, tasks=failing),
-        Planned(key="bls.ces", ran=ran, tasks={"d": None}),
-        PlannedCrawl(key="bls.sae", ran=ran, tasks={"": None}),
+        planned(key="bls.oews", ran=ran, todo=failing),
+        planned(key="bls.ces", ran=ran, todo={"d": None}),
+        planned(resumes=True, key="bls.sae", ran=ran, todo={"": None}),
     )
     code, header = ends
     assert status("bls scrape --from-scratch") == code
@@ -307,7 +320,7 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     lake: Lake, monkeypatch: pytest.MonkeyPatch, capsys: Capture
 ) -> None:
     ran: Scraped = []
-    mounted(monkeypatch, PlannedCrawl(key="fred.catalog", ran=ran, tasks={"": None}))
+    mounted(monkeypatch, planned(resumes=True, key="fred.catalog", ran=ran, todo={"": None}))
 
     def landed(stamp: str) -> None:
         lake(
@@ -403,9 +416,9 @@ def test_pull_downloads_a_scope_and_discover_lists_until_refused(
 
     mounted(
         monkeypatch,
-        Planned(key="bls.oews", ran=[], listing=("a", OSError("reset"))),
-        Planned(key="bls.ces", ran=[], listing=("b", PermissionError("403"))),
-        Planned(key="bls.sae", ran=[], listing=("c",)),
+        planned(key="bls.oews", ran=[], listing=("a", OSError("reset"))),
+        planned(key="bls.ces", ran=[], listing=("b", PermissionError("403"))),
+        planned(key="bls.sae", ran=[], listing=("c",)),
     )
     assert status("bls discover") == 1
     assert capsys.readouterr().out == "".join(

@@ -2,9 +2,9 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source
+from dd_scrape._dataset import Source, crawl, source
 from dd_scrape.orcl import rcl
 
-SOURCE: Final = Source(
-    "orcl", "The UK Registrar of Consultant Lobbyists: who lobbies for whom.", (rcl.DATASET,)
+SOURCE: Final[Source] = source(
+    "orcl", "The UK Registrar of Consultant Lobbyists: who lobbies for whom.", crawl(rcl.DATASET)
 )

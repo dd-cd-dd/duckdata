@@ -2,7 +2,9 @@
 
 from typing import Final
 
-from dd_scrape._dataset import Source
+from dd_scrape._dataset import Source, crawl, source
 from dd_scrape.ukec import pef
 
-SOURCE: Final = Source("ukec", "The UK Electoral Commission: political finance.", (pef.DATASET,))
+SOURCE: Final[Source] = source(
+    "ukec", "The UK Electoral Commission: political finance.", crawl(pef.DATASET)
+)

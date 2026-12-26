@@ -4,12 +4,12 @@ See ``docs/sourcing/orcl/RCL_register_of_consultant_lobbyists.md``.
 """
 
 from pathlib import Path
-from typing import Final, override
+from typing import Final
 
 from loguru import logger
 
-from dd_scrape._dataset import Crawl
-from dd_scrape._run import Landed, Run
+from dd_scrape._dataset import Facts, Whole
+from dd_scrape._run import Run
 from dd_scrape.orcl.rcl._accounts import accounts
 from dd_scrape.orcl.rcl._lake import land
 from dd_scrape.orcl.rcl._pages import LISTINGS, downloads
@@ -41,30 +41,27 @@ def bulk(into: Path) -> int:
     return len(links) + 1
 
 
-class Rcl(Crawl):
-    """One crawl, of everything."""
-
-    @override
-    def fetch(self, subset: tuple[str, ...], run: Run, *, if_changed: bool) -> Run:
-        into: Path = run.dir
-        if not (into / "search").exists():
-            logger.info(f"{bulk(into)} bulk CSVs")
-            (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
-        logger.info(f"{accounts(into)} statements of accounts")
-        for listing in LISTINGS:
-            ids: list[str] = search(listing, into)
-            profiles(listing, ids, into)
-            logger.info(f"{len(ids)} {listing}' profiles")
-        return run
-
-    @override
-    def sink(self, held: Run) -> list[Landed]:
-        return land(held)
+def crawl(run: Run) -> None:
+    """Hold the bulk files, the statements of accounts, both listings and every profile."""
+    into: Path = run.dir
+    if not (into / "search").exists():
+        logger.info(f"{bulk(into)} bulk CSVs")
+        (into / "search").mkdir()  # the bulk files are complete: --resume keeps them
+    logger.info(f"{accounts(into)} statements of accounts")
+    for listing in LISTINGS:
+        ids: list[str] = search(listing, into)
+        profiles(listing, ids, into)
+        logger.info(f"{len(ids)} {listing}' profiles")
 
 
-DATASET: Final = Rcl(
-    key="orcl.rcl",
-    about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
-    "(~13,600 requests, half an hour)",
-    compares=False,
+DATASET: Final = Whole(
+    Facts(
+        key="orcl.rcl",
+        about="The UK Register of Consultant Lobbyists: bulk files, directory, profiles, accounts "
+        "(~13,600 requests, half an hour)",
+        compares=False,
+        resumes=True,
+    ),
+    fetch=crawl,
+    sink=land,
 )

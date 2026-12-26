@@ -67,7 +67,8 @@ class Vintage(NamedTuple):
 
 
 OEWS_FILES: Final[Mapping[OewsFile, Table]] = {
-    name: landed(bls_table(OE.key, name), OE.schema(name)) for name in get_args(OewsFile.__value__)
+    name: landed(bls_table(OE.facts.key, name), OE.schema(name))
+    for name in get_args(OewsFile.__value__)
 }
 OEWS_VINTAGES: Final[Mapping[int, Vintage]] = {
     2011: Vintage("D11", 2011),
@@ -272,7 +273,7 @@ _METHODOLOGY_CODE: Final = pl.col("year").replace_strict(
 def _workbook(year: int) -> Table:
     """The lake table of ``year``'s all-data workbook, as ``read`` takes it."""
     name: str = f"oe.oesm{year % 100:02}all"
-    return landed(bls_table(OE.key, name), OE.schema(name))
+    return landed(bls_table(OE.facts.key, name), OE.schema(name))
 
 
 def oews_years(con: duckdb.DuckDBPyConnection, table: OewsYearTable) -> list[int]:
