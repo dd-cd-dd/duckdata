@@ -6,13 +6,14 @@ Importing duckify checks once whether dbos is importable. If it is, ``@app.comma
 workflow, a command is checkpointed; called anywhere else, it is a plain call that needs no DBOS.
 Both take ``step``, the options of ``DBOS.step``: ``@app.command(step={"retries_allowed": True})``.
 Without dbos, both decorators are cyclopts' own and ``step`` does nothing. Sub-apps, import paths
-and cyclopts' own bound methods pass through untouched.
+and bound methods pass through untouched: a method that is a command is made a step where it is
+defined, by the decorator ``step``.
 """
 
 from collections.abc import Callable, Iterable
-from functools import partial
+from functools import partial, wraps
 from types import FunctionType
-from typing import TYPE_CHECKING, overload, override
+from typing import TYPE_CHECKING, Concatenate, overload, override
 
 import cyclopts
 from cyclopts import Parameter, Token
@@ -26,7 +27,7 @@ if TYPE_CHECKING:
 else:
     StepOptions = dict[str, object]  # importable without dbos
 
-__all__ = ["App", "Parameter", "StepOptions", "Token"]
+__all__ = ["App", "Parameter", "StepOptions", "Token", "step"]
 
 try:
     from dbos import DBOS
@@ -37,6 +38,10 @@ except ModuleNotFoundError as missing:
     def as_step[T](obj: T, _step: StepOptions | None) -> T | Callable[..., object]:
         """``obj`` itself: dbos is not installed."""
         return obj
+
+    def step[S, **P, R](method: Callable[Concatenate[S, P], R]) -> Callable[Concatenate[S, P], R]:
+        """``method`` itself: dbos is not installed."""
+        return method
 
 else:
 
@@ -58,6 +63,23 @@ else:
             return obj
         options: StepOptions = {"name": f"{obj.__module__}.{obj.__qualname__}", **(step or {})}
         return DBOS.step(**options)(obj)
+
+    def step[S, **P, R](method: Callable[Concatenate[S, P], R]) -> Callable[Concatenate[S, P], R]:
+        """``method`` as a DBOS step of its instance, named ``<str(instance)>.<method>``.
+
+        ``DBOS.step`` names a function once, as it is defined, and refuses a bound method; here the
+        name is read at the call, so two instances of one class are two steps. ``str(instance)``
+        must stay the same while a workflow that called it is unfinished.
+        """
+
+        @wraps(method)
+        def call(self: S, /, *args: P.args, **kwargs: P.kwargs) -> R:
+            if DBOS.workflow_id is None:  # run_step needs a DBOS instance, a command does not
+                return method(self, *args, **kwargs)
+            name = f"{self}.{method.__name__}"
+            return DBOS.run_step({"name": name}, method, self, *args, **kwargs)
+
+        return call
 
 
 class App(cyclopts.App):
