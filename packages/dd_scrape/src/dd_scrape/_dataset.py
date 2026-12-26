@@ -93,7 +93,7 @@ class Dataset(NamedTuple):
     compares: bool = True
     """Whether it has ``--if-changed``: can tell what the lake holds already."""
     clean: bool = True
-    """Whether ``lake.data`` has tables built from it."""
+    """Whether it has clean tables of its own, ``lake.data.<key>``, for ``pull clean``."""
     env: tuple[str, ...] = ()
     """The environment variables it cannot run without."""
     stops: bool = False

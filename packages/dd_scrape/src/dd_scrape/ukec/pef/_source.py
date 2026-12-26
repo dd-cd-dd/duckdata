@@ -24,7 +24,7 @@ from loguru import logger
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 from urllib3 import Retry
 
-from dd_scrape._run import RUN_STAMP
+from dd_scrape._run import RUN_STAMP, Run
 
 type Register = Literal[
     "Assetsandliabilities", "Registrations", "Loans", "Accounts", "Donations", "Spending"
@@ -168,17 +168,17 @@ def read_pages(paths: Sequence[Path]) -> pl.DataFrame:
     )
 
 
-def fetch(run_dir: Path, year: int) -> None:
-    """Hold every file in ``run_dir``, ``WORKERS`` at a time.
+def fetch(run: Run) -> list[Run]:
+    """Hold every file, up to the year the run started in, in ``run.dir``, ``WORKERS`` at a time.
 
     The period lists, the CSV exports, then each register's pages up to the ``Total`` its first
     one states, and the emblems the registrations name. A file already held (a resumed run) is not
     asked for again. The first failure stops the run: requests in flight finish, few more start.
     """
-    held: dict[str, Path] = {p.name.rsplit("_", 1)[0]: p for p in run_dir.glob("*.gz")}
+    held: dict[str, Path] = {p.name.rsplit("_", 1)[0]: p for p in run.dir.glob("*.gz")}
 
     def one(file: SourceFile) -> Path:
-        return held.get(file.name) or download(file, run_dir)
+        return held.get(file.name) or download(file, run.dir)
 
     with ThreadPoolExecutor(WORKERS) as pool:
 
@@ -193,7 +193,7 @@ def fetch(run_dir: Path, year: int) -> None:
             for r in ("Donations", "Loans", "Accounts", "Spending")
         )
         spending: pl.DataFrame = pl.read_json(gzip.decompress(periods[-1].read_bytes()))
-        get(exports(year, spending["ReportingPeriodId"].to_list()))
+        get(exports(run.sourced_at.year, spending["ReportingPeriodId"].to_list()))
         for register in REGISTERS:
             pages: list[Path] = get([search_page(register, 0)])
             total: int = read_pages(pages)["Total"].item()
@@ -211,3 +211,4 @@ def fetch(run_dir: Path, year: int) -> None:
                     SourceFile(f"Emblems_{i}", f"{BASE}/Api/Registrations/Emblems/{i}", "image/")
                     for i in emblems.to_list()
                 )
+    return [run]

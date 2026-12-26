@@ -346,15 +346,17 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     landed("2026-12-20 10:00:00Z")
     held = [p.rename(p.with_suffix(".away")) for p in Path("duckdata").rglob("*.parquet")]
     assert held  # a crawl from scratch reads no older data file
-    assert status("fred catalog scrape --from-scratch --resume") == 0
+    assert status("fred catalog scrape --from-scratch --resume x") == 0
     out: str = capsys.readouterr().out  # its lines, and not the list it returns
     assert out == f"{'fred.catalog':<32}         1,234 rows -> lake.raw.x.y.z\n"
-    latest = Run("fred.catalog", datetime(2026, 12, 21, 10, tzinfo=UTC), Path(".cache"))
+    latest = Run("fred.catalog", datetime(2026, 12, 21, 10, tzinfo=UTC), Path(".cache"), ("x",))
     assert ran == [("", latest)]
     assert status("fred catalog scrape --from-scratch --cache elsewhere") == 0
 
     for p in held:
         p.rename(p.with_suffix(".parquet"))
+    assert status("fred catalog scrape --if-changed --resume y") == 0
+    assert ran.pop() == ("", latest._replace(subset=("y",), if_changed=True))
     landed("2026-12-21 10:00:00Z")
     capsys.readouterr()
     assert status("fred catalog scrape --from-scratch --resume") == 2
