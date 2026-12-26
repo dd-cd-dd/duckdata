@@ -1,7 +1,7 @@
 """duckflow: defines the DBOS workers that poll the duckdata lake's queues.
 
-One process and one workflow, ``check``. Configuration is two sets of environment variables, read
-by ``environment``: ``DBOS_*`` for raw DBOS details and ``DD_*`` for duckdata details.
+Configuration is two sets of environment variables, read by ``environment``: ``DBOS_*`` for raw DBOS
+details and ``DD_*`` for duckdata details.
 
 DBOS keeps its state in schema ``dbos`` of the Postgres database that holds the lake's catalog. The
 incubator creates it (``incubator/V29__dbos_system_tables.sql``): the worker verifies it at launch
@@ -15,12 +15,14 @@ database: ``select dbos.enqueue_workflow('check', 'duckflow')`` returns the work
 import os
 import signal
 import threading
-from typing import Final, TypedDict
+from typing import Final, Literal, TypedDict
 
 import duckdb
 from dbos import DBOS, DBOSConfig
 
 import duckify
+from dd_flock import publish
+from dd_scrape.cli import fresh, scrape
 
 NAME: Final = "duckflow"
 """The DBOS application name and version, and the name of the one queue the worker takes workflows
@@ -45,8 +47,8 @@ class DuckdataEnv(TypedDict):
     """The ``DD_*`` variables: duckdata details."""
 
     duckdb_threads: int
-    """``DD_DUCKDB_THREADS``: the threads of each DuckDB connection a workflow opens. DuckDB
-    otherwise starts one per core for every connection."""
+    """``DD_DUCKDB_THREADS``: the threads of ``check``'s DuckDB connection. DuckDB otherwise
+    starts one per core."""
 
 
 def environment() -> tuple[DbosEnv, DuckdataEnv]:
@@ -97,6 +99,24 @@ def check() -> int:
     return select_one()
 
 
+@DBOS.workflow()
+def update_bls(dataset: Literal["oews", "ces", "sae", "qcew"]) -> list[str]:
+    """Land what BLS has uploaded anew of ``dataset``, then publish the lake; else do nothing.
+
+    The recorded check gates the publish, not what the scrape returns: a scrape run again after a
+    crash finds its files landed and returns none.
+
+    Returns
+    -------
+    list[str]
+        The fresh files.
+    """
+    if files := DBOS.run_step(None, fresh, dataset):
+        scrape("bls", dataset, *files, if_changed=True)
+        publish()
+    return files
+
+
 @app.default
 def work() -> None:
     """Run the worker until SIGINT or SIGTERM.
@@ -117,6 +137,7 @@ def work() -> None:
         signal.signal(signum, lambda _signum, _frame: stop.set())
     DBOS(config=config)
     DBOS.launch()
-    DBOS.register_queue(NAME)
+    DBOS.register_queue(NAME, worker_concurrency=1)  # one scrape of a dataset, one publish
     stop.wait()
     DBOS.destroy()
+    os._exit(0)  # else Python waits for the step still running; the next start runs it again

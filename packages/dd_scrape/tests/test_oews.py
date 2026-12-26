@@ -91,7 +91,8 @@ def test_a_history_workbook_lands_as_text_and_what_is_not_one_does_not(
     sent = serve(200, size | LM, body)
     assert oews.scrape(NAME, later, "if-changed") == []
     assert [(m, u) for m, u, _ in sent] == [("HEAD", URL)]
-    serve(301, LM, b"")
+    assert [t.fresh() for t in oews.DATASET.tasks((NAME,))] == [False]
+    serve(301, {"Location": "https://www.bls.gov/oes/home.htm"} | LM, b"")
     with pytest.raises(ValueError, match="HEAD answered 301"):
         oews.scrape(NAME, later, "if-changed")
 

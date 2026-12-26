@@ -1,9 +1,8 @@
 """What the BLS dataset modules share: the session, raw files, names, and the ``time.series`` sink.
 
-Nothing here branches on the dataset (QCEW's checks and sink live in ``_qcew``) beyond routing a
-file name to its ``lake.raw.bls.<dataset>`` schema and cache directory (``BLS_DATASETS``). The run
-model is ``dd_scrape._run``'s. A sink inserts: a table keeps every upload of its file that was
-landed, and readers take the current one (``duckdata.current``).
+QCEW's checks and sink live in ``_qcew``, and the run model is ``dd_scrape._run``'s. A sink inserts:
+a table keeps every upload of its file that was landed, and readers take the current one
+(``duckdata.current``).
 """
 
 import gzip
@@ -32,7 +31,7 @@ from urllib3 import Retry
 
 from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
-from dd_scrape._run import RUN_STAMP, Landed, Listed, RawFile, Run, insert
+from dd_scrape._run import RUN_STAMP, Landed, Listed, RawFile, Run, insert, uploads
 from duckdata import LINEAGE, claim, open_lake, tables
 from duckdata.registry import KnownDatasetName, table
 
@@ -185,6 +184,13 @@ def head(url: str, *, follow: bool = True) -> tuple[datetime, int | None]:
     if resp.status_code != 200 or modified is None:
         raise ValueError(f"{url}: HEAD answered {resp.status_code}, Last-Modified {modified!r}")
     return parsedate_to_datetime(modified).astimezone(UTC), None if size is None else int(size)
+
+
+def fresh(name: str, url: str) -> bool:
+    """Whether the lake lacks the upload of ``name`` BLS serves at ``url``; one HEAD at most."""
+    file = {"filename": name} if name.startswith("qcew.") else {}
+    held = uploads("if-changed", bls_table(name), **file)
+    return not held or head(url, follow=not name.startswith("oe.oesm"))[0] not in held
 
 
 @RETRY

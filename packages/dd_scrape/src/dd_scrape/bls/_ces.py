@@ -9,8 +9,8 @@ from typing import Final
 
 import polars as pl
 
-from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task, uploads
-from dd_scrape.bls._common import BlsDatabase, bls_table, download, head, sink_raw_table
+from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task
+from dd_scrape.bls._common import BlsDatabase, download, fresh, sink_raw_table
 
 _SERIES_COLUMNS_TAIL: Final = {
     "begin_year": pl.Int16,
@@ -95,14 +95,17 @@ SM: Final = BlsDatabase(
 
 def scrape(db: BlsDatabase, name: str, run: Run, mode: Mode) -> list[Landed]:
     """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held."""
-    if (held := uploads(mode, bls_table(name))) and head(db.url(name))[0] in held:
+    if mode == "if-changed" and not fresh(name, db.url(name)):
         return []
     return [sink_raw_table(db, name, download(name, db.url(name), run), run.sourced_at)]
 
 
 def tasks(db: BlsDatabase, subset: tuple[str, ...]) -> list[Task]:
     """The files named, or every fixed table and then the ``All*`` file; offline."""
-    return [Task(n, partial(scrape, db, n)) for n in dict.fromkeys(subset or db.defaults)]
+    return [
+        Task(n, partial(scrape, db, n), partial(fresh, n, db.url(n)))
+        for n in dict.fromkeys(subset or db.defaults)
+    ]
 
 
 NATIONAL, STATE = (

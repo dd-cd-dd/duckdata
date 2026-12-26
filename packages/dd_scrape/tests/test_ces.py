@@ -1,6 +1,7 @@
 """CES (``ce`` and ``sm``): what each mode asks BLS for and lands, against a real lake."""
 
 import gzip
+import pickle
 from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Final
 import polars as pl
 import pytest
 
+from dd_scrape import cli
 from dd_scrape._run import Landed, Run
 from dd_scrape.bls import CE, OE, SM, bls_table, ces, oews
 from duckdata import LINEAGE, SOURCED_AT, current
@@ -81,6 +83,13 @@ def test_each_mode_asks_for_and_lands_what_it_should(
     sent = serve(200, size | LM, BODY)
     assert ces.scrape(SM, "sm.footnote", three, "if-changed") == []
     assert [m for m, *_ in sent] == ["HEAD"]
+    # the check says the same without landing: held, and never landed
+    assert [t.fresh() for t in ces.STATE.tasks(("sm.footnote", "sm.series"))] == [False, True]
+    # refused, it raises what DBOS can record
+    serve(403, {}, b"")
+    with pytest.raises(cli.ScrapeError, match="403") as e:
+        cli.fresh("sae")
+    assert "403" in str(pickle.loads(pickle.dumps(e.value)))  # noqa: S301
     assert lake(read).rows() == [(THIRD,)]
     # a data file, gzip on the wire; effective the month after 2026 M09, whenever it was posted
     name = "ce.data.00a.TotalNonfarm.Employment"

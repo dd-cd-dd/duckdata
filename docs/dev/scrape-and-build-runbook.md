@@ -25,6 +25,10 @@ just staged scrape --if-changed bls ces && just staged build bls ces && just pub
 Skip the build when every line of the scrape reads `nothing new`: it would write the same rows again, which for QCEW
 takes hours.
 
+The workflow [`update_bls`](../../packages/duckflow/README.md) does the scrape and the publish of one BLS dataset, if
+BLS has uploaded anything. It does not build: where it returned files, run `just build bls DATASET && just publish-lake`
+too, although a scrape after it reads `nothing new`.
+
 ## Before
 
 1. **`.env` holds what the dataset needs.** A scrape whose dataset lacks its key exits 2 before any request.

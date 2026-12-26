@@ -79,6 +79,8 @@ class Task(NamedTuple):
     """The subset token that selects this task alone; empty for a crawl."""
     scrape: Callable[[Run, Mode], list[Landed]]
     """Downloads into the run's directory and lands; empty where there is nothing new."""
+    fresh: Callable[[], bool] = lambda: True
+    """Whether ``if-changed`` would land it; only BLS's tasks tell, any other says true."""
 
 
 class Listed(NamedTuple):

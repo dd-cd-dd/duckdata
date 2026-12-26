@@ -574,6 +574,8 @@ version = "0.1.0"
 source = { editable = "packages/duckflow" }
 dependencies = [
     { name = "dbos" },
+    { name = "dd-flock" },
+    { name = "dd-scrape" },
     { name = "duckdb" },
     { name = "duckify" },
 ]
@@ -581,6 +583,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "dbos", specifier = ">=3.7.0,<3.8" },
+    { name = "dd-flock", editable = "packages/dd_flock" },
+    { name = "dd-scrape", editable = "packages/dd_scrape" },
     { name = "duckdb", specifier = ">=2.0.1" },
     { name = "duckify", editable = "packages/duckify" },
 ]

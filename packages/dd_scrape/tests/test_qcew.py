@@ -80,6 +80,7 @@ def test_a_file_lands_whole_beside_the_uploads_held(
     other = "qcew.2023_qtrly_singlefile"
     assert scraped(one, "if-changed", FIRST, "1", name=other) == ([Landed(TABLE, 1)], ["GET"])
     assert scraped(two, "if-changed", FIRST, "1", "2", "3") == ([], ["HEAD"])
+    assert [t.fresh() for t in qcew.DATASET.tasks((NAME,))] == [False]
     assert scraped(two, "from-scratch", FIRST, "1", "2", "3") == ([Landed(TABLE, 3)], ["GET"])
     assert read() == [(q, FIRST, two.sourced_at) for q in "123"]
     # the unit is the file: a quarter that a newer upload lacks is not current
@@ -120,6 +121,9 @@ def test_a_subset_is_years_and_file_names(serve: Serve) -> None:
     assert names("qcew.size_titles") == (["qcew.size_titles"], 0)
     with pytest.raises(LookupError, match=r"links no file of 1989, 2025$"):
         names("2024", "1989", "2025")
+    serve(200, {}, b"")
+    with pytest.raises(LookupError, match="links no data file"):
+        qcew.DATASET.tasks(())
     assert qcew.DATASET.subset is not None
     for token in ("2024", "qcew.area_titles", data[0]):
         qcew.DATASET.subset.check(token)

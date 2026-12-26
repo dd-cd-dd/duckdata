@@ -17,11 +17,11 @@ from typing import Final
 import fastexcel
 import polars as pl
 
-from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task, uploads
+from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task
 from dd_scrape.bls._common import (
     BlsDatabase,
-    bls_table,
     download,
+    fresh,
     head,
     page,
     sink_raw_table,
@@ -227,7 +227,7 @@ def scrape(name: str, run: Run, mode: Mode) -> list[Landed]:
     """
     history: bool = HISTORY_NAME_RE.fullmatch(name) is not None
     url: str = file_url(name)
-    if (held := uploads(mode, bls_table(name))) and head(url, follow=not history)[0] in held:
+    if mode == "if-changed" and not fresh(name, url):
         return []
     if history:
         xlsx = partial(unzipped, name, suffix=".xlsx")
@@ -251,7 +251,9 @@ def scrape(name: str, run: Run, mode: Mode) -> list[Landed]:
 def tasks(subset: tuple[str, ...]) -> list[Task]:
     """The files named, or ``OE.defaults`` and every history workbook (one GET)."""
     names = subset or (*OE.defaults, *history_files())
-    return [Task(n, partial(scrape, n)) for n in dict.fromkeys(names)]
+    return [
+        Task(n, partial(scrape, n), partial(fresh, n, file_url(n))) for n in dict.fromkeys(names)
+    ]
 
 
 DATASET: Final = Dataset(

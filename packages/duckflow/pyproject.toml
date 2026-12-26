@@ -9,6 +9,8 @@ authors = [
 requires-python = ">=3.15"
 dependencies = [
     "dbos>=3.7.0,<3.8",
+    "dd-flock",
+    "dd-scrape",
     "duckdb>=2.0.1",
     "duckify",
 ]

@@ -1,6 +1,7 @@
 """``dd-scrape``: what it checks before the first request, what a run prints, and what stops it."""
 
 import gzip
+import pickle
 from collections.abc import Callable, Iterator
 from contextlib import suppress
 from datetime import UTC, datetime, tzinfo
@@ -43,7 +44,7 @@ def offline(monkeypatch: pytest.MonkeyPatch) -> None:
 def status(argv: str) -> object:
     """The exit status of ``dd-scrape argv``."""
     with pytest.raises(SystemExit) as e:
-        cli.app(argv.split())
+        cli.main(*argv.split())
     return e.value.code
 
 
@@ -167,9 +168,10 @@ def test_a_failure_leaves_the_rest_running_and_says_what_is_left(
 
     # --if-changed repeats what was asked; a cache and the stage are carried, quoted for the shell
     monkeypatch.setenv("DD_FLOCK_STAGE_PROJECT", "x")
-    assert cli.scrape("fred", "series", "x", "y", if_changed=True, cache=Path("a b")) == 1
-    assert capsys.readouterr().err == (
-        "failed; what is left:\n  just staged scrape --if-changed fred series x y --cache 'a b'\n"
+    with pytest.raises(cli.ScrapeError) as e:
+        cli.scrape("fred", "series", "x", "y", if_changed=True, cache=Path("a b"))
+    assert str(pickle.loads(pickle.dumps(e.value))) == (  # as DBOS records it  # noqa: S301
+        "failed; what is left:\n  just staged scrape --if-changed fred series x y --cache 'a b'"
     )
     monkeypatch.delenv("DD_FLOCK_STAGE_PROJECT")
 
@@ -274,6 +276,8 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     held = [p.rename(p.with_suffix(".away")) for p in Path("duckdata").rglob("*.parquet")]
     assert held  # a crawl from scratch reads no older data file
     assert status("scrape --from-scratch fred catalog --resume") == 0
+    out: str = capsys.readouterr().out  # its lines, and not the list it returns
+    assert out == f"{'fred.catalog':<32}         1,234 rows -> lake.raw.x.y.z\n"
     latest = Run(datetime(2026, 12, 21, 10, tzinfo=UTC), Path(".cache"))
     assert ran == [("", latest, "from-scratch")]
     assert status("scrape --from-scratch fred catalog --cache elsewhere") == 0

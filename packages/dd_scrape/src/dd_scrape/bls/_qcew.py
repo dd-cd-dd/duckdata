@@ -28,7 +28,6 @@ from dd_scrape._run import (
     Subset,
     Task,
     insert,
-    uploads,
 )
 from dd_scrape.bls._common import (
     CHUNK_BYTES,
@@ -36,6 +35,7 @@ from dd_scrape.bls._common import (
     bls_table,
     download,
     effective_date,
+    fresh,
     head,
     page,
     typed,
@@ -142,6 +142,8 @@ def defaults() -> tuple[str, ...]:
         r'href="https://data\.bls\.gov/cew/data/files/([0-9]{4})/csv/\1_(qtrly|annual)_singlefile\.zip"',
         page(INDEX_URL),
     )
+    if not hrefs:
+        raise LookupError(f"{INDEX_URL} links no data file")
     return (*TITLES, *sorted({f"qcew.{year}_{kind}_singlefile" for year, kind in hrefs}))
 
 
@@ -221,7 +223,7 @@ def sink_file(name: str, raw: RawFile, sourced_at: datetime) -> Landed:
 def scrape(name: str, run: Run, mode: Mode) -> list[Landed]:
     """Download ``name`` and land it; nothing where ``if-changed`` finds the upload served held."""
     url: str = file_url(name)
-    if (held := uploads(mode, bls_table(name), filename=name)) and head(url)[0] in held:
+    if mode == "if-changed" and not fresh(name, url):
         return []
 
     def body(chunks: Iterable[bytes]) -> Iterable[bytes]:
@@ -249,7 +251,9 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
         files += [n for n in linked if not subset or n[5:9] in years]
         if unlinked := [y for y in years if not any(n[5:9] == y for n in linked)]:
             raise LookupError(f"{INDEX_URL} links no file of {', '.join(unlinked)}")
-    return [Task(n, partial(scrape, n)) for n in dict.fromkeys(files)]
+    return [
+        Task(n, partial(scrape, n), partial(fresh, n, file_url(n))) for n in dict.fromkeys(files)
+    ]
 
 
 DATASET: Final = Dataset(

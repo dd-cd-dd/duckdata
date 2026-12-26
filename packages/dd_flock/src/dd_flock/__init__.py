@@ -28,6 +28,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
 
+import niquests
+
 import duckdata
 import duckify
 from dd_flock import lakes, pages
@@ -147,40 +149,45 @@ def publish(
     """
     headers = out / "_headers"
     rival, wanted = dict[str, str](), -1
-    while True:
-        since = datetime.now(UTC)
-        copy, manifest = prepare(url, out, local, previous, rival)
-        if copy.snapshot < wanted:
-            raise ValueError(
-                f"snapshot {wanted} was deployed to {branch}, but {local} is only at "
-                f"{copy.snapshot}: another lake is published there"
+    try:
+        while True:
+            since = datetime.now(UTC)
+            copy, manifest = prepare(url, out, local, previous, rival)
+            if copy.snapshot < wanted:
+                raise ValueError(
+                    f"snapshot {wanted} was deployed to {branch}, but {local} is only at "
+                    f"{copy.snapshot}: another lake is published there"
+                )
+            site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f != headers}
+            served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
+            sent = pages.upload(served, manifest.held | site, project)
+            deployed = pages.deploy(
+                served,
+                project,
+                branch,
+                headers=headers.read_bytes() if headers.is_file() else b"",
+                snapshot=copy.snapshot,
             )
-        site = {f"/{f.name}": f for f in sorted(out.iterdir()) if f.is_file() and f != headers}
-        served = manifest.served | {k: pages.asset_hash(f) for k, f in site.items()}
-        sent = pages.upload(served, manifest.held | site, project)
-        deployed = pages.deploy(
-            served,
-            project,
-            branch,
-            headers=headers.read_bytes() if headers.is_file() else b"",
-            snapshot=copy.snapshot,
-        )
-        print(
-            f"{deployed}: snapshot {copy.snapshot}, {len(served)} files ({sent} uploaded), "
-            f"branch {branch}, data path {url}"
-        )
-        newer = pages.superseded(project, branch, since)
-        if newer is None:
-            break
-        print(f"{branch} serves an older snapshot than {newer.snapshot}, {newer.url}: again")
-        wanted = newer.snapshot
-        for _ in range(60):  # a new deployment answers 404 on and off, for 39 s at the longest seen
-            rival = pages.published(f"{newer.url}/manifest.json")
-            if rival:
+            print(
+                f"{deployed}: snapshot {copy.snapshot}, {len(served)} files ({sent} uploaded), "
+                f"branch {branch}, data path {url}",
+                flush=True,
+            )
+            newer = pages.superseded(project, branch, since)
+            if newer is None:
                 break
-            time.sleep(1)
-    if branch == "main":
-        print(f"{pages.sweep(project, copy.previews)} staging previews deleted")
+            print(f"{branch} serves an older snapshot than {newer.snapshot}, {newer.url}: again")
+            wanted = newer.snapshot
+            # a new deployment answers 404 on and off, for 39 s at the longest seen
+            for _ in range(60):
+                rival = pages.published(f"{newer.url}/manifest.json")
+                if rival:
+                    break
+                time.sleep(1)
+        if branch == "main":
+            print(f"{pages.sweep(project, copy.previews)} staging previews deleted", flush=True)
+    except niquests.exceptions.RequestException as e:  # it holds the request, token and all
+        raise pages.CloudflareError(repr(e)) from e
 
 
 @app.command

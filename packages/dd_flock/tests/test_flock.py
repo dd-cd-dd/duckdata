@@ -2,6 +2,7 @@
 
 import contextlib
 import json
+import pickle
 import re
 import shutil
 import subprocess
@@ -378,6 +379,22 @@ def test_a_lake_without_the_snapshot_deployed_beside_it_is_refused(
     meanwhile.append(lambda _: made.insert(-1, made[-1]._replace(id="b", snapshot=9000)))
     with pytest.raises(ValueError, match="another lake"):
         dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
+
+
+def test_a_network_error_is_raised_without_the_request_and_its_token(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    branch: tuple[list[pages.Deployment], list[Callable[[int], None]]],
+) -> None:
+    """DBOS pickles what a step raises into the lake's catalog database."""
+    request = niquests.Request("GET", "https://x", headers={"Authorization": "secret"}).prepare()
+    dropped = niquests.ConnectionError("dropped", request=request)
+    assert b"secret" in pickle.dumps(dropped)
+    monkeypatch.setattr(pages, "upload", Mock(side_effect=dropped))
+    with pytest.raises(pages.CloudflareError, match="dropped") as e:
+        dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
+    assert b"secret" not in pickle.dumps(e.value)
+    assert not branch[0][1:]  # nothing was deployed
 
 
 def test_only_the_previews_production_no_longer_needs_are_swept(

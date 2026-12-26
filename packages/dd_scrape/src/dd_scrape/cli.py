@@ -18,7 +18,7 @@ from loguru import logger
 
 import dd_flock
 from dd_flock import lakes
-from dd_scrape._run import CACHE_ROOT, FAILURES, Dataset, Mode, Run, Task, refused, told
+from dd_scrape._run import CACHE_ROOT, FAILURES, Dataset, Landed, Mode, Run, Task, refused, told
 from dd_scrape.bls import ces, oews, qcew
 from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
@@ -50,15 +50,29 @@ app: Final = App(
     "beside what the lake holds; readers take the current one (duckdata.current). Run from the "
     "repo root on a migrated lake.",
     default_parameter=Parameter(negative_iterable=(), negative_bool=()),
+    result_action="sys_exit",  # what a command returns is for its caller, not for stdout
 )
 _ONE_MODE: Final = Parameter(group="Mode: exactly one", show_default=False)
 _ALL: Final = Parameter(show_default=False)
 
 
-def usage(problem: object) -> int:
-    """Say what was wrong; the exit status of a command that asked nothing of any source."""
-    print(f"dd-scrape: {problem}", file=sys.stderr)
-    return 2
+class ScrapeError(Exception):
+    """A source or the lake failed a command, in the words ``main`` prints.
+
+    Whatever else a command raises, it raised before it asked any source for anything.
+    """
+
+
+def main(*argv: str) -> None:
+    """The ``dd-scrape`` script: ``app``, what a command raises made a message and a status."""
+    try:
+        app(argv or None)
+    except ScrapeError as e:
+        print(e, file=sys.stderr)
+        sys.exit(1)
+    except (OSError, ValueError, duckdb.Error) as e:
+        print(f"dd-scrape: {e}", file=sys.stderr)
+        sys.exit(2)
 
 
 def chosen(source: SourceName, dataset: str) -> dict[KnownDatasetName, Dataset]:
@@ -127,10 +141,20 @@ def checked(
     return runs
 
 
+def fresh(dataset: str) -> list[str]:
+    """The BLS files ``scrape --if-changed`` would land, as its subset names them; lands nothing."""
+    datasets = chosen("bls", dataset)
+    checked(datasets, (), "if-changed", CACHE_ROOT, resume=False)
+    try:
+        return [task.name for d in datasets.values() for task in d.tasks(()) if task.fresh()]
+    except FAILURES as e:
+        raise ScrapeError(told(e)) from e  # an HTTPError does not pickle, so no step records it
+
+
 @app.command(usage="Usage: dd-scrape pull (raw|clean) SOURCE [DATASET]")
 def pull(
     layer: Literal["raw", "clean"], source: SourceName, dataset: Annotated[str, _ALL] = "", /
-) -> int:
+) -> None:
     """Download the lake files this machine lacks, as published: lake.raw, or lake.data for clean.
 
     Exit status: 0 when every file is here; 1 when any is not, run it again for the rest; 2 for a
@@ -146,18 +170,13 @@ def pull(
         One of the source's datasets. Default: all of them.
     """
     scope: str = f"{source}.{dataset}".rstrip(".")
-    try:
-        datasets = chosen(source, dataset)
-    except ValueError as e:
-        return usage(e)
+    datasets = chosen(source, dataset)
     if layer == "clean" and not any(d.clean for d in datasets.values()):
-        return usage(f"{scope} is raw only: it has no clean tables")
+        raise ValueError(f"{scope} is raw only: it has no clean tables")
     try:
         dd_flock.pull(f"lake.{'data' if layer == 'clean' else layer}.{scope}")
     except (OSError, ValueError, duckdb.Error) as e:
-        print(f"dd-scrape: {e}", file=sys.stderr)
-        return 1
-    return 0
+        raise ScrapeError(f"dd-scrape: {e}") from e
 
 
 @app.command(
@@ -180,7 +199,7 @@ def scrape(
     if_changed: Annotated[bool, _ONE_MODE] = False,
     resume: bool = False,
     cache: Path = CACHE_ROOT,
-) -> int:
+) -> list[Landed]:
     """Scrape a source, one of its datasets or a subset of one, and add it to the raw layer.
 
     A file, or a whole crawl, lands in one transaction or not at all. One line on stdout per table
@@ -213,14 +232,11 @@ def scrape(
         Where downloads are kept: CACHE/raw/SOURCE/DATASET/TIMESTAMP/, the run's dd_sourced_at.
     """
     if from_scratch == if_changed:
-        return usage("scrape needs exactly one of --from-scratch and --if-changed")
+        raise ValueError("scrape needs exactly one of --from-scratch and --if-changed")
     mode: Mode = "from-scratch" if from_scratch else "if-changed"
-    try:
-        datasets = chosen(source, dataset)
-        runs = checked(datasets, subset, mode, cache, resume=resume)
-    except (OSError, ValueError, duckdb.Error) as e:
-        return usage(e)
-    left: list[str] = []
+    datasets = chosen(source, dataset)
+    runs = checked(datasets, subset, mode, cache, resume=resume)
+    landed, left = list[Landed](), list[str]()
     halt: BaseException | None = None  # the refusal or Ctrl-C that ended the whole run
     for key, d in datasets.items():
         run, tasks, todo, failed = runs[key], list[Task](), list[Task](), list[str]()
@@ -236,17 +252,18 @@ def scrape(
             for task in tasks:
                 label: str = task.name or key
                 try:
-                    landed = task.scrape(run, mode)
+                    added = task.scrape(run, mode)
                 except FAILURES as e:
                     if d.stops or refused(e):
                         raise
                     logger.error(f"{label}: {told(e)}")
                     failed.append(task.name)
                 else:
-                    for target, rows in landed:
+                    for target, rows in added:
                         print(f"{label:<32} {rows:>13,} rows -> {target}", flush=True)
-                    if not landed:
+                    if not added:
                         print(f"{label:<32} nothing new", flush=True)
+                    landed += added
                 todo.remove(task)
         except (*FAILURES, KeyboardInterrupt) as e:
             logger.error(f"{(todo[0].name if todo else '') or key}: {told(e)}")
@@ -268,12 +285,13 @@ def scrape(
                     ]
                 )
             )
-    interrupted: bool = isinstance(halt, KeyboardInterrupt)
+    if isinstance(halt, KeyboardInterrupt):
+        print("\n  ".join(["interrupted; what is left:", *left]), file=sys.stderr)
+        raise halt  # cyclopts exits 130
     if left:
-        when = "once its cause is fixed, " * (halt is not None and refused(halt))
-        how: str = "interrupted" if interrupted else "failed"
-        print("\n  ".join([f"{how}; {when}what is left:", *left]), file=sys.stderr)
-    return 130 if interrupted else int(bool(left))
+        when = "once its cause is fixed, " * (halt is not None)
+        raise ScrapeError("\n  ".join([f"failed; {when}what is left:", *left]))
+    return landed
 
 
 @app.command(usage="Usage: dd-scrape discover SOURCE [DATASET]")
@@ -289,16 +307,13 @@ def discover(source: SourceName, dataset: Annotated[str, _ALL] = "", /) -> int:
     dataset
         One of the source's datasets. Default: all of them that can be listed.
     """
-    try:
-        datasets = chosen(source, dataset)
-    except ValueError as e:
-        return usage(e)
+    datasets = chosen(source, dataset)
     listed = {key: d.discover for key, d in datasets.items() if d.discover}
     if not listed:
-        return usage(f"{', '.join(datasets)}: there is no list of files, only a crawl")
+        raise ValueError(f"{', '.join(datasets)}: there is no list of files, only a crawl")
     for key in listed:
         if unset := [name for name in datasets[key].env if not os.environ.get(name)]:
-            return usage(f"{key} needs {' and '.join(unset)} (.env)")
+            raise ValueError(f"{key} needs {' and '.join(unset)} (.env)")
     failed = 0
     for key, files in listed.items():
         try:
