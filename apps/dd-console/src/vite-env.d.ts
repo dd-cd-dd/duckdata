@@ -10,7 +10,7 @@ interface ViteTypeOptions {
 interface ImportMetaEnv {
   /**
    * The published lake this build reads, an http(s) URL ending in /. Set in the environment of
-   * `vite build` (the deploy script sets https://lake.mallard.fish/); unset, or empty,
+   * `vite build` (`just deploy console` sets https://lake.mallard.fish/); unset, or empty,
    * the console reads the lake beside its own page, as dev and the tests do.
    */
   readonly VITE_LAKE_URL?: string;

@@ -854,7 +854,9 @@ pnpm exec vp run dd-mcp#check # svelte-check, eslint, oxfmt
 ```
 
 The app does not work yet, so the justfile has no recipe to serve a build under
-`wrangler pages dev` or to deploy. Every wrangler run starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and
+`wrangler pages dev` or to deploy the app. `just deploy mcp` deploys only the build's static files that the
+sidebar fetches (`duckdb/`, `kb/`, `404.html`, `_headers`), from the repo root and so without `wrangler.jsonc`.
+Every wrangler run for the function starts in `apps/dd-mcp`, so it reads `wrangler.jsonc` and
 the function runs on the same compatibility date (2026-12-01) in dev and deployed.
 
 **Testing the data layer.** `src/data/engine.test.ts` runs in Node, on the Node build of the

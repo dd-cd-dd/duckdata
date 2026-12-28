@@ -1,6 +1,7 @@
-// The Pages project, for every wrangler run: `wrangler pages dev` (Playwright) and `wrangler pages
-// deploy` both read this, so the function runs on the same Workers compatibility date locally and
-// deployed. Run wrangler from this directory.
+// The Pages project, for every wrangler run of the function: `wrangler pages dev` (Playwright) and
+// `wrangler pages deploy` both read this, so the function runs on the same Workers compatibility
+// date locally and deployed. Run wrangler from this directory. `just deploy mcp` does not: it
+// deploys the build's static files alone, from the repo root.
 {
   "name": "duckdata-mcp",
   "pages_build_output_dir": "dist",

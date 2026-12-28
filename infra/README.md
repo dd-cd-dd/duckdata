@@ -50,25 +50,37 @@ were deleted at the same time. A full apps/dd-mcp deploy would bring the old con
 ## Deployment CI
 
 Pushing the tag `pages-<site>` to GitHub deploys that site at the tagged commit
-(`.github/workflows/pages.yml` runs `just deploy <site>`); moving the tag deploys it again:
+(`.github/workflows/pages.yml` runs `just deploy <site>`); moving the tag deploys another commit:
 
 ```sh
 git tag -f pages-docs && git push -f github pages-docs
 ```
 
+GitHub runs the tagged commit's own workflow, so a tag on a commit from before the workflow starts
+nothing, and so does pushing a tag that has not moved: to deploy the same commit again, run its run
+again (`gh run rerun`).
+
 `ci.tf` makes what that needs:
 
 - `duckdata-ci`, a Cloudflare token that may write the account's Pages projects and read the
   objects of the `tfstate` bucket. The workflow reads the state as JSON for its `sites` output, to
-  know the sites and their URLs: it does not run tofu.
+  know the sites and their URLs: it does not run tofu. The token can read all of the state, the
+  US proxy's token and its own value included.
 - A ruleset under which only the repository's admin may create, move or delete a `pages-*` tag.
 - The `pages` environment, which admits only runs on a `pages-*` tag and holds the token
   (`CLOUDFLARE_API_TOKEN`), the account's id and the token's S3 credentials for the bucket.
 
 The lake has no tag: publishing it reads the catalog, whose password is not in the state
-(`just publish-lake`). A deploy of `mcp` is the files the sidebar fetches, as below. To replace the
-token, `tofu -chdir=infra apply -replace=cloudflare_account_token.ci`, which also sets the
-environment's secrets to the new one.
+(`just publish-lake`). A deploy of `mcp` is the files the sidebar fetches, as above, and serves
+DuckDB's engine under the checkout's duckdb-wasm version alone: after a change of that version the
+`mcp-sidebar` Worker, which asks for its own build's, is applied with it. To replace the token,
+`tofu -chdir=infra apply -replace=cloudflare_account_token.ci`, which also sets the environment's
+secrets to the new one.
+
+Every plan reads the ruleset and the environment, so `TF_VAR_github_token` must be a token of the
+repository's admin. To work on the rest without one, give any value and leave the two out, and
+with them all that hangs off the environment:
+`-exclude=github_repository_ruleset.pages_tags -exclude=github_repository_environment.pages`.
 
 ## Postgres
 

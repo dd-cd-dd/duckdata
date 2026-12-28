@@ -43,8 +43,8 @@ provider "cloudflare" {}
 
 provider "docker" {}
 
-# The token is a variable, not GITHUB_TOKEN: unset, the provider falls back to `gh auth token`,
-# whoever that is.
+# The token is a variable, not GITHUB_TOKEN: with none, the provider falls back to `gh auth token`,
+# whoever that is. It does the same with an empty one, which the variable refuses.
 provider "github" {
   owner = "dd-cd-dd"
   token = var.github_token
@@ -79,4 +79,9 @@ variable "github_token" {
   type        = string
   sensitive   = true
   ephemeral   = true
+
+  validation {
+    condition     = var.github_token != ""
+    error_message = "TF_VAR_github_token is empty: see infra/README.md."
+  }
 }
