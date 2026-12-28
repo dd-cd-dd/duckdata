@@ -1,12 +1,14 @@
 # Deploys one Cloudflare Pages site when its tag is pushed: pages-docs deploys docs, at the tagged
-# commit, with that commit's `just deploy docs`. A tag is moved to deploy again:
+# commit, with that commit's `just deploy docs`. A tag is moved to deploy another commit:
 #
 #   git tag -f pages-docs && git push -f github pages-docs
 #
-# GitHub starts nothing when more than three tags are pushed at once. The tags, the `pages`
-# environment that alone holds the credentials (given only to runs on a pages-* tag) and the
-# Cloudflare token are infra/ci.tf's. The sites are the tofu state's `sites` output, read as JSON
-# from its bucket. The lake is not deployed here: it needs the catalog (`just publish-lake`).
+# Pushing a tag that has not moved starts nothing: to deploy the same commit again, run its run
+# again (`gh run rerun`). GitHub also starts nothing when more than three tags are pushed at once.
+# The tags, the `pages` environment that alone holds the credentials (given only to runs on a
+# pages-* tag) and the Cloudflare token are infra/ci.tf's. The sites are the tofu state's `sites`
+# output, read as JSON from its bucket. The lake is not deployed here: it needs the catalog
+# (`just publish-lake`).
 name: pages
 run-name: Deploy ${{ github.ref_name }}
 
@@ -71,17 +73,27 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Only the notebook's build is Python: uv reads .python-version and uv.lock. Its duckdb wheel
-      # takes far longer to build than everything else here, so it is kept between runs of the tag.
+      # takes far longer to build than everything else here, so it is kept for the tag's next runs,
+      # for as long as GitHub keeps a cache nothing reads (7 days), and saved before the deploy,
+      # which may fail.
       - if: steps.site.outputs.page == 'notebook'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.7"
           enable-cache: false
       - if: steps.site.outputs.page == 'notebook'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: wheel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: dist/duckdb-pyodide
           key: duckdb-pyodide-${{ hashFiles('packages/duckdb_pyodide/build.sh', 'packages/duckdb_pyodide/http_client_xhr.inc') }}
+      - if: steps.site.outputs.page == 'notebook' && steps.wheel.outputs.cache-hit != 'true'
+        run: packages/duckdb_pyodide/build.sh
+      - if: steps.site.outputs.page == 'notebook' && steps.wheel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/duckdb-pyodide
+          key: ${{ steps.wheel.outputs.cache-primary-key }}
 
       - name: Deploy
         env:

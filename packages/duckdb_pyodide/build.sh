@@ -100,4 +100,6 @@ rm -rf "$repo/dist/duckdb-pyodide"
 mkdir -p "$repo/dist/duckdb-pyodide"
 wheel tags --remove --platform-tag emscripten_5_0_3_wasm32 dist/duckdb-2.0.1-*.whl >/dev/null
 mv dist/duckdb-2.0.1-cp314-cp314-emscripten_5_0_3_wasm32.whl "$repo/dist/duckdb-pyodide/"
+# What the wheel was built from: `just deploy notebook` builds again when it is not this.
+echo "$inputs" >"$repo/dist/duckdb-pyodide/inputs"
 ls -l "$repo/dist/duckdb-pyodide"

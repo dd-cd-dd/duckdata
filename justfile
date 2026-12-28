@@ -116,7 +116,8 @@ publish *args: (publish-lake args) (deploy "site") (deploy "console") (deploy "d
 # What CI runs for a pushed tag pages-PAGE (.github/workflows/pages.yml), and the same by hand:
 # build the site, then upload it with wrangler to its project's production branch, with the
 # CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake is `publish-lake`, which needs
-# the catalog. The notebook's build exits 0 without its duckdb wheel and locks Pyodide's own, which
+# the catalog. The notebook's duckdb wheel is built unless the one here was built from the same
+# packages/duckdb_pyodide; its site build exits 0 without the wheel and locks Pyodide's own, which
 # cannot read the lake, so the lock is checked. Of apps/dd-mcp's build only the files the sidebar
 # fetches are deployed: all of dist/ would put the old connectors' function back (infra/README.md).
 [doc('Build and deploy one site to Cloudflare Pages: just deploy <site|lake|console|chart|docs|notebook|mcp>')]
@@ -138,7 +139,8 @@ deploy page:
         pnpm exec vp run "dd-$1#build"
         dir="apps/dd-$1/dist" ;;
       notebook)
-        compgen -G 'dist/duckdb-pyodide/duckdb-*.whl' >/dev/null || packages/duckdb_pyodide/build.sh
+        [[ $(cat dist/duckdb-pyodide/inputs 2>/dev/null) == "$(cat packages/duckdb_pyodide/build.sh packages/duckdb_pyodide/http_client_xhr.inc | sha256sum)" ]] ||
+          packages/duckdb_pyodide/build.sh
         rm -rf notebook-site apps/jupyterlite/.cache .jupyterlite.doit.db
         uv run jupyter lite build --lite-dir apps/jupyterlite --output-dir notebook-site --LiteBuildApp.config_file_paths=apps/jupyterlite
         cp apps/jupyterlite/404.html apps/jupyterlite/index.html notebook-site/
