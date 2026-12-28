@@ -2,8 +2,8 @@
 # and incubator/ are all cwd-relative. `.env` (cp .env.example .env) holds the catalog's
 # PGSERVICEFILE and PGSERVICE, FRED_API_KEY and CLOUDFLARE_ACCOUNT_ID; just exports it to every
 # recipe, which a bare `uv run` does not (that needs `--env-file .env` or
-# `export UV_ENV_FILE=.env`). Each JS app's own tasks (dev, build, test, e2e, deploy) are scripts
-# of its package.json: `pnpm exec vp run <app>#<script>`.
+# `export UV_ENV_FILE=.env`). Each JS app's own tasks (dev, build, test, e2e) are scripts of its
+# package.json: `pnpm exec vp run <app>#<script>`.
 set dotenv-load
 set positional-arguments
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -106,16 +106,58 @@ staged +recipe:
     : "${CLOUDFLARE_API_TOKEN:?needed to stage, in .env or the shell}"
     DD_FLOCK_STAGE_PROJECT=duckdata-lake "{{ just_executable() }}" "$@"
 
-# Production: one Pages project and host per site (infra/cf.tf), deployed by wrangler (the lake by
-# dd-flock) with the CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake goes first, as the console
-# reads it; the charts deploy alone (`pnpm exec vp run dd-chart#deploy`). After a failure, rerun
-# the failed site's own step.
+# Production: one Pages project and host per site (infra/cf.tf), each deployed by `deploy`. The lake
+# goes first, as the console reads it; the charts, the notebook and the MCP site deploy alone
+# (`just deploy chart`). After a failure, rerun the failed site's own `just deploy`.
 [doc('Deploy the lake, the landing page, the console and the docs (Cloudflare Pages); --verify diffs the published lake against the local one')]
 [group('publish')]
-publish *args: (publish-lake args)
-    pnpm exec wrangler pages deploy site --project-name=duckdata-site --branch=main --commit-dirty=true
-    pnpm exec vp run dd-console#deploy
-    pnpm exec vp run dd-docs#deploy
+publish *args: (publish-lake args) (deploy "site") (deploy "console") (deploy "docs")
+
+# What CI runs for a pushed tag pages-PAGE (.github/workflows/pages.yml), and the same by hand:
+# build the site, then upload it with wrangler to its project's production branch, with the
+# CLOUDFLARE_ACCOUNT_ID of .env and a CLOUDFLARE_API_TOKEN. The lake is `publish-lake`, which needs
+# the catalog. The notebook's build exits 0 without its duckdb wheel and locks Pyodide's own, which
+# cannot read the lake, so the lock is checked. Of apps/dd-mcp's build only the files the sidebar
+# fetches are deployed: all of dist/ would put the old connectors' function back (infra/README.md).
+[doc('Build and deploy one site to Cloudflare Pages: just deploy <site|lake|console|chart|docs|notebook|mcp>')]
+[group('publish')]
+deploy page:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${CLOUDFLARE_ACCOUNT_ID:?needed to deploy, in .env}"
+    : "${CLOUDFLARE_API_TOKEN:?needed to deploy, in .env or the shell}"
+    case "$1" in
+      site)
+        dir=site ;;
+      lake)
+        exec "{{ just_executable() }}" publish-lake ;;
+      console)
+        VITE_LAKE_URL=https://lake.mallard.fish/ pnpm exec vp run dd-console#build
+        dir=apps/dd-console/dist ;;
+      chart|docs)
+        pnpm exec vp run "dd-$1#build"
+        dir="apps/dd-$1/dist" ;;
+      notebook)
+        compgen -G 'dist/duckdb-pyodide/duckdb-*.whl' >/dev/null || packages/duckdb_pyodide/build.sh
+        rm -rf notebook-site apps/jupyterlite/.cache .jupyterlite.doit.db
+        uv run jupyter lite build --lite-dir apps/jupyterlite --output-dir notebook-site --LiteBuildApp.config_file_paths=apps/jupyterlite
+        cp apps/jupyterlite/404.html apps/jupyterlite/index.html notebook-site/
+        jq -e --arg version "$(uv run python -c 'import duckdb; print(duckdb.__version__)')" \
+          '.packages.duckdb | .version == $version and (.file_name | contains("static/pyodide-lock/")) and (.depends | index("tzdata") != null)' \
+          notebook-site/static/pyodide-lock/pyodide-lock.json >/dev/null ||
+          { echo "notebook-site locks a duckdb that is not dist/duckdb-pyodide's wheel at the workspace's version" >&2; exit 1; }
+        dir=notebook-site ;;
+      mcp)
+        pnpm exec vp run dd-mcp#build
+        dir=.tmp/mcp-site
+        rm -rf "$dir"
+        mkdir -p "$dir"
+        cp -r apps/dd-mcp/dist/duckdb apps/dd-mcp/dist/kb apps/dd-mcp/dist/404.html apps/dd-mcp/dist/_headers "$dir/" ;;
+      *)
+        echo "no site $1: site, lake, console, chart, docs, notebook or mcp" >&2
+        exit 2 ;;
+    esac
+    pnpm exec wrangler pages deploy "$dir" --project-name="duckdata-$1" --branch=main --commit-dirty=true
 
 # Only the files written since the last publish are read and uploaded, so the whole lake need not be
 # on this machine (docs/dev/lake-patterns.md). What was sent stays up, so after a failure rerun the recipe.

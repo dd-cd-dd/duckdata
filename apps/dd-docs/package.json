@@ -6,8 +6,7 @@
     "dev": "astro dev",
     "build": "astro build && pagefind --site dist",
     "check": "astro check && eslint . --max-warnings 0 && vp fmt --check",
-    "fix": "vp fmt && eslint . --fix",
-    "deploy": "vp run build && wrangler pages deploy dist --env-file ../../.env --project-name=duckdata-docs --branch=main --commit-dirty=true"
+    "fix": "vp fmt && eslint . --fix"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
