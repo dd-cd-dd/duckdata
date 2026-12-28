@@ -1,7 +1,7 @@
 # infra
 
-OpenTofu for duckdata's Cloudflare zone (`cf.tf`) and its Postgres (`postgres.tf`). State is in the
-`tfstate` R2 bucket.
+OpenTofu for duckdata's Cloudflare zone (`cf.tf`), its Postgres (`postgres.tf`) and its deployment CI
+(`ci.tf`). State is in the `tfstate` R2 bucket.
 
 ```sh
 set -a; . ./.env; set +a
@@ -16,6 +16,7 @@ tofu -chdir=infra plan
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | The state bucket: the same token's id, and the SHA-256 of its value. |
 | `TF_VAR_neon_org_api_key` | `neon.org`, the organization's Neon key. |
 | `TF_VAR_neon_personal_api_key` | `neon.personal`, an organization admin's own Neon key. |
+| `TF_VAR_github_token` | The GitHub provider: a fine-grained token of `dd-cd-dd` for the `duckdata` repository, with Administration and Environments read and write. |
 
 ## Cloudflare
 
@@ -43,7 +44,31 @@ and extensions under `/duckdb/` and the docs' markdown under `/kb/`. The old con
 (`/mcp/`, `/mcp-inline/`, `/mcp-nocsp/` and their siblings) were taken down on 2026-12-18 by
 deploying just those two folders of apps/dd-mcp's build, plus `404.html` and a `_headers` without
 the MCP entries, to the project's `main` branch. All earlier deployments, previews included,
-were deleted at the same time. A full apps/dd-mcp deploy would bring the old connectors back.
+were deleted at the same time. A full apps/dd-mcp deploy would bring the old connectors back:
+`just deploy mcp` deploys those two folders, `404.html` and the build's `_headers`.
+
+## Deployment CI
+
+Pushing the tag `pages-<site>` to GitHub deploys that site at the tagged commit
+(`.github/workflows/pages.yml` runs `just deploy <site>`); moving the tag deploys it again:
+
+```sh
+git tag -f pages-docs && git push -f github pages-docs
+```
+
+`ci.tf` makes what that needs:
+
+- `duckdata-ci`, a Cloudflare token that may write the account's Pages projects and read the
+  objects of the `tfstate` bucket. The workflow reads the state as JSON for its `sites` output, to
+  know the sites and their URLs: it does not run tofu.
+- A ruleset under which only the repository's admin may create, move or delete a `pages-*` tag.
+- The `pages` environment, which admits only runs on a `pages-*` tag and holds the token
+  (`CLOUDFLARE_API_TOKEN`), the account's id and the token's S3 credentials for the bucket.
+
+The lake has no tag: publishing it reads the catalog, whose password is not in the state
+(`just publish-lake`). A deploy of `mcp` is the files the sidebar fetches, as below. To replace the
+token, `tofu -chdir=infra apply -replace=cloudflare_account_token.ci`, which also sets the
+environment's secrets to the new one.
 
 ## Postgres
 

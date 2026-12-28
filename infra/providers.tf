@@ -16,6 +16,10 @@ terraform {
       source  = "kreuzwerker/docker"
       version = "~> 4.7"
     }
+    github = {
+      source  = "integrations/github"
+      version = "~> 6.13"
+    }
   }
 
   backend "s3" {
@@ -39,6 +43,13 @@ provider "cloudflare" {}
 
 provider "docker" {}
 
+# The token is a variable, not GITHUB_TOKEN: unset, the provider falls back to `gh auth token`,
+# whoever that is.
+provider "github" {
+  owner = "dd-cd-dd"
+  token = var.github_token
+}
+
 provider "neon" {
   alias   = "org"
   api_key = var.neon_org_api_key
@@ -58,6 +69,13 @@ variable "neon_org_api_key" {
 
 variable "neon_personal_api_key" {
   description = "A Neon personal API key of a duckdata organization admin: TF_VAR_neon_personal_api_key in .env."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+}
+
+variable "github_token" {
+  description = "A fine-grained GitHub token of dd-cd-dd for the duckdata repository, with Administration and Environments read and write: TF_VAR_github_token in .env."
   type        = string
   sensitive   = true
   ephemeral   = true
