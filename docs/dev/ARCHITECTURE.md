@@ -80,7 +80,8 @@ a Pages project to itself, and five more sites each have their own: the landing 
 dashboards (`apps/dd-chart`, `https://chart.mallard.fish`), a JupyterLite site (`https://notebook.mallard.fish`,
 [notebook-patterns.md](notebook-patterns.md)) and these docs (`apps/dd-docs`, `https://docs.mallard.fish`; full-text
 search by Pagefind, indexed at build time and run in the browser). `just publish` deploys the lake, the landing page,
-the console and the docs; each app also deploys alone with its `deploy` script (`pnpm exec vp run dd-chart#deploy`).
+the console and the docs; `just deploy chart` builds and deploys one site alone, and pushing the tag
+`pages-chart` has CI do the same at the tagged commit (`.github/workflows/pages.yml`: every site but the lake).
 The console, the chart dashboards and the notebook kernel run DuckDB in the browser and read the lake cross-origin. `infra/`
 declares the six projects as instances of one OpenTofu module, `infra/modules/pages_site`, and the zone
 rules that only the lake needs. The patterns tried and their measurements are in

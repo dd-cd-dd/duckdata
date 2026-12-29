@@ -16,6 +16,10 @@ terraform {
       source  = "kreuzwerker/docker"
       version = "~> 4.7"
     }
+    github = {
+      source  = "integrations/github"
+      version = "~> 6.13"
+    }
   }
 
   backend "s3" {
@@ -39,6 +43,13 @@ provider "cloudflare" {}
 
 provider "docker" {}
 
+# The token is a variable, not GITHUB_TOKEN: with none, the provider falls back to `gh auth token`,
+# whoever that is. It does the same with an empty one, which the variable refuses.
+provider "github" {
+  owner = "dd-cd-dd"
+  token = var.github_token
+}
+
 provider "neon" {
   alias   = "org"
   api_key = var.neon_org_api_key
@@ -61,4 +72,16 @@ variable "neon_personal_api_key" {
   type        = string
   sensitive   = true
   ephemeral   = true
+}
+
+variable "github_token" {
+  description = "A fine-grained GitHub token of dd-cd-dd for the duckdata repository, with Administration and Environments read and write: TF_VAR_github_token in .env."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+
+  validation {
+    condition     = var.github_token != ""
+    error_message = "TF_VAR_github_token is empty: see infra/README.md."
+  }
 }

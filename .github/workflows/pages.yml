@@ -1,0 +1,103 @@
+# Deploys one Cloudflare Pages site when its tag is pushed: pages-docs deploys docs, at the tagged
+# commit, with that commit's `just deploy docs`. A tag is moved to deploy another commit:
+#
+#   git tag -f pages-docs && git push -f github pages-docs
+#
+# Pushing a tag that has not moved starts nothing: to deploy the same commit again, run its run
+# again (`gh run rerun`). GitHub also starts nothing when more than three tags are pushed at once.
+# The tags, the `pages` environment that alone holds the credentials (given only to runs on a
+# pages-* tag) and the Cloudflare token are infra/ci.tf's. The sites are the tofu state's `sites`
+# output, read as JSON from its bucket. The lake is not deployed here: it needs the catalog
+# (`just publish-lake`).
+name: pages
+run-name: Deploy ${{ github.ref_name }}
+
+on:
+  push:
+    tags: ["pages-*"]
+
+permissions:
+  contents: read
+
+# One deployment of a site at a time; another site's runs beside it.
+concurrency:
+  group: ${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment:
+      name: pages
+      url: ${{ steps.site.outputs.url }}
+    env:
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      # The tag's name reaches the shell as a variable and jq as an argument, never as code, and
+      # is a page only if the state has a site of that name.
+      - name: Find the site in the tofu state
+        id: site
+        env:
+          TAG: ${{ github.ref_name }}
+          AWS_ACCESS_KEY_ID: ${{ vars.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_ENDPOINT_URL_S3: https://${{ vars.CLOUDFLARE_ACCOUNT_ID }}.r2.cloudflarestorage.com
+          AWS_DEFAULT_REGION: auto
+        run: |
+          page=${TAG#pages-}
+          if [[ $page == lake ]]; then
+            echo "::error::the lake is published where the catalog can be reached: just publish-lake"
+            exit 1
+          fi
+          aws s3 cp s3://tfstate/duckdata/terraform.tfstate - |
+            jq -er --arg page "$page" '
+              .outputs.sites.value
+              | .[$page] // error("no site \($page): \(keys | join(", "))")
+              | "page=\($page)", "url=\(.url)"' >>"$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        with:
+          tool: just@1.59.0
+
+      # pnpm is the version of package.json's packageManager.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+
+      # Only the notebook's build is Python: uv reads .python-version and uv.lock. Its duckdb wheel
+      # takes far longer to build than everything else here, so it is kept for the tag's next runs,
+      # for as long as GitHub keeps a cache nothing reads (7 days), and saved before the deploy,
+      # which may fail.
+      - if: steps.site.outputs.page == 'notebook'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          enable-cache: false
+      - if: steps.site.outputs.page == 'notebook'
+        id: wheel
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/duckdb-pyodide
+          key: duckdb-pyodide-${{ hashFiles('packages/duckdb_pyodide/build.sh', 'packages/duckdb_pyodide/http_client_xhr.inc') }}
+      - if: steps.site.outputs.page == 'notebook' && steps.wheel.outputs.cache-hit != 'true'
+        run: packages/duckdb_pyodide/build.sh
+      - if: steps.site.outputs.page == 'notebook' && steps.wheel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dist/duckdb-pyodide
+          key: ${{ steps.wheel.outputs.cache-primary-key }}
+
+      - name: Deploy
+        env:
+          PAGE: ${{ steps.site.outputs.page }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+        run: just deploy "$PAGE"
