@@ -67,7 +67,7 @@ export interface DashboardPalette extends Palette {
   readonly sequentials: Readonly<Record<SequentialName, Sequential>>;
 }
 
-/** The earlier ones, which had a second ramp of each kind for a second measure beside the first. */
+/** Those before v1.1, which had a second ramp of each kind for a second measure beside the first. */
 export interface PaletteWithFallbacks extends Palette {
   readonly sequential_fallback: Sequential;
   readonly diverging_fallback: Diverging;

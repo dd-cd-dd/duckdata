@@ -1,5 +1,5 @@
 // duckdata's first colours, kept as v0.1: charts in black ink on a grey olive background, with Crameri's
-// ramps. duckdata.ts has the same hues in another order: its third is green and its fourth orange.
+// ramps.
 import { crameri } from "./crameri";
 import { cyclic, diverging, multiSequential, sequential } from "./ramp";
 import type { PaletteWithFallbacks } from "./types";

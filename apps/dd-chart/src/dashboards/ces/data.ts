@@ -30,9 +30,10 @@ export interface SectorGroup {
  * The ten private supersectors in seven groups, one for each categorical colour, the same wherever
  * a chart tells sectors apart by colour. Three pairs share: mining with construction (long weeks,
  * few women), information with finance (high pay), leisure with other services (short weeks, low
- * pay). The hues hardest to tell apart when colour blind go to groups that sit apart in pay and
- * hours: green far from manufacturing's orange, purple far from health's blue. Government publishes
- * no pay, so no chart that colours sectors holds it.
+ * pay). Hues hard to tell apart when colour blind go to groups that sit apart in pay and hours: green
+ * far from manufacturing's orange, pink far from health's blue. The exception is v1.2's hardest pair,
+ * construction's pink and finance's cyan, which sit close. Government publishes no pay, so no chart
+ * that colours sectors holds it.
  */
 export const SECTOR_GROUPS: readonly SectorGroup[] = [
   {

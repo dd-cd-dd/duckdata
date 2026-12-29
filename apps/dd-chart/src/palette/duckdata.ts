@@ -1,4 +1,4 @@
-// duckdata's own colours, v1.1: charts in black ink on pale pink figures, with Crameri's ramps.
+// duckdata's own colours, v1.2: charts in black ink on pale pink figures, with Crameri's ramps.
 import { crameri } from "./crameri";
 import { cyclic, diverging, multiSequential, sequential } from "./ramp";
 import type { DashboardPalette } from "./types";
@@ -13,10 +13,10 @@ const sequentials = {
 };
 
 export const duckdata: DashboardPalette = {
-  figure_background: "#fbeeeb",
+  figure_background: "#fef2fa",
   marker_color: "#000000",
   font_color: "#000000",
-  categorical: ["#55adf2", "#f5911c", "#c58fe8", "#e96664", "#6dbb69", "#f6f504", "#2cf4f2"],
+  categorical: ["#99adff", "#ffa524", "#ffb8ff", "#ff8387", "#40ed95", "#d2da06", "#70e0fe"],
   sequential: sequentials.lapaz,
   sequentials,
   diverging: diverging(crameri.cork, 2),

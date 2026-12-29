@@ -17,12 +17,12 @@ export interface Paint {
   readonly raw: boolean;
 }
 
-const [blue, orange, purple, red, green, yellow, cyan] = palette.categorical;
+const [blue, orange, pink, red, green, yellow, cyan] = palette.categorical;
 
-/** The sources the lake holds today, on blue, purple, orange and green. Name a new one here to fix its colour. */
+/** The sources the lake holds today, on blue, pink, orange and green. Name a new one here to fix its colour. */
 const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
   ["bls", blue],
-  ["fanniemae", purple],
+  ["fanniemae", pink],
   ["ffiec", orange],
   ["fred", green],
 ]);
