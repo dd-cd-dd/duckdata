@@ -164,7 +164,7 @@
             <span class="inline-flex items-center gap-1"
               ><span
                 class="inline-block size-2.5 border border-ink"
-                style:background-color={ink.light}
+                style:background-color={ink.hollow}
               ></span>unadjusted</span
             >
             <span class="inline-flex items-center gap-1"
@@ -193,7 +193,7 @@
                   fill={on ? ink.wash : "transparent"}
                   onpointerenter={() => (active = { row: 0, col: c })}
                 />
-                {#each [{ v: m.rawChange, fill: ink.light, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
+                {#each [{ v: m.rawChange, fill: ink.hollow, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
                   <rect
                     class="pointer-events-none"
                     x={x + b.dx}

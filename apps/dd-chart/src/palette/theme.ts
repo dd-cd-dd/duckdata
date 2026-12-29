@@ -23,7 +23,9 @@ export const ink = {
   /** The background itself. In a figure it goes behind text, as a knock-out, and in the gaps that part
    * marks. */
   surface: "var(--surface)",
-  /** Text on a dark fill, and the inside of a hollow mark. */
+  /** The inside of a hollow mark: white, or the background itself where that is dark. */
+  hollow: "var(--hollow)",
+  /** Text on a dark fill. */
   light: "#ffffff",
 } as const;
 

@@ -142,7 +142,7 @@
         cx={x(at.t)}
         cy={y(at.index[span])}
         r={4.5}
-        fill={at.preliminary ? ink.light : PAINT[at.period]}
+        fill={at.preliminary ? ink.hollow : PAINT[at.period]}
         stroke={at.preliminary ? ink.primary : "none"}
       />
     {/if}

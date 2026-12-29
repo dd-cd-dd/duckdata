@@ -46,7 +46,7 @@
           <span
             class="inline-block size-2 shrink-0 rounded-full border-[1.5px]"
             style:border-color={palette.categorical[0]}
-            style:background-color={ink.light}
+            style:background-color={ink.hollow}
           ></span>
           age bands in {households.first}, arrows to {year}
         </li>

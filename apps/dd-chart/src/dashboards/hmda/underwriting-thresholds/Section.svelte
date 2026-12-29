@@ -54,7 +54,7 @@
   title="Applications pile up just under lenders' limits"
   deck="Applications{data
     ? ` in ${String(data.year)}`
-    : ''} per percentage point of each ratio, and the share of them denied (black line). Vertical lines are loan programs' limits."
+    : ''} per percentage point of each ratio, and the share of them denied (stepped line). Vertical lines are loan programs' limits."
   start={() => {
     loadUnderwriting().then(
       (u) => (data = u),

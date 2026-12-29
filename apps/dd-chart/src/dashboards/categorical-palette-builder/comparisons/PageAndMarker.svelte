@@ -160,7 +160,11 @@
           {#each rows as row (row.name)}
             <tr data-colour={row.name}>
               <th class="p-0 font-normal" scope="row">
-                <span class="block h-10 leading-10" style:background={row.hex}>{row.name}</span>
+                <span
+                  class="block h-10 leading-10"
+                  style:background={row.hex}
+                  style:color={labelInk(row.hex)}>{row.name}</span
+                >
               </th>
               <td class="p-0">{@render block(row.behind, row.front)}</td>
               <td class="p-0" style:background={row.behind}>

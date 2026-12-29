@@ -35,7 +35,7 @@
       aria-label="Key"
     >
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2.5 rounded-full border border-ink" style:background-color={ink.light}
+        <span class="size-2.5 rounded-full border border-ink" style:background-color={ink.hollow}
         ></span>
         {pay.base.year}
       </span>

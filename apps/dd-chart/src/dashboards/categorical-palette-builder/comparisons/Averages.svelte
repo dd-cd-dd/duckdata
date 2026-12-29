@@ -123,6 +123,7 @@
                 value={row.name}
                 textAnchor="middle"
                 fontSize={13}
+                fill={labelInk(row.hex)}
               />
               <Rect x={0} y={bottom - BAR} width={x(row.value)} height={BAR} fill={row.hex} />
               {#if row.value === least}
@@ -175,6 +176,7 @@
                   value={other.name}
                   textAnchor="middle"
                   fontSize={11}
+                  fill={labelInk(other.hex)}
                 />
               </g>
             {/each}
@@ -246,6 +248,7 @@
                   value={step.joins.toFixed(1)}
                   textAnchor="middle"
                   fontSize={11}
+                  fill={labelInk(step.hex)}
                   class="tabular-nums"
                 />
                 <Text

@@ -248,7 +248,7 @@
               cx={p.x}
               cy={p.y}
               r={r + 1.5}
-              fill={ink.light}
+              fill={ink.hollow}
               stroke={ink.primary}
               stroke-width="1.5"
             />

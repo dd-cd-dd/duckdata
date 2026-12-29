@@ -249,7 +249,7 @@
               aria-label={describe(band, selected)}
               aria-pressed={t.kind === "column" ? selected : undefined}
               class={[
-                "group absolute flex cursor-pointer gap-2 overflow-hidden mark-label px-1.5 text-left leading-[13px] font-medium whitespace-nowrap text-ink",
+                "group on-fill absolute flex cursor-pointer gap-2 overflow-hidden mark-label px-1.5 text-left leading-[13px] font-medium whitespace-nowrap text-ink",
                 "bg-(--fill) [--halo:var(--fill)] hover:bg-(--hover) hover:[--halo:var(--hover)]",
                 thin
                   ? "focus-visible:bg-(--hover) focus-visible:outline-none"
@@ -339,7 +339,7 @@
           <!-- The largest columns of a table too wide to name every column (see columnLabels). -->
           {#each labels as label (label.key)}
             <span
-              class="pointer-events-none absolute rounded-[2px] mark-label px-0.5 leading-[14px] whitespace-nowrap text-ink"
+              class="on-fill pointer-events-none absolute rounded-[2px] mark-label px-0.5 leading-[14px] whitespace-nowrap text-ink"
               style:left="{label.x}px"
               style:top="{label.y}px"
               style:background-color={labelFill}

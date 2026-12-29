@@ -22,7 +22,7 @@
   title="Government's pay advantage shrinks as pay rises"
   deck="What {WHO[
     side
-  ]} pays the median worker in each occupation against private employers, May {YEAR}: green is more, blue less. Dots are sized by public jobs; the black line is the typical occupation."
+  ]} pays the median worker in each occupation against private employers, May {YEAR}: green is more, blue less. Dots are sized by public jobs; the heavy line is the typical occupation."
   {load}
   reading="public and private pay for every occupation"
   height="h-[508px] md:h-[544px]"

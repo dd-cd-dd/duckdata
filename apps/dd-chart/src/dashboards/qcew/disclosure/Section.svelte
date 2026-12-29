@@ -52,7 +52,7 @@
               cx="6.5"
               cy="6.5"
               r="4.5"
-              fill={ink.light}
+              fill={ink.hollow}
               stroke={CELLS}
               stroke-width="2"
             /></svg

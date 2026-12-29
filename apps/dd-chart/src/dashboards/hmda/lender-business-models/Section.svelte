@@ -29,7 +29,7 @@
   title="Most lenders sell almost all of their loans or almost none"
   deck="Each dot is a lender that made {MIN_ORIGINATIONS} loans or more{data
     ? ` in ${String(data.year)}`
-    : ''}: the share it sold within the year (across) and the share of applications it denied (up), sized by loans made. Bars count lenders; the black line is their median denial rate."
+    : ''}: the share it sold within the year (across) and the share of applications it denied (up), sized by loans made. Bars count lenders; the stepped line is their median denial rate."
   start={() => {
     loadLenders().then(
       (d) => (data = d),

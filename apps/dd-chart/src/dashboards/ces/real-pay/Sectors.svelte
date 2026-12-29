@@ -142,7 +142,7 @@
                 fill={ink.mixed}
               />
             {/if}
-            <circle cx={x0} {cy} r={r0} fill={ink.light} stroke={ink.primary} />
+            <circle cx={x0} {cy} r={r0} fill={ink.hollow} stroke={ink.primary} />
             <circle cx={x1} {cy} r={r1} fill={BLUE} />
           {/each}
         </Svg>

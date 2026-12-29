@@ -29,7 +29,7 @@
 
 <Section
   title="Private jobs follow the economy, local government's the school year"
-  deck="Jobs each month by kind of employer, not seasonally adjusted, with the 12-month average in dark grey. Equal heights are equal percentage changes. Shaded: private employers had fewer jobs than a year before."
+  deck="Jobs each month by kind of employer, not seasonally adjusted, with the 12-month average as a smooth line. Equal heights are equal percentage changes. Shaded: private employers had fewer jobs than a year before."
   {load}
   what="every quarter of national employment since 1990"
   height="684px"

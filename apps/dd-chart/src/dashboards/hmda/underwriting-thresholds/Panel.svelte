@@ -276,7 +276,7 @@
           cx={b ? x((b.lo + b.hi) / 2) : width - pad.right + 10 + OPEN / 2}
           cy={yRate(rate(pointed))}
           r="4"
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={DENIED}
           stroke-width="2"
         />

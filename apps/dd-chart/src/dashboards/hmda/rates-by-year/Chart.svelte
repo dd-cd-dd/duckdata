@@ -208,7 +208,7 @@
             <circle
               cx={x(s.median)}
               r={3.5}
-              fill={ink.light}
+              fill={ink.hollow}
               stroke={ink.primary}
               stroke-width="1.5"
             />

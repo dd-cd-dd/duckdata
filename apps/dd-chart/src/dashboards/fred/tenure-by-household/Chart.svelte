@@ -234,7 +234,14 @@
         stroke-dasharray="4 3"
       />
       {#each drift as d (d.g.code)}
-        <circle cx={d.ax} cy={d.ay} r="3" fill={ink.light} stroke={TRACED.age} stroke-width="1.5" />
+        <circle
+          cx={d.ax}
+          cy={d.ay}
+          r="3"
+          fill={ink.hollow}
+          stroke={TRACED.age}
+          stroke-width="1.5"
+        />
         {#if d.long}
           <line
             x1={d.ax}
@@ -270,7 +277,7 @@
           cx={x(allNow.mortgage)}
           cy={y(allNow.outright)}
           r="5"
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={ink.primary}
           stroke-width="2"
         />
@@ -293,7 +300,7 @@
           cx={tip.tx}
           cy={tip.ty}
           r="3"
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={ink.secondary}
           stroke-width="1.5"
         />

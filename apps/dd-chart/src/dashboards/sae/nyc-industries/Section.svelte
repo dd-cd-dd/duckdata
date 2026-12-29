@@ -17,7 +17,7 @@
 
 <Section
   title="New York City's care jobs boomed while its factories emptied"
-  deck="Each dot is an industry, by its jobs in 1990 (across) and now (up), on log scales. Above the solid diagonal it grew; above the black dashed line it outgrew the city. A ring is the rest of a broader industry."
+  deck="Each dot is an industry, by its jobs in 1990 (across) and now (up), on log scales. Above the solid diagonal it grew; above the dashed line it outgrew the city. A ring is the rest of a broader industry."
   load={loadNycIndustries()}
   reading="New York City's industries"
   height="h-[700px] lg:h-[740px]"

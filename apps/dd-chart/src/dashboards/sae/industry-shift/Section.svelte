@@ -29,7 +29,7 @@
 
 <Section
   title="Nearly every state moved from factories to education and health"
-  deck="Change since 1990 in each industry group's share of a state's jobs, in percentage points. The black line is the 50 states and DC together."
+  deck="Change since 1990 in each industry group's share of a state's jobs, in percentage points. The heavy line is the 50 states and DC together."
   load={loadShift()}
   reading="state jobs by sector"
   height="h-[1150px] lg:h-[490px]"

@@ -22,7 +22,7 @@
 
 <Section
   title="Workplaces have multiplied faster than jobs, so the average one has shrunk"
-  deck="Establishments (a shop, an office, a plant) in black and the jobs in them in blue, each as an index of 1990 on a log scale."
+  deck="Establishments (a shop, an office, a plant) and, in blue, the jobs in them, each as an index of 1990 on a log scale."
   {load}
   what="36 years of national establishment counts"
   height="836px"

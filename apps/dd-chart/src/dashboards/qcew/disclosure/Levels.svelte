@@ -96,7 +96,7 @@
           {@const [xc, xj] = [p.x(c.published / c.cells), p.x(c.jobs / c.total)]}
           {@const y = rowY(i)}
           <line x1={xc} x2={xj} y1={y} y2={y} stroke={ink.axis} stroke-width={2} />
-          <circle cx={xc} cy={y} r={4.5} fill={ink.light} stroke={CELLS} stroke-width={2} />
+          <circle cx={xc} cy={y} r={4.5} fill={ink.hollow} stroke={CELLS} stroke-width={2} />
           <circle cx={xj} cy={y} r={4.5} fill={JOBS} />
           <!-- The hit target: the whole row of the panel. -->
           <rect

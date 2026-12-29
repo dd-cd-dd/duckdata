@@ -15,7 +15,7 @@
 
 <Frame
   title="Pay rose fastest where it was lowest"
-  deck="Each dot is an occupation, by its median pay at the start, as large as its jobs at the end. The black steps are tenths of occupations, lowest paid to highest. Dollars are not adjusted for inflation."
+  deck="Each dot is an occupation, by its median pay at the start, as large as its jobs at the end. The steps are tenths of occupations, lowest paid to highest. Dollars are not adjusted for inflation."
   {load}
   reading="occupations' pay and jobs"
   height="h-[911px] md:h-[520px]"

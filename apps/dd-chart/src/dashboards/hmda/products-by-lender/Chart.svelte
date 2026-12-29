@@ -136,7 +136,7 @@
           patternUnits="userSpaceOnUse"
           patternTransform="rotate(45)"
         >
-          <rect width="4" height="4" fill={ink.light} />
+          <rect width="4" height="4" fill={ink.hollow} />
           <line x1="0" y1="0" x2="0" y2="4" stroke={ink.primary} stroke-width="1.6" />
         </pattern>
       </defs>
@@ -191,7 +191,7 @@
               y={l.y - ((l.rows - 1) * LINE) / 2}
               dy="0.32em"
               text-anchor={l.anchor}
-              class="mark-label"
+              class={["mark-label", l.node.column === 1 && "on-fill"]}
               fill={ink.primary}
               pointer-events="none"
             >

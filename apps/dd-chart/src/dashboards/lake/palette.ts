@@ -30,7 +30,7 @@ const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
 const SPARE_FILLS: readonly CssColor[] = [red, yellow, cyan];
 
 /** Marks spanning sources: one light grey everywhere, so the key matches the charts. */
-const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${ink.primary})`;
+const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${palette.marker_color})`;
 
 /** The paint of any schema path (`["raw", "bls", "qcew"]`), given every source in the lake. */
 export function paints(sources: readonly string[]): (path: readonly string[]) => Paint {

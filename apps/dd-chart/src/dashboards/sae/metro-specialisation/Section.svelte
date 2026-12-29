@@ -16,7 +16,7 @@
 
 <Section
   title="Some metros lean heavily on one industry"
-  deck="Each dot is a metro, by the industry group's share of its jobs in {year}, on a log scale. The black line is the median metro and the grey band spans the 50 states."
+  deck="Each dot is a metro, by the industry group's share of its jobs in {year}, on a log scale. The vertical line is the median metro and the grey band spans the 50 states."
   {load}
   reading="metro and state employment"
   height="h-[1160px]"

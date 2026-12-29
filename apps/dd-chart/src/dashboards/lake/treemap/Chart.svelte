@@ -170,7 +170,7 @@
                     stroke-linejoin="round"
                     paint-order="stroke"
                     pointer-events="none"
-                    class="mark-label select-none">{leaf.name}</text
+                    class="on-fill mark-label select-none">{leaf.name}</text
                   >
                 {/if}
                 <!-- A wash of the page, not transparency, so a washed-out tile never passes for another
@@ -216,6 +216,7 @@
                   width={b.width}
                   height={b.height}
                   fill="none"
+                  class="on-fill"
                   stroke={INK.primary}
                   stroke-width="3"
                   pointer-events="none"
@@ -230,6 +231,7 @@
                     width={b.width}
                     height={b.height}
                     fill="none"
+                    class="on-fill"
                     stroke={INK.primary}
                     stroke-width="2"
                     pointer-events="none"
@@ -244,7 +246,7 @@
                 <g
                   transform="translate({chip.x},{chip.y})"
                   pointer-events="none"
-                  class="select-none"
+                  class="on-fill select-none"
                   in:fade={{ duration: 150 }}
                 >
                   <rect
@@ -286,7 +288,7 @@
                 fill="none"
                 stroke="transparent"
                 pointer-events="none"
-                class="outline-none focus-visible:stroke-ink focus-visible:[stroke-width:3px]"
+                class="on-fill outline-none focus-visible:stroke-ink focus-visible:[stroke-width:3px]"
                 onfocus={() => {
                   rove = t.data.id;
                   context.tooltip.show({

@@ -74,7 +74,7 @@
     <svg width="44" height="14" aria-hidden="true">
       <rect x="1" y="5" width="42" height="4" rx="2" fill={ink.mixed} />
       <rect x="11" y="2" width="22" height="10" rx="2" fill={ink.mixed} />
-      <rect x="19" y="0" width="2" height="14" fill={ink.primary} />
+      <rect class="on-fill" x="19" y="0" width="2" height="14" fill={ink.primary} />
     </svg>
     10th to 90th percentile, 25th to 75th, median
   </p>
@@ -181,7 +181,14 @@
               rx="2"
               fill={total ? ink.mixed : color}
             />
-            <rect x={x(o.median) - 1} y={y - 7} width="2" height="14" fill={ink.primary} />
+            <rect
+              class="on-fill"
+              x={x(o.median) - 1}
+              y={y - 7}
+              width="2"
+              height="14"
+              fill={ink.primary}
+            />
           </g>
         </svg>
         <div

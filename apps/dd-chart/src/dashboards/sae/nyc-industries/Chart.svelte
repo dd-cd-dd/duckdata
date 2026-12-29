@@ -189,7 +189,7 @@
             opacity={out ? 0.6 : 1}
           />
           {#if p.rest}
-            <circle cx={x} cy={y} r={2} fill={ink.light} opacity={out ? 0.6 : 1} />
+            <circle cx={x} cy={y} r={2} fill={ink.hollow} opacity={out ? 0.6 : 1} />
           {/if}
         {/each}
 

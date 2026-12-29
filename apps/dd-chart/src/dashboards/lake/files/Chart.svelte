@@ -352,7 +352,7 @@
               />
             {/each}
             <!-- Over the dots, on a light casing, so it shows in a row of thousands of files. -->
-            {#each [{ stroke: INK.light, width: 4 }, { stroke: INK.primary, width: 2 }] as line (line.width)}
+            {#each [{ stroke: INK.hollow, width: 4 }, { stroke: INK.primary, width: 2 }] as line (line.width)}
               <line
                 x1={x(plot(row, row.stats.p10))}
                 x2={x(plot(row, row.stats.p90))}
@@ -366,7 +366,7 @@
               cx={x(plot(row, row.stats.median))}
               {cy}
               r={4}
-              fill={INK.light}
+              fill={INK.hollow}
               stroke={INK.primary}
               stroke-width={1.5}
             />

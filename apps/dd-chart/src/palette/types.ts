@@ -65,6 +65,8 @@ export type SequentialName = "acton" | "lapaz" | "buda";
 export interface DashboardPalette extends Palette {
   /** For a chart the default does not suit, or a second measure beside one already drawn in it. */
   readonly sequentials: Readonly<Record<SequentialName, Sequential>>;
+  /** What changes for a reader whose system is dark. The categorical colours are the same in both. */
+  readonly dark: Pick<Palette, "figure_background" | "marker_color" | "font_color">;
 }
 
 /** Those before v1.1, which had a second ramp of each kind for a second measure beside the first. */

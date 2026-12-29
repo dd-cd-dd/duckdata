@@ -83,7 +83,8 @@
             pointer-events="none"
           />
         {/if}
-        {#each states as { fips, abbr, mainland } (fips)}
+        {#each states as state (state.fips)}
+          {@const { abbr, mainland } = state}
           {@const [[left, top], [right, bottom]] = path.bounds(mainland)}
           <!-- Only where two 11 px letters fit; the tooltip names the rest. -->
           {#if right - left > 30 && bottom - top > 22}
@@ -94,7 +95,7 @@
               dy="0.35em"
               text-anchor="middle"
               font-size="11"
-              fill={ink.primary}
+              fill={labelInk(fill(state))}
               pointer-events="none">{abbr}</text
             >
           {/if}

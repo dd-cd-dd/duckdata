@@ -96,6 +96,7 @@
               textAnchor="middle"
               verticalAnchor="middle"
               fontSize={13}
+              fill={labelInk(mark.hex)}
               pointer-events="none"
             />
           {/each}
@@ -150,7 +151,11 @@
       {#each standings as standing (standing.name)}
         <tr>
           <th class="p-0 font-normal" scope="row">
-            <span class="block h-6 leading-6" style:background={standing.hex}>{standing.name}</span>
+            <span
+              class="block h-6 leading-6"
+              style:background={standing.hex}
+              style:color={labelInk(standing.hex)}>{standing.name}</span
+            >
           </th>
           {#each MEASURES as { key } (key)}
             {@const average = mean(standings.map((s) => s[key]))}

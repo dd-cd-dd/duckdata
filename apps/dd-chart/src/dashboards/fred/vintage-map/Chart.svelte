@@ -6,6 +6,7 @@
   import chroma from "chroma-js";
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import { dark } from "../../../scheme";
   import { formatCompact, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
   import { FIRST_MONTH, FIRST_QUARTER, type Release } from "./load";
@@ -15,10 +16,11 @@
 
   // Few rows pale, many dark blue: from where the ramp clears the background to short of its black end.
   const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
+  const { figure_background, marker_color } = $derived(dark.current ? palette.dark : palette);
   /** A neutral as hex, since a canvas cannot read the CSS variables of `ink`. */
-  const WALL = chroma.mix(palette.figure_background, palette.marker_color, 0.25, "rgb").hex();
-  // The margins are counts, not the colour scale: black for dated rows, the wall grey on top.
-  const BAR = palette.marker_color;
+  const WALL = $derived(chroma.mix(figure_background, marker_color, 0.25, "rgb").hex());
+  // The margins are counts, not the colour scale: the marker's for dated rows, the wall grey on top.
+  const BAR = $derived(marker_color);
 
   let width = $state(0);
   const narrow = $derived(width < 720);

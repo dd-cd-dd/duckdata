@@ -126,7 +126,7 @@
           cx={x(s.mix)}
           cy={y}
           r="4"
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={ink.primary}
           stroke-width="1.5"
         />

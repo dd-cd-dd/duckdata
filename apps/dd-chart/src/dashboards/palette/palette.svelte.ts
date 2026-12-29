@@ -1,4 +1,5 @@
-import { getPalette } from "../../palette";
+import { palette as standard } from "../../palette";
+import { dark } from "../../scheme";
 import { parseHex, seven, type Hex, type Seven } from "./colour";
 
 export interface Swatch {
@@ -64,9 +65,9 @@ function depthHere(): number {
   return typeof state === "number" ? state : 0;
 }
 
-/** The charts' default palette, which both pages open on unless the address has another. */
+/** The charts' palette for a light or a dark system, which both pages open on unless the address has another. */
 function opening(): Look {
-  const { figure_background, marker_color, categorical } = getPalette();
+  const { figure_background, marker_color } = dark.current ? standard.dark : standard;
   const read = (colour: string): Hex => {
     const hex = parseHex(colour);
     if (hex === undefined) throw new Error(`The default palette has no colour ${colour}`);
@@ -75,19 +76,21 @@ function opening(): Look {
   return {
     page: read(figure_background),
     ink: read(marker_color),
-    swatches: seven(categorical.map((colour, id) => ({ id, hex: read(colour), locked: false }))),
+    swatches: seven(
+      standard.categorical.map((colour, id) => ({ id, hex: read(colour), locked: false })),
+    ),
   };
 }
 
-const OPENING = opening();
+let standing = opening();
 
 /** The address of a look. The opening one is left out, so that a page kept open follows a new one. */
 function address(route: Route, at: Look): string {
   const full = spell(route, at);
-  return full === spell(route, OPENING) ? `#/${route}` : full;
+  return full === spell(route, standing) ? `#/${route}` : full;
 }
 
-let look = $state.raw<Look>(parse(location.hash, []) ?? OPENING);
+let look = $state.raw<Look>(parse(location.hash, []) ?? standing);
 const swatches = $derived(look.swatches);
 const colors = $derived(seven(swatches.map((s) => s.hex)));
 let depth = $state(depthHere());
@@ -137,10 +140,18 @@ addEventListener("popstate", () => {
   if (route === undefined) return;
   depth = depthHere();
   const opened = location.hash === `#/${route}` && typeof history.state === "number";
-  look = parse(opened ? spell(route, OPENING) : location.hash, look.swatches) ?? look;
+  look = parse(opened ? spell(route, standing) : location.hash, look.swatches) ?? look;
   write();
 });
 write();
+
+// The system turned light or dark: colours that are still the opening ones turn with it.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+  const untouched = spell(ROUTES[0], look) === spell(ROUTES[0], standing);
+  standing = opening();
+  if (untouched) look = standing;
+  write();
+});
 
 /**
  * What every chart draws from, reactive wherever it is read in markup, $derived or $effect. A chart

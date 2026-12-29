@@ -95,7 +95,7 @@
         </span>
       {/each}
       <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full border border-ink" style:background-color={ink.light}
+        <span class="size-2 rounded-full border border-ink" style:background-color={ink.hollow}
         ></span>
         Preliminary
       </span>

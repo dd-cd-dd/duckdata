@@ -12,7 +12,7 @@ const sequentials = {
   buda: sequential(crameri.buda, 1),
 };
 
-export const duckdataV11: DashboardPalette = {
+export const duckdataV11: Omit<DashboardPalette, "dark"> = {
   figure_background: "#fbeeeb",
   marker_color: "#000000",
   font_color: "#000000",

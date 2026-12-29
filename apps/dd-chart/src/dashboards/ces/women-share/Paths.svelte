@@ -145,7 +145,7 @@
           cx="4"
           cy="4"
           r="2.5"
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={ink.mixed}
           stroke-width="1.5"
         /></svg
@@ -223,7 +223,7 @@
           cx={x(s.shares[0] ?? 0)}
           cy={y(s.weights[0] ?? 0)}
           r={2.5}
-          fill={ink.light}
+          fill={ink.hollow}
           stroke={ink.mixed}
           stroke-width={1.5}
         />

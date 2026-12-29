@@ -1,6 +1,7 @@
 <script lang="ts">
   import chroma from "chroma-js";
   import { tick } from "svelte";
+  import { labelInk } from "../../../palette";
   import { averageDistance, byAverageDistance, type Hex } from "../../palette/colour";
   import { editor, type Swatch } from "../../palette/palette.svelte";
   import ColourField from "./ColourField.svelte";
@@ -108,7 +109,7 @@
               : "cursor-grab",
           ]}
           style:background={swatch.hex}
-          style:color={editor.ink}
+          style:color={labelInk(swatch.hex)}
           aria-label="Colour {i + 1} of 7, {swatch.hex}: drag or use the arrow keys to move it"
           onpointerdown={(event) => {
             if (event.button === 0) dragged = swatch.id;

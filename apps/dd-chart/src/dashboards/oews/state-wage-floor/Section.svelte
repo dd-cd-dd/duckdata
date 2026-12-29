@@ -36,7 +36,7 @@
 
 <Frame
   title="The lowest wages have drifted apart across states"
-  deck="Hourly pay in each of the 50 states every May: the 10th percentile, below which the lowest-paid tenth of jobs fall, and the median. Black is the nation; dollars are not adjusted for inflation."
+  deck="Hourly pay in each of the 50 states every May: the 10th percentile, below which the lowest-paid tenth of jobs fall, and the median. The heavy line is the nation; dollars are not adjusted for inflation."
   {load}
   reading="every state's wages for every May"
   height="h-[736px] md:h-[448px]"

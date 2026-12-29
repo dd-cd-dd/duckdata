@@ -27,11 +27,12 @@
 
 @layer base {
   /* The page has its own background, and each figure on it has the palette's, in the palette's ink:
-     main.ts sets those two, and the palette pages set their own. .on-figure gives them back inside
-     .on-white, for a tooltip's swatch to match its mark. --surface is whichever of the backgrounds an
-     element is on. LayerChart rings its axis labels in surface-100. */
+     main.ts sets those two and the page's ink, and the palette pages set the figures' own. .on-figure
+     gives them back inside .on-white, for a tooltip's swatch to match its mark. --surface is whichever
+     of the backgrounds an element is on. LayerChart rings its axis labels in surface-100. */
   :root {
     --surface: #feffb8;
+    --hollow: white;
   }
   .figure,
   .on-figure {
@@ -46,13 +47,15 @@
     color: var(--ink);
   }
   :root {
-    color-scheme: light;
+    --ink: var(--page-ink);
+    color-scheme: light dark;
   }
   /* A tooltip or a message, and the field behind marks in the diverging ramp, whose middle is near
      white. On an SVG group it only sets the ink, so the group draws the field itself, as a rect in
      ink.surface. */
   .on-white {
     --surface: white;
+    --hollow: white;
     --ink: black;
     background: var(--surface);
     color: var(--ink);
@@ -81,10 +84,40 @@
     --ink-track: color-mix(in srgb, var(--ink) 10%, var(--surface));
     --ink-wash: color-mix(in srgb, var(--ink) 5%, var(--surface));
   }
-  /* White boxes, as the browser draws its radios and checkboxes. */
-  :is(select, input:is([type="search"], [type="number"], [type="text"])) {
+  /* The dark figures leave their ink 4:1 to spend, and it is mixed less to keep most of that for text:
+     secondary has 3.6:1. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --surface: #2b2b12;
+    }
+    :root,
+    .figure,
+    .on-figure {
+      --hollow: var(--surface);
+      --ink-tinted: color-mix(in srgb, var(--ink) 96%, var(--surface));
+      --ink-secondary: color-mix(in srgb, var(--ink) 90%, var(--surface));
+      --ink-mixed: color-mix(in srgb, var(--ink) 75%, var(--surface));
+      --ink-axis: color-mix(in srgb, var(--ink) 45%, var(--surface));
+      --ink-hairline: color-mix(in srgb, var(--ink) 24%, var(--surface));
+    }
+  }
+  /* Text and lines on a categorical fill or on white, which are light in both schemes. */
+  .on-fill {
+    --ink: black;
+    --ink-tinted: color-mix(in srgb, black 90%, transparent);
+    --ink-secondary: color-mix(in srgb, black 80%, transparent);
+    color: var(--ink);
+  }
+  /* White boxes in both schemes, but for the builder's, which are in the page's colours. */
+  :is(select, input:is([type="search"], [type="number"], [type="text"])):not(
+    .bg-transparent,
+    .bg-surface
+  ) {
+    --ink: black;
+    --ink-secondary: color-mix(in srgb, black 68%, white);
     background-color: white;
     color: black;
+    color-scheme: light;
   }
   /* A whole figure, on the palette's background: one dashed border around its title, chart, key,
      notes and table view. */
