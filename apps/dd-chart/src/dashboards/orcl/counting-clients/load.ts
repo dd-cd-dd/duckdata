@@ -1,506 +1,376 @@
-import type { Bool, Int32, Utf8 } from "apache-arrow";
-import { POLICY_CONNECT, RCL, TABLE, daySql, quarterSql, read, sqlText } from "../data";
-import { formatCount, formatPercent, formatQuarter, formatQuarters, plural } from "../format";
+import type { Int32, Utf8 } from "apache-arrow";
+import {
+  POLICY_CONNECT,
+  TABLE,
+  TEST_ENTRY,
+  foldedNameSql,
+  once,
+  quarterSql,
+  read,
+  sqlText,
+  type Status,
+} from "../data";
+import { formatCount, formatQuarter, formatQuarters, plural } from "../format";
 
-// How many clients the register has, counted every way a reader might: by row, by pair of firm and
-// name, by name; by spelling, down to two foldings written here; and by the period looked at. The
-// register gives a client no identifier, so none of them counts organisations.
+// What "a client" counts: the declarations on the returns counted five ways, the same declarations
+// as two other tables hold them, and one company's spellings up close. A client has no identifier,
+// so none of the counts is of organisations.
 
-/** The words the second folding drops: legal forms and the article. */
-const DROPPED = [
-  "limited",
-  "ltd",
-  "plc",
-  "llp",
-  "lp",
-  "inc",
-  "incorporated",
-  "corporation",
-  "corp",
-  "company",
-  "the",
-] as const;
-/** SQL for `text` between spaces without the `words`, wherever they stand. They are dropped twice
- * because two in a row ("corp ltd") share the space between them, and one pass sees only the first. */
-const without = (text: string, words: readonly string[]): string => {
-  const drop = `' (${words.join("|")}) '`;
-  return `trim(regexp_replace(regexp_replace(' ' || ${text} || ' ', ${drop}, ' ', 'g'), ${drop}, ' ', 'g'))`;
-};
-/**
- * Every client row with the keys of its name, as CTEs. None is a column of the lake. `punct` is the
- * name in lower case without accents (strip_accents leaves 'ø', which is read as 'o'), with '&' read
- * as 'and', apostrophes dropped and every run of other characters that are not letters or digits
- * read as one space. `legal` drops the words of `DROPPED` from that as well, and `article` only the
- * 'the' among them: what that one word folds, which is no legal form.
- */
-const FOLDED = `nm as (
-  select client_name, trim(regexp_replace(replace(replace(replace(replace(lower(strip_accents(client_name)), 'ø', 'o'), '&', ' and '), '’', ''), '''', ''), '[^\\p{L}\\p{N}]+', ' ', 'g')) as punct
-  from (select distinct client_name from ${TABLE.return_clients})
-), k as (
-  select client_name, punct, ${without("punct", DROPPED)} as legal, ${without("punct", ["the"])} as article
-  from nm
-), rc as (
-  select c.registrant_id, c.quarter_start, c.year, c.quarter, c.return_no, c.client_name, c.client_name_as_listed, c.client_id, k.punct, k.legal, k.article
-  from ${TABLE.return_clients} as c inner join k using (client_name)
-)`;
-/** Parts the spellings of one name in a single text column: no name holds it. */
-const UNIT_SEPARATOR = "\u001f";
-
-/**
- * Two names of one client that no folding of spelling joins, for the note: it quotes them only
- * while both are on a return and still have two keys.
- */
-const RENAMED = ["APPG on Hydrogen", "All Party Parliamentary Group on Hydrogen"] as const;
-
-/** The names shown one at a time beside the ladder, by their `legal` key. */
-export const EXAMPLES = {
-  pfizer: "Pfizer",
-  "edf energy": "EDF Energy",
-  tipa: "TIPA",
-} as const;
-export type ExampleKey = keyof typeof EXAMPLES;
-const EXAMPLE_KEYS: readonly ExampleKey[] = ["pfizer", "edf energy", "tipa"];
-
-/** One `client_name` that shares a folded key with another. */
-export interface Spelling {
-  /** As the lake keeps it: case and spacing folded, nothing else. */
-  readonly name: string;
-  /** Its key once punctuation is folded. */
-  readonly punct: string;
-  readonly rows: number;
-  readonly firms: number;
-  readonly quarters: number;
-  /** year × 4 + quarter − 1, of its first and last row. */
-  readonly first: number;
-  readonly last: number;
-  /** Whether the register's own client list has a record under this name. */
-  readonly record: boolean;
-}
-/** The names that the two foldings together read as one. */
-export interface Fold {
-  /** The key they share once legal forms are dropped. */
-  readonly key: string;
-  /** Most rows first. */
-  readonly names: readonly Spelling[];
-  /** Of all its names together; firms and quarters are distinct, so not the sums of the names'. */
-  readonly rows: number;
-  readonly firms: number;
-  readonly quarters: number;
-}
-/** Names that one step of folding made one, with the client rows they have between them. */
-export interface Merge {
-  readonly names: readonly string[];
-  readonly rows: number;
-}
-
-/** `names`: the count of `client_name`, the same bar in every group; `ours`: a folding of this chart. */
-export type Kind = "names" | "other" | "ours";
-export interface Rung {
-  readonly id: string;
-  readonly label: string;
-  /** A few words under or beside the label; "" for none. */
-  readonly mark: string;
-  readonly value: number;
-  readonly kind: Kind;
-  /** What exactly is counted, for the tooltip. */
-  readonly says: string;
-  /** How many fewer than the rung above, where both count the same thing; 0 on the rest. */
-  readonly fewer: number;
-  /** The rung above, as the end of "190 fewer than …"; "" where `fewer` is 0. */
-  readonly than: string;
-  /** What the step from the rung above took away, written between the two bars: the longest wording first; none where nothing is written. */
-  readonly note: readonly string[];
-  /** The largest merges of that step, by client rows; none where the step folds nothing. */
-  readonly merges: readonly Merge[];
-}
-export interface Ladder {
-  readonly id: "unit" | "spelling" | "period";
-  readonly title: string;
-  /** What its axis counts. */
-  readonly axis: string;
-  /** The end of its axis. */
-  readonly max: number;
-  readonly rungs: readonly Rung[];
-}
-
-export interface Counting {
-  readonly ladders: readonly Ladder[];
-  readonly examples: Readonly<Record<ExampleKey, Fold>>;
-  /** Every group of names with a shared key, by key. */
-  readonly folds: readonly Fold[];
-  /** The names in them. */
-  readonly shared: number;
-  /** The most names any one of them has. */
-  readonly largest: number;
-  readonly rows: number;
-  readonly pairs: number;
-  readonly names: number;
-  /** The first and the last quarter with returns, and the names on the last one's returns. */
-  readonly first: number;
-  readonly last: number;
-  readonly namesLast: number;
-  /** The quarters between the two that no return is for. */
-  readonly missing: readonly number[];
-  /** The earliest day a profile gives for a firm's leaving: firms that left before it have no profile. */
-  readonly earliestCeased: number;
-  /** Names that appear in one quarter only, and those Policy Connect lists. */
-  readonly oneQuarter: number;
-  readonly policyConnect: number;
-  /** Two names of one client that the foldings leave apart; none if either has gone or they now fold together. */
-  readonly renamed: readonly string[];
-}
-
-/** An axis end just above `value`: 31,275 gives 32,000 and 6,966 gives 7,000. */
-function axisEnd(value: number): number {
-  const unit = 10 ** Math.floor(Math.log10(value)) / 10;
-  return Math.ceil((value * 1.001) / unit) * unit;
-}
-const top = (merges: readonly Merge[]): readonly Merge[] =>
-  merges.toSorted((a, b) => b.rows - a.rows).slice(0, 3);
-/** The rows under each key, keys and rows in the order met. */
-function grouped<T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
-  return groups;
-}
-const sum = (numbers: readonly number[]): number => numbers.reduce((a, b) => a + b, 0);
-
-export async function loadCounting(): Promise<Counting> {
-  const [counts, shared, respelt, held] = await Promise.all([
-    read<{
-      client_rows: Int32;
-      returns: Int32;
-      firms: Int32;
-      pairs: Int32;
-      typed: Int32;
-      names: Int32;
-      punct_keys: Int32;
-      legal_keys: Int32;
-      article_keys: Int32;
-      no_record: Int32;
-      full_year: Int32;
-      names_year: Int32;
-      names_last: Int32;
-      legal_last: Int32;
-      rows_last: Int32;
-      policy_connect: Int32;
-      one_quarter: Int32;
-      one_firm: Int32;
-      records: Int32;
-      record_names: Int32;
-      renamed_keys: Int32;
-      earliest_ceased: Int32;
-    }>(
-      `with ${FOLDED},
-span as (
-  select max(quarter_start) as last_start,
-    (select max(year) from (select year from rc group by year having count(distinct quarter) = 4)) as full_year
-  from rc
-), per_name as (
-  select client_name, count(distinct quarter_start) as quarters, count(distinct registrant_id) as firms
-  from rc group by client_name
-)
-select count(*)::int as client_rows,
-  count(distinct (registrant_id, quarter_start, return_no))::int as returns,
-  count(distinct registrant_id)::int as firms,
-  count(distinct (registrant_id, client_name))::int as pairs,
-  count(distinct client_name_as_listed)::int as typed,
-  count(distinct client_name)::int as names,
-  count(distinct punct)::int as punct_keys,
-  count(distinct legal)::int as legal_keys,
-  count(distinct article)::int as article_keys,
-  count(distinct client_name) filter (where client_id is null)::int as no_record,
-  any_value(full_year)::int as full_year,
-  count(distinct client_name) filter (where year = full_year)::int as names_year,
-  count(distinct client_name) filter (where quarter_start = last_start)::int as names_last,
-  count(distinct legal) filter (where quarter_start = last_start)::int as legal_last,
-  count(*) filter (where quarter_start = last_start)::int as rows_last,
-  count(distinct client_name) filter (where registrant_id = '${POLICY_CONNECT.id}')::int as policy_connect,
-  (select count(*) filter (where quarters = 1) from per_name)::int as one_quarter,
-  (select count(*) filter (where firms = 1) from per_name)::int as one_firm,
-  (select count(*) from ${TABLE.clients})::int as records,
-  (select count(distinct client_name) from ${TABLE.clients})::int as record_names,
-  count(distinct legal) filter (where client_name in (${RENAMED.map(sqlText).join(", ")}))::int as renamed_keys,
-  (select ${daySql("min(ceased_on)")} from ${TABLE.registrants})::int as earliest_ceased
-from rc cross join span`,
-      "client rows",
-    ),
-    read<{
-      legal: Utf8;
-      punct: Utf8;
-      client_name: Utf8;
-      client_rows: Int32;
-      firms: Int32;
-      quarters: Int32;
-      first_quarter: Int32;
-      last_quarter: Int32;
-      has_record: Bool;
-      group_rows: Int32;
-      group_firms: Int32;
-      group_quarters: Int32;
-    }>(
-      `with ${FOLDED},
-g as (
-  select legal, count(*)::int as group_rows, count(distinct registrant_id)::int as group_firms,
-    count(distinct quarter_start)::int as group_quarters
-  from rc group by legal having count(distinct client_name) > 1
-)
-select legal, punct, client_name, count(*)::int as client_rows, count(distinct registrant_id)::int as firms,
-  count(distinct quarter_start)::int as quarters,
-  min(${quarterSql()})::int as first_quarter, max(${quarterSql()})::int as last_quarter,
-  bool_or(client_id is not null) as has_record,
-  any_value(group_rows)::int as group_rows, any_value(group_firms)::int as group_firms,
-  any_value(group_quarters)::int as group_quarters
-from rc inner join g using (legal)
-group by legal, punct, client_name
-order by legal, client_rows desc, client_name`,
-      "names that share a folded key",
-    ),
-    read<{ client_name: Utf8; typed: Utf8; client_rows: Int32 }>(
-      `select client_name, count(*)::int as client_rows,
-  string_agg(distinct client_name_as_listed, '${UNIT_SEPARATOR}' order by client_name_as_listed) as typed
-from ${TABLE.return_clients}
-group by client_name having count(distinct client_name_as_listed) > 1
-order by client_rows desc, client_name
-limit 3`,
-      "names typed more than one way",
-    ),
-    read<{ quarter: Int32 }>(
-      `select distinct ${quarterSql()} as quarter from ${TABLE.return_clients} order by quarter`,
-      "quarters with client rows",
-    ),
-  ]);
-  const [c] = counts;
-  const quarters = held.map((r) => r.quarter);
-  const [first, last] = [quarters[0], quarters.at(-1)];
-  if (c === undefined || first === undefined || last === undefined)
-    throw new Error(`No client rows in ${RCL}`);
-  const missing = Array.from({ length: last - first + 1 }, (_, i) => first + i).filter(
-    (q) => !quarters.includes(q),
-  );
-
-  const folds = [...grouped(shared, (r) => r.legal)].map(([key, rows]): Fold => ({
-    key,
-    names: rows.map((r) => ({
-      name: r.client_name,
-      punct: r.punct,
-      rows: r.client_rows,
-      firms: r.firms,
-      quarters: r.quarters,
-      first: r.first_quarter,
-      last: r.last_quarter,
-      record: r.has_record,
-    })),
-    rows: rows[0]?.group_rows ?? 0,
-    firms: rows[0]?.group_firms ?? 0,
-    quarters: rows[0]?.group_quarters ?? 0,
-  }));
-  const byKey = new Map(folds.map((f) => [f.key, f]));
-  const example = (key: ExampleKey): Fold => {
-    const fold = byKey.get(key);
-    if (fold === undefined) throw new Error(`No names fold to '${key}' in ${TABLE.return_clients}`);
-    return fold;
-  };
-  // Names that differ in punctuation alone share a `punct`; a fold whose names have more than one
-  // `punct` is one the legal forms made, and it joined one name of each `punct`: the one with most
-  // rows stands for the others, which the step before had already joined to it.
-  const byPunctuation = top(
-    [...grouped(shared, (r) => r.punct).values()]
-      .filter((rows) => rows.length > 1)
-      .map((rows) => ({
-        names: rows.map((r) => r.client_name),
-        rows: sum(rows.map((r) => r.client_rows)),
-      })),
-  );
-  const byLegalForm = top(
-    folds
-      .filter((f) => new Set(f.names.map((n) => n.punct)).size > 1)
-      .map((f) => ({
-        names: [...grouped(f.names, (n) => n.punct).values()].flatMap((names) =>
-          names.slice(0, 1).map((n) => n.name),
-        ),
-        rows: f.rows,
-      })),
-  );
-  const byCase = respelt.map((r) => ({
-    names: r.typed.split(UNIT_SEPARATOR),
-    rows: r.client_rows,
-  }));
-
-  const whole = formatQuarters(first, last);
-  const gap =
-    missing.length === 0
-      ? ""
-      : `: ${plural(quarters.length, "quarter")}, as no profile shows ${missing.map(formatQuarter).join(" or ")}`;
-  const names = {
-    value: c.names,
-    kind: "names",
-    fewer: 0,
-    than: "",
-    note: [],
-    merges: [],
-  } as const satisfies Partial<Rung>;
-  const other = { ...names, kind: "other" } as const satisfies Partial<Rung>;
-  const nameAxis = axisEnd(c.typed);
-  const ladders: readonly Ladder[] = [
-    {
-      id: "unit",
-      title: "What is counted",
-      axis: "rows, pairs or names",
-      max: axisEnd(c.client_rows),
-      rungs: [
-        {
-          ...other,
-          id: "rows",
-          label: "Client rows",
-          mark: "",
-          value: c.client_rows,
-          says: `One name on one firm’s return for one quarter: ${formatCount(c.returns)} returns of ${plural(c.firms, "firm")}, ${whole}. A client a firm keeps for ten quarters is ten rows.`,
-        },
-        {
-          ...other,
-          id: "pairs",
-          label: "Pairs of firm and name",
-          mark: "",
-          value: c.pairs,
-          says: `A firm and a name it listed at least once: ${(c.client_rows / c.pairs).toFixed(1)} rows a pair on average. A name that two firms list is two pairs.`,
-        },
-        {
-          ...names,
-          id: "names",
-          label: "Names",
-          mark: "",
-          says: `Distinct values of client_name, whoever listed them and however often. ${formatCount(c.one_firm)} of them (${formatPercent(c.one_firm / c.names)}) are listed by one firm only.`,
-        },
-      ],
-    },
-    {
-      id: "spelling",
-      title: "How it is spelt",
-      axis: "distinct names",
-      max: nameAxis,
-      rungs: [
-        {
-          ...other,
-          id: "typed",
-          label: "Spellings as typed",
-          mark: "",
-          value: c.typed,
-          says: "Distinct values of client_name_as_listed: the name exactly as the firm typed it.",
-        },
-        {
-          ...names,
-          id: "kept",
-          label: "Names",
-          mark: "as the lake keeps them",
-          says: `Distinct values of client_name: the lake folds case and spacing and nothing that takes judgement. ${formatCount(c.no_record)} of them match no record in the register’s own list of clients, which has ${formatCount(c.records)} records under ${formatCount(c.record_names)} names.`,
-          fewer: c.typed - c.names,
-          than: "spellings as typed",
-          note: [
-            `${formatCount(c.typed - c.names)} fewer: case and spacing, folded by the lake`,
-            `${formatCount(c.typed - c.names)} fewer: case and spacing`,
-          ],
-          merges: byCase,
-        },
-        {
-          ...names,
-          id: "punct",
-          label: "Punctuation folded",
-          mark: "our folding, not a lake key",
-          value: c.punct_keys,
-          kind: "ours",
-          says: "The names in lower case without accents, with ‘&’ read as ‘and’, apostrophes dropped and every other character that is not a letter or a digit read as a space.",
-          fewer: c.names - c.punct_keys,
-          than: "names",
-          note: [
-            `${formatCount(c.names - c.punct_keys)} fewer: punctuation, accents and &`,
-            `${formatCount(c.names - c.punct_keys)} fewer: punctuation`,
-          ],
-          merges: byPunctuation,
-        },
-        {
-          ...names,
-          id: "legal",
-          label: "Legal form and ‘The’ folded",
-          mark: "our folding, not a lake key",
-          value: c.legal_keys,
-          kind: "ours",
-          says: `The same with these words dropped as well: Limited, Ltd, plc, LLP, LP, Inc, Incorporated, Corporation, Corp, Company and the article The, which is no legal form and alone makes ${formatCount(c.punct_keys - c.article_keys)} fewer. It can join two bodies that are not one.`,
-          fewer: c.punct_keys - c.legal_keys,
-          than: "with punctuation folded",
-          note: [
-            `${formatCount(c.punct_keys - c.legal_keys)} fewer: Limited, Ltd, plc, Inc, The`,
-            `${formatCount(c.punct_keys - c.legal_keys)} fewer: Ltd, plc, The`,
-          ],
-          merges: byLegalForm,
-        },
-      ],
-    },
-    {
-      id: "period",
-      title: "Over what period",
-      axis: "distinct names",
-      max: nameAxis,
-      rungs: [
-        {
-          ...names,
-          id: "ever",
-          label: `All ${String(quarters.length)} quarters`,
-          mark: "",
-          says: `Names on any return for ${whole}${gap}. ${formatCount(c.one_quarter)} of them (${formatPercent(c.one_quarter / c.names)}) appear in one quarter only.`,
-        },
-        {
-          ...other,
-          id: "year",
-          label: `The year ${String(c.full_year)}`,
-          mark: "",
-          value: c.names_year,
-          says: `Names on a return for any of the four quarters of ${String(c.full_year)}, the last whole year.`,
-          fewer: c.names - c.names_year,
-          than: `in all ${String(quarters.length)} quarters`,
-        },
-        {
-          ...other,
-          id: "quarter",
-          label: `${formatQuarter(last)} alone`,
-          mark: "",
-          value: c.names_last,
-          says: `Names on a return for ${formatQuarter(last)}, the latest quarter, from ${formatCount(c.rows_last)} client rows. With legal forms and ‘The’ folded they are ${formatCount(c.legal_last)}.`,
-          fewer: c.names_year - c.names_last,
-          than: `in ${String(c.full_year)}`,
-        },
-      ],
-    },
-  ];
-
-  return {
-    ladders,
-    examples: {
-      pfizer: example("pfizer"),
-      "edf energy": example("edf energy"),
-      tipa: example("tipa"),
-    },
-    folds,
-    shared: shared.length,
-    largest: Math.max(...folds.map((f) => f.names.length)),
-    rows: c.client_rows,
-    pairs: c.pairs,
-    names: c.names,
-    first,
-    last,
-    namesLast: c.names_last,
-    missing,
-    earliestCeased: c.earliest_ceased,
-    oneQuarter: c.one_quarter,
-    policyConnect: c.policy_connect,
-    renamed: c.renamed_keys === RENAMED.length ? RENAMED : [],
-  };
-}
-
-/** The options of the example picker, in the order shown. */
-export const EXAMPLE_OPTIONS: readonly { readonly value: ExampleKey; readonly label: string }[] =
-  EXAMPLE_KEYS.map((value) => ({ value, label: EXAMPLES[value] }));
+/** The folded name (`foldedNameSql`) whose spellings the second panel shows. */
+const EXAMPLE = "pfizer";
+/** The 'Funded by' box is rare before the first of these years and common from the second. */
+const FUNDED = { before: 2020, since: 2022 } as const;
+/** `registrants.status` of a firm that only a file names: it has no page of its own. */
+const NO_PAGE = "no_profile" satisfies Status;
 
 const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 /** A small count in words, as a sentence wants it: "four". */
 export const inWords = (n: number): string => NUMBERS[n] ?? formatCount(n);
+
+/** One mark of the ladder. */
+export interface Count {
+  readonly id:
+    | "declarations"
+    | "pages"
+    | "files"
+    | "pairs"
+    | "names"
+    | "folded"
+    | "latest"
+    | "organisations";
+  /**
+   * `rung`: a count of the returns; `copy`: the same declarations as another table holds them;
+   * `none`: what cannot be counted, an empty track.
+   */
+  readonly kind: "rung" | "copy" | "none";
+  /** What is counted, in a few words: the tooltip's heading and the table's first cell. */
+  readonly name: string;
+  /** Beside the name on the chart; a copy shows only this. "" for none. */
+  readonly gloss: string;
+  /** The count; for `none`, the end of the scale, which its track spans. */
+  readonly value: number;
+  /** A few words after the value at the bar's end; "" for none. */
+  readonly after: string;
+  /** How it is counted, in one line. */
+  readonly how: string;
+}
+
+/** One client name that folds to the example's. */
+export interface Spelling {
+  readonly name: string;
+  readonly declarations: number;
+  /** The firms that declared it. */
+  readonly firms: number;
+  /** year × 4 + quarter − 1, of its first and last declaration. */
+  readonly first: number;
+  readonly last: number;
+}
+
+export interface Counting {
+  /** The marks of the ladder, top to bottom. */
+  readonly counts: readonly Count[];
+  /** The most and the fewest of its rungs: the ends of the title. */
+  readonly high: number;
+  readonly low: number;
+  /** The first and the last quarter with a return that names a client. */
+  readonly first: number;
+  readonly last: number;
+  readonly example: {
+    /** Most declarations first. */
+    readonly spellings: readonly Spelling[];
+    /** Of all the spellings together: firms are distinct, so not the sum of the spellings'. */
+    readonly declarations: number;
+    readonly firms: number;
+    readonly first: number;
+    readonly last: number;
+  };
+  /** The three tables added, which is no count of anything. */
+  readonly added: number;
+  /**
+   * What the quarterly files hold beside whole quarters of firms with a page: the files that are
+   * fragments and the declarations in them, the firms with no page of their own, and the name of
+   * the Registrar's test entry, which is none of those firms, "" where no file has it.
+   */
+  readonly files: {
+    readonly fragments: number;
+    readonly inFragments: number;
+    readonly noPageFirms: number;
+    readonly test: string;
+  };
+  /** The quarters with a whole quarterly file, the declarations any of the three tables holds for them, and those all three hold. */
+  readonly agreement: {
+    readonly quarters: number;
+    readonly found: number;
+    readonly agreed: number;
+  };
+  readonly names: number;
+  /** Spellings exactly as typed, before case and spacing are set aside. */
+  readonly typed: number;
+  /** Names on more than one firm's returns, names in one quarter only, and those Policy Connect declares. */
+  readonly shared: number;
+  readonly oneQuarter: number;
+  readonly policyConnect: number;
+  /** The register's own list of client records. */
+  readonly records: number;
+  /** Declarations with a 'Funded by' text, and the fewest and most in a year early and late. */
+  readonly funded: {
+    readonly declarations: number;
+    readonly of: number;
+    readonly early: { readonly before: number; readonly low: number; readonly high: number };
+    readonly late: { readonly since: number; readonly low: number; readonly high: number };
+  };
+}
+
+/** Every declaration with its quarter and its folded name. */
+const DECLARATIONS = `d as (
+  select registrant_id, client_name, client_name_as_listed, funded_by, ${quarterSql()} as q,
+    ${foldedNameSql("client_name")} as folded
+  from ${TABLE.return_clients}
+)`;
+/** The quarters to compare the three tables in: a fragment of a file would make every other firm look missing. */
+const WHOLE = `select quarter_start from ${TABLE.quarterly_file_clients} group by quarter_start having not bool_or(partial_file)`;
+const held = (table: string, mark: string): string =>
+  `select registrant_id, quarter_start, client_name, ${mark} from ${table} where quarter_start in (${WHOLE})`;
+
+export const loadCounting = once(async (): Promise<Counting> => {
+  const [counts, files, spellings, agreement, funded] = await Promise.all([
+    read<{
+      declarations: Int32;
+      pairs: Int32;
+      names: Int32;
+      typed: Int32;
+      folded: Int32;
+      first_quarter: Int32;
+      last_quarter: Int32;
+      declarations_latest: Int32;
+      names_latest: Int32;
+      policy_connect: Int32;
+      funded: Int32;
+      one_quarter: Int32;
+      shared: Int32;
+      records: Int32;
+      pages: Int32;
+    }>(
+      `with ${DECLARATIONS},
+latest as (select max(q) as q from d),
+per_name as (
+  select client_name, count(distinct q) as quarters, count(distinct registrant_id) as firms
+  from d group by client_name
+)
+select count(*)::int as declarations,
+  count(distinct (registrant_id, client_name))::int as pairs,
+  count(distinct client_name)::int as names,
+  count(distinct client_name_as_listed)::int as typed,
+  count(distinct folded)::int as folded,
+  min(d.q)::int as first_quarter, max(d.q)::int as last_quarter,
+  (count(*) filter (where d.q = latest.q))::int as declarations_latest,
+  (count(distinct client_name) filter (where d.q = latest.q))::int as names_latest,
+  (count(distinct client_name) filter (where registrant_id = ${sqlText(POLICY_CONNECT.id)}))::int as policy_connect,
+  count(funded_by)::int as funded,
+  (select count(*) from per_name where quarters = 1)::int as one_quarter,
+  (select count(*) from per_name where firms > 1)::int as shared,
+  (select count(*) from ${TABLE.clients})::int as records,
+  (select count(*) from ${TABLE.client_page_registrants})::int as pages
+from d cross join latest`,
+      "declarations",
+    ),
+    read<{
+      declarations: Int32;
+      files: Int32;
+      first_quarter: Int32;
+      last_quarter: Int32;
+      fragments: Int32;
+      in_fragments: Int32;
+      no_page: Int32;
+      no_page_firms: Int32;
+      test: Utf8;
+    }>(
+      `with f as (
+  select *, registrant_id in (
+    select registrant_id from ${TABLE.registrants}
+    where status = ${sqlText(NO_PAGE)} and registrant_id <> ${sqlText(TEST_ENTRY)}
+  ) as no_page
+  from ${TABLE.quarterly_file_clients}
+)
+select count(*)::int as declarations, count(distinct quarter_start)::int as files,
+  min(${quarterSql()})::int as first_quarter, max(${quarterSql()})::int as last_quarter,
+  (count(distinct quarter_start) filter (where partial_file))::int as fragments,
+  (count(*) filter (where partial_file))::int as in_fragments,
+  (count(*) filter (where no_page))::int as no_page,
+  (count(distinct registrant_id) filter (where no_page))::int as no_page_firms,
+  coalesce(max(name_in_file) filter (where registrant_id = ${sqlText(TEST_ENTRY)}), '') as test
+from f`,
+      "declarations in the quarterly files",
+    ),
+    read<{
+      name: Utf8;
+      declarations: Int32;
+      firms: Int32;
+      first_quarter: Int32;
+      last_quarter: Int32;
+      all_firms: Int32;
+    }>(
+      `with ${DECLARATIONS}
+select client_name as name, count(*)::int as declarations, count(distinct registrant_id)::int as firms,
+  min(q)::int as first_quarter, max(q)::int as last_quarter,
+  (select count(distinct registrant_id) from d where folded = ${sqlText(EXAMPLE)})::int as all_firms
+from d where folded = ${sqlText(EXAMPLE)}
+group by client_name
+order by declarations desc, name`,
+      `client names that fold to '${EXAMPLE}'`,
+    ),
+    read<{ quarters: Int32; found: Int32; agreed: Int32 }>(
+      `with u as (
+  ${held(TABLE.return_clients, "1 as r, 0 as p, 0 as f")}
+  union all ${held(TABLE.client_page_registrants, "0, 1, 0")}
+  union all ${held(TABLE.quarterly_file_clients, "0, 0, 1")}
+), k as (
+  select registrant_id, quarter_start, client_name, max(r) + max(p) + max(f) as tables
+  from u group by registrant_id, quarter_start, client_name
+)
+select count(distinct quarter_start)::int as quarters, count(*)::int as found,
+  (count(*) filter (where tables = 3))::int as agreed
+from k`,
+      "declarations in the three client tables",
+    ),
+    read<{ year: Int32; funded: Int32 }>(
+      `select year::int as year, count(funded_by)::int as funded
+from ${TABLE.return_clients} group by year order by year`,
+      "declarations by year",
+    ),
+  ]);
+  const [c] = counts;
+  const [f] = files;
+  const [a] = agreement;
+  if (c === undefined || f === undefined || a === undefined)
+    throw new Error(`No declarations in ${TABLE.return_clients}`);
+
+  const latest = formatQuarter(c.last_quarter);
+  const rungs: readonly Count[] = [
+    {
+      id: "declarations",
+      kind: "rung",
+      name: "Declarations",
+      gloss: "a client name on one firm’s return for one quarter",
+      value: c.declarations,
+      after: "",
+      how: "One client name on one firm’s return for one quarter: a client a firm keeps for ten quarters counts ten times.",
+    },
+    {
+      id: "pages",
+      kind: "copy",
+      name: "The clients’ own pages",
+      gloss: "the same declarations on the clients’ own pages",
+      value: c.pages,
+      after: "",
+      how: "The firms each client’s own page lists, quarter by quarter: the same declarations, seen from the client.",
+    },
+    {
+      id: "files",
+      kind: "copy",
+      name: "The quarterly files",
+      gloss: `and in the quarterly files, ${formatQuarters(f.first_quarter, f.last_quarter)}`,
+      value: f.declarations,
+      after: "",
+      how: `The ${formatCount(f.files)} quarterly files the data holds, ${formatQuarters(f.first_quarter, f.last_quarter)}, ${inWords(f.fragments)} of them fragments: the same declarations again, with ${formatCount(f.no_page)} by ${plural(f.no_page_firms, "firm")} that have no page of their own.`,
+    },
+    {
+      id: "pairs",
+      kind: "rung",
+      name: "Firm-and-client pairs",
+      gloss: "a firm and a client name, however many quarters",
+      value: c.pairs,
+      after: "",
+      how: "A firm and a client name it declared at least once: a name on two firms’ returns is two pairs.",
+    },
+    {
+      id: "names",
+      kind: "rung",
+      name: "Client names",
+      gloss: "a name as typed, case and spacing aside, whichever firm declared it",
+      value: c.names,
+      after: "",
+      how: "Each client name once, whichever firm declared it and however often; spellings that differ only in case or spacing are already one name.",
+    },
+    {
+      id: "folded",
+      kind: "rung",
+      name: "Names with spellings folded",
+      gloss: "also ignoring accents, punctuation, ‘The’ and legal forms such as Ltd and plc",
+      value: c.folded,
+      after: `only ${formatCount(c.names - c.folded)} fewer`,
+      how: "Client names that differ only in accents, punctuation, ‘The’ or a legal form such as Ltd or plc count once.",
+    },
+    {
+      id: "latest",
+      kind: "rung",
+      name: `Names in the latest quarter, ${latest}`,
+      gloss: `on ${formatCount(c.declarations_latest)} declarations`,
+      value: c.names_latest,
+      after: "",
+      how: `Each client name once on the returns for ${latest}, which hold ${formatCount(c.declarations_latest)} declarations.`,
+    },
+    {
+      id: "organisations",
+      kind: "none",
+      name: "Organisations",
+      gloss: "cannot be counted, a client has no identifier",
+      value: c.declarations,
+      after: "",
+      how: "A client is a name as typed, with no identifier: no count can say that two names are one body, or that one name is two.",
+    },
+  ];
+  const counted = rungs.filter((r) => r.kind === "rung").map((r) => r.value);
+  const [early, late] = [
+    funded.filter((y) => y.year < FUNDED.before).map((y) => y.funded),
+    funded.filter((y) => y.year >= FUNDED.since).map((y) => y.funded),
+  ];
+
+  return {
+    counts: rungs,
+    high: Math.max(...counted),
+    low: Math.min(...counted),
+    first: c.first_quarter,
+    last: c.last_quarter,
+    example: {
+      spellings: spellings.map((s) => ({
+        name: s.name,
+        declarations: s.declarations,
+        firms: s.firms,
+        first: s.first_quarter,
+        last: s.last_quarter,
+      })),
+      declarations: spellings.reduce((n, s) => n + s.declarations, 0),
+      firms: spellings[0]?.all_firms ?? 0,
+      first: Math.min(...spellings.map((s) => s.first_quarter)),
+      last: Math.max(...spellings.map((s) => s.last_quarter)),
+    },
+    added: c.declarations + c.pages + f.declarations,
+    files: {
+      fragments: f.fragments,
+      inFragments: f.in_fragments,
+      noPageFirms: f.no_page_firms,
+      test: f.test,
+    },
+    agreement: a,
+    names: c.names,
+    typed: c.typed,
+    shared: c.shared,
+    oneQuarter: c.one_quarter,
+    policyConnect: c.policy_connect,
+    records: c.records,
+    funded: {
+      declarations: c.funded,
+      of: c.declarations,
+      early: { before: FUNDED.before, low: Math.min(...early), high: Math.max(...early) },
+      late: { since: FUNDED.since, low: Math.min(...late), high: Math.max(...late) },
+    },
+  };
+});
+
+/** How many times smaller than the declarations a count is, always to one decimal: "4.6", "24.0". */
+export const timesSmaller = (count: Count, declarations: number): string =>
+  (declarations / count.value).toFixed(1);
+/** The span of an example or a spelling: "2015 Q1 to 2026 Q3". */
+export const span = (s: { readonly first: number; readonly last: number }): string =>
+  formatQuarters(s.first, s.last);
