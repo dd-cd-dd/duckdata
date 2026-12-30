@@ -20,29 +20,18 @@ export const MONTHS = [
 ] as const;
 
 const whole = new Intl.NumberFormat("en-GB");
-const compact = new Intl.NumberFormat("en-GB", {
-  notation: "compact",
-  maximumSignificantDigits: 3,
-});
 
 /** "31,275". */
 export const formatCount = (n: number): string => whole.format(n);
-/** "31.3k", "6.6k", "96". */
-export const formatCompact = (n: number): string => compact.format(n);
 /** A fraction as a percentage: "46.9%", "−0.4%" with a true minus sign, "34%" with no digits; never "−0.0%". */
 export const formatPercent = (fraction: number, digits = 1): string =>
   `${(fraction * 100)
     .toFixed(digits)
     .replace(/^-(0\.?0*)$/, "$1")
     .replace(/^-/, "−")}%`;
-/** `part` of `total`: "77%", "4.5%", "0.14%", "<0.01%", "0%"; "–" of nothing. */
-export function formatShare(part: number, total: number): string {
-  if (total <= 0) return "–";
-  const pct = (part / total) * 100;
-  if (pct <= 0) return "0%";
-  if (pct < 0.01) return "<0.01%";
-  return `${pct >= 9.95 ? pct.toFixed(0) : pct >= 1 ? pct.toFixed(1) : String(Number(pct.toPrecision(2)))}%`;
-}
+/** A fraction as a whole percentage, for a mark: "34%", "−27%", "+47%" where `signed`; never "−0%". */
+export const formatPercentWhole = (fraction: number, signed = false): string =>
+  `${signed && Math.round(fraction * 100) > 0 ? "+" : ""}${formatPercent(fraction, 0)}`;
 /** A change: "+613", "−429" with a true minus sign, "+1.5" with digits, "0" for what rounds to zero. */
 export function formatSigned(v: number, digits = 0): string {
   const text = Math.abs(v).toLocaleString("en-GB", {
@@ -72,6 +61,13 @@ export function formatGbpCompact(pounds: number): string {
   return `${pounds < 0 ? "−" : ""}£${text.replace(/\.0$/, "")}${unit}`;
 }
 
+/**
+ * Pounds in thousands to one decimal, for labels too narrow for the pounds in full, under a title
+ * that says "£ thousand": "10.7", "0.9", and "0" for none.
+ */
+export const formatGbpThousands = (pounds: number): string =>
+  pounds === 0 ? "0" : (pounds / 1e3).toFixed(1);
+
 /** A quarter (year × 4 + quarter − 1): "2024 Q3". */
 export const formatQuarter = (quarter: number): string =>
   `${String(Math.floor(quarter / 4))} Q${String((quarter % 4) + 1)}`;
@@ -98,10 +94,34 @@ export function formatDay(day: number): string {
   const d = new Date(day * DAY);
   return `${String(d.getUTCDate())} ${MONTHS[d.getUTCMonth()] ?? ""} ${String(d.getUTCFullYear())}`;
 }
-/** A day's month: "Feb 2025". */
-export function formatMonth(day: number): string {
-  const d = new Date(day * DAY);
-  return `${MONTHS[d.getUTCMonth()] ?? ""} ${String(d.getUTCFullYear())}`;
+
+/** How a tooltip or a table's caption marks a fact typed in by hand (a `TypedIn` of data.ts): "typed in, 30 Dec 2026". */
+export const typedIn = (fact: { readonly typedOn: number }): string =>
+  `typed in, ${formatDay(fact.typedOn)}`;
+
+/** The firms whose short name is no part of their own: how each name begins, and what it is called. */
+const SHORT_NAMES: readonly (readonly [begins: string, short: string])[] = [
+  ["political lobbying & media relations", "PLMR"],
+  ["pricewaterhousecoopers", "PwC"],
+  ["ernst & young", "EY"],
+  ["cms cameron mckenna", "CMS"],
+  ["college green group", "College Green"],
+];
+/**
+ * The one short name of a firm, for every label, key and tooltip heading: its name on the register
+ * less a closing Limited, Ltd, LLP, (UK) or Holdings, however many it ends in, or the name the
+ * table above gives it. "Lansons Communications Holdings Limited" is "Lansons Communications".
+ */
+export function firmShort(name: string): string {
+  const lower = name.trim().toLowerCase();
+  const known = SHORT_NAMES.find(([begins]) => lower.startsWith(begins));
+  if (known !== undefined) return known[1];
+  let short = name.trim();
+  for (;;) {
+    const less = short.replace(/[\s,]+(?:limited|ltd|llp|\(uk\)|holdings)\.?$/i, "");
+    if (less === short) return short;
+    short = less;
+  }
 }
 
 /** "1 firm", "247 firms"; a plural that is not the singular with an s is given: `plural(2, "entry", "entries")`. */
