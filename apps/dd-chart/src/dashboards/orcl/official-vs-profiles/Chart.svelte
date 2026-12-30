@@ -1,50 +1,60 @@
 <script lang="ts">
-  // Two lines over twelve 31 Marches: the Registrar's head count, and today's profiles that their own
-  // dates put on the register that day. The band between them is what the profiles fall short by: a
-  // difference of two counts, so no label calls it a number of firms. LayerChart lays out, draws the
-  // axes and finds the year under the pointer; the marks and their labels are plain SVG, placed from
-  // the lines themselves so that they clear them at any width.
+  // The page's time series: two lines over twelve 31 Marches. The Registrar's count is the
+  // reference, thin, in ink, a dot at each of its twelve readings; the firms the data still shows
+  // are the subject, thick, in the page's blue. The band between them is what the data has lost,
+  // and it closes at the dashed rule, the first ceasing day on record. LayerChart lays out, draws
+  // the axes and finds the year under the pointer; the marks are plain SVG, their labels placed
+  // from the lines themselves so that they clear them at any width.
   import { scaleLinear, type ScaleLinear } from "d3-scale";
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
-  import { ink, palette } from "../../../palette";
-  import {
-    formatCount,
-    formatDay,
-    formatFinancialYear,
-    formatShare,
-    formatSigned,
-    plural,
-    textWidth,
-  } from "../format";
+  import { ink } from "../../../palette";
+  import Annotation from "../Annotation.svelte";
+  import { COLOUR, tint } from "../data";
+  import { formatCount, formatDay, formatPercent, formatPercentWhole, textWidth } from "../format";
   import Key from "../Key.svelte";
   import { ROOT } from "../Tip.svelte";
+  import TipRows, { type TipRow } from "../TipRows.svelte";
   import type { Register, Year } from "./load";
 
   let { register }: { register: Register } = $props();
 
   type Scale = ScaleLinear<number, number>;
-  const OFFICIAL = palette.categorical[0];
-  const PROFILES = ink.primary;
-  const BAND = "counted, but no profile now";
-  const LINE = 15;
+  /** The two lines: `label` at a line's right end, `short` in the key that stands in for it. */
+  const COUNT = {
+    label: "The Registrar's count",
+    short: "Registrar's count",
+    colour: COLOUR.reference,
+    width: 1.5,
+  } as const;
+  const SHOWN = {
+    label: "Firms the data still shows",
+    short: "Data still shows",
+    colour: COLOUR.named,
+    width: 3,
+  } as const;
+  /** The radius of a reading of the count, and the room an annotation leaves over a line. */
+  const DOT = 3;
+  const CLEAR = 10;
+  const LEADING = 14;
+  /** The least depth of the band, in px, that holds one line of text clear of both lines. */
+  const ROOM = 20;
 
   const years = $derived(register.years);
   const first = $derived(years[0]);
-  const last = $derived(years.at(-1) ?? years[0]);
+  const last = $derived(register.last);
   /** The two years whose gap is spelt out: the widest, and the last before the lines meet. */
   const widest = $derived(register.widest);
   const lastShort = $derived(register.lastShort);
   const short = $derived(years.filter((y) => y.missing > 0));
-  const over = $derived(years.filter((y) => y.missing < 0));
-  const overBy = $derived(over.map((y) => -y.missing));
+  const earliest = $derived(register.ceasing.earliest);
 
   let width = $state(0);
-  const narrow = $derived(width > 0 && width < 560);
+  const narrow = $derived(width > 0 && width < 640);
   /** The names at the lines' right ends, the higher line's first; in a key above a narrow chart. */
   const ends = $derived(
     [
-      { label: narrow ? "Official" : "Official count", value: last.official, colour: OFFICIAL },
-      { label: "Profiles", value: last.profiles, colour: PROFILES },
+      { ...COUNT, value: last.count },
+      { ...SHOWN, value: last.shown },
     ].toSorted((a, b) => b.value - a.value),
   );
   const padding = $derived({
@@ -59,23 +69,19 @@
   /** The chart in words: the counts exist only at the 31 Marches, so it speaks of those. */
   const spoken = $derived(
     [
-      `Two lines of firms on the register at each 31 March, ${String(first.year)} to ${String(last.year)}: the official count, ${formatCount(first.official)} rising to ${formatCount(last.official)}, and today's profiles that their own dates put on the register that day, ${formatCount(first.profiles)} rising to ${formatCount(last.profiles)}.`,
+      `Two lines of firms on the register at each 31 March, ${String(first.year)} to ${String(last.year)}: the Registrar's count, ${formatCount(first.count)} rising to ${formatCount(last.count)}, and the firms the data still shows as registered that day, ${formatCount(first.shown)} rising to ${formatCount(last.shown)}.`,
       ...(short.length > 0
         ? [
-            `The profiles fall short of the count by up to ${formatCount(widest.missing)} at the 31 Marches of ${String(short[0]?.year ?? first.year)} to ${String(short.at(-1)?.year ?? first.year)}.`,
+            `The data falls short of the count by up to ${formatCount(widest.missing)}, in ${String(widest.year)}, and by something at every 31 March from ${String(short[0]?.year ?? first.year)} to ${String(short.at(-1)?.year ?? first.year)}.`,
           ]
         : []),
-      ...(over.length > 0
-        ? [
-            `They run ${[...new Set([Math.min(...overBy), Math.max(...overBy)])].map(formatCount).join(" to ")} over it from ${String(over[0]?.year ?? last.year)}.`,
-          ]
-        : []),
+      `The earliest ceasing day on record is ${formatDay(earliest)}.`,
       "The table view has every count.",
     ].join(" "),
   );
 
   const xDomain = $derived<[number, number]>([first.day - 75, last.day + 30]);
-  const peak = $derived(Math.max(...years.map((y) => Math.max(y.official, y.profiles))));
+  const peak = $derived(Math.max(...years.map((y) => Math.max(y.count, y.shown))));
   const yTicks = $derived(scaleLinear().domain([0, peak]).ticks(5));
   const yDomain = $derived<[number, number]>([0, Math.ceil((peak + 5) / 20) * 20]);
 
@@ -85,16 +91,16 @@
       .domain(years.map((y) => y.day))
       .range(years.map(pick))
       .clamp(true);
-  const officialAt = $derived(along((y) => y.official));
-  const profilesAt = $derived(along((y) => y.profiles));
+  const countAt = $derived(along((y) => y.count));
+  const shownAt = $derived(along((y) => y.shown));
   /** The band's two edges, with a point where the lines cross: it ends there, as the shortfall does. */
   const edges = $derived(
     years.flatMap((y, i): { day: number; top: number; floor: number }[] => {
       const next = years[i + 1];
-      const here = { day: y.day, top: y.official, floor: Math.min(y.official, y.profiles) };
+      const here = { day: y.day, top: y.count, floor: Math.min(y.count, y.shown) };
       if (next === undefined || y.missing * next.missing >= 0) return [here];
       const t = y.missing / (y.missing - next.missing);
-      const meet = y.official + t * (next.official - y.official);
+      const meet = y.count + t * (next.count - y.count);
       return [here, { day: y.day + t * (next.day - y.day), top: meet, floor: meet }];
     }),
   );
@@ -109,54 +115,115 @@
       .map((e) => `L${xs(e.day).toFixed(1)},${ys(e.floor).toFixed(1)}`)
       .join("")}Z`;
 
-  /** The px between `from` and `to`, sampled finely enough to meet every year between them. */
-  const across = (xs: Scale, from: number, to: number): number[] =>
+  /** The days under text that runs from `from` to `to` px: enough of them to find a line's turns. */
+  const under = (xs: Scale, from: number, to: number): number[] =>
     Array.from({ length: 17 }, (_, i) => xs.invert(from + ((to - from) * i) / 16));
-  /** The lowest baseline at which text from `from` to `to` px stands clear above the official line. */
+  /** The lowest baseline at which text from `from` to `to` px stands clear above the count's line. */
   const clearAbove = (xs: Scale, ys: Scale, from: number, to: number): number =>
-    Math.min(...across(xs, from, to).map((day) => ys(officialAt(day)))) - 10;
+    Math.min(...under(xs, from, to).map((day) => ys(countAt(day)))) - CLEAR;
   /**
-   * Where the band's name fits inside it: of the windows tall enough for text, the one nearest the
-   * middle of the years that fall short, away from the labels at either end.
+   * The baseline at which one line of text from `from` to `to` px sits midway in the band, under
+   * the count's line and over the data's, where the band is deep enough to hold it.
    */
-  function inBand(xs: Scale, ys: Scale): { x: number; y: number } | undefined {
-    const half = textWidth(BAND) / 2 + 8;
-    const middle = xs((widest.day + (lastShort ?? last).day) / 2);
-    return years
-      .slice(1, -1)
-      .flatMap((y) => [y.day, y.day + 122, y.day + 244])
-      .map((day) => {
-        const days = across(xs, xs(day) - half, xs(day) + half);
-        const top = Math.max(...days.map((d) => ys(officialAt(d))));
-        const floor = Math.min(...days.map((d) => ys(Math.min(officialAt(d), profilesAt(d)))));
-        return { x: xs(day), y: (top + floor) / 2, room: floor - top };
-      })
-      .filter((spot) => spot.room >= 28)
-      .toSorted((a, b) => Math.abs(a.x - middle) - Math.abs(b.x - middle))[0];
-  }
-  /** `text` broken into lines no wider than `max` px. */
-  const wrap = (text: string, max: number): string[] =>
-    text.split(" ").reduce<string[]>((lines, word) => {
-      const line = lines.at(-1);
-      return line !== undefined && textWidth(`${line} ${word}`) <= max
-        ? [...lines.slice(0, -1), `${line} ${word}`]
-        : [...lines, word];
-    }, []);
+  const clearWithin = (xs: Scale, ys: Scale, from: number, to: number): number | undefined => {
+    const days = under(xs, from, to);
+    const top = Math.max(...days.map((day) => ys(countAt(day))));
+    const floor = Math.min(...days.map((day) => ys(shownAt(day))));
+    return floor - top >= ROOM ? (top + floor) / 2 + 4 : undefined;
+  };
+  const widthOf = (lines: readonly string[]): number => Math.max(...lines.map(textWidth));
+  /**
+   * Where the widest gap's phrase starts. In the band it speaks of, beside its bracket, where one
+   * line fits there; over the count's line where the chart is narrow or the band too thin.
+   */
+  const widestAt = (xs: Scale, ys: Scale): { x: number; y: number } => {
+    const beside = xs(widest.day) + 8;
+    const within =
+      widestLines.length > 1
+        ? undefined
+        : clearWithin(xs, ys, beside - 4, beside + widthOf(widestLines) + 4);
+    if (within !== undefined) return { x: beside, y: within };
+    const x = Math.max(0, xs(widest.day) - 5);
+    return {
+      x,
+      y:
+        clearAbove(xs, ys, x - 4, x + widthOf(widestLines) + 6) -
+        (widestLines.length - 1) * LEADING,
+    };
+  };
+
+  /**
+   * The three annotations, and no more: the widest gap, the last one, and the day the rule marks.
+   * A narrow chart breaks the first and the third where the phrase does.
+   */
+  const widestLines = $derived.by(() => {
+    const share = formatPercentWhole(widest.missing / widest.count);
+    return narrow
+      ? [`${formatCount(widest.missing)} firms`, `short, ${share}`]
+      : [`${formatCount(widest.missing)} firms short, ${share}`];
+  });
+  const lastShortText = $derived(
+    lastShort &&
+      `${formatCount(lastShort.missing)} short, ${formatPercentWhole(lastShort.missing / lastShort.count)}`,
+  );
+  const ruleLines = $derived(
+    narrow
+      ? [`${formatDay(earliest)}: first`, "leaving day on record"]
+      : [`${formatDay(earliest)}: first leaving day on record`],
+  );
+
+  /**
+   * A year's tooltip: the two counts, what is missing where the data falls short, and a sentence
+   * only where one is needed. Where the data shows more than the count, the sentence says so.
+   */
+  const tipRows = (y: Year): TipRow[] => [
+    { label: COUNT.label, value: formatCount(y.count), colour: COUNT.colour },
+    { label: "Firms the data shows", value: formatCount(y.shown), colour: SHOWN.colour },
+    ...(y.missing < 0
+      ? []
+      : [
+          {
+            label: "Short of the count",
+            value:
+              y.missing > 0
+                ? `${formatCount(y.missing)} · ${formatPercent(y.missing / y.count)}`
+                : "none",
+          },
+        ]),
+    ...(y.ownStatement
+      ? []
+      : [
+          {
+            label: `The count of ${formatCount(y.count)} is read from the ${y.statedIn} statement.`,
+          },
+        ]),
+    ...(y.missing < 0
+      ? [
+          {
+            label: `The data shows ${formatCount(-y.missing)} more than the count: a firm's registration and ceasing days are not always the days it was on the register.`,
+          },
+        ]
+      : []),
+  ];
 </script>
 
-<div class="space-y-2" bind:clientWidth={width}>
+<div class="font-chart space-y-2" bind:clientWidth={width}>
   {#if narrow}
     <Key
-      items={ends.map((e) => ({ label: `${e.label} ${formatCount(e.value)}`, colour: e.colour }))}
+      items={ends.map((e) => ({
+        label: `${e.short} ${formatCount(e.value)}`,
+        colour: e.colour,
+        gloss: e.label,
+      }))}
       mark="line"
       label="The two counts, and each at {formatDay(last.day)}"
     />
   {/if}
-  <div class="font-chart h-[360px]" role="img" aria-label={spoken}>
+  <div class={narrow ? "h-[340px]" : "h-[360px]"} role="img" aria-label={spoken}>
     <Chart
       data={[...years]}
       x="day"
-      y="official"
+      y="count"
       {xDomain}
       {yDomain}
       {padding}
@@ -166,24 +233,9 @@
         {@const xs = scaleLinear().domain(xDomain).range([0, context.width])}
         {@const ys = scaleLinear().domain(yDomain).range([context.height, 0])}
         {@const hovered = years.find((y) => y === context.tooltip.data)}
-        {@const named = inBand(xs, ys)}
-        {@const ruleX = xs(register.earliestCeased)}
-        {@const ruleLines = wrap(
-          `${formatDay(register.earliestCeased)}: the earliest ceasing day on any profile; ${formatCount(register.ceased)} profiles have one. Firms that left for good before it have no profile, and so no returns.`,
-          Math.min(310, ruleX - 8 - xs(years[2]?.day ?? first.day)),
-        )}
-        {@const gapLines = [
-          `${formatCount(widest.missing)} fewer profiles`,
-          `${formatCount(widest.profiles)} against ${formatCount(widest.official)}${narrow ? "" : " counted"}`,
-        ]}
-        {@const gapX = Math.max(0, xs(widest.day) - 6)}
-        {@const gapY = clearAbove(
-          xs,
-          ys,
-          gapX,
-          gapX + Math.max(...gapLines.map((l) => textWidth(l))) + 14,
-        )}
-        {@const endsY = (ys(last.official) + ys(last.profiles)) / 2}
+        {@const ruleX = xs(earliest)}
+        {@const widestXY = widestAt(xs, ys)}
+        {@const endsY = (ys(last.count) + ys(last.shown)) / 2}
         <Svg>
           <Axis
             placement="left"
@@ -206,122 +258,19 @@
           <text x={-padding.left} y="-14" class="axis-title">Firms on the register at 31 March</text
           >
 
-          <!-- The day from which a profile that ceases stays published. -->
+          <!-- What the data has lost: the count less the firms it still shows. -->
+          <path d={band(xs, ys)} fill={tint(COLOUR.context)} />
+          <!-- The first ceasing day on record: a firm that left before it is gone from the data. -->
           <line
             x1={ruleX}
             x2={ruleX}
             y1="0"
             y2={context.height}
-            stroke={ink.mixed}
+            stroke={ink.secondary}
             stroke-dasharray="3 3"
           />
-          {#each ruleLines as line, i (i)}
-            <text
-              x={ruleX - 8}
-              y={context.height - 12 - (ruleLines.length - 1 - i) * LINE}
-              text-anchor="end"
-              class="mark-label stroke-surface stroke-[3px] [paint-order:stroke]"
-              fill={ink.secondary}>{line}</text
-            >
-          {/each}
 
-          <path d={band(xs, ys)} fill={OFFICIAL} fill-opacity="0.32" />
-          {#if named}
-            <text
-              x={named.x}
-              y={named.y}
-              dy="0.32em"
-              text-anchor="middle"
-              class="mark-label"
-              fill={ink.primary}>{BAND}</text
-            >
-          {/if}
-          <!-- The official count, the register's true size, lies over the profiles where they meet. -->
-          <path
-            d={path(xs, ys, (y) => y.profiles)}
-            fill="none"
-            stroke={PROFILES}
-            stroke-width="2"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-          <path
-            d={path(xs, ys, (y) => y.official)}
-            fill="none"
-            stroke={OFFICIAL}
-            stroke-width="3"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-
-          <!-- The two gaps spelt out: a tie between the year's two points, and its size above them. -->
-          <line
-            x1={xs(widest.day)}
-            x2={xs(widest.day)}
-            y1={ys(widest.profiles)}
-            y2={gapY + 5}
-            stroke={ink.primary}
-          />
-          {#each gapLines as line, i (i)}
-            <text
-              x={gapX}
-              y={gapY - (gapLines.length - 1 - i) * LINE}
-              class={[
-                "mark-label stroke-surface stroke-[3px] [paint-order:stroke]",
-                i === 0 && "font-semibold",
-              ]}
-              fill={ink.primary}>{line}</text
-            >
-          {/each}
-          {#if lastShort}
-            <line
-              x1={xs(lastShort.day)}
-              x2={xs(lastShort.day)}
-              y1={ys(lastShort.profiles)}
-              y2={ys(lastShort.official) - 8}
-              stroke={ink.primary}
-            />
-            <text
-              x={xs(lastShort.day) + 4}
-              y={ys(lastShort.official) - 13}
-              text-anchor="end"
-              class="mark-label stroke-surface stroke-[3px] font-semibold [paint-order:stroke]"
-              fill={ink.primary}>{formatCount(lastShort.missing)} fewer</text
-            >
-          {/if}
-
-          {#each years as y (y.year)}
-            <!-- No point for the profiles where it would sit on the official one and hide it. -->
-            {#if Math.abs(ys(y.official) - ys(y.profiles)) >= 7}
-              <circle cx={xs(y.day)} cy={ys(y.profiles)} r="3" fill={PROFILES} />
-            {/if}
-            <!-- Hollow where the year's own statement is not on GOV.UK and a later one gives the count. -->
-            <circle
-              cx={xs(y.day)}
-              cy={ys(y.official)}
-              r={y.ownStatement ? 4 : 3.5}
-              fill={y.ownStatement ? OFFICIAL : ink.hollow}
-              stroke={OFFICIAL}
-              stroke-width={y.ownStatement ? 0 : 2}
-            />
-          {/each}
-
-          {#each narrow ? [] : ends as end, i (end.label)}
-            {@const y = endsY + (i - (ends.length - 1) / 2) * 18}
-            <line
-              x1={xs(last.day) + 10}
-              x2={xs(last.day) + 22}
-              y1={y}
-              y2={y}
-              stroke={end.colour}
-              stroke-width="3"
-              stroke-linecap="round"
-            />
-            <text x={xs(last.day) + 28} {y} dy="0.32em" class="mark-label" fill={ink.primary}
-              >{end.label} <tspan class="font-semibold">{formatCount(end.value)}</tspan></text
-            >
-          {/each}
-
+          <!-- The year under the pointer: a rule under the lines, its two readings over them. -->
           {#if hovered}
             <line
               x1={xs(hovered.day)}
@@ -332,107 +281,111 @@
               stroke-opacity="0.4"
               pointer-events="none"
             />
+          {/if}
+
+          <path
+            d={path(xs, ys, (y) => y.shown)}
+            fill="none"
+            stroke={SHOWN.colour}
+            stroke-width={SHOWN.width}
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <path
+            d={path(xs, ys, (y) => y.count)}
+            fill="none"
+            stroke={COUNT.colour}
+            stroke-width={COUNT.width}
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+
+          <!-- The two gaps spelt out: a bracket from the count down to the data's line. -->
+          <Annotation
+            x={widestXY.x}
+            y={widestXY.y}
+            text={widestLines}
+            span={{
+              x1: xs(widest.day),
+              y1: ys(widest.count) + DOT + 2,
+              x2: xs(widest.day),
+              y2: ys(widest.shown),
+            }}
+          />
+          {#if lastShort && lastShortText}
+            {@const x = xs(lastShort.day) + 5}
+            <Annotation
+              {x}
+              y={clearAbove(xs, ys, x - textWidth(lastShortText) - 4, x + 6)}
+              text={lastShortText}
+              anchor="end"
+              span={{
+                x1: xs(lastShort.day),
+                y1: ys(lastShort.count) + DOT + 2,
+                x2: xs(lastShort.day),
+                y2: ys(lastShort.shown),
+              }}
+            />
+          {/if}
+          <Annotation
+            x={ruleX - 7}
+            y={context.height - 10 - (ruleLines.length - 1) * LEADING}
+            text={ruleLines}
+            anchor="end"
+          />
+
+          <!-- One dot for each reading of the count; hollow where a later statement gives it. -->
+          {#each years as y (y.year)}
+            <circle
+              cx={xs(y.day)}
+              cy={ys(y.count)}
+              r={DOT}
+              fill={y.ownStatement ? COUNT.colour : ink.hollow}
+              stroke={COUNT.colour}
+              stroke-width={COUNT.width}
+            />
+          {/each}
+
+          {#each narrow ? [] : ends as end, i (end.label)}
+            {@const y = endsY + (i - (ends.length - 1) / 2) * 18}
+            <line
+              x1={xs(last.day) + 10}
+              x2={xs(last.day) + 24}
+              y1={y}
+              y2={y}
+              stroke={end.colour}
+              stroke-width={end.width}
+              stroke-linecap="round"
+            />
+            <text x={xs(last.day) + 30} {y} dy="0.32em" class="mark-label" fill={ink.primary}
+              >{end.label} <tspan class="font-semibold">{formatCount(end.value)}</tspan></text
+            >
+          {/each}
+
+          {#if hovered}
             <circle
               cx={xs(hovered.day)}
-              cy={ys(hovered.profiles)}
-              r="4.5"
-              fill={PROFILES}
-              stroke={ink.surface}
-              stroke-width="1.5"
+              cy={ys(hovered.shown)}
+              r="5"
+              fill={SHOWN.colour}
+              stroke={ink.primary}
+              stroke-width="1"
               pointer-events="none"
             />
             <circle
               cx={xs(hovered.day)}
-              cy={ys(hovered.official)}
-              r="5.5"
-              fill={OFFICIAL}
-              stroke={ink.primary}
-              stroke-width="1.5"
+              cy={ys(hovered.count)}
+              r={DOT + 1}
+              fill={hovered.ownStatement ? COUNT.colour : ink.hollow}
+              stroke={COUNT.colour}
+              stroke-width={COUNT.width}
               pointer-events="none"
             />
           {/if}
         </Svg>
-        <!-- A narrow chart has no room beside the pointer: there the box stands under the chart. -->
-        <Tooltip.Root
-          classes={ROOT}
-          x={narrow ? 0 : "pointer"}
-          y={narrow ? context.height + padding.top + padding.bottom + 6 : "pointer"}
-          contained={narrow ? false : "container"}
-        >
+        <Tooltip.Root classes={ROOT}>
           {#snippet children({ data }: { data: Year })}
-            <p class="text-[13px] font-semibold">
-              {formatDay(data.day)}
-              <span class="font-normal text-secondary">end of {formatFinancialYear(data.year)}</span
-              >
-            </p>
-            <table class="mt-1 w-full tabular-nums">
-              <tbody>
-                <tr>
-                  <td class="pr-3">
-                    <span
-                      class="mr-1.5 inline-block size-2.5 rounded-full"
-                      style:background-color={OFFICIAL}
-                    ></span>Official count
-                  </td>
-                  <td class="pr-2 text-right">{formatCount(data.official)}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <td class="pr-3">
-                    <!-- The figure's ink, near white where the reader's system is dark, ringed in the box's own. -->
-                    <span
-                      class="mr-1.5 inline-block rounded-full border border-current align-[-1px]"
-                      ><span
-                        class="on-figure block size-2 rounded-full"
-                        style:background-color={PROFILES}
-                      ></span></span
-                    >Profiles on the register
-                  </td>
-                  <td class="pr-2 text-right">{formatCount(data.profiles)}</td>
-                  <td class="text-right text-secondary"
-                    >{data.missing > 0 ? formatShare(data.profiles, data.official) : ""}</td
-                  >
-                </tr>
-                <tr class="border-t border-hairline font-semibold">
-                  {#if data.missing > 0}
-                    <td class="pt-0.5 pr-3">Profiles short of the count</td>
-                    <td class="pt-0.5 pr-2 text-right">{formatCount(data.missing)}</td>
-                    <td class="pt-0.5 text-right font-normal text-secondary"
-                      >{formatShare(data.missing, data.official)}</td
-                    >
-                  {:else}
-                    <td class="pt-0.5 pr-3">Profiles over the count</td>
-                    <td class="pt-0.5 pr-2 text-right">{formatCount(-data.missing)}</td>
-                    <td></td>
-                  {/if}
-                </tr>
-              </tbody>
-            </table>
-            <p class="mt-1 max-w-60 whitespace-normal text-secondary">
-              {#if data.change === undefined}
-                The first official count, days after the register opened{data.datedLater > 0
-                  ? `: ${plural(data.datedLater, "more profile has", "more profiles have")} a record made by this day and a later registration date, so this gap is the least sure`
-                  : ""}.
-              {:else}
-                Official count {formatSigned(data.change)} on the year before.
-              {/if}
-              Stated in the {data.statedIn} statement{data.ownStatement
-                ? ""
-                : `, in a sentence that can be read two ways: that of ${formatFinancialYear(data.year)} is not on GOV.UK`}.
-              {#if data.file}
-                The register file made after {formatDay(data.file.newest)} names {plural(
-                  data.file.names,
-                  "firm",
-                )}: {data.file.withoutProfile > 0
-                  ? `${formatCount(data.file.withoutProfile)} have no profile now`
-                  : "each has a profile"}, and {plural(data.file.countedNotNamed, "profile")} counted
-                here {data.file.countedNotNamed === 1 ? "is" : "are"} not in it.
-              {/if}
-              {#if data.missing < 0}
-                {plural(-data.missing, "profile")} more than the Registrar counted: the two are not quite
-                one definition.
-              {/if}
-            </p>
+            <TipRows title={formatDay(data.day)} rows={tipRows(data)} />
           {/snippet}
         </Tooltip.Root>
       {/snippet}
