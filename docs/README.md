@@ -24,6 +24,7 @@
 | [Sourcing: FFIEC](sourcing/ffiec/README.md) | Extracting HMDA from the CFPB-run FFIEC platform |
 | [Sourcing: FHFA](sourcing/fhfa/README.md) | Researched, not collected: the House Price Index files FRED lacks |
 | [Sourcing: FRED](sourcing/fred/README.md) | Extracting the FRED catalog and series |
+| [Sourcing: GLEIF](sourcing/gleif/README.md) | Extracting the LEI Golden Copy: legal entities, and who owns whom |
 | [Sourcing: GSA](sourcing/gsa/README.md) | Researched, not collected: the FACA advisory committee database |
 | [Sourcing: ORCL](sourcing/orcl/README.md) | Extracting the UK Register of Consultant Lobbyists |
 | [Sourcing: US House](sourcing/house/README.md) | Researched, not collected: disbursements, gift travel and financial disclosures |
@@ -62,3 +63,4 @@
 | [FFIEC](https://www.ffiec.gov/) | Federal Financial Institutions Examination Council |
 | [FFIEC HMDA platform](https://ffiec.cfpb.gov/) | HMDA data, published by the CFPB for the FFIEC |
 | [ORCL](https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists) | Office of the Registrar of Consultant Lobbyists, UK |
+| [GLEIF](https://www.gleif.org/en) | Global Legal Entity Identifier Foundation |
