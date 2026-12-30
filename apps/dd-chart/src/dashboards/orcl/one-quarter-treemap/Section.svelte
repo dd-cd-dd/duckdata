@@ -1,16 +1,14 @@
 <script lang="ts">
   // One quarter of the register, whole. Every number in the words around the map is counted from
-  // the rows read, as returns are amended in place, so the words wait for the read.
-  import { LAST_QUARTER, quarterYear } from "../data";
-  import { formatCount, formatDay, formatShare, plural } from "../format";
+  // the declarations read, as returns are rewritten in place, so the words wait for the read.
+  import { ELECTIONS, LAST_QUARTER, MISSING_QUARTER, tenureOf } from "../data";
+  import { formatCount, formatPercentWhole, formatQuarter, plural, typedIn } from "../format";
   import Frame from "../Frame.svelte";
-  import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { share, type Grouping } from "./layout";
-  import { AREAS, LONDON_AREAS, loadQuarter, type Quarter } from "./load";
+  import { loadQuarter, type Quarter } from "./load";
 
-  const load = loadQuarter(LAST_QUARTER);
+  const load = loadQuarter();
   let quarter = $state.raw<Quarter>();
   load.then(
     (read) => {
@@ -18,124 +16,123 @@
     },
     () => undefined,
   );
-  let grouping = $state<Grouping>("none");
-
-  const SPANS = ["January to March", "April to June", "July to September", "October to December"];
-  /** A quarter by its months in full: "July to September 2026". */
-  const months = (q: number): string => `${SPANS[q % 4] ?? ""} ${String(quarterYear(q))}`;
+  const FIRST = 0;
 
   const title = $derived(
     quarter === undefined
-      ? `One quarter in full: every client name declared for ${months(LAST_QUARTER)}`
-      : `One quarter in full: ${plural(quarter.firms.length, "firm")} declared ${plural(quarter.names, "client name")} for ${months(quarter.quarter)}, and ten firms hold ${formatShare(quarter.top.names, quarter.names)} of them`,
+      ? `One quarter in full: every client name on a return for ${formatQuarter(LAST_QUARTER)}`
+      : `One quarter in full: for ${formatQuarter(quarter.quarter)}, ${plural(quarter.lists.length, "firm")} named clients ${formatCount(quarter.declarations)} times, ${formatCount(quarter.split[FIRST] ?? 0)} for the first time`,
   );
   const deck = $derived(
-    `Every client name on the returns for that quarter, a tile each, inside the box of the firm that declared it; a name means the firm lobbied for it or was paid to, and ${
-      quarter === undefined
-        ? "a tile cannot say how much lobbying or money stands behind it"
-        : `the ${formatCount(quarter.names)} tiles (${formatCount(quarter.distinct)} different spellings) cannot say how much lobbying or money stands behind any of them`
-    }.`,
+    `Every client name on a return for ${formatQuarter(quarter?.quarter ?? LAST_QUARTER)}${
+      quarter === undefined ? "" : ` (${formatCount(quarter.names)} different names)`
+    }: a tile is one name on one firm's return, a box is a firm, and a darker tile has been named by that firm for longer.`,
   );
-  /** What the reader needs to read the map right, in the quarter's own counts. */
-  function caveat(q: Quarter): string {
-    const { top } = q;
-    const members = q.firms.find((f) => f.members && f.top);
-    return [
-      "Client names are free text. Two returns count as naming the same client when the names differ at most in case and in a closing Limited, Ltd, plc or LLP; a firm that writes BT Group where another writes BT is not matched, so more names are shared than are marked.",
-      ...(members === undefined
-        ? []
-        : [
-            `${members.short}'s ${formatCount(members.tiles.length)} are counted in the ${formatShare(top.names, q.names)}: without it the ten longest lists hold ${formatShare(top.others.top, top.others.names)} (${formatCount(top.others.top)} of ${formatCount(top.others.names)}).`,
-          ]),
-      ...(top.tied === 0
-        ? []
-        : [
-            `${top.tied === 1 ? "One more firm has" : `${formatCount(top.tied)} more firms have`} a list as long as the tenth, ${plural(top.last, "name")}: the outline takes the first by name.`,
-          ]),
-      "A firm is a register entry, not a corporate group.",
-      `A London address is a postcode in ${LONDON_AREAS.slice(0, -1).join(", ")} or ${LONDON_AREAS.at(-1) ?? ""}, so outer London postcodes such as KT, TW, HA, EN and SM count as elsewhere, whatever town is typed; it is a company's registered office or a partnership's main office, which can be an accountant's, and does not say where the lobbying is done or where the clients are.`,
-      `One quarter only, as the register showed its returns on ${formatDay(q.asAt)}: they are amended in place.`,
-    ].join(" ");
+  const tiles = $derived(quarter?.lists.flatMap((l) => l.tiles) ?? []);
+  const note = $derived(
+    `Area counts names, not lobbying or money.${
+      quarter === undefined
+        ? ""
+        : ` A respelt name counts as new: with spellings folded as in chart 5, ${formatCount(tiles.filter((t) => t.firstFolded).length)} are first-time, not ${formatCount(quarter.split[FIRST] ?? 0)}.`
+    }`,
+  );
+
+  /**
+   * What the table says of the quarter. Above it: how quarters are counted, with the quarter that
+   * was not published, and what the quarter holds. Under it: first-time shares and the longest pairs.
+   */
+  function words(q: Quarter): { caption: string[]; detail: string[] } {
+    const all = q.lists.flatMap((l) => l.tiles);
+    const funded = all.filter((t) => t.fundedBy !== "");
+    const previous = all.filter((t) => t.previous).length;
+    const first = all.filter((t) => t.quarters === 1);
+    const starting = first.filter((t) =>
+      q.lists.some((l) => l.firm === t.firm && l.began === q.quarter),
+    );
+    const share = (c: { readonly declarations: number; readonly firstTime: number }): number =>
+      c.firstTime / c.declarations;
+    // The quarter after the last election campaign, and the quarters between it and this one.
+    const after = (ELECTIONS.days.at(-1)?.campaign ?? 0) + 1;
+    const then = q.history.find((c) => c.quarter === after);
+    const between = q.history.filter((c) => c.quarter > after && c.quarter < q.quarter).map(share);
+    // The two longest-standing pairs, and whether the first has been named for every quarter the
+    // data holds since its first: the quarter that was not published is none of them.
+    const [longest, next] = all.toSorted((a, b) => b.quarters - a.quarters);
+    const published = q.history.filter((c) => c.quarter >= (longest?.first ?? q.quarter)).length;
+    const across = all.filter((t) => t.acrossMissing);
+    // Those a quarter more would put in the next bin of the map's colours.
+    const low = across.filter((t) => tenureOf(t.quarters) !== tenureOf(t.quarters + 1)).length;
+    const shared = [...new Set(all.filter((t) => t.also.length > 0).map((t) => t.name))];
+    const most = all.toSorted((a, b) => b.also.length - a.also.length)[0];
+    return {
+      caption: [
+        `Quarters named counts the quarters up to ${formatQuarter(q.quarter)} for which the same firm named exactly the same client name, in a row or not; "also named by" matches the name as typed too. ${formatQuarter(MISSING_QUARTER)} was not published, so no pair can count it: for ${formatCount(across.length)} of the declarations the pair was named for both ${formatQuarter(MISSING_QUARTER - 1)} and ${formatQuarter(MISSING_QUARTER + 1)}, so its count is very likely one short${low === 0 ? "" : `, and ${formatCount(low)} of them fall one colour low on the map`}.`,
+        `The quarter in full is ${plural(q.returns, "return")}: ${formatCount(q.lists.length)} that name clients and ${formatCount(q.nil.length)} nil. ${plural(funded.length, "declaration")} carry a "Funded by" text, on ${formatCount(new Set(funded.map((t) => t.firm)).size)} firms' returns. ${formatCount(previous)} were also on the firm's ${formatQuarter(q.quarter - 1)} return and ${formatCount(all.length - previous)} were not.`,
+      ],
+      detail: [
+        `${formatPercentWhole(first.length / all.length)} of the declarations are first-time${
+          then === undefined || between.length === 0
+            ? ""
+            : `: in the ${plural(between.length, "quarter")} before, ${formatPercentWhole(Math.min(...between))} to ${formatPercentWhole(Math.max(...between))} were, and ${formatPercentWhole(share(then))} in ${formatQuarter(after)}, the quarter after the election campaign (election days ${typedIn(ELECTIONS)})`
+        }. ${formatCount(starting.length)} of the ${formatCount(first.length)} are on the first return with clients of ${plural(new Set(starting.map((t) => t.firm)).size, "firm")}.`,
+        `${
+          longest === undefined
+            ? ""
+            : `The longest-standing pair is ${longest.name} on the return of ${longest.firm.short}, ${plural(longest.quarters, "quarter")}${
+                longest.quarters === published
+                  ? `, every published quarter since ${formatQuarter(longest.first)}`
+                  : ""
+              }${
+                next === undefined
+                  ? ""
+                  : `; then ${next.name} on the return of ${next.firm.short}, ${formatCount(next.quarters)}`
+              }.`
+        }${
+          most === undefined || most.also.length === 0
+            ? ""
+            : ` ${plural(shared.length, "name")} are on two or more firms' returns, ${most.name} on ${formatCount(most.also.length + 1)}.`
+        }`,
+      ],
+    };
   }
-  /** Every tile as a row, by name: the map's smallest marks, for a reader who cannot point at them. */
-  const names = (q: Quarter) =>
-    q.firms
-      .flatMap((firm) => firm.tiles.map((tile) => ({ firm, tile })))
-      .toSorted((a, b) => a.tile.key.localeCompare(b.tile.key) || a.firm.longer - b.firm.longer);
 </script>
 
-<Frame {title} {deck} {load} what="the returns for the quarter" height="760px">
-  {#snippet controls()}
-    <RadioGroup
-      label="Group firms"
-      options={[
-        { value: "none", label: "not at all" },
-        { value: "area", label: "London or elsewhere" },
-      ]}
-      bind:value={grouping}
-    />
-  {/snippet}
-  {#snippet children(quarter: Quarter)}
-    <Chart {quarter} {grouping} />
-    <p class="max-w-4xl text-xs text-secondary">{caveat(quarter)}</p>
-  {/snippet}
+<Frame
+  kind="understanding"
+  position={3}
+  {title}
+  {deck}
+  {load}
+  what="declarations for {formatQuarter(LAST_QUARTER)}"
+  height="640px"
+  {note}
+>
+  {#snippet children(quarter: Quarter)}<Chart {quarter} />{/snippet}
   {#snippet table(quarter: Quarter)}
-    <TableView
-      summary="{formatCount(quarter.firms.length)} firms that named clients, {formatCount(
-        quarter.nil.length,
-      )} that filed nil"
-    >
+    <TableView summary={plural(quarter.declarations, "declaration")} {...words(quarter)}>
       <thead>
         <tr>
-          <th>Firm</th>
-          <th>Client names</th>
-          <th>Share</th>
-          <th>Running share</th>
-          <th>On another firm's return too</th>
-          <th class="text-left">Town, as typed</th>
-          <th class="text-left">Postcode district</th>
-          <th class="text-left">Counted as</th>
+          <!-- Room for a name on one line; the text of "Funded by", on few rows, takes what is left. -->
+          <th class="min-w-48">Firm</th>
+          <th class="min-w-80 text-left">Client name</th>
+          <th>Quarters named</th>
+          <th>First named</th>
+          <th class="text-left">Also named by</th>
+          <th class="text-left">Funded by</th>
         </tr>
       </thead>
       <tbody>
-        {#each [...quarter.firms, ...quarter.nil] as firm (firm.id)}
-          <tr>
-            <td>{firm.name}</td>
-            {#if firm.tiles.length > 0}
-              <td>{formatCount(firm.tiles.length)}</td>
-              <td>{share(firm.tiles.length, quarter.names)}</td>
-              <td>{share(firm.running, quarter.names)}</td>
-              <td>{formatCount(firm.shared)}</td>
-            {:else}
-              <td>nil</td>
-              <td colspan="3"></td>
-            {/if}
-            <td class="text-left">{firm.town}</td>
-            <td class="text-left">{firm.district}</td>
-            <td class="text-left">{AREAS[firm.area].short}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
-    <TableView
-      summary="{formatCount(quarter.names)} client names, each with the firm that declared it"
-    >
-      <thead>
-        <tr>
-          <th>Client name, as spelt</th>
-          <th class="text-left">On the return of</th>
-          <th>Firms naming it</th>
-          <th class="text-left">Funded by, where the page says</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each names(quarter) as { firm, tile }, i (i)}
-          <tr>
-            <td>{tile.name}</td>
-            <td class="text-left">{firm.name}</td>
-            <td>{formatCount(tile.firms)}</td>
-            <td class="text-left">{tile.fundedBy}</td>
-          </tr>
+        {#each quarter.lists as list (list.firm.id)}
+          {#each list.tiles as tile, i (i)}
+            <tr>
+              <td>{list.firm.short}</td>
+              <td class="text-left">{tile.name}</td>
+              <td>{formatCount(tile.quarters)}</td>
+              <td>{formatQuarter(tile.first)}</td>
+              <td class="text-left">{tile.also.map((f) => f.short).join(", ")}</td>
+              <td class="text-left">{tile.fundedBy}</td>
+            </tr>
+          {/each}
         {/each}
       </tbody>
     </TableView>

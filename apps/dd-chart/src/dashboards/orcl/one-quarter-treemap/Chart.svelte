@@ -1,374 +1,331 @@
 <script lang="ts">
-  // The quarter as a treemap drawn by hand on d3's layout: a box a firm, a tile a client name, and
-  // under it the firms that filed nil, which have no area to be drawn with.
-  import { ink, palette } from "../../../palette";
-  import { OUTCOMES } from "../data";
-  import { formatCount, formatQuarterMonths, plural } from "../format";
-  import { OTHERS } from "../neutral";
-  import {
-    AREA_HEAD,
-    COUNT_GAP,
-    INSET,
-    LINE,
-    RING,
-    STRIP,
-    arrange,
-    share,
-    type Box,
-    type FirmBox,
-    type Grouping,
-    type TileBox,
-  } from "./layout";
-  import { AREAS, AREA_ORDER, type Firm, type Quarter } from "./load";
-  import Tip from "./Tip.svelte";
+  // The quarter as a treemap on d3's layout, drawn by hand: a box a firm, a tile a declaration in
+  // the shade of how long the firm has named it. Beside it one firm's box again at reading size,
+  // and under it the firms that filed nil, which have no area to be drawn with.
+  import { ink, labelInk } from "../../../palette";
+  import { COLOUR, TENURE, tenureOf, type Firm } from "../data";
+  import { formatCount, formatQuarter, plural } from "../format";
+  import Key from "../Key.svelte";
+  import Tip from "../Tip.svelte";
+  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import { SQUARE, SQUARE_STEP } from "../ZeroBand.svelte";
+  import { HEAD, INSET, STRIP, arrange, byName, type Box, type FirmBox } from "./layout";
+  import type { List, Quarter, Tile } from "./load";
+  import Panel from "./Panel.svelte";
 
-  let { quarter, grouping }: { quarter: Quarter; grouping: Grouping } = $props();
+  let { quarter }: { quarter: Quarter } = $props();
 
-  const id = $props.id();
+  let innerWidth = $state(0);
   let width = $state(0);
-  let outer = $state(0);
-  let svg = $state<SVGSVGElement>();
-  // A narrow frame is taller, so that a tile stays big enough to put a finger on, and labels its
-  // ten longest lists alone.
-  const narrow = $derived(width < 560);
-  const height = $derived(narrow ? 1100 : 620);
-  const layout = $derived(arrange(quarter, grouping, Math.max(1, width), height, narrow));
+  let frameWidth = $state(0);
+  let frameHeight = $state(0);
+  let map = $state<HTMLDivElement>();
+  const buttons = $state<(HTMLButtonElement | undefined)[]>([]);
+  // A phone's map is shorter, and its panel a list; the two sit side by side from 1024 px.
+  const phone = $derived(innerWidth < 640);
+  const height = $derived(phone ? 360 : 560);
+  const layout = $derived(arrange(quarter, Math.max(1, width), height, phone));
+  /** Every tile of a client name, in whichever boxes it sits. */
+  const tilesOf = $derived(byName(layout.firms));
 
-  // The fills are light in both schemes, so what is written and ruled on them is black (.on-fill).
-  const tint = (colour: string): string => `color-mix(in srgb, ${colour} 38%, ${ink.light})`;
-  const FIRM = palette.categorical[0];
-  const NAME = tint(FIRM);
-  const SHARED = palette.categorical[2];
-  const MEMBER = tint(OTHERS);
-  const fill = (t: TileBox): string => (t.tile.firms > 1 ? SHARED : t.firm.members ? MEMBER : NAME);
-  const key = $derived([
-    { label: "A client name on one firm's return", box: FIRM, tile: NAME },
-    {
-      label: `The same name on two or more firms' returns, a closing Ltd, plc or LLP aside (${plural(quarter.shared.names, "name")}, ${plural(quarter.shared.tiles, "tile")}): a floor, as no other spelling is matched`,
-      box: FIRM,
-      tile: SHARED,
-    },
-    {
-      label: "Policy Connect's list: by inference the paying members of its parliamentary groups",
-      box: OTHERS,
-      tile: MEMBER,
-    },
-    {
-      label: `Outlined: the ten longest lists, ${plural(quarter.top.names, "name")}, ${share(quarter.top.names, quarter.names)} of the quarter's`,
-      // Black in both schemes, as the line is on the map, where it lies on the boxes' own fill.
-      box: "black",
-      tile: NAME,
-    },
-  ]);
+  // The firm whose names the panel writes out: the one picked, or at rest the longest list that is
+  // a client list (Policy Connect's is a membership list).
+  let picked = $state<string>();
+  const chosen = $derived(
+    quarter.lists.find((l) => l.firm.id === picked) ??
+      quarter.lists.find((l) => !l.policyConnect) ??
+      quarter.lists[0],
+  );
+  const chosenBox = $derived(layout.firms.find((f) => f.list === chosen));
 
   type Hover =
-    | { readonly kind: "tile"; readonly box: TileBox }
-    | { readonly kind: "firm"; readonly box: FirmBox; readonly at: Box }
-    | { readonly kind: "nil"; readonly firm: Firm; readonly at: Box };
-  // Where the pointer is on the map, or the nil square it is on: what is under it is found again when
-  // the map is laid out anew, so a regrouping leaves no tooltip behind.
+    | { readonly kind: "tile"; readonly tile: Tile }
+    | { readonly kind: "firm"; readonly list: List }
+    | { readonly kind: "nil"; readonly firm: Firm };
+  // Where the pointer is in the whole chart, for the tooltip, and on the map, where what is under it
+  // is found again when the map is laid out anew. `held` is what it is on outside the map: a tile
+  // of the panel or a nil square.
   let pointer = $state.raw<{ readonly x: number; readonly y: number }>();
-  let square = $state.raw<{ readonly firm: Firm; readonly at: Box }>();
-  /** What is at a point of the map: a tile, else the edge or label of a firm's box. */
+  let spot = $state.raw<{ readonly x: number; readonly y: number }>();
+  let held = $state.raw<Hover>();
+  /** What is at a point of the map: a tile, else the label or the edge of a firm's box. */
   function at(x: number, y: number): Hover | undefined {
     const inside = (b: Box, slack: number): boolean =>
       x >= b.x - slack && x < b.x + b.w + slack && y >= b.y - slack && y < b.y + b.h + slack;
-    const box = layout.firms.find((f) => inside(f, 1.5));
+    const box = layout.firms.find((f) => inside(f, 1));
     const tile = box?.tiles.find((t) => inside(t, 0.5));
     return tile !== undefined
-      ? { kind: "tile", box: tile }
+      ? { kind: "tile", tile: tile.tile }
       : box !== undefined
-        ? { kind: "firm", box, at: { x, y, w: 0, h: 0 } }
+        ? { kind: "firm", list: box.list }
         : undefined;
   }
-  // From the client point and the SVG's own box, as browsers differ on where offsetX starts when
-  // the event's target is a child of the SVG.
-  function point(e: PointerEvent & { readonly currentTarget: SVGSVGElement }): void {
-    const frame = e.currentTarget.getBoundingClientRect();
-    pointer = { x: e.clientX - frame.left, y: e.clientY - frame.top };
-    square = undefined;
-  }
-  // A finger does not leave as a mouse does: a tap anywhere off the map or the squares, or Escape,
-  // puts the tooltip away.
+  const hover = $derived(held ?? (spot === undefined ? undefined : at(spot.x, spot.y)));
+  const same = $derived(hover?.kind === "tile" ? (tilesOf.get(hover.tile.name) ?? []) : []);
+
+  type Pointed = PointerEvent & { readonly currentTarget: HTMLElement };
+  const within = (e: Pointed): { readonly x: number; readonly y: number } => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return { x: e.clientX - box.left, y: e.clientY - box.top };
+  };
+  // A finger does not leave as a mouse does: a tap anywhere off the map, the panel's tiles and the
+  // squares, or Escape, puts the tooltip away.
   function away(e: PointerEvent): void {
     if (!(e.target instanceof Element)) return;
-    if (svg?.contains(e.target) !== true) pointer = undefined;
-    if (e.target.closest("[data-nil]") === null) square = undefined;
+    if (map?.contains(e.target) !== true) spot = undefined;
+    if (e.target.closest("[data-held]") === null) held = undefined;
   }
   function escape(e: KeyboardEvent): void {
     if (e.key !== "Escape") return;
-    pointer = undefined;
-    square = undefined;
+    spot = undefined;
+    held = undefined;
   }
-  const hover = $derived<Hover | undefined>(
-    square !== undefined
-      ? { kind: "nil", ...square }
-      : pointer !== undefined
-        ? at(pointer.x, pointer.y)
-        : undefined,
-  );
-  /** Every tile of the name pointed at, in whichever boxes it sits. */
-  const same = $derived.by((): readonly TileBox[] => {
-    if (hover?.kind !== "tile") return [];
-    const { key: name } = hover.box.tile;
-    return layout.firms.flatMap((f) => f.tiles.filter((t) => t.tile.key === name));
-  });
-  const where = (firm: Firm): string => `${firm.town} ${firm.district}`.trim();
-  /** A firm's address, with which side of the grouping it falls on. */
-  const address = (firm: Firm): string =>
-    `${where(firm)}, counted as ${firm.area === "london" ? "London" : "elsewhere"}`;
-  const nil = $derived(
-    grouping === "none"
-      ? [{ label: "", firms: quarter.nil }]
-      : AREA_ORDER.map((area) => ({
-          label: `${AREAS[area].label}: ${formatCount(quarter.areas[area].nil)}`,
-          firms: quarter.nil.filter((f) => f.area === area),
-        })),
-  );
+  /** The arrow keys move through the boxes, longest list first; the box in focus is the one shown. */
+  function step(e: KeyboardEvent, index: number): void {
+    const last = layout.firms.length - 1;
+    const moves: Readonly<Record<string, number>> = {
+      ArrowRight: index + 1,
+      ArrowDown: index + 1,
+      ArrowLeft: index - 1,
+      ArrowUp: index - 1,
+      Home: 0,
+      End: last,
+    };
+    const to = moves[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    buttons[Math.max(0, Math.min(last, to))]?.focus();
+  }
+
+  const KEY = [...TENURE, { label: "Nil return", colour: COLOUR.nil }];
+  const split = (
+    counts: readonly number[],
+  ): { readonly label: string; readonly value: string; readonly colour: string }[] =>
+    TENURE.map((bin, i) => ({
+      label: bin.label,
+      value: formatCount(counts[i] ?? 0),
+      colour: bin.colour,
+    }));
+  /** A text of any length, cut for a tooltip. */
+  const clip = (text: string): string =>
+    text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
+  const rows = (found: Hover): TipRow[] =>
+    found.kind === "tile"
+      ? [
+          { label: `On the return of ${found.tile.firm.short}` },
+          {
+            label: "Named for",
+            value: plural(found.tile.quarters, "quarter"),
+            colour: tenureOf(found.tile.quarters).colour,
+          },
+          { label: "First for", value: formatQuarter(found.tile.first) },
+          ...(found.tile.also.length === 0
+            ? []
+            : [{ label: `Also named by ${found.tile.also.map((f) => f.short).join(", ")}` }]),
+          ...(found.tile.fundedBy === ""
+            ? []
+            : [{ label: `Funded by: ${clip(found.tile.fundedBy)}` }]),
+        ]
+      : found.kind === "firm"
+        ? [
+            { label: "Client names", value: formatCount(found.list.tiles.length) },
+            ...split(found.list.split),
+            ...(found.list === quarter.lists[0]
+              ? [{ label: `The longest list for ${formatQuarter(quarter.quarter)}` }]
+              : []),
+          ]
+        : [{ label: `Nil return for ${formatQuarter(quarter.quarter)}: no client named` }];
+  const said = (list: List): string =>
+    `${list.firm.short}: ${plural(list.tiles.length, "client name")}, ${TENURE.map(
+      (bin, i) =>
+        `${formatCount(list.split[i] ?? 0)} for ${i === 0 ? "the " : ""}${bin.label.toLowerCase()}`,
+    ).join(", ")}`;
 </script>
 
+<svelte:window bind:innerWidth />
 <svelte:document onpointerdown={away} onkeydown={escape} />
 
-<!-- The key's swatches are tiles in their boxes, as the map draws them. -->
-<div class="font-chart space-y-1.5 text-xs">
-  <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label="What a tile is">
-    {#each key as item (item.label)}
-      <li class="inline-flex items-baseline gap-1.5">
-        <span
-          class="inline-block size-3 shrink-0 translate-y-0.5 border-[1.5px]"
-          style:border-color={item.box}
-          style:background-color={item.tile}
-        ></span>
-        {item.label}
-      </li>
-    {/each}
-  </ul>
-  <p class="text-secondary">
-    A box is a firm, a tile in it one client name: a box's area = the number of client names on its
-    return, not lobbying or money.
-  </p>
-</div>
-
-<div class="font-chart relative" bind:clientWidth={width} bind:clientHeight={outer}>
-  {#if width > 0}
-    <svg
-      bind:this={svg}
-      {width}
-      {height}
-      role="img"
-      aria-label="Treemap of the {formatCount(
-        quarter.names,
-      )} client names on the returns of {formatCount(
-        quarter.firms.length,
-      )} firms for {formatQuarterMonths(
-        quarter.quarter,
-      )}: a box a firm, sized by the names it declared, the largest {quarter.firms[0]?.short ??
-        ''} with {formatCount(
-        quarter.firms[0]?.tiles.length ?? 0,
-      )}. The tables under it list every firm and every client name."
-      class="block touch-pan-y"
-      onpointermove={point}
-      onpointerdown={point}
-      onpointerleave={(e) => {
-        if (e.pointerType === "mouse") pointer = undefined;
-      }}
+{#snippet label(f: FirmBox)}
+  {#if f.strip}
+    {@const coral = f.list.policyConnect}
+    <span
+      class="mark-label pointer-events-none absolute inset-x-0 top-0 overflow-hidden whitespace-nowrap"
+      style:height="{STRIP}px"
+      style:line-height="{STRIP}px"
+      style:padding-left="{INSET}px"
+      style:background-color={coral ? COLOUR.policyConnect : undefined}
+      style:color={coral ? labelInk(COLOUR.policyConnect) : ink.primary}
     >
-      <clipPath id="{id}-top">
-        {#each layout.firms as f (f.firm.id)}
-          {#if f.firm.top}<rect x={f.x} y={f.y} width={f.w} height={f.h} />{/if}
-        {/each}
-      </clipPath>
-      {#each layout.areas as a (a.area)}
-        <rect
-          x={a.x + 0.5}
-          y={a.y + 0.5}
-          width={Math.max(0, a.w - 1)}
-          height={Math.max(0, a.h - 1)}
-          rx="2"
-          fill="none"
-          stroke={ink.mixed}
-        />
-        <text x={a.x + 6} y={a.y + AREA_HEAD - 6} class="mark-label" fill={ink.primary}>
-          <tspan font-weight="600">{a.label}</tspan>
-          {#if a.counts !== ""}<tspan dx="5" fill={ink.secondary}>{a.counts}</tspan>{/if}
-        </text>
-      {/each}
-      <g class="on-fill">
-        {#each layout.firms as f (f.firm.id)}
-          <rect x={f.x} y={f.y} width={f.w} height={f.h} fill={f.firm.members ? OTHERS : FIRM} />
-          {#each f.tiles as t, i (i)}
-            <rect x={t.x} y={t.y} width={t.w} height={t.h} fill={fill(t)} />
-          {/each}
-          {#if f.strip}
-            <text x={f.x + INSET} y={f.y + STRIP - 4} class="mark-label" fill={ink.primary}>
-              {f.label}<tspan dx={f.label === "" ? 0 : COUNT_GAP} font-weight="600"
-                >{formatCount(f.firm.tiles.length)}</tspan
-              >
-            </text>
-            {#each f.note as line, i (i)}
-              <text
-                x={f.x + INSET}
-                y={f.y + STRIP - 4 + (i + 1) * LINE}
-                class="mark-label"
-                fill={ink.primary}>{line}</text
-              >
+      {f.label}
+      {#if f.counted}<span class="font-semibold">{formatCount(f.list.tiles.length)}</span>{/if}
+    </span>
+  {/if}
+{/snippet}
+
+<div class="font-chart space-y-3">
+  <Key label="For how many quarters the firm has named the client name" items={KEY} />
+  <div
+    class="relative grid gap-x-5 gap-y-4 lg:grid-cols-[52fr_48fr]"
+    role="presentation"
+    bind:clientWidth={frameWidth}
+    bind:clientHeight={frameHeight}
+    onpointermove={(e) => (pointer = within(e))}
+    onpointerdown={(e) => (pointer = within(e))}
+  >
+    <div class="min-w-0 space-y-2">
+      <div
+        bind:this={map}
+        bind:clientWidth={width}
+        class="relative touch-pan-y"
+        style:height="{height}px"
+        role="group"
+        aria-label="Treemap of the {formatCount(
+          quarter.declarations,
+        )} declarations for {formatQuarter(
+          quarter.quarter,
+        )}: a box a firm, sized by the client names on its return, a tile a name, darker the longer the firm has named it. A box is a button that writes out its names."
+        onpointermove={(e) => {
+          spot = within(e);
+          held = undefined;
+        }}
+        onpointerdown={(e) => {
+          spot = within(e);
+          held = undefined;
+        }}
+        onpointerleave={(e) => {
+          if (e.pointerType === "mouse") spot = undefined;
+        }}
+      >
+        {#if width > 0}
+          <svg {width} {height} class="absolute inset-0 block" aria-hidden="true">
+            {#each layout.firms as f (f.list.firm.id)}
+              {#each f.tiles as t, i (i)}
+                <rect
+                  x={t.x}
+                  y={t.y}
+                  width={t.w}
+                  height={t.h}
+                  fill={tenureOf(t.tile.quarters).colour}
+                />
+              {/each}
             {/each}
+          </svg>
+          {#if layout.block !== undefined}
+            {@const b = layout.block}
+            <p
+              class="mark-label pointer-events-none absolute overflow-hidden whitespace-nowrap"
+              style:left="{b.x}px"
+              style:top="{b.y}px"
+              style:width="{b.w}px"
+              style:line-height="{HEAD - 3}px"
+            >
+              <span class="font-semibold">{b.label}</span>
+              {#if b.counts !== ""}<span class="text-secondary">{b.counts}</span>{/if}
+            </p>
           {/if}
-        {/each}
-        <!-- The ten longest lists, which the title counts: one line around them, on their own edges. -->
-        <path
-          d={layout.ring}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width={RING}
-          clip-path="url(#{id}-top)"
-        />
-        {#if hover?.kind === "firm"}
-          {@const f = hover.box}
-          <rect
-            x={f.x}
-            y={f.y}
-            width={f.w}
-            height={f.h}
-            fill="none"
-            stroke={ink.primary}
-            stroke-width="3"
-          />
-        {:else if hover?.kind === "tile"}
-          <!-- A name on several returns: the rest of the map steps back, and its tiles stay. -->
-          {#if same.length > 1}
-            <rect {width} {height} fill={ink.surface} opacity="0.55" />
+          {#each layout.firms as f, i (f.list.firm.id)}
+            <button
+              bind:this={buttons[i]}
+              type="button"
+              class="firm absolute block cursor-pointer text-left"
+              style:left="{f.x}px"
+              style:top="{f.y}px"
+              style:width="{f.w}px"
+              style:height="{f.h}px"
+              style:box-shadow={f.list.policyConnect
+                ? `inset 0 0 0 2px ${COLOUR.policyConnect}`
+                : `inset 0 0 0 1px ${ink.axis}`}
+              tabindex={f.list === chosen ? 0 : -1}
+              aria-pressed={f.list === chosen}
+              aria-label={said(f.list)}
+              onfocus={() => (picked = f.list.firm.id)}
+              onclick={() => (picked = f.list.firm.id)}
+              onkeydown={(e) => {
+                step(e, i);
+              }}
+            >
+              {@render label(f)}
+            </button>
+          {/each}
+          {#if chosenBox !== undefined}
+            {@render ring(chosenBox, 2)}
           {/if}
           {#each same as t, i (i)}
-            <rect
-              x={t.x}
-              y={t.y}
-              width={t.w}
-              height={t.h}
-              fill={fill(t)}
-              stroke={ink.primary}
-              stroke-width={t === hover.box ? 2.5 : 1.5}
-            />
+            {@render ring(t, 2)}
           {/each}
         {/if}
-      </g>
-    </svg>
-  {/if}
-
-  <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
-    <span>
-      <span class="font-semibold">{plural(quarter.nil.length, "firm")} filed nil</span>
-      <span class="text-secondary">(a square each): no client names, so no area</span>
-    </span>
-    {#each nil as group (group.label)}
-      <span class="inline-flex flex-wrap items-center gap-[3px]">
-        {#if group.label !== ""}<span class="mr-1 text-secondary">{group.label}</span>{/if}
-        {#each group.firms as firm (firm.id)}
-          <span
-            class="size-3 border-[1.5px]"
-            style:border-color={OUTCOMES.nil.colour}
-            style:background-color={ink.hollow}
-            role="presentation"
-            data-nil
-            onpointerenter={(e) => {
-              pointer = undefined;
-              square = {
-                firm,
-                at: {
-                  x: e.currentTarget.offsetLeft,
-                  y: e.currentTarget.offsetTop,
-                  w: e.currentTarget.offsetWidth,
-                  h: e.currentTarget.offsetHeight,
-                },
-              };
-            }}
-            onpointerleave={(e) => {
-              if (e.pointerType === "mouse") square = undefined;
-            }}
-          ></span>
-        {/each}
-      </span>
-    {/each}
+      </div>
+      <div class="space-y-1 text-xs">
+        <p>
+          {plural(quarter.nil.length, "more firm")} filed a nil return
+        </p>
+        <div class="flex flex-wrap" role="presentation">
+          {#each quarter.nil as firm (firm.id)}
+            <span
+              class="grid h-3 place-items-center"
+              style:width="{SQUARE_STEP}px"
+              role="presentation"
+              data-held
+              onpointerenter={() => {
+                spot = undefined;
+                held = { kind: "nil", firm };
+              }}
+              onpointerleave={(e) => {
+                if (e.pointerType === "mouse") held = undefined;
+              }}
+            >
+              <span
+                class="block"
+                style:width="{SQUARE}px"
+                style:height="{SQUARE}px"
+                style:background-color={COLOUR.nil}
+              ></span>
+            </span>
+          {/each}
+        </div>
+      </div>
+    </div>
+    {#if chosen !== undefined}
+      <Panel
+        list={chosen}
+        quarter={quarter.quarter}
+        {phone}
+        onenter={(tile: Tile) => {
+          spot = undefined;
+          held = { kind: "tile", tile };
+        }}
+        onleave={() => (held = undefined)}
+      />
+    {/if}
+    {#if hover !== undefined && pointer !== undefined}
+      <Tip x={pointer.x} y={pointer.y} gap={14} width={frameWidth} height={frameHeight}>
+        <TipRows
+          title={hover.kind === "tile"
+            ? hover.tile.name
+            : hover.kind === "firm"
+              ? hover.list.firm.short
+              : hover.firm.short}
+          rows={rows(hover)}
+        />
+      </Tip>
+    {/if}
   </div>
-
-  {#if hover?.kind === "tile"}
-    {@const { tile, firm } = hover.box}
-    {@const by = quarter.namedBy.get(tile.key) ?? []}
-    <Tip
-      anchor={hover.box}
-      gap={8}
-      keep={same.filter((t) => t !== hover.box)}
-      {width}
-      height={outer}
-    >
-      <p class="max-w-72 text-[13px] font-semibold">{tile.name}</p>
-      <p class="max-w-72 text-secondary">
-        {#if by.length > 1}
-          On {formatCount(by.length)} firms' returns this quarter: {by
-            .map((n) => (n.name === tile.name ? n.firm.short : `${n.firm.short} (as ${n.name})`))
-            .join(", ")}
-        {:else}
-          On no other firm's return this quarter under this name, a closing Ltd, plc or LLP aside;
-          another spelling of it would not be matched
-        {/if}
-      </p>
-      {#if tile.fundedBy !== ""}
-        <p class="mt-1 line-clamp-4 max-w-72">
-          <span class="text-secondary">Funded by</span>
-          {tile.fundedBy}
-        </p>
-      {/if}
-      <p class="mt-1 max-w-72 border-t border-hairline pt-1">
-        <span class="text-secondary">On the return of</span>
-        {firm.name}
-        <span class="text-secondary"
-          >({grouping === "area" ? address(firm) : where(firm)}): {plural(
-            firm.tiles.length,
-            "client name",
-          )}, {share(firm.tiles.length, quarter.names)} of the quarter's</span
-        >
-      </p>
-    </Tip>
-  {:else if hover?.kind === "firm"}
-    {@const firm = hover.box.firm}
-    <Tip anchor={hover.at} gap={14} {width} height={outer}>
-      <p class="max-w-72 text-[13px] font-semibold">{firm.name}</p>
-      <p class="max-w-72 text-secondary">Register address: {address(firm)}</p>
-      <table class="mt-1 w-full tabular-nums">
-        <tbody>
-          <tr>
-            <td class="pr-3">Client names declared</td>
-            <td class="text-right font-semibold">{formatCount(firm.tiles.length)}</td>
-          </tr>
-          <tr>
-            <td class="pr-3">Share of the quarter's {formatCount(quarter.names)}</td>
-            <td class="text-right">{share(firm.tiles.length, quarter.names)}</td>
-          </tr>
-          <tr>
-            <td class="pr-3">Firms with a longer list, of {formatCount(quarter.firms.length)}</td>
-            <td class="text-right">{formatCount(firm.longer)}</td>
-          </tr>
-          <tr>
-            <td class="pr-3">Names on another firm's return too</td>
-            <td class="text-right">{formatCount(firm.shared)}</td>
-          </tr>
-        </tbody>
-      </table>
-      {#if firm.members}
-        <p class="mt-1 max-w-72 text-secondary">
-          It runs the secretariats of parliamentary groups and names each organisation as a client:
-          by inference their paying members, not a client book.
-        </p>
-      {/if}
-    </Tip>
-  {:else if hover?.kind === "nil"}
-    <Tip anchor={hover.at} gap={6} {width} height={outer}>
-      <p class="max-w-72 text-[13px] font-semibold">{hover.firm.name}</p>
-      <p class="max-w-72 text-secondary">Register address: {address(hover.firm)}</p>
-      <p class="mt-1 max-w-64">
-        Filed a nil return for {formatQuarterMonths(quarter.quarter)}: no lobbying that the law
-        counts, so no client names.
-      </p>
-    </Tip>
-  {/if}
 </div>
+
+{#snippet ring(b: Box, line: number)}
+  <span
+    class="pointer-events-none absolute"
+    style:left="{b.x - line}px"
+    style:top="{b.y - line}px"
+    style:width="{b.w + 2 * line}px"
+    style:height="{b.h + 2 * line}px"
+    style:border="{line}px solid {ink.primary}"
+  ></span>
+{/snippet}
+
+<style>
+  .firm:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 3px;
+  }
+</style>
