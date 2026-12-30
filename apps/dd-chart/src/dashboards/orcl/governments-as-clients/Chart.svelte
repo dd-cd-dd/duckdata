@@ -1,146 +1,156 @@
 <script lang="ts">
-  // A row a government, a dot for each quarter a firm's return names it, a line joining each firm's
-  // quarters, and a ring for a declaration that only a quarterly file or a client's page holds.
-  // LayerChart lays the chart out and draws the axis; the marks and labels are plain SVG on a scale
-  // of the chart's own size, and the chart finds the dot or the row under the pointer itself, as
-  // there are two kinds of thing to point at.
+  // A row a government, a dot for each quarter a firm's return names it and a line joining each
+  // firm's quarters, under three subheads: position says which kind of government a row is, so every
+  // dot is the one colour. LayerChart lays the chart out and draws the axis; the marks and labels
+  // are plain SVG on a scale of the chart's own size, and the chart finds the dot under the pointer
+  // itself, as a dot is a point in a row and not a column of the plot.
   import { scaleLinear } from "d3-scale";
   import { Axis, Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
-  import { quarterYear } from "../data";
-  import { formatQuarter, formatQuarterMonths, formatQuarters, plural, textWidth } from "../format";
-  import Tip from "../Tip.svelte";
   import {
-    KINDS,
-    KIND_ORDER,
-    type Clients,
-    type Government,
-    type Kind,
-    type Mark,
-    type Unreturned,
-  } from "./load";
-  import { formerly, peakText, rule, unreturnedText } from "./words";
+    COLOUR,
+    FIRST_QUARTER,
+    LAST_QUARTER,
+    MISSING_QUARTER,
+    MISSING_QUARTER_LABEL,
+    quarterYear,
+  } from "../data";
+  import { formatQuarter, formatQuarters, plural, textWidth } from "../format";
+  import Annotation from "../Annotation.svelte";
+  import MissingQuarter from "../MissingQuarter.svelte";
+  import Tip from "../Tip.svelte";
+  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import { GROUPS, type Declared, type Government, type Governments } from "./load";
 
-  let { clients }: { clients: Clients } = $props();
+  let { governments }: { governments: Governments } = $props();
 
-  /** Names the hatch and the spoken rows and cells, apart from any other chart's on the page. */
+  /** Names the spoken rows and cells apart from any other chart's on the page. */
   const uid = $props.id();
-  const hatch = `${uid}-hatch`;
-  /** Above the rows: the axis title and the two notes on columns, on two lines where they would meet. */
-  const TOP = 44;
-  const BOTTOM = 26;
-  /** Under this width the names always stand above their rows, and the firms' names go to the tooltip. */
-  const STACKED_UNDER = 720;
-  /** How far apart two firms' lines for one government run where their spans overlap. */
-  const LANE = 10;
-  /** Under the lower of two such lines, for its firm's name. */
-  const UNDER = 12;
-  /** Between the governments on a return and those on none. */
-  const APART = 10;
-  /** A line is dashed across this many quarters or more that returns show and the firm's do not name. */
+  /** A subhead's band, the air above one that follows a group, and the room under the rows for the years. */
+  const HEAD = 17;
+  const APART = 3;
+  const BOTTOM = 18;
+  /** A row, with the names beside the rows and, stacked, with each name above its own. */
+  const PITCH = { beside: 23, stacked: 21 } as const;
+  /** Under this width the names stand above their rows and the firms' names go to the tooltip. */
+  const STACKED_UNDER = 640;
+  /**
+   * A line is dashed across this many quarters or more that the firm's returns do not name it: "a
+   * year or more unnamed" in the section's deck.
+   */
   const LONG = 4;
+  /** Between a firm's name and whatever stands beside it. */
   const GAP = 6;
+  /** As wide as the tooltip grows (`Tip`'s `max-w-80`): the room it may need beside a dot. */
+  const TIP_WIDEST = 320;
 
   let box = $state<HTMLDivElement>();
   let width = $state(0);
 
-  /** Every row: the governments on a return, then those only a file or a client's page names. */
-  const governments = $derived([...clients.governments, ...clients.offReturns]);
-  /** In the right margin, or after the name where the rows are stacked: what the row adds up to. */
-  const summary = (g: Government): string =>
-    g.quarters === 0
-      ? "on no return"
-      : `${plural(g.quarters, "quarter")}${g.names.length > 1 ? `, typed ${String(g.names.length)} ways` : ""}`;
+  const rowsOf = $derived(governments.rows);
+  const summary = (g: Government): string => plural(g.quarters, "quarter");
+  /** After the count where the names stand above their rows: the one firm, or how many there are. */
+  const through = (g: Government): string =>
+    (g.spans.length === 1 ? g.spans[0]?.short : undefined) ?? plural(g.spans.length, "firm");
   const widest = (texts: readonly string[]): number =>
     Math.ceil(Math.max(0, ...texts.map(textWidth)));
-  const xDomain = $derived<[number, number]>([clients.first, clients.last + 1]);
+  const xDomain: [number, number] = [FIRST_QUARTER, LAST_QUARTER + 1];
+  const stacked = $derived(width < STACKED_UNDER);
 
   /**
-   * Where everything stands at this width, with the governments' names beside their rows or, stacked,
-   * above them. A row is as high as its lanes need; `line` is the middle of them, `name` the baseline
-   * of the name above a stacked row.
+   * Where everything stands at this width. A row is as high as its lanes need; `line` is the middle
+   * of them and `text` the baseline of what is written above it: the firms' names or, stacked, the
+   * government's.
    */
-  const layout = (stacked: boolean) => {
-    const left = stacked ? 2 : widest(governments.map((g) => g.name)) + 12;
-    const right = stacked ? 2 : widest(governments.map(summary)) + 12;
+  const layout = $derived.by(() => {
+    const left = stacked ? 3 : widest(rowsOf.map((g) => g.name)) + 12;
+    // The counts are set in tabular figures, a little wider than measured.
+    const right = stacked ? 3 : widest(rowsOf.map(summary)) + 16;
     const plot = Math.max(0, width - left - right);
-    const xs = scaleLinear().domain(xDomain).range([0, plot]);
-    const slot = plot / (clients.last - clients.first + 1);
+    const slot = plot / (LAST_QUARTER - FIRST_QUARTER + 1);
+    // Stacked, a name stands close under the dots of the row above: smaller dots keep clear of it.
+    const r = Math.max(2.2, Math.min(stacked ? 3 : 3.75, slot * 0.4));
+    /** How far apart two firms' lines for one government run where their spans overlap. */
+    const lane = Math.max(6, 2 * r + 0.5);
+    const pitch = stacked ? PITCH.stacked : PITCH.beside;
+    const heads: { readonly text: string; readonly top: number }[] = [];
+    const rows: {
+      readonly g: Government;
+      readonly top: number;
+      readonly height: number;
+      readonly line: number;
+      readonly text: number;
+    }[] = [];
     let top = 0;
-    const rows = governments.map((g, i) => {
-      if (i > 0 && i === clients.governments.length) top += APART;
-      const extra = (g.lanes - 1) * LANE;
-      const row = {
+    for (const [at, g] of rowsOf.entries()) {
+      if (g.group !== rowsOf[at - 1]?.group) {
+        if (at > 0) top += APART;
+        heads.push({ text: `${GROUPS[g.group]} (${String(governments.groups[g.group])})`, top });
+        top += HEAD;
+      }
+      const extra = (g.lanes - 1) * lane;
+      const first = top + pitch - (stacked ? 4.5 : 7);
+      rows.push({
         g,
         top,
-        height: (stacked ? 38 : 28) + extra + (!stacked && g.lanes > 1 ? UNDER : 0),
-        line: top + (stacked ? 27 : 18) + extra / 2,
-        name: top + 13,
-      };
-      top += row.height;
-      return row;
-    });
-    return {
-      stacked,
-      left,
-      right,
-      plot,
-      xs,
-      slot,
-      r: Math.max(2.2, Math.min(4.5, slot * 0.4)),
-      rows,
-      tall: top,
-      /** The middle of a quarter's slot. */
-      cx: (quarter: number): number => xs(quarter + 0.5),
-      laneY: (row: number, lane: number): number => {
-        const at = rows[row];
-        return at === undefined ? 0 : at.line + (lane - (at.g.lanes - 1) / 2) * LANE;
-      },
-      columns: clients.missing.map((q) => ({ x0: xs(q), x1: xs(q + 1) })),
-    };
+        height: pitch + extra,
+        line: first + extra / 2,
+        text: first - r - (stacked ? 3.5 : 3),
+      });
+      top += pitch + extra;
+    }
+    return { left, right, plot, slot, r, lane, heads, rows, tall: top };
+  });
+  const { left, right, plot, slot, r, lane, heads, rows, tall } = $derived(layout);
+  const xs = $derived(scaleLinear().domain(xDomain).range([0, plot]));
+  /** The middle of a quarter's slot. */
+  const cx = (quarter: number): number => xs(quarter + 0.5);
+  const laneY = (row: number, of: number): number => {
+    const at = rows[row];
+    return at === undefined ? 0 : at.line + (of - (at.g.lanes - 1) / 2) * lane;
   };
-  type Layout = ReturnType<typeof layout>;
-  interface Box {
+  const height = $derived(tall + BOTTOM);
+
+  /**
+   * Each firm's short name above its line: at the line's start, or past another name or another
+   * firm's line in the way there, or ending where its line ends. A name never stands over another
+   * firm's dots, whenever those are, or it would name the wrong firm: only over its own, and over a
+   * line in a lane below where that runs under its own. Of every way to place a row's names, the
+   * one that shows the most is taken, and a name with no room is left to the pointer: `undefined`
+   * here.
+   */
+  interface Held {
     readonly x0: number;
     readonly x1: number;
   }
-
-  /**
-   * Each firm's short name by its line: above the row's first line, or, for the lower of two lines
-   * that run side by side, under its own. It stands at the line's start, or past whatever is in the
-   * way there (the hatched column, an earlier name, another firm's line above its own), or ending
-   * where the line ends. The first choice of places in which every name of a row has room is taken;
-   * if a row has none, nothing is returned, as a chart with some lines named and some not would
-   * mislead.
-   */
-  const named = (at: Layout) => {
-    const { cx, r, plot, columns } = at;
-    const rows = governments.map((g, row) => {
-      const under = (lane: number): boolean => lane > 0 && lane === g.lanes - 1;
-      const place = (
-        i: number,
-        placed: readonly (Box & { readonly under: boolean })[],
-      ): readonly number[] | undefined => {
+  const hatch = $derived<Held>({ x0: xs(MISSING_QUARTER), x1: xs(MISSING_QUARTER + 1) });
+  const placed = $derived(
+    rows.map(({ g }) => {
+      const place = (i: number, before: readonly Held[]): readonly (number | undefined)[] => {
         const span = g.spans[i];
         if (span === undefined) return [];
         const w = textWidth(span.short);
-        const below = under(span.lane);
         const [start, end] = [cx(span.first) - r, cx(span.last) + r];
-        // A name may come within 2 px of the hatch, as a dot beside it does.
-        const blocked: readonly Box[] = [
-          ...columns.map((c) => ({ x0: c.x0 + GAP - 2, x1: c.x1 - GAP + 2 })),
-          ...placed.filter((p) => p.under === below),
-          ...(below
-            ? []
-            : g.spans
-                .filter((o) => o.lane < span.lane && o.first <= span.last && span.first <= o.last)
-                .map((o) => ({ x0: cx(o.first) - r, x1: cx(o.last) + r }))),
+        const blocked: readonly Held[] = [
+          ...before,
+          ...g.spans
+            .filter((o) => o !== span)
+            .flatMap((o): Held[] => {
+              const [x0, x1] = [cx(o.first) - r, cx(o.last) + r];
+              // A line in a lane below is another firm's alone only beyond this one's own.
+              return o.lane <= span.lane
+                ? [{ x0, x1 }]
+                : [
+                    { x0, x1: Math.min(x1, start) - GAP },
+                    { x0: Math.max(x0, end) + GAP, x1 },
+                  ].filter((held) => held.x0 < held.x1);
+            }),
         ];
-        const free = [
+        const fits = [
           start,
-          ...blocked
+          ...[...blocked, hatch]
             .map((b) => b.x1 + GAP)
-            .filter((x) => x > start && x + w <= end)
+            .filter((x) => x > start && x < end - 2 * r)
             .toSorted((a, b) => a - b),
           end - w,
         ].filter(
@@ -149,85 +159,37 @@
             x + w <= plot + 2 &&
             blocked.every((b) => x + w + GAP <= b.x0 || x >= b.x1 + GAP),
         );
+        // Clear of the hatched quarter first; over it only if nowhere else.
+        const over = (x: number): boolean => x + w > hatch.x0 + 3 && x < hatch.x1 - 3;
+        const free = [...fits.filter((x) => !over(x)), ...fits.filter(over)];
+        const shown = (xs: readonly (number | undefined)[]): number =>
+          xs.filter((x) => x !== undefined).length;
+        let best: readonly (number | undefined)[] = [undefined, ...place(i + 1, before)];
         for (const x of free) {
-          const rest = place(i + 1, [...placed, { x0: x, x1: x + w, under: below }]);
-          if (rest !== undefined) return [x, ...rest];
+          const tried = [x, ...place(i + 1, [...before, { x0: x, x1: x + w }])];
+          if (shown(tried) > shown(best)) best = tried;
         }
-        return undefined;
+        return best;
       };
-      return place(0, [])?.map((x, i) => {
-        const lane = g.spans[i]?.lane ?? 0;
-        return {
-          key: `${g.name}|${g.spans[i]?.id ?? ""}`,
-          x,
-          y: under(lane) ? at.laneY(row, lane) + r + 11.5 : at.laneY(row, 0) - r - 3.5,
-          text: g.spans[i]?.short ?? "",
-        };
-      });
-    });
-    return rows.every((row) => row !== undefined) ? rows.flat() : undefined;
-  };
-
-  // Beside the rows, with every firm named, where the chart is wide enough for that; else stacked.
-  const beside = $derived(layout(false));
-  const firms = $derived(width < STACKED_UNDER ? undefined : named(beside));
-  const { stacked, left, right, plot, xs, slot, r, rows, tall, cx, laneY, columns } = $derived(
-    firms === undefined ? layout(true) : beside,
-  );
-  const height = $derived(TOP + tall + BOTTOM);
-  /** After a stacked row's name: its firms too, where every row has room for them. */
-  const through = (g: Government): string =>
-    g.spans.length === 0
-      ? summary(g)
-      : `${plural(g.quarters, "quarter")}, named by ${g.spans.map((span) => span.short).join(", ")}`;
-  const listed = $derived(
-    stacked && governments.every((g) => textWidth(g.name) + 8 + textWidth(through(g)) <= plot),
+      return stacked ? g.spans.map(() => undefined) : place(0, []);
+    }),
   );
 
-  /** A dot is a row of a return; a ring, a declaration that no return shows. */
-  interface Spot {
-    readonly row: number;
-    readonly quarter: number;
+  /** A dot is a declaration: one firm's return for one quarter names the government. */
+  interface Dot extends Declared {
     readonly cx: number;
     readonly cy: number;
-    readonly kind: Kind;
   }
-  type Dot =
-    | (Spot & { readonly on: "return"; readonly mark: Mark })
-    | (Spot & { readonly on: "elsewhere"; readonly off: Unreturned });
   const dots = $derived(
-    [
-      ...clients.marks.map((mark): Dot => {
-        const g = governments[mark.row];
-        return {
-          on: "return",
-          mark,
-          row: mark.row,
-          quarter: mark.quarter,
-          cx: cx(mark.quarter),
-          cy: laneY(mark.row, g?.spans[mark.span]?.lane ?? 0),
-          kind: g?.kind ?? "foreign",
-        };
-      }),
-      // On the firm's own line where it has one for the government, else in the middle of the row.
-      ...clients.unreturned.map((off): Dot => {
-        const g = governments[off.row];
-        const lane = g?.spans.find((span) => span.id === off.id)?.lane;
-        return {
-          on: "elsewhere",
-          off,
-          row: off.row,
-          quarter: off.quarter,
-          cx: cx(off.quarter),
-          cy: lane === undefined ? (rows[off.row]?.line ?? 0) : laneY(off.row, lane),
-          kind: g?.kind ?? "foreign",
-        };
-      }),
-    ].toSorted((a, b) => a.row - b.row || a.quarter - b.quarter),
+    governments.declared.map((d): Dot => ({
+      ...d,
+      cx: cx(d.quarter),
+      cy: laneY(d.row, rowsOf[d.row]?.spans[d.span]?.lane ?? 0),
+    })),
   );
   /** A firm's line, a piece from each of its quarters to its next: dashed where that is far off. */
   const lines = $derived(
-    governments.flatMap((g, row) =>
+    rowsOf.flatMap((g, row) =>
       g.spans.flatMap((span) =>
         span.on.slice(1).map((to, i) => {
           const from = span.on[i] ?? to;
@@ -236,100 +198,99 @@
             x1: cx(from),
             x2: cx(to),
             y: laneY(row, span.lane),
-            long: to - from - 1 - clients.missing.filter((q) => q > from && q < to).length >= LONG,
+            long: to - from - 1 - (from < MISSING_QUARTER && MISSING_QUARTER < to ? 1 : 0) >= LONG,
           };
         }),
       ),
     ),
   );
 
-  /** A year under the middle of its quarters, every one where the names fit side by side. */
+  /** A year under the middle of its quarters: every one where the names fit side by side, else every `every`th. */
   const years = $derived.by(() => {
-    const [from, to] = [quarterYear(clients.first), quarterYear(clients.last)];
+    const [from, to] = [quarterYear(FIRST_QUARTER), quarterYear(LAST_QUARTER)];
     const every = Math.max(1, Math.ceil((textWidth("2000") + 8) / Math.max(1, slot * 4)));
     return Array.from({ length: to - from + 1 }, (_, i) => from + i).map((year) => {
-      const [a, b] = [Math.max(clients.first, year * 4), Math.min(clients.last + 1, year * 4 + 4)];
+      const [a, b] = [Math.max(FIRST_QUARTER, year * 4), Math.min(LAST_QUARTER + 1, year * 4 + 4)];
       return {
         year,
         starts: year * 4,
         middle: (a + b) / 2,
-        named: (year - from) % every === 0 && (b - a) * slot >= textWidth("2000") - 6,
+        // A year cut short at an end of the axis goes unnamed where its name has no room.
+        named: (year - from) % every === 0 && (b - a) * slot * every >= textWidth("2000") - 6,
       };
     });
   });
 
-  // The two notes on columns: the quarters with the most governments, and the one no return shows.
-  const UNSHOWN = "no returns shown";
-  const peak = $derived(peakText(clients));
-  const notes = $derived.by(() => {
-    const [w, pw] = [textWidth(UNSHOWN), textWidth(peak)];
-    const [from, to] = [
-      Math.min(clients.last, ...clients.peak.quarters),
-      Math.max(clients.first, ...clients.peak.quarters),
-    ];
-    const middle = (xs(from) + xs(to + 1)) / 2;
-    const centred = columns.map((c) => ({
-      x: Math.max(-left, Math.min(plot + right - w, (c.x0 + c.x1) / 2 - w / 2)),
-      over: (c.x0 + c.x1) / 2,
-    }));
-    const x = Math.max(-left, Math.min(xs(from), plot + right - 2 - pw));
-    // Beside the other note where there is room, else on the line above, a leader down to its
-    // columns; a note the leader would cross ends just short of it.
-    const raised = centred.some((u) => x < u.x + w + 10 && u.x < x + pw + 10);
-    return {
-      peak: { x, raised, middle },
-      unshown: centred.map((u) =>
-        raised && middle > u.x - 5 && middle < u.x + w + 5
-          ? { ...u, x: middle > u.over ? middle - 6 - w : middle + 6 }
-          : u,
-      ),
-    };
-  });
-
-  // What the pointer, a finger or the arrow keys chose: a dot or ring, or a whole row by its name.
-  type Active =
-    | { readonly kind: "mark"; readonly at: number }
-    | { readonly kind: "row"; readonly at: number };
-  let active = $state.raw<Active>();
-  let held = $state.raw<Active>();
+  // What the pointer, a finger or the arrow keys chose: a dot.
+  let active = $state.raw<number>();
+  let held = $state.raw<number>();
   const clear = () => (active = undefined);
-  const dot = $derived(active?.kind === "mark" ? dots[active.at] : undefined);
-  const row = $derived(active?.kind === "row" ? rows[active.at] : undefined);
-  /** The row the tooltip is about: the chosen one, or the chosen dot's. */
-  const lit = $derived(row ?? (dot === undefined ? undefined : rows[dot.row]));
+  const dot = $derived(active === undefined ? undefined : dots[active]);
+  const lit = $derived(dot === undefined ? undefined : rows[dot.row]);
+
+  /** The firms' names as drawn: those with room, and the chosen dot's firm where it had none. */
+  const firms = $derived(
+    rows.flatMap(({ g, text }, row) => {
+      const chosen = dot?.row === row ? dot.span : undefined;
+      const hidden = chosen !== undefined && placed[row]?.[chosen] === undefined;
+      return g.spans.flatMap((span, i) => {
+        const x = placed[row]?.[i];
+        const key = `${g.name}|${span.id}`;
+        if (hidden)
+          return i === chosen && !stacked
+            ? [
+                {
+                  key,
+                  x: Math.max(0, Math.min(plot - textWidth(span.short), cx(span.first) - r)),
+                  y: text,
+                  text: span.short,
+                },
+              ]
+            : [];
+        return x === undefined ? [] : [{ key, x, y: text, text: span.short }];
+      });
+    }),
+  );
 
   /**
-   * The nearest dot within reach of the pointer, or else the row whose name (or summary, in the
-   * right margin) it is on. A finger reaches further than a mouse, and keeps its choice once lifted.
+   * The one annotation: the government named in every quarter up to the last, where its row is
+   * otherwise empty to the left of the run and the phrase fits there, clear of the hatched quarter.
    */
+  const run = $derived.by(() => {
+    const found = governments.run;
+    const at = found === undefined ? undefined : rows[found.row];
+    if (found === undefined || at === undefined || stacked) return undefined;
+    if (at.g.first < found.since) return undefined;
+    const text = `On a return every quarter since ${formatQuarter(found.since)}`;
+    const to = { x: cx(found.since) - r - 1, y: at.line };
+    const x = found.since > MISSING_QUARTER ? xs(MISSING_QUARTER) - GAP : to.x - 14;
+    return x - textWidth(text) < 0 ? undefined : { text, x, y: at.line + 4, to };
+  });
+
+  /** The nearest dot within reach of the pointer. A finger reaches further than a mouse. */
   function point(e: PointerEvent) {
     if (box === undefined) return;
     const bounds = box.getBoundingClientRect();
-    const [x, y] = [e.clientX - bounds.left - left, e.clientY - bounds.top - TOP];
+    const [x, y] = [e.clientX - bounds.left - left, e.clientY - bounds.top];
     const reach = e.pointerType === "mouse" ? Math.max(r + 5, 9) : 20;
-    const nearest = dots.reduce<{ at: number; d: number }>(
+    const nearest = dots.reduce<{ at: number | undefined; d: number }>(
       (best, d, at) => {
         const far = Math.hypot(d.cx - x, d.cy - y);
         return far < best.d ? { at, d: far } : best;
       },
-      { at: -1, d: reach },
+      { at: undefined, d: reach },
     );
-    if (nearest.at >= 0) {
-      active = { kind: "mark", at: nearest.at };
-      return;
-    }
-    const at = rows.findIndex((row) => y >= row.top && y < row.top + row.height);
-    const onName = stacked ? y < (rows[at]?.name ?? 0) + 6 : x < 0 || x > plot;
-    active = at >= 0 && onName ? { kind: "row", at } : undefined;
+    active = nearest.at;
   }
   function onpointerdown(e: PointerEvent) {
     held = active;
     point(e);
   }
+  /** A tap anywhere else puts the tooltip away, as leaving does for a mouse. */
   function away(e: PointerEvent) {
     if (!(e.target instanceof Node) || box?.contains(e.target) !== true) clear();
   }
-  /** Left and right step through the dots in reading order; up and down through the rows' names. */
+  /** Left and right step through the dots in reading order; up and down go to the next row's first. */
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && active !== undefined) {
       clear();
@@ -339,55 +300,51 @@
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    const sideways = e.key === "ArrowLeft" || e.key === "ArrowRight";
-    const clamp = (at: number, length: number) => Math.max(0, Math.min(length - 1, at));
-    if (sideways) {
-      const from =
-        active?.kind === "mark"
-          ? active.at + step
-          : dots.findIndex((d) => d.row === (active?.at ?? 0));
-      active = { kind: "mark", at: clamp(from, dots.length) };
+    if (active === undefined) {
+      active = 0;
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      active = Math.max(0, Math.min(dots.length - 1, active + step));
     } else {
-      const from =
-        active === undefined ? 0 : (active.kind === "row" ? active.at : (dot?.row ?? 0)) + step;
-      active = { kind: "row", at: clamp(from, rows.length) };
+      const row = Math.max(0, Math.min(rows.length - 1, (dot?.row ?? 0) + step));
+      active = dots.findIndex((d) => d.row === row);
     }
   }
 
-  const swatch = "mr-1 inline-block size-2.5 rounded-full border border-ink align-[-1px]";
+  /**
+   * The box the tooltip places itself in. The whole chart where its widest fits beside the dot; on
+   * a narrower chart it would lie over the dot it describes, so there it is given the rows under
+   * the dot's row or, for a row of the lower half, those above it.
+   */
+  const tipBox = $derived.by(() => {
+    if (dot === undefined || lit === undefined) return undefined;
+    const [x, gap] = [left + dot.cx, r + 9];
+    if (x + gap + TIP_WIDEST <= width || x - gap - TIP_WIDEST >= 0)
+      return { top: 0, height, x, y: dot.cy, gap };
+    const [above, below] = [lit.top - 2, lit.top + lit.height + 2];
+    return lit.top + lit.height / 2 <= tall / 2
+      ? { top: below, height: height - below, x, y: 0, gap }
+      : { top: 0, height: above, x, y: above, gap };
+  });
+
+  const tip = (d: Dot): readonly TipRow[] => {
+    const span = rowsOf[d.row]?.spans[d.span];
+    return [
+      { label: "Firm", value: span?.short ?? "" },
+      { label: "Quarter", value: formatQuarter(d.quarter) },
+      { label: `Typed as “${d.typed}”` },
+      { label: "Quarters named by this firm", value: String(span?.on.length ?? 0) },
+      ...(d.doubt === undefined
+        ? []
+        : [
+            {
+              label: `In doubt: one of ${String(d.among)} names on this return, which reads as a list of ${d.doubt}`,
+            },
+          ]),
+    ];
+  };
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
 <svelte:document onpointerdown={away} />
-
-{#snippet key(fill: string, width: number)}
-  <svg width="11" height="11" viewBox="-5.5 -5.5 11 11" class="shrink-0" aria-hidden="true">
-    <circle r={5 - width / 2} {fill} stroke={ink.primary} stroke-width={width} />
-  </svg>
-{/snippet}
-
-<div class="font-chart space-y-1 text-xs">
-  <ul class="flex flex-wrap gap-x-4 gap-y-1" aria-label="Kind of government, and kind of mark">
-    {#each KIND_ORDER.filter((k) => clients.kinds[k] > 0) as kind (kind)}
-      <li class="inline-flex items-center gap-1.5">
-        {@render key(KINDS[kind].colour, 1)}{KINDS[kind].label} ({clients.kinds[kind]})
-      </li>
-    {/each}
-    {#if clients.unreturned.length > 0}
-      <li class="inline-flex items-center gap-1.5">
-        {@render key(ink.hollow, 1.5)}On no return: only a quarterly file or a client's page names
-        it ({clients.unreturned.length})
-      </li>
-    {/if}
-  </ul>
-  <p class="max-w-4xl text-secondary">
-    A dot is a quarter for which a firm's return names the government. A line joins one firm's
-    quarters, dashed across a year or more without one: it does not say the firm was kept on in
-    between. Firms go by the name the register gives them today, whatever it was then. Governments
-    are in order of the first quarter named{#if listed}, and a government's firms in order of their
-      first{/if}.
-  </p>
-</div>
 
 <div
   class="font-chart relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
@@ -396,14 +353,11 @@
   bind:clientWidth={width}
   role="grid"
   aria-roledescription="timeline"
-  aria-activedescendant={active === undefined
-    ? undefined
-    : `${uid}-${active.kind}-${String(active.at)}`}
-  aria-label="{clients.governments
-    .length} governments named as clients on quarterly returns, a row each, with a dot for every quarter a firm names it, {formatQuarters(
-    clients.first,
-    clients.last,
-  )}. The most: {peak}. Left and right arrow keys move between the dots, up and down between the governments; the table views have every row."
+  aria-activedescendant={active === undefined ? undefined : `${uid}-dot-${String(active)}`}
+  aria-label="{rowsOf.length} governments named as clients on returns, a row each in three groups, with a dot for every quarter a firm names it, {formatQuarters(
+    FIRST_QUARTER,
+    LAST_QUARTER,
+  )}; {MISSING_QUARTER_LABEL}. The arrow keys move between the dots and the rows; the table view has every declaration."
   tabindex="0"
   {onpointerdown}
   onpointermove={point}
@@ -417,27 +371,12 @@
   <div class="size-full" aria-hidden="true">
     {#if width > 0}
       <Chart
-        data={[...clients.marks]}
-        x={(m: Mark) => m.quarter + 0.5}
+        data={[...governments.declared]}
+        x={(d: Declared) => d.quarter + 0.5}
         {xDomain}
-        padding={{ left, right, top: TOP, bottom: BOTTOM }}
+        padding={{ left, right, top: 0, bottom: BOTTOM }}
       >
         <Svg>
-          <defs>
-            <!-- No returns shown: a hatch, which does not lean on how far a tint stands off the figure. -->
-            <pattern
-              id={hatch}
-              width="4"
-              height="4"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <rect width="4" height="4" fill={ink.track} />
-              <rect width="1.5" height="4" fill={ink.axis} />
-            </pattern>
-          </defs>
-
-          <!-- The row the tooltip is about, the columns with the most governments, the years. -->
           {#if lit !== undefined}
             <rect
               x={-left}
@@ -447,17 +386,7 @@
               fill={ink.wash}
             />
           {/if}
-          {#each clients.peak.quarters as q (q)}
-            <rect x={xs(q)} y="0" width={slot} height={tall} fill={ink.track} />
-          {/each}
-          {#each years as y (y.year)}
-            {#if y.starts > clients.first}
-              <line x1={xs(y.starts)} x2={xs(y.starts)} y1="0" y2={tall} stroke={ink.hairline} />
-            {/if}
-          {/each}
-          {#each columns as c (c.x0)}
-            <rect x={c.x0} y="0" width={c.x1 - c.x0} height={tall} fill="url(#{hatch})" />
-          {/each}
+          <MissingQuarter x={xs(MISSING_QUARTER)} y={HEAD} width={slot} height={tall - HEAD} />
           <Axis
             placement="bottom"
             rule
@@ -466,40 +395,45 @@
             format={(middle: number) => String(quarterYear(Math.floor(middle)))}
             classes={{ tickLabel: "tick" }}
           />
-
-          {#if !stacked}
-            <text x={-left} y="-8" class="axis-title">Government</text>
-          {/if}
-          {#each notes.unshown as u (u.over)}
-            <text x={u.x} y="-8" class="tick">{UNSHOWN}</text>
+          <!-- A tick where each year begins: the years' names stand between them. -->
+          {#each years as y (y.year)}
+            {#if y.starts > FIRST_QUARTER}
+              <line x1={xs(y.starts)} x2={xs(y.starts)} y1={tall} y2={tall + 4} stroke={ink.axis} />
+            {/if}
           {/each}
-          {#if notes.peak.raised}
-            <line
-              x1={notes.peak.middle}
-              x2={notes.peak.middle}
-              y1="-20"
-              y2="0"
-              stroke={ink.mixed}
-            />
-          {/if}
-          <text
-            x={notes.peak.x}
-            y={notes.peak.raised ? -25 : -8}
-            class="mark-label"
-            font-weight="600"
-            fill={ink.primary}>{peak}</text
-          >
 
-          {#each rows as { g, line, name } (g.name)}
+          {#each heads as head (head.text)}
+            <text
+              x={-left}
+              y={head.top + 12}
+              class="mark-label"
+              font-weight="600"
+              fill={ink.primary}
+              stroke={ink.surface}
+              stroke-width="3"
+              stroke-linejoin="round"
+              paint-order="stroke">{head.text}</text
+            >
+          {/each}
+
+          {#each rows as { g, line, text } (g.name)}
             <!-- A dotted leader from the name to its dots, which may be most of the plot away. -->
             <line x1="0" x2={plot} y1={line} y2={line} stroke={ink.axis} stroke-dasharray="1 5" />
             {#if stacked}
+              {@const long = `${summary(g)} · ${through(g)}`}
               <text
-                y={name}
+                x={-left}
+                y={text}
                 class="mark-label"
-                fill={g.quarters === 0 ? ink.secondary : ink.primary}
+                fill={ink.primary}
+                stroke={ink.surface}
+                stroke-width="3"
+                stroke-linejoin="round"
+                paint-order="stroke"
                 >{g.name}<tspan dx="8" fill={ink.secondary}
-                  >{listed ? through(g) : summary(g)}</tspan
+                  >{textWidth(g.name) + 8 + textWidth(long) <= left + plot
+                    ? long
+                    : summary(g)}</tspan
                 ></text
               >
             {:else}
@@ -509,7 +443,7 @@
                 dy="0.32em"
                 text-anchor="end"
                 class="mark-label"
-                fill={g.quarters === 0 ? ink.secondary : ink.primary}>{g.name}</text
+                fill={ink.primary}>{g.name}</text
               >
               <text x={plot + 12} y={line} dy="0.32em" class="tick">{summary(g)}</text>
             {/if}
@@ -521,35 +455,36 @@
               x2={l.x2}
               y1={l.y}
               y2={l.y}
-              stroke={ink.mixed}
+              stroke={ink.secondary}
               stroke-width={l.long ? 1 : 1.5}
               stroke-dasharray={l.long ? "4 3" : undefined}
             />
           {/each}
-          {#each firms ?? [] as f (f.key)}
-            <text x={f.x} y={f.y} class="mark-label" fill={ink.secondary}>{f.text}</text>
+          {#each firms as f (f.key)}
+            <text
+              x={f.x}
+              y={f.y}
+              class="mark-label"
+              fill={ink.secondary}
+              stroke={ink.surface}
+              stroke-width="3"
+              stroke-linejoin="round"
+              paint-order="stroke">{f.text}</text
+            >
           {/each}
           {#each dots as d, i (i)}
-            {#if d.on === "return"}
-              <circle
-                cx={d.cx}
-                cy={d.cy}
-                {r}
-                fill={KINDS[d.kind].colour}
-                stroke={ink.primary}
-                stroke-width={r < 3.5 ? 0.75 : 1}
-              />
-            {:else}
-              <circle
-                cx={d.cx}
-                cy={d.cy}
-                r={r - 0.25}
-                fill={ink.hollow}
-                stroke={ink.primary}
-                stroke-width={r < 3.5 ? 1.25 : 1.5}
-              />
-            {/if}
+            <circle
+              cx={d.cx}
+              cy={d.cy}
+              {r}
+              fill={COLOUR.named}
+              stroke={ink.primary}
+              stroke-width="0.75"
+            />
           {/each}
+          {#if run !== undefined}
+            <Annotation x={run.x} y={run.y} text={run.text} anchor="end" to={run.to} />
+          {/if}
           {#if dot !== undefined}
             <circle
               cx={dot.cx}
@@ -565,124 +500,32 @@
     {/if}
   </div>
 
-  <!-- The same rows for a screen reader: the arrow keys move its place among them. -->
+  <!-- The same rows for a screen reader: the arrow keys move its place among the dots. -->
   {#each rows as { g }, at (g.name)}
     <div role="row" class="sr-only">
-      <span role="rowheader" id="{uid}-row-{at}"
-        >{g.name}: {summary(g)}, {formatQuarters(g.first, g.last)}</span
+      <span role="rowheader"
+        >{g.name}, {GROUPS[g.group]}: {summary(g)}, {formatQuarters(g.first, g.last)}</span
       >
       {#each dots as d, i (i)}
         {#if d.row === at}
-          <span role="gridcell" id="{uid}-mark-{i}"
-            >{g.name}, {formatQuarter(d.quarter)}: {d.on === "return"
-              ? `named by ${d.mark.firm} as ${d.mark.listed}`
-              : `on no return; ${unreturnedText(d.off)}`}</span
+          <span role="gridcell" id="{uid}-dot-{i}"
+            >{g.name}, {formatQuarter(d.quarter)}: named by {g.spans[d.span]?.firm} as {d.typed}</span
           >
         {/if}
       {/each}
     </div>
   {/each}
   <div aria-hidden="true">
-    {#if dot !== undefined}
-      {@const g = governments[dot.row]}
-      <Tip x={left + dot.cx} y={TOP + dot.cy} gap={r + 9} {width} {height}>
-        <p class="text-[13px] font-semibold">{g?.name}</p>
-        <p class="text-secondary">
-          <span class={swatch} style:background-color={KINDS[dot.kind].colour}></span>{KINDS[
-            dot.kind
-          ].one}
-        </p>
-        <p class="mt-1">
-          <span class="font-semibold">{formatQuarter(dot.quarter)}</span>
-          <span class="text-secondary">{formatQuarterMonths(dot.quarter)}</span>
-        </p>
-        {#if dot.on === "return"}
-          {@const former = g?.spans[dot.mark.span]?.formerly ?? []}
-          <p class="max-w-64">
-            <span class="text-secondary">Return of</span>
-            {dot.mark.firm}<span class="text-secondary"
-              >, as the register names it today{#each former as f (f.name)}; {formerly(
-                  f,
-                )}{/each}</span
-            >
-          </p>
-          <p class="max-w-64">
-            <span class="text-secondary">Client, as typed:</span> “{dot.mark.listed}”<span
-              class="text-secondary"
-              >, {dot.mark.among === 1
-                ? "the only client"
-                : `one of ${String(dot.mark.among)} clients`} on that return</span
-            >
-          </p>
-          {#each clients.doubts.filter((d) => d.mark === dot.mark) as d (d.mark)}
-            <p class="mt-1 max-w-64 text-secondary">
-              In doubt: the list reads to us as {d.reads}.
-            </p>
-          {/each}
-        {:else}
-          <p class="max-w-64">
-            <span class="font-semibold">On no return:</span>
-            {unreturnedText(dot.off)}.
-          </p>
-          <p class="max-w-64">
-            <span class="text-secondary">Client, as typed:</span> “{dot.off.listed}”
-          </p>
-        {/if}
-      </Tip>
-    {:else if row !== undefined}
-      {@const g = row.g}
-      {@const rings = clients.unreturned.filter((u) => governments[u.row] === g)}
-      <Tip
-        x={stacked ? Math.min(width / 3, textWidth(g.name) + 8) : left - 6}
-        y={TOP + (stacked ? row.name - 4 : row.line)}
-        gap={8}
-        {width}
-        {height}
+    {#if dot !== undefined && tipBox !== undefined}
+      <div
+        class="pointer-events-none absolute inset-x-0"
+        style:top="{tipBox.top}px"
+        style:height="{tipBox.height}px"
       >
-        <p class="text-[13px] font-semibold">{g.name}</p>
-        <p class="text-secondary">
-          <span class={swatch} style:background-color={KINDS[g.kind].colour}></span>{KINDS[g.kind]
-            .one}
-        </p>
-        {#if g.quarters > 0}
-          <p class="mt-1">
-            Named for <span class="font-semibold">{plural(g.quarters, "quarter")}</span>,
-            {formatQuarters(g.first, g.last)}
-          </p>
-          <table class="mt-1 tabular-nums">
-            <tbody>
-              {#each g.spans as span (span.id)}
-                <tr class="align-top">
-                  <td class="max-w-44 pr-3">{span.firm}</td>
-                  <td class="pr-3 whitespace-nowrap">{formatQuarters(span.first, span.last)}</td>
-                  <td class="text-right whitespace-nowrap text-secondary"
-                    >{plural(span.on.length, "quarter")}</td
-                  >
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-          <p class="mt-1 text-secondary">{g.names.length === 1 ? "Typed as" : "Typed as any of"}</p>
-          {#each g.names as name (name)}
-            <p class="max-w-72">“{name}”</p>
-          {/each}
-        {/if}
-        {#each rings as u (u)}
-          <p class="mt-1 max-w-72">
-            <span class="font-semibold">On no return:</span>
-            {unreturnedText(u)}.
-          </p>
-        {/each}
-        {#if g.gloss !== ""}
-          <p class="mt-1 max-w-72 text-secondary">{g.gloss}</p>
-        {/if}
-      </Tip>
+        <Tip x={tipBox.x} y={tipBox.y} gap={tipBox.gap} {width} height={tipBox.height}>
+          <TipRows title={rowsOf[dot.row]?.name ?? ""} rows={tip(dot)} />
+        </Tip>
+      </div>
     {/if}
   </div>
-</div>
-
-<div class="max-w-4xl space-y-0.5 text-xs text-secondary">
-  {#each rule(clients) as part (part.lead)}
-    <p><span class="font-semibold text-ink">{part.lead}:</span> {part.text}</p>
-  {/each}
 </div>

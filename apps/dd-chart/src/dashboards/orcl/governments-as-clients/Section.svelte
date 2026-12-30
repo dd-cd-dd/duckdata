@@ -1,127 +1,109 @@
 <script lang="ts">
-  // Who the clients are, for the one kind of client a reader can pick out by name: governments. The
-  // title, deck and note are written from what the chart draws (words.ts).
-  import { formatQuarter, formatQuarters, plural } from "../format";
+  // The register read for its purpose, who hired whom, for the one kind of client a reader can pick
+  // out by name: governments. The numbers in the words are counted from what the chart draws.
+  import { FIRST_QUARTER, SURVIVORSHIP_POINTER, quarterYear } from "../data";
+  import { formatCount, formatQuarter, plural, typedIn } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { KINDS, loadClients, type Clients } from "./load";
-  import { deck, formerly, note, title, unreturnedText } from "./words";
+  import { AS_READ, GOVERNMENT_NAMES, loadGovernments, type Governments } from "./load";
 
-  const load = loadClients();
+  const load = loadGovernments();
   /** The data once read, for the words; `Frame` reports a failure, so it is let pass here. */
-  let read = $state.raw<Clients>();
+  let read = $state.raw<Governments>();
   void load.then(
-    (clients) => (read = clients),
+    (governments) => (read = governments),
     () => undefined,
   );
+  const counted = $derived(
+    read === undefined
+      ? AS_READ
+      : { governments: read.rows.length, foreign: read.groups.foreign, names: read.names },
+  );
+
+  /** "“A”", "“A” and “B”", "“A”, “B” and “C”": client names as typed, in a sentence. */
+  const quoted = (names: readonly string[]): string =>
+    new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names.map((name) => `“${name}”`));
+
+  /**
+   * What the title, deck and note have no room for. Above the table: the rule and the typed-in
+   * list. Under it: the names with nothing after them, the row of two bodies, the doubt, and
+   * what makes no dot.
+   */
+  const words = (g: Governments): { caption: string[]; detail: string[] } => ({
+    caption: [
+      `Counted: national, territorial or devolved governments, their ministries, parliaments, embassies and high commissions. Not counted: state agencies and state-owned bodies, UK councils, and names that only sound official${
+        g.lookalikes.length > 0 ? ` (${g.lookalikes.join(", ")})` : ""
+      }.`,
+      `The list of names is ${typedIn(GOVERNMENT_NAMES)}, from ${GOVERNMENT_NAMES.from}: ${formatCount(g.listed.names)} client names read as ${formatCount(g.listed.governments)} governments, of which ${formatCount(g.names)} names and ${formatCount(g.rows.length)} governments are on a return. A name is matched whole, so a new spelling is missed until it is added.`,
+    ],
+    detail: [
+      ...(g.bare.names.length > 0
+        ? [
+            `${quoted(g.bare.names)} with nothing after ${g.bare.names.length === 1 ? "it is read as the government" : "them are read as the governments"} (${plural(g.bare.declarations, "declaration")})${
+              g.placesOnly.length > 0
+                ? `; ${quoted(g.placesOnly)} with nothing after ${g.placesOnly.length === 1 ? "it is not" : "them are not"}`
+                : ""
+            }.`,
+          ]
+        : []),
+      ...g.joined.map((j) => `${j.government} is one row for ${j.bodies}.`),
+      ...g.declared
+        .filter((d) => d.doubt !== undefined)
+        .map(
+          (d) =>
+            `In doubt: “${d.typed}” on ${g.rows[d.row]?.spans[d.span]?.short ?? ""}'s ${formatQuarter(d.quarter)} list of ${formatCount(d.among)} names, which reads as ${d.doubt ?? ""}.`,
+        ),
+      ...(g.elsewhere.length > 0
+        ? [
+            `No return shows ${plural(g.elsewhere.length, "declaration")} that a quarterly file or a client's page holds, so ${g.elsewhere.length === 1 ? "it makes" : "they make"} no dot: ${g.elsewhere
+              .map(
+                (e) =>
+                  `${e.government} for ${formatQuarter(e.quarter)}, ${e.source === "file" ? "in a quarterly file" : "on a client's page"} under ${e.short}${e.row ? "" : " (its only declaration, so it has no row)"}`,
+              )
+              .join("; ")}.`,
+          ]
+        : []),
+    ],
+  });
 </script>
 
 <Frame
-  title={title(read)}
-  deck={deck(read)}
+  kind="notable"
+  position={8}
+  title="At least {counted.governments} governments have been named as clients of UK lobbying firms, {counted.foreign} of them foreign"
+  deck="Each row is a government named as a client since {quarterYear(
+    FIRST_QUARTER,
+  )}: a dot for each quarter named, a line for each firm's span, dashed over a year or more unnamed; the {counted.names} government names were picked by hand."
   {load}
   what="returns naming a government"
-  height="854px"
-  note={note(read)}
+  height="520px"
+  note="The list is a reading of free-text client names, so {counted.governments} is a floor: the table says what was counted and what was not. Early years are thin partly because {SURVIVORSHIP_POINTER}."
 >
-  {#snippet children(clients: Clients)}
-    <Chart {clients} />
+  {#snippet children(governments: Governments)}
+    <Chart {governments} />
   {/snippet}
-  {#snippet table(clients: Clients)}
-    {@const drawn = [...clients.governments, ...clients.offReturns]}
-    <TableView summary={plural(clients.marks.length, "client row")}>
+  {#snippet table(governments: Governments)}
+    <TableView summary={plural(governments.declared.length, "declaration")} {...words(governments)}>
       <thead>
-        <tr class="align-bottom">
+        <tr>
           <th>Government</th>
-          <th class="text-left">Quarter</th>
-          <th class="text-left">Firm, as named today</th>
-          <th class="text-left">Client, as the return types it</th>
-          <th>Clients on<br />that return</th>
+          <th class="text-left">Name as typed</th>
+          <th class="text-left">Firm</th>
+          <th>Quarter</th>
         </tr>
       </thead>
       <tbody>
-        {#each clients.marks as m, i (i)}
-          {@const g = clients.governments[m.row]}
+        {#each governments.declared as d, i (i)}
+          {@const g = governments.rows[d.row]}
           <tr class="align-top">
             <td class="whitespace-nowrap">{g?.name}</td>
-            <td class="text-left whitespace-nowrap">{formatQuarter(m.quarter)}</td>
-            <td class="text-left">
-              {m.firm}{#each g?.spans[m.span]?.formerly ?? [] as f (f.name)}
-                <span class="ml-1 text-secondary">({formerly(f)})</span>
-              {/each}
-            </td>
-            <td class="text-left">{m.listed}{m.doubt ? " (in doubt)" : ""}</td>
-            <td>{m.among}</td>
+            <td class="text-left">{d.typed}{d.doubt === undefined ? "" : " (in doubt)"}</td>
+            <td class="text-left">{g?.spans[d.span]?.short}</td>
+            <td class="whitespace-nowrap">{formatQuarter(d.quarter)}</td>
           </tr>
         {/each}
       </tbody>
     </TableView>
-    <TableView summary={plural(clients.governments.length, "government")}>
-      <thead>
-        <tr class="align-bottom">
-          <th>Government</th>
-          <th class="text-left">Kind</th>
-          <th>Quarters<br />named</th>
-          <th>First</th>
-          <th>Last</th>
-          <th class="text-left">Firms, with the quarters each names it</th>
-          <th class="text-left">Typed as</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each clients.governments as g (g.name)}
-          <tr class="align-top">
-            <td class="whitespace-nowrap">{g.name}</td>
-            <td class="text-left">{KINDS[g.kind].one}</td>
-            <td>{g.quarters}</td>
-            <td class="whitespace-nowrap">{formatQuarter(g.first)}</td>
-            <td class="whitespace-nowrap">{formatQuarter(g.last)}</td>
-            <td class="text-left">
-              {#each g.spans as span (span.id)}
-                <div>
-                  {span.firm}: {plural(span.on.length, "quarter")}, {formatQuarters(
-                    span.first,
-                    span.last,
-                  )}
-                </div>
-              {/each}
-            </td>
-            <td class="text-left">
-              {#each g.names as name (name)}
-                <div>{name}</div>
-              {/each}
-              {#if g.gloss !== ""}
-                <div class="text-secondary">{g.gloss}</div>
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
-    {#if clients.unreturned.length > 0}
-      <TableView
-        summary="{plural(clients.unreturned.length, 'declaration')} on no return: the rings"
-      >
-        <thead>
-          <tr>
-            <th>Government</th>
-            <th class="text-left">Quarter</th>
-            <th class="text-left">Client, as typed</th>
-            <th class="text-left">Where it is held, and why no return shows it</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each clients.unreturned as u, i (i)}
-            <tr class="align-top">
-              <td class="whitespace-nowrap">{drawn[u.row]?.name}</td>
-              <td class="text-left whitespace-nowrap">{formatQuarter(u.quarter)}</td>
-              <td class="text-left">{u.listed}</td>
-              <td class="text-left first-letter:uppercase">{unreturnedText(u)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </TableView>
-    {/if}
   {/snippet}
 </Frame>
