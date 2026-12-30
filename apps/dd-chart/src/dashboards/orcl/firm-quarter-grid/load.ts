@@ -1,352 +1,326 @@
-import type { Int32, Utf8 } from "apache-arrow";
 import {
-  EARLIEST_CEASED,
   FIRST_QUARTER,
   LAST_QUARTER,
-  NOT_MISDATED,
-  NO_DAY,
-  TABLE,
-  dayOrNone,
-  daySql,
-  isOutcome,
-  isStatus,
-  quarterOf,
-  quarterSql,
-  read,
+  loadFirms,
+  loadReturns,
+  once,
+  quarterYear,
+  toDate,
   type Outcome,
-  type Status,
+  type Return,
 } from "../data";
-import { formatCount, formatDay, formatQuarter } from "../format";
+import { formatCount, formatPercentWhole, formatQuarter } from "../format";
 
 /** The outcomes in the order the strip stacks them, from the axis up. */
 export const STACK: readonly Outcome[] = ["clients", "nil", "blank"];
 
-/** What a firm's return for one quarter says. */
+/** What a firm's page says for one quarter. */
 export interface Cell {
-  readonly state: Outcome;
-  /** The clients it names: the longer list where the register shows the quarter twice. */
+  /** Of the return the cell is coloured by: where a firm shows the quarter twice, the one that names clients. */
+  readonly outcome: Outcome;
+  /** The clients that return names. */
   readonly clients: number;
-  /** How many times the register lists the quarter for the firm: 1, or 2 for four cells. */
-  readonly lists: number;
-  /** Lists of the quarter that look misdated and are not counted: 1 for three cells of 2015 Q4. */
-  readonly leftOut: number;
+  /** How many returns the firm shows for the quarter: 1, or 2 for seven cells. */
+  readonly returns: number;
 }
 
+/**
+ * The three bands of the grid, by how a firm uses nil. A firm is in the third if more than half of
+ * its returns are nil; else in the first if no return after its first is nil; else in the second.
+ */
+export const BANDS = [
+  { id: 1, rule: "no nil after the first return" },
+  { id: 2, rule: "some nil" },
+  { id: 3, rule: "more than half nil" },
+] as const;
+export type BandId = (typeof BANDS)[number]["id"];
+
 /** A firm with a return: one row of the grid. */
-export interface Firm {
+export interface Row {
   readonly id: string;
-  /** Today's name, on its old returns too. */
+  /** Its name on the register today, and the short one of every label. */
   readonly name: string;
-  readonly status: Status;
-  /** The day the register says it joined, the quarter of that day, and the day it ceased, if it has. */
+  readonly short: string;
+  readonly band: BandId;
+  /** The day it registered, and the day it left the register, if it has. */
   readonly registered: number;
-  readonly registeredQuarter: number;
-  readonly ceased: number | undefined;
+  readonly left: number | undefined;
   /** The quarters (year × 4 + quarter − 1) of its first and last return. */
   readonly first: number;
   readonly last: number;
-  /** Quarters with a return, and how many of those say nil, or name clients. */
-  readonly filed: number;
+  /** Its returns, both of a quarter shown twice, and how many of them are nil. */
+  readonly returns: number;
   readonly nil: number;
-  readonly withClients: number;
   /** By quarter; a quarter without a return is absent. */
   readonly cells: ReadonlyMap<number, Cell>;
 }
 
-/** One quarter: how many firms have a return for it, by what it says. */
+/** One band: its firms are `rows.slice(from, from + firms)`. */
+export interface Band {
+  readonly id: BandId;
+  readonly rule: string;
+  readonly from: number;
+  readonly firms: number;
+  readonly returns: number;
+  readonly nil: number;
+  /** Its firms with no nil return at all, and with nothing but nil returns. */
+  readonly neverNil: number;
+  readonly onlyNil: number;
+}
+
+/** One quarter: its returns, by what they say. */
 export interface Column {
   readonly quarter: number;
   readonly counts: Readonly<Record<Outcome, number>>;
   readonly total: number;
-  /** How many of those returns are a firm's first. */
-  readonly first: number;
-  /** No firm at all has a return for it, between quarters that have: never published. */
+  /** Between quarters that have returns, it has none: never published. */
   readonly missing: boolean;
 }
 
 export interface Grid {
-  /** By first return, then last return (latest first), then name. */
-  readonly firms: readonly Firm[];
-  /** Every quarter from the first with a return to the last, an unpublished one among them. */
+  /** In the order drawn: by band, then first return, then last return (latest first), then name. */
+  readonly rows: readonly Row[];
+  readonly bands: readonly Band[];
+  /** The first and the last quarter any firm has a return for, as the data holds them now. */
+  readonly from: number;
+  readonly to: number;
+  /** Every quarter from the first to the last, the unpublished one among them. */
   readonly columns: readonly Column[];
-  /** The column with the most firms. */
-  readonly peak: Column;
-  /** The earliest quarter any firm's last return is for, and how many rows end before the last column. */
-  readonly earliestEnd: number;
-  readonly endEarly: number;
-  /** The quarter, after the first, in which the most firms have their first return, and how many of them have ceased since. */
-  readonly step: { readonly quarter: number; readonly firms: number; readonly ceased: number };
+  /** The most returns any quarter has. */
+  readonly peak: number;
+  /** Every return, by what it says. */
+  readonly counts: Readonly<Record<Outcome, number>>;
+  readonly returns: number;
   /**
-   * The leading edge of the staircase: the firms whose first return is for the quarter before they
-   * registered, the firms whose first return says nil, and the same of every later return.
+   * First returns: how many are nil, how many are for the quarter before the firm registered, how
+   * many of those are nil, and the firms whose first return is for a quarter earlier still. Then
+   * the same count of nil among every later return.
    */
-  readonly firstBefore: number;
-  readonly firstNil: number;
-  readonly later: { readonly nil: number; readonly returns: number };
-  /** The Registrar's own count of registrants at a 31 March, beside the firms here with a return for that quarter. */
-  readonly official: {
-    readonly quarter: number;
-    readonly registrants: number;
-    readonly here: number;
+  readonly first: {
+    readonly nil: number;
+    readonly before: number;
+    readonly beforeNil: number;
+    readonly earlier: readonly string[];
   };
-  /** That count for every 31 March the statements of accounts give, by the quarter it ends. */
-  readonly officials: ReadonlyMap<number, number>;
+  readonly later: { readonly nil: number; readonly returns: number };
+  /** Cells that stand for two returns. */
+  readonly twice: number;
+  /** The calendar years with the lowest and the highest share of nil returns. */
+  readonly nilByYear: {
+    readonly low: { readonly year: number; readonly share: number };
+    readonly high: { readonly year: number; readonly share: number };
+  };
+  /** Firms here that have left the register. */
+  readonly left: number;
 }
 
-export type Order = "first" | "nil";
-
-/** The share of a firm's returns that say nil. */
-export const nilShare = (firm: Firm): number => firm.nil / firm.filed;
-
-/** The rows as loaded, or by the share of nil returns, all-nil firms first. */
-export const ordered = (firms: readonly Firm[], order: Order): readonly Firm[] =>
-  order === "first"
-    ? firms
-    : firms
-        .map((firm, at) => ({ firm, at }))
-        .toSorted((a, b) => nilShare(b.firm) - nilShare(a.firm) || a.at - b.at)
-        .map(({ firm }) => firm);
-
-/** The 31 March whose official count the strip marks: the end of the register's first full year. */
-const OFFICIAL = quarterOf(2016, 1);
+/** The figures the section's title, deck and note state. */
+export interface Stated {
+  readonly returns: number;
+  readonly firms: number;
+  /** The first and the last quarter with a return. */
+  readonly from: number;
+  readonly to: number;
+  /** "Three in ten": nil returns in tenths of all returns, rounded. */
+  readonly nilTenths: number;
+  /** The band of more than half nil: its firms, and its share of all nil returns. */
+  readonly mostlyNil: { readonly firms: number; readonly ofNil: number };
+  /** First returns for the quarter before registration, and first returns that say nil. */
+  readonly firstBefore: number;
+  readonly firstNil: number;
+}
 
 /**
- * What the section's title and note say in words, typed here once. `loadGrid` refuses a lake that
- * no longer agrees (the next crawl can lose more profiles), so the words cannot go stale beside the
- * chart they sit over.
+ * Those figures as counted on the data of 21 Dec 2026: held only until the read is in, which then
+ * states them itself (`stated`), as a return is rewritten in place and a new quarter adds a column.
  */
-export const STATED = {
+export const STATED: Stated = {
+  returns: 6_599,
   firms: 304,
   from: FIRST_QUARTER,
   to: LAST_QUARTER,
-  /** Quarters with a return, and quarters between them with none. */
-  quarters: 46,
-  unpublished: 1,
-  /** "Late 2024": the earliest quarter a row ends in. */
-  earliestEnd: quarterOf(2024, 4),
-  /** No profile ceased before it. */
-  earliestCeased: EARLIEST_CEASED,
-  official: { quarter: OFFICIAL, registrants: 116, here: 69 },
+  nilTenths: 3,
+  mostlyNil: { firms: 93, ofNil: 0.69 },
   firstBefore: 179,
   firstNil: 187,
-  /** The share of later returns that say nil, in whole percent. */
-  laterNil: 29,
-} as const;
+};
+
+/** The same figures from what the chart draws. */
+export function stated(grid: Grid): Stated {
+  const mostlyNil = grid.bands.find((band) => band.id === 3);
+  return {
+    returns: grid.returns,
+    firms: grid.rows.length,
+    from: grid.from,
+    to: grid.to,
+    nilTenths: Math.round((grid.counts.nil / grid.returns) * 10),
+    mostlyNil: {
+      firms: mostlyNil?.firms ?? 0,
+      ofNil: grid.counts.nil === 0 ? 0 : (mostlyNil?.nil ?? 0) / grid.counts.nil,
+    },
+    firstBefore: grid.first.before,
+    firstNil: grid.first.nil,
+  };
+}
+
+/** The quarter a day falls in. */
+const quarterOfDay = (day: number): number =>
+  toDate(day).getUTCFullYear() * 4 + Math.floor(toDate(day).getUTCMonth() / 3);
+
+/** Which of two returns of one quarter a cell shows: the one that names clients, then the longer list. */
+const RANK = { clients: 2, nil: 1, blank: 0 } as const satisfies Record<Outcome, number>;
 
 /**
- * Every return on a profile as one cell a firm and quarter, with the firm's own totals on each row,
- * in the order the grid draws them. Seven firm-quarters are listed twice and make one cell each;
- * the three misdated lists of 2015 Q4 are left out, and their cells say so.
+ * Every return as a cell of a firm and a quarter, the firms in three bands by how they use nil, and
+ * the returns of each quarter by what they say. Every return counts, the second of a quarter shown
+ * twice too; a firm's first return is its earliest by quarter and return number. The quarters are
+ * the data's own, from the first with a return to the last.
  */
-export async function loadGrid(): Promise<Grid> {
-  const [rows, counts, leavers] = await Promise.all([
-    read<{
-      registrant_id: Utf8;
-      registrant_name: Utf8;
-      status: Utf8;
-      registered: Int32;
-      registered_quarter: Int32;
-      ceased: Int32;
-      first_quarter: Int32;
-      last_quarter: Int32;
-      quarters_filed: Int32;
-      nil_quarters: Int32;
-      client_quarters: Int32;
-      quarter: Int32;
-      state: Utf8;
-      clients_named: Int32;
-      lists: Int32;
-      left_out: Int32;
-    }>(
-      `with cell as (
-  select registrant_id, ${quarterSql()} as quarter,
-    case when bool_or(outcome = 'clients') then 'clients' when bool_or(outcome = 'nil') then 'nil' else 'blank' end as state,
-    max(clients_named)::int as clients_named,
-    count(*)::int as lists
-  from ${TABLE.returns}
-  where ${NOT_MISDATED}
-  group by all
-), misdated as (
-  select registrant_id, ${quarterSql()} as quarter, count(*)::int as lists
-  from ${TABLE.returns}
-  where not (${NOT_MISDATED})
-  group by all
-), firm as (
-  select registrant_id, min(quarter) as first_quarter, max(quarter) as last_quarter,
-    count(*)::int as quarters_filed,
-    count(*) filter (where state = 'nil')::int as nil_quarters,
-    count(*) filter (where state = 'clients')::int as client_quarters
-  from cell
-  group by all
-)
-select g.registrant_id, g.registrant_name, g.status,
-  coalesce(${daySql("g.registered_since")}, ${String(NO_DAY)}) as registered,
-  coalesce(${quarterSql("g.registered_since")}, 0) as registered_quarter,
-  coalesce(${daySql("g.ceased_on")}, ${String(NO_DAY)}) as ceased,
-  f.first_quarter, f.last_quarter, f.quarters_filed,
-  f.nil_quarters, f.client_quarters, c.quarter, c.state, c.clients_named, c.lists,
-  coalesce(m.lists, 0) as left_out
-from cell as c
-inner join firm as f using (registrant_id)
-inner join ${TABLE.registrants} as g using (registrant_id)
-left join misdated as m using (registrant_id, quarter)
-order by f.first_quarter, f.last_quarter desc, g.registrant_name, g.registrant_id, c.quarter`,
-      "returns",
-    ),
-    read<{ quarter: Int32; registrants: Int32 }>(
-      `select ${quarterSql("year_end")} as quarter, registrants::int as registrants
-from ${TABLE.accounts_years}
-where registrants is not null
-order by quarter`,
-      "official counts of registrants",
-    ),
-    read<{ ceased: Int32 }>(
-      `select min(${daySql("ceased_on")}) as ceased
-from ${TABLE.registrants}
-where ceased_on is not null
-having count(*) > 0`,
-      "profiles that have ceased",
-    ),
-  ]);
+export const loadGrid = once(async (): Promise<Grid> => {
+  const [firms, returns] = await Promise.all([loadFirms(), loadReturns()]);
 
-  // Rows arrive firm by firm, so the map keeps the order of the query.
-  const byId = new Map<string, Firm & { readonly cells: Map<number, Cell> }>();
-  for (const r of rows) {
-    if (!isOutcome(r.state)) throw new Error(`Unknown outcome ${r.state}`);
-    if (!isStatus(r.status)) throw new Error(`Unknown status ${r.status}`);
-    if (r.registered === NO_DAY) throw new Error(`No day of registration for ${r.registrant_name}`);
-    const firm = byId.get(r.registrant_id) ?? {
-      id: r.registrant_id,
-      name: r.registrant_name,
-      status: r.status,
-      registered: r.registered,
-      registeredQuarter: r.registered_quarter,
-      ceased: dayOrNone(r.ceased),
-      first: r.first_quarter,
-      last: r.last_quarter,
-      filed: r.quarters_filed,
-      nil: r.nil_quarters,
-      withClients: r.client_quarters,
-      cells: new Map<number, Cell>(),
-    };
-    byId.set(r.registrant_id, firm);
-    firm.cells.set(r.quarter, {
-      state: r.state,
-      clients: r.clients_named,
-      lists: r.lists,
-      leftOut: r.left_out,
-    });
-  }
-  const firms = [...byId.values()];
-  const officials = new Map(counts.map((c) => [c.quarter, c.registrants]));
-  const registrants = officials.get(OFFICIAL);
-  if (registrants === undefined)
-    throw new Error(`No official count of registrants for ${formatQuarter(OFFICIAL)}`);
+  // The returns arrive firm by firm, each firm's in order of quarter and return number.
+  const byFirm = new Map<string, Return[]>();
+  for (const r of returns) byFirm.set(r.firm, [...(byFirm.get(r.firm) ?? []), r]);
 
-  const [first, last] = [
-    Math.min(...firms.map((f) => f.first)),
-    Math.max(...firms.map((f) => f.last)),
-  ];
-  const columns = Array.from({ length: last - first + 1 }, (_, i): Column => {
-    const quarter = first + i;
-    const by = { clients: 0, nil: 0, blank: 0 };
-    for (const firm of firms) {
-      const cell = firm.cells.get(quarter);
-      if (cell !== undefined) by[cell.state] += 1;
+  const first = { nil: 0, before: 0, beforeNil: 0 };
+  /** Firms whose first return is for a quarter earlier than the one before they registered. */
+  const earlier: { readonly short: string; readonly quarter: number }[] = [];
+  const unordered = [...byFirm].map(([id, own]): Row => {
+    const firm = firms.get(id);
+    const [opening, ...rest] = own;
+    if (firm === undefined || opening === undefined) throw new Error(`No firm ${id}`);
+    if (firm.registered === undefined) throw new Error(`No day of registration for ${firm.name}`);
+    const nil = own.filter((r) => r.outcome === "nil").length;
+    const registered = quarterOfDay(firm.registered);
+    const before = opening.quarter === registered - 1;
+    if (opening.quarter < registered - 1)
+      earlier.push({ short: firm.short, quarter: opening.quarter });
+    if (opening.outcome === "nil") first.nil += 1;
+    if (before) first.before += 1;
+    if (before && opening.outcome === "nil") first.beforeNil += 1;
+    const cells = new Map<number, Cell>();
+    for (const r of own) {
+      const held = cells.get(r.quarter);
+      const takes =
+        held === undefined ||
+        RANK[r.outcome] > RANK[held.outcome] ||
+        (r.outcome === held.outcome && r.clients > held.clients);
+      cells.set(r.quarter, {
+        outcome: takes ? r.outcome : held.outcome,
+        clients: takes ? r.clients : held.clients,
+        returns: (held?.returns ?? 0) + 1,
+      });
     }
-    const total = by.clients + by.nil + by.blank;
     return {
-      quarter,
-      counts: by,
-      total,
-      first: firms.filter((f) => f.first === quarter).length,
-      missing: total === 0,
+      id,
+      name: firm.name,
+      short: firm.short,
+      band: nil * 2 > own.length ? 3 : rest.every((r) => r.outcome !== "nil") ? 1 : 2,
+      registered: firm.registered,
+      left: firm.left ? firm.ceased : undefined,
+      first: opening.quarter,
+      last: own.at(-1)?.quarter ?? opening.quarter,
+      returns: own.length,
+      nil,
+      cells,
     };
   });
-  const peak = columns.reduce((a, b) => (b.total > a.total ? b : a));
-  // First returns by quarter, for the largest step of the staircase after its first.
-  const starts = new Map<number, number>();
-  for (const f of firms) if (f.first > first) starts.set(f.first, (starts.get(f.first) ?? 0) + 1);
-  const [stepQuarter, stepFirms] = [...starts].reduce((a, b) => (b[1] > a[1] ? b : a), [first, 0]);
-  const firstNil = firms.filter((f) => f.cells.get(f.first)?.state === "nil").length;
+  const rows = unordered.toSorted(
+    (a, b) =>
+      a.band - b.band ||
+      a.first - b.first ||
+      b.last - a.last ||
+      a.name.localeCompare(b.name) ||
+      a.id.localeCompare(b.id),
+  );
+  const bands = BANDS.map(({ id, rule }): Band => {
+    const own = rows.filter((row) => row.band === id);
+    return {
+      id,
+      rule,
+      from: rows.findIndex((row) => row.band === id),
+      firms: own.length,
+      returns: own.reduce((sum, row) => sum + row.returns, 0),
+      nil: own.reduce((sum, row) => sum + row.nil, 0),
+      neverNil: own.filter((row) => row.nil === 0).length,
+      onlyNil: own.filter((row) => row.nil === row.returns).length,
+    };
+  });
+
+  const from = Math.min(...rows.map((row) => row.first));
+  const to = Math.max(...rows.map((row) => row.last));
+  const columns = Array.from({ length: to - from + 1 }, (_, i): Column => {
+    const quarter = from + i;
+    const counts = { clients: 0, nil: 0, blank: 0 };
+    for (const r of returns) if (r.quarter === quarter) counts[r.outcome] += 1;
+    const total = counts.clients + counts.nil + counts.blank;
+    return { quarter, counts, total, missing: total === 0 };
+  });
+  const counts = {
+    clients: columns.reduce((sum, c) => sum + c.counts.clients, 0),
+    nil: columns.reduce((sum, c) => sum + c.counts.nil, 0),
+    blank: columns.reduce((sum, c) => sum + c.counts.blank, 0),
+  };
+  const years = [...new Set(columns.filter((c) => !c.missing).map((c) => quarterYear(c.quarter)))];
+  const shares = years
+    .map((year) => {
+      const own = columns.filter((c) => quarterYear(c.quarter) === year);
+      return {
+        year,
+        share:
+          own.reduce((nil, c) => nil + c.counts.nil, 0) / own.reduce((all, c) => all + c.total, 0),
+      };
+    })
+    .toSorted((a, b) => a.share - b.share);
+  const [low, high] = [shares[0], shares.at(-1)];
+  if (low === undefined || high === undefined) throw new Error("No year with a return");
+
   const grid: Grid = {
-    firms,
+    rows,
+    bands,
+    from,
+    to,
     columns,
-    peak,
-    earliestEnd: Math.min(...firms.map((f) => f.last)),
-    endEarly: firms.filter((f) => f.last < last).length,
-    step: {
-      quarter: stepQuarter,
-      firms: stepFirms,
-      ceased: firms.filter((f) => f.first === stepQuarter && f.status === "ceased").length,
+    peak: Math.max(...columns.map((c) => c.total)),
+    counts,
+    returns: returns.length,
+    first: {
+      ...first,
+      earlier: earlier
+        .toSorted((a, b) => a.quarter - b.quarter || a.short.localeCompare(b.short))
+        .map((firm) => firm.short),
     },
-    firstBefore: firms.filter((f) => f.first === f.registeredQuarter - 1).length,
-    firstNil,
-    later: {
-      nil: firms.reduce((sum, f) => sum + f.nil, 0) - firstNil,
-      returns: firms.reduce((sum, f) => sum + f.filed, 0) - firms.length,
-    },
-    official: {
-      quarter: OFFICIAL,
-      registrants,
-      here: columns[OFFICIAL - first]?.total ?? 0,
-    },
-    officials,
+    later: { nil: counts.nil - first.nil, returns: returns.length - rows.length },
+    twice: rows.reduce(
+      (sum, row) => sum + [...row.cells.values()].filter((cell) => cell.returns > 1).length,
+      0,
+    ),
+    nilByYear: { low, high },
+    left: rows.filter((row) => row.left !== undefined).length,
   };
 
-  // The title and the note against the lake as it is now.
-  const checks: readonly (readonly [what: string, stated: string, found: string])[] = [
-    ["firms with a return", formatCount(STATED.firms), formatCount(firms.length)],
-    ["first quarter with a return", formatQuarter(STATED.from), formatQuarter(first)],
-    ["last quarter with a return", formatQuarter(STATED.to), formatQuarter(last)],
-    [
-      "quarters with a return",
-      formatCount(STATED.quarters),
-      formatCount(columns.filter((c) => !c.missing).length),
-    ],
-    [
-      "quarters without one between them",
-      formatCount(STATED.unpublished),
-      formatCount(columns.filter((c) => c.missing).length),
-    ],
-    [
-      "earliest quarter a row ends in",
-      formatQuarter(STATED.earliestEnd),
-      formatQuarter(grid.earliestEnd),
-    ],
-    [
-      "earliest day a profile ceased",
-      formatDay(STATED.earliestCeased),
-      formatDay(leavers[0]?.ceased ?? NO_DAY),
-    ],
-    [
-      `official count for ${formatQuarter(OFFICIAL)}`,
-      formatCount(STATED.official.registrants),
-      formatCount(registrants),
-    ],
-    [
-      `firms here for ${formatQuarter(OFFICIAL)}`,
-      formatCount(STATED.official.here),
-      formatCount(grid.official.here),
-    ],
-    [
-      "first returns for the quarter before registration",
-      formatCount(STATED.firstBefore),
-      formatCount(grid.firstBefore),
-    ],
-    ["first returns that say nil", formatCount(STATED.firstNil), formatCount(firstNil)],
-    [
-      "percent of later returns that say nil",
-      formatCount(STATED.laterNil),
-      formatCount(Math.round((grid.later.nil / grid.later.returns) * 100)),
-    ],
-  ];
-  const stale = checks.filter(([, stated, found]) => stated !== found);
-  if (stale.length > 0)
-    throw new Error(
-      `the register has changed under this section's words (${stale
-        .map(([what, stated, found]) => `${what}: stated ${stated}, now ${found}`)
-        .join("; ")}): correct STATED in firm-quarter-grid/load.ts`,
+  // In development only: the console says when the figures held for the time before the read
+  // have fallen behind the data. The page states the data's own either way.
+  if (import.meta.env.DEV) {
+    const now = stated(grid);
+    const said = (s: Stated): readonly (readonly [what: string, value: string])[] => [
+      ["returns", formatCount(s.returns)],
+      ["firms", formatCount(s.firms)],
+      ["from", formatQuarter(s.from)],
+      ["to", formatQuarter(s.to)],
+      ["nilTenths", formatCount(s.nilTenths)],
+      ["mostlyNil.firms", formatCount(s.mostlyNil.firms)],
+      ["mostlyNil.ofNil", formatPercentWhole(s.mostlyNil.ofNil)],
+      ["firstBefore", formatCount(s.firstBefore)],
+      ["firstNil", formatCount(s.firstNil)],
+    ];
+    const found = said(now);
+    const behind = said(STATED).flatMap(([what, held], i) =>
+      held === found[i]?.[1] ? [] : [`${what}: held ${held}, now ${found[i]?.[1] ?? "nothing"}`],
     );
+    if (behind.length > 0)
+      console.warn(`firm-quarter-grid/load.ts: STATED is behind the data (${behind.join("; ")})`);
+  }
   return grid;
-}
+});

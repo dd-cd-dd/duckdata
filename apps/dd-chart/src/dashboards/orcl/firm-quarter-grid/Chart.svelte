@@ -1,66 +1,120 @@
 <script lang="ts">
-  // The register as it stands, one 2 px row a firm and one column a quarter, under a strip of the
-  // firms filing in each quarter. LayerChart lays the chart out and draws the year axis; the cells
-  // are three paths (one an outcome) on whole pixels, and the pointer is read from the chart's box.
+  // Every return on the register: a thin row for each firm and a column for each quarter, the firms
+  // in three bands by how they use nil, under a strip of the returns of each quarter. LayerChart lays
+  // the chart out and draws the year axis; the cells are three paths (one an outcome) on whole
+  // pixels, and the pointer is read from the chart's own box, as a 2 px row is no target for a mark.
   import { scaleBand } from "d3-scale";
   import { Axis, Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
-  import {
-    FIRST_QUARTER,
-    OUTCOMES,
-    STATUSES,
-    quarterStart,
-    quarterYear,
-    toDate,
-    type Outcome,
-  } from "../data";
+  import { MISSING_QUARTER, OUTCOMES, quarterYear, type Outcome } from "../data";
   import {
     formatCount,
     formatDay,
     formatPercent,
+    formatPercentWhole,
     formatQuarter,
     formatQuarterMonths,
-    formatShare,
     plural,
     textWidth,
   } from "../format";
-  import Key from "../Key.svelte";
+  import Key, { type KeyItem } from "../Key.svelte";
+  import MissingQuarter from "../MissingQuarter.svelte";
   import Tip from "../Tip.svelte";
-  import { STACK, nilShare, ordered, type Grid, type Order } from "./load";
+  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import { STACK, type Band, type Grid } from "./load";
 
-  let { grid, order }: { grid: Grid; order: Order } = $props();
-  /** Names the hatch of the unpublished quarter, apart from any other chart's on the page. */
-  const hatch = $props.id();
+  let { grid }: { grid: Grid } = $props();
 
-  const ROW = 2;
-  const STRIP = 48;
-  /** A line of the notes between the strip and the grid. */
-  const LINE = 15;
-  const PAD = { left: 40, right: 14, top: 24, bottom: 26 };
+  const KEY: readonly KeyItem[] = [
+    {
+      ...OUTCOMES.clients,
+      gloss: "The return lists the clients the firm lobbied for, or was paid to, in the quarter",
+    },
+    {
+      ...OUTCOMES.nil,
+      gloss:
+        "The firm declared that it made no communications which meet the definition of consultant lobbying in the quarter",
+    },
+    {
+      ...OUTCOMES.blank,
+      gloss: "The return has neither clients nor the nil sentence",
+    },
+    {
+      label: "No return",
+      colour: ink.axis,
+      mark: "empty",
+      gloss: "The firm shows no return for the quarter; the data does not say why",
+    },
+  ];
+
+  /** The height of the strip, the space between two bands, and the lines of a band's label. */
+  const STRIP = 40;
+  const GAP = 14;
+  const LINE = 14;
+  /** The column of labels left of the plot, where the chart is wide enough for one. */
+  const GUTTER = 148;
   /** How much taller the row under the pointer is drawn. */
   const LOUPE = 4;
-  /**
-   * From a row to the middle of its tooltip, which stands clear of the row and of the finger on it:
-   * under it, or over it in the lower half. A note in the tooltip adds a line or two of 16 px.
-   */
-  const TIP = 82;
+  /** From a row to the middle of its tooltip, which stands clear of the row and of the finger on it. */
+  const TIP = 84;
 
   let width = $state(0);
-  const plot = $derived(Math.max(0, width - PAD.left - PAD.right));
+  /** A row a firm: 2 px, or 1 px where the chart is narrow and the bands and the strip do the reading. */
+  const row = $derived(width >= 640 ? 2 : 1);
+  /** Labels beside the strip and the bands, or, with no room for that, over them. */
+  const beside = $derived(width >= 760);
+  const pad = $derived({ left: beside ? GUTTER : 12, right: 14, top: 18, bottom: 24 });
+  const plot = $derived(Math.max(0, width - pad.left - pad.right));
   const n = $derived(grid.columns.length);
   const first = $derived(grid.columns[0]?.quarter ?? 0);
-  const rows = $derived(ordered(grid.firms, order));
+
   /** A column's left edge, on a whole pixel, and its width less the hairline that parts it from the next. */
   const xAt = (i: number): number => Math.round((i * plot) / n);
   const gap = $derived(plot / n >= 4 ? 1 : 0);
   const wide = (i: number): number => xAt(i + 1) - xAt(i) - gap;
   const centre = (i: number): number => xAt(i) + wide(i) / 2;
-  const ys = (firms: number): number => STRIP - (firms / grid.peak.total) * STRIP;
+  const ys = (returns: number): number => STRIP - (returns / grid.peak) * STRIP;
 
-  const month = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" });
-  /** "April to June 2023". */
-  const months = (quarter: number): string =>
-    `${month.format(toDate(quarterStart(quarter)))} to ${month.format(toDate(quarterStart(quarter + 1) - 1))} ${String(quarterYear(quarter))}`;
+  /** Where each band is drawn: its top, under the strip or the band before it, and its foot. */
+  const bands = $derived.by(() => {
+    let y = STRIP + (beside ? 12 : GAP + 2);
+    return grid.bands.map((band) => {
+      const top = y;
+      y += band.firms * row + GAP;
+      return { ...band, top, foot: top + band.firms * row };
+    });
+  });
+  const bottom = $derived(bands.at(-1)?.foot ?? STRIP);
+  const height = $derived(pad.top + bottom + pad.bottom);
+  /** The top of row `r` of `grid.rows`. */
+  const rowY = (r: number): number => {
+    const band = bands.findLast((b) => r >= b.from) ?? bands[0];
+    return band === undefined ? 0 : band.top + (r - band.from) * row;
+  };
+  /** The row at a height of the plot, or none in the space between bands. */
+  const rowAt = (y: number): number | undefined => {
+    const band = bands.find((b) => y >= b.top && y < b.foot);
+    return band === undefined ? undefined : band.from + Math.floor((y - band.top) / row);
+  };
+
+  /** Every cell of an outcome as one path. */
+  const cells = $derived.by(() => {
+    const d: Record<Outcome, string[]> = { clients: [], nil: [], blank: [] };
+    grid.rows.forEach((firm, r) => {
+      const y = rowY(r);
+      for (const [quarter, cell] of firm.cells) {
+        const i = quarter - first;
+        d[cell.outcome].push(
+          `M${String(xAt(i))},${String(y)}h${String(wide(i))}v${String(row)}h${String(-wide(i))}z`,
+        );
+      }
+    });
+    return STACK.map((outcome) => ({
+      outcome,
+      fill: OUTCOMES[outcome].colour,
+      d: d[outcome].join(""),
+    }));
+  });
 
   /** `text` in as few lines as `max` px allows, each about as long as the others. */
   function wrap(text: string, max: number): readonly string[] {
@@ -78,243 +132,86 @@
     }
     return most;
   }
-  const widest = (lines: readonly string[]): number => Math.max(...lines.map(textWidth));
+  /** A band's share of every nil return. */
+  const ofNil = (band: Band): string =>
+    `${formatPercentWhole(band.nil / grid.counts.nil)} of nil returns`;
+  /** A band's one line where its label is over it: with its share of nil returns where that fits. */
+  const over = (band: Band): string => {
+    const short = `${plural(band.firms, "firm")}: ${band.rule}`;
+    const full = `${short}, ${ofNil(band)}`;
+    return textWidth(full) <= plot ? full : short;
+  };
+  /** A share for a tooltip: one decimal, and none on nothing or all of it. */
+  const share = (part: number, total: number): string =>
+    formatPercent(part / total, part === 0 || part === total ? 0 : 1);
+  /** The outcomes as rows under a quarter's count of returns. */
+  const SAYING = {
+    clients: "Naming clients",
+    nil: "Nil",
+    blank: "Blank",
+  } as const satisfies Record<Outcome, string>;
 
-  const TITLE = { first: "Firms, by first return", nil: "Firms, by nil share" } as const;
-
-  /**
-   * The notes over the grid: the unpublished quarter, the columns where rows end and the y axis's
-   * title, each on the lowest line it has to itself, clear of the next note by 24 px so that two
-   * never read as one sentence. Line 0 is the one next to the grid.
-   */
-  const band = $derived.by(() => {
-    const taken: { readonly x0: number; readonly x1: number }[][] = [];
-    const claim = (x0: number, x1: number, count: number): number => {
-      const clear = (line: number): boolean =>
-        (taken[line] ?? []).every((t) => x1 + 24 <= t.x0 || t.x1 + 24 <= x0);
-      let base = 0;
-      while (!Array.from({ length: count }, (_, i) => clear(base + i)).every(Boolean)) base++;
-      for (let i = 0; i < count; i++) (taken[base + i] ??= []).push({ x0, x1 });
-      return base;
-    };
-    const unpublished = grid.columns.flatMap((c, i) => {
-      if (!c.missing) return [];
-      const lines = wrap(`${months(c.quarter)}: on no profile`, Math.max(90, xAt(i + 1)));
-      return [
-        {
-          i,
-          lines,
-          line: claim(xAt(i + 1) - widest(lines), xAt(i + 1), lines.length),
-        },
-      ];
-    });
-    const ends = wrap(
-      `no row ends before ${formatQuarter(grid.earliestEnd)}: earlier leavers were removed`,
-      Math.max(150, plot * 0.62),
-    );
-    const endsLine = claim(plot - widest(ends), plot, ends.length);
-    // The title is semibold and two px larger than the text `textWidth` measures.
-    const titleLine = claim(-PAD.left, -PAD.left + textWidth(TITLE[order]) * 1.25, 1);
-    return { unpublished, ends, endsLine, titleLine, lines: taken.length };
-  });
-  const top = $derived(STRIP + 12 + band.lines * LINE + 11);
-  const bottom = $derived(top + rows.length * ROW);
-  const height = $derived(PAD.top + bottom + PAD.bottom);
-  /** The baseline of a line of the band. */
-  const lineY = (line: number): number => top - 13 - line * LINE;
-  const rowY = (r: number): number => top + r * ROW;
-
-  /**
-   * Every cell of an outcome as one path, and with them the cells of the unpublished quarter in the
-   * rows of the firms that have returns on both sides of it. Those are hatched, as a tint alone is
-   * lost on a dark figure.
-   */
-  const cells = $derived.by(() => {
-    const d: Record<Outcome | "unpublished", string[]> = {
-      clients: [],
-      nil: [],
-      blank: [],
-      unpublished: [],
-    };
-    const box = (i: number, r: number): string =>
-      `M${String(xAt(i))},${String(rowY(r))}h${String(wide(i))}v${String(ROW)}h${String(-wide(i))}z`;
-    rows.forEach((firm, r) => {
-      for (const [quarter, cell] of firm.cells) d[cell.state].push(box(quarter - first, r));
-      for (const c of grid.columns)
-        if (c.missing && firm.first < c.quarter && c.quarter < firm.last)
-          d.unpublished.push(box(c.quarter - first, r));
-    });
-    return [
-      ...STACK.map((outcome) => ({ key: outcome, fill: OUTCOMES[outcome].colour, d: d[outcome] })),
-      { key: "unpublished", fill: `url(#${hatch})`, d: d.unpublished },
-    ].map((path) => ({ ...path, d: path.d.join("") }));
-  });
-
-  /**
-   * The y axis: the year of first return where each year's firms begin, or the share of nil returns
-   * where it falls to each quarter of the scale. A label hangs under its tick, so it needs 14 px.
-   */
-  const marks = $derived.by(() => {
-    const starts =
-      order === "first"
-        ? rows.flatMap((firm, r) => {
-            const before = rows[r - 1];
-            return before === undefined || quarterYear(before.first) !== quarterYear(firm.first)
-              ? [{ r, text: String(quarterYear(firm.first)) }]
-              : [];
-          })
-        : [1, 0.75, 0.5, 0.25, 0].flatMap((share) => {
-            const r = rows.findIndex((firm) => nilShare(firm) <= share);
-            return r < 0 ? [] : [{ r, text: formatPercent(share, 0) }];
-          });
-    return starts.filter(
-      (mark, i) => (starts[i + 1]?.r ?? rows.length) - mark.r >= 7 || i === starts.length - 1,
-    );
-  });
-
-  /**
-   * Notes inside the grid, each in the blank to the left of the rows it is about: the largest step
-   * of the staircase, or the firms at either end of the order by nil share.
-   */
-  interface Aside {
-    readonly lines: readonly string[];
-    /** Where the lines end, and the baseline of the first. */
-    readonly x: number;
-    readonly y: number;
-    /** A bracket down the rows the note counts. */
-    readonly rule?: { readonly x: number; readonly y0: number; readonly y1: number };
-  }
-  const asides = $derived.by((): readonly Aside[] => {
-    const blank = (r: number): number => xAt((rows[r]?.first ?? first) - first);
-    /** `text` as high as it can go in rows a to b, which start later the lower they are. */
-    const tuck = (text: string, a: number, b: number): readonly Aside[] => {
-      for (let r = a; r < b; r++) {
-        if (blank(r) < 80) continue;
-        const lines = wrap(text, blank(r) - 16);
-        if ((r - a) * ROW + lines.length * LINE + 2 <= (b - a) * ROW)
-          return [{ lines, x: blank(r) - 8, y: rowY(r) + 12 }];
-      }
-      return [];
-    };
-    if (order === "nil") {
-      const [all, none] = [
-        rows.findLastIndex((firm) => nilShare(firm) === 1) + 1,
-        rows.findIndex((firm) => nilShare(firm) === 0),
-      ];
-      // A firm with one return, nil as a first return mostly is, is all nil too.
-      const few = rows.filter((firm) => nilShare(firm) === 1 && firm.filed <= 2).length;
-      const every = `${plural(all, "firm")}: every return nil`;
-      const long = tuck(`${every}, ${formatCount(few)} of them with only one or two`, 0, all);
-      return [
-        ...(few > 0 && long.length > 0 ? long : tuck(every, 0, all)),
-        ...(none < 0
-          ? []
-          : tuck(`${plural(rows.length - none, "firm")}: never a nil return`, none, rows.length)),
-      ];
-    }
-    const [a, b] = [
-      rows.findIndex((firm) => firm.first === grid.step.quarter),
-      rows.findLastIndex((firm) => firm.first === grid.step.quarter) + 1,
-    ];
-    // The newest steps still hold the firms that left; every older one has lost its own.
-    const lines = wrap(
-      `${formatCount(grid.step.firms)} first returns${
-        grid.step.ceased > 0
-          ? `, ${formatCount(grid.step.ceased)} by firms that have since ceased; older steps have lost such firms`
-          : ""
-      }`,
-      Math.max(40, Math.min(190, blank(a) - 20)),
-    );
-    return a < 0 || widest(lines) > blank(a) - 20
-      ? []
-      : [
-          {
-            lines,
-            x: blank(a) - 12,
-            // Level with the middle of the step, or from its top down where it is the taller.
-            y:
-              lines.length * LINE <= (b - a) * ROW
-                ? (rowY(a) + rowY(b)) / 2 + 4 - ((lines.length - 1) * LINE) / 2
-                : rowY(a) + 10,
-            rule: { x: blank(a) - 5.5, y0: rowY(a), y1: rowY(b) },
-          },
-        ];
-  });
-
-  /** The official count beside the strip's column of the same 31 March, in the words the strip has room for. */
-  const official = $derived.by(() => {
-    const i = grid.official.quarter - first;
-    const count = formatCount(grid.official.registrants);
-    // The text lies along the top of the strip, to the first column that stands tall enough to meet it.
-    const until = grid.columns.findIndex((c, at) => at > i && ys(c.total) < 18);
-    const room = xAt(until < 0 ? n : until) - xAt(i) - 4;
-    const text = [
-      `The official register had ${count} firms in March ${String(quarterYear(grid.official.quarter))}; ${formatCount(grid.official.here)} are here`,
-      `official register, March ${String(quarterYear(grid.official.quarter))}: ${count}`,
-      `official register: ${count}`,
-    ].find((t) => textWidth(t) <= room);
-    return { i, y: ys(grid.official.registrants), text };
-  });
-
-  /** The first, the highest and the last column of the strip say how many firms they are. */
-  const totals = $derived.by(() => {
-    const [peak, last] = [grid.columns.indexOf(grid.peak), n - 1];
-    const half = (i: number): number => textWidth(formatCount(grid.columns[i]?.total ?? 0)) / 2;
-    const crowded = peak !== last && centre(last) - centre(peak) < half(peak) + half(last) + 6;
-    return [
-      { i: 0, x: centre(0), anchor: "middle" },
-      ...(peak === 0 || peak === last
-        ? []
-        : [
-            crowded
-              ? { i: peak, x: xAt(peak + 1), anchor: "end" }
-              : { i: peak, x: centre(peak), anchor: "middle" },
-          ]),
-      crowded
-        ? { i: last, x: xAt(last) - 1, anchor: "start" }
-        : { i: last, x: centre(last), anchor: "middle" },
-    ];
-  });
+  /** The first and the last column of the strip say how many returns they are. */
+  const ends = $derived([0, n - 1]);
+  /** The quarters never published: 2023 Q2, and any other the data comes to lack. */
+  const missing = $derived(grid.columns.flatMap((c, i) => (c.missing ? [{ ...c, i }] : [])));
 
   /** The cell under the pointer or chosen by the keyboard, or a column of the strip. */
   let active = $state<{ readonly row: number; readonly col: number }>();
   let bar = $state<number>();
   const column = $derived(bar ?? active?.col);
   const cell = $derived.by(() => {
-    const firm = rows[active?.row ?? -1];
+    const firm = grid.rows[active?.row ?? -1];
     const at = grid.columns[active?.col ?? -1];
     if (active === undefined || firm === undefined || at === undefined) return undefined;
     const filed = firm.cells.get(at.quarter);
     const says =
-      filed !== undefined
-        ? filed.state === "clients"
-          ? `names ${plural(filed.clients, "client")}${filed.lists > 1 ? ` on the longer of ${String(filed.lists)} lists` : ""}`
-          : filed.state === "nil"
-            ? "nil return"
-            : "blank return"
-        : at.missing
-          ? "no return: not published for any firm"
-          : at.quarter < firm.first
-            ? "no return: before its first"
-            : at.quarter > firm.last
-              ? "no return: after its last"
-              : "no return";
-    // What the colour of the cell cannot say: a first return is for the months before the firm
-    // joined and is mostly nil, and three cells of 2015 Q4 have a second list that is not counted.
-    const notes = [
-      ...(at.quarter !== firm.first
-        ? []
-        : firm.first === firm.registeredQuarter - 1
-          ? ["Its first return, for the quarter before it registered"]
-          : firm.first === firm.registeredQuarter
-            ? ["Its first return, for the quarter it registered in"]
-            : ["Its first return on the profile"]),
-      ...(filed !== undefined && filed.leftOut > 0
-        ? ["A second list for the quarter looks misdated and is left out"]
-        : []),
+      filed === undefined
+        ? at.missing
+          ? "Not published"
+          : "No return"
+        : filed.outcome === "clients"
+          ? `${plural(filed.clients, "client")} named`
+          : OUTCOMES[filed.outcome].label;
+    const which =
+      filed === undefined
+        ? ""
+        : filed.returns > 1
+          ? `, ${plural(filed.returns, "return")}`
+          : at.quarter === firm.first
+            ? ", first return"
+            : "";
+    const rows: readonly TipRow[] = [
+      {
+        label: `${formatQuarter(at.quarter)}${which}`,
+        value: says,
+        ...(filed === undefined ? {} : { colour: OUTCOMES[filed.outcome].colour }),
+      },
+      { label: "Returns", value: formatCount(firm.returns) },
+      {
+        label: "Nil returns",
+        value: `${formatCount(firm.nil)} (${share(firm.nil, firm.returns)})`,
+      },
+      { label: "Registered on", value: formatDay(firm.registered) },
+      ...(firm.left === undefined ? [] : [{ label: "Left on", value: formatDay(firm.left) }]),
     ];
-    const lines = notes.reduce((sum, note) => sum + Math.ceil(textWidth(note) / 240), 0);
-    return { firm, at, filed, says, notes, ...active, y: rowY(active.row), tip: TIP + lines * 8 };
+    return { firm, at, says, rows, ...active, y: rowY(active.row) };
+  });
+  const strip = $derived.by(() => {
+    const c = grid.columns[bar ?? -1];
+    if (bar === undefined || c === undefined) return undefined;
+    const rows: readonly TipRow[] = c.missing
+      ? [{ label: "Not published: no firm shows a return for it" }]
+      : [
+          { label: "Returns", value: formatCount(c.total) },
+          ...STACK.filter((o) => c.counts[o] > 0).map((o) => ({
+            label: SAYING[o],
+            value: formatCount(c.counts[o]),
+            colour: OUTCOMES[o].colour,
+          })),
+          { label: "Nil share", value: share(c.counts.nil, c.total) },
+        ];
+    return { c, i: bar, rows };
   });
 
   let box = $state<HTMLElement>();
@@ -324,19 +221,19 @@
 
   /**
    * The cell or the column of the strip at the pointer. A finger keeps what it chose after it lifts,
-   * and a drag that began sideways moves the choice with it, kept to the nearest column, as a 2 px
+   * and a drag that began sideways moves the choice with it, kept to the nearest column, as a thin
    * row is found by sliding and not by a tap.
    */
   function point(e: PointerEvent) {
     if (box === undefined) return;
     const bounds = box.getBoundingClientRect();
-    const [x, y] = [e.clientX - bounds.left - PAD.left, e.clientY - bounds.top - PAD.top];
+    const [x, y] = [e.clientX - bounds.left - pad.left, e.clientY - bounds.top - pad.top];
     const at = Math.floor((x * n) / plot);
     const col = e.pointerType === "mouse" ? at : Math.max(0, Math.min(n - 1, at));
-    const row = Math.floor((y - top) / ROW);
+    const r = rowAt(y);
     const inside = col >= 0 && col < n;
     bar = inside && y >= -4 && y < STRIP + 4 ? col : undefined;
-    active = inside && row >= 0 && row < rows.length ? { row, col } : undefined;
+    active = inside && r !== undefined ? { row: r, col } : undefined;
   }
   function onpointerdown(e: PointerEvent) {
     held = [active, bar];
@@ -365,91 +262,77 @@
     e.preventDefault();
     bar = undefined;
     active = {
-      row: Math.max(0, Math.min(rows.length - 1, (active?.row ?? 0) + (active ? step[0] : 0))),
+      row: Math.max(0, Math.min(grid.rows.length - 1, (active?.row ?? 0) + (active ? step[0] : 0))),
       col: Math.max(0, Math.min(n - 1, (active?.col ?? n - 1) + (active ? step[1] : 0))),
     };
+    // The chart is taller than most windows: the page follows the row, with room for its tooltip.
+    if (box === undefined) return;
+    const y = box.getBoundingClientRect().top + pad.top + rowY(active.row);
+    const room = Math.min(TIP + 80, innerHeight / 3);
+    const by = y < room ? y - room : y > innerHeight - room ? y - (innerHeight - room) : 0;
+    if (by !== 0) scrollBy({ top: by, behavior: "instant" });
   }
 </script>
 
 <!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
 <svelte:document onpointerdown={away} />
 
-<div class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-xs">
-  <Key
-    label="What the return says"
-    items={STACK.map((o) => ({ label: OUTCOMES[o].label, colour: OUTCOMES[o].colour }))}
-  />
-  <span class="inline-flex items-center gap-1.5">
-    <span class="inline-block size-2.5 shrink-0 rounded-[2px] border border-axis"></span>No return
-  </span>
-  <span class="inline-flex items-center gap-1.5">
-    <span class="inline-block h-0.5 w-2 shrink-0" style:background-color={ink.primary}></span>Firm
-    marked as ceased
-  </span>
-</div>
+<div class="font-chart space-y-3">
+  <Key label="What the return says" items={KEY} />
 
-<div
-  class="font-chart relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-  style:height="{height}px"
-  bind:this={box}
-  bind:clientWidth={width}
-  role="grid"
-  aria-roledescription="heatmap"
-  aria-label="What each firm's return says for each quarter, {formatQuarter(
-    first,
-  )} to {formatQuarter(
-    first + n - 1,
-  )}: {rows.length} rows of firms, under the number of firms filing in each quarter. Arrow keys move between cells; the table views have every firm and every quarter."
-  tabindex="0"
-  {onpointerdown}
-  onpointermove={point}
-  onpointercancel={() => ([active, bar] = held)}
-  onpointerleave={(e) => {
-    if (e.pointerType === "mouse") clear();
-  }}
-  {onkeydown}
-  onblur={clear}
->
-  {#if width > 0}
-    <Chart
-      data={[...grid.columns]}
-      x="quarter"
-      xScale={scaleBand<number>()}
-      xDomain={grid.columns.map((c) => c.quarter)}
-      padding={PAD}
-    >
-      <Svg>
-        <defs>
-          <!-- Not published: a hatch, which does not lean on how far a tint stands off the figure. -->
-          <pattern
-            id={hatch}
-            width="4"
-            height="4"
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            <rect width="4" height="4" fill={ink.track} />
-            <rect width="1.5" height="4" fill={ink.axis} />
-          </pattern>
-        </defs>
-        <!-- A year under its first quarter; every other year where they would touch. -->
-        <Axis
-          placement="bottom"
-          rule
-          ticks={grid.columns
-            .map((c) => c.quarter)
-            .filter((q) => q % 4 === 0 && (plot >= 520 || quarterYear(q) % 2 === 1))}
-          format={(q: number) => String(quarterYear(q))}
-          classes={{ tickLabel: "tick" }}
-        />
+  <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+    style:height="{height}px"
+    bind:this={box}
+    bind:clientWidth={width}
+    role="application"
+    aria-roledescription="heatmap"
+    aria-label="What each firm's return says for each quarter, {formatQuarter(
+      first,
+    )} to {formatQuarter(first + n - 1)}: {grid.rows
+      .length} rows of firms in three bands by how often they file nil, under the number of returns for each quarter. Arrow keys move between cells; the table view has every firm."
+    tabindex="0"
+    {onpointerdown}
+    onpointermove={point}
+    onpointercancel={() => ([active, bar] = held)}
+    onpointerleave={(e) => {
+      if (e.pointerType === "mouse") clear();
+    }}
+    {onkeydown}
+    onblur={clear}
+  >
+    {#if width > 0}
+      <Chart
+        data={[...grid.columns]}
+        x="quarter"
+        xScale={scaleBand<number>()}
+        xDomain={grid.columns.map((c) => c.quarter)}
+        padding={pad}
+      >
+        <Svg>
+          <!-- A year under its first quarter; every other year where they would touch. -->
+          <Axis
+            placement="bottom"
+            rule
+            ticks={grid.columns
+              .map((c) => c.quarter)
+              .filter((q) => q % 4 === 0 && (plot >= 520 || quarterYear(q) % 2 === 1))}
+            format={(q: number) => String(quarterYear(q))}
+            classes={{ tickLabel: "tick" }}
+          />
 
-        <!-- The strip: firms with a return for each quarter, stacked by what it says. -->
-        <text x={-PAD.left} y="-9" class="axis-title">Firms filing</text>
-        <line x1="0" x2={plot} y1={STRIP + 0.5} y2={STRIP + 0.5} stroke={ink.axis} />
-        {#each grid.columns as c, i (c.quarter)}
-          {#if c.missing}
-            <rect x={xAt(i)} y="0" width={wide(i)} height={STRIP} fill="url(#{hatch})" />
+          <!-- The strip: the returns for each quarter, stacked by what they say. -->
+          {#if beside}
+            <text x="-14" y={STRIP - 2} text-anchor="end" class="axis-title"
+              >Returns per quarter</text
+            >
           {:else}
+            <text x="0" y="11" class="axis-title">Returns per quarter</text>
+          {/if}
+          <line x1="0" x2={plot} y1={STRIP + 0.5} y2={STRIP + 0.5} stroke={ink.axis} />
+          {#each grid.columns as c, i (c.quarter)}
             {#each STACK as outcome, s (outcome)}
               {@const below = STACK.slice(0, s).reduce((sum, o) => sum + c.counts[o], 0)}
               {#if c.counts[outcome] > 0}
@@ -463,274 +346,144 @@
                 />
               {/if}
             {/each}
-          {/if}
-        {/each}
-        {#each totals as t (t.i)}
-          {@const total = grid.columns[t.i]?.total ?? 0}
-          <text
-            x={t.x}
-            y={ys(total) - 4}
-            text-anchor={t.anchor}
-            class="mark-label tabular-nums"
-            fill={ink.primary}>{formatCount(total)}</text
-          >
-        {/each}
-        {#if official.text !== undefined}
-          <!-- The Registrar's own count for the same day, over the column of the firms that are here. -->
-          <path
-            d="M{xAt(official.i) - 1.5},{official.y}h{wide(official.i) + 3}M{centre(
-              official.i,
-            )},{official.y}V15"
-            fill="none"
-            stroke={ink.primary}
-            stroke-width="1.5"
-          />
-          <text x={xAt(official.i) - 2} y="11" class="mark-label" fill={ink.primary}
-            >{official.text}</text
-          >
-        {/if}
-
-        <!-- Over the grid: its title, the quarter on no profile and the columns where rows end. -->
-        <text x={-PAD.left} y={lineY(band.titleLine)} class="axis-title">{TITLE[order]}</text>
-        {#each band.unpublished as u (u.i)}
-          <path
-            d="M{xAt(u.i) + 0.5},{top - 3}v-4H{xAt(u.i) + wide(u.i) - 0.5}v4"
-            fill="none"
-            stroke={ink.primary}
-          />
-          {#each u.lines as text, l (l)}
+          {/each}
+          {#each ends as i (i)}
+            {@const total = grid.columns[i]?.total ?? 0}
             <text
-              x={xAt(u.i + 1)}
-              y={lineY(u.line + u.lines.length - 1 - l)}
-              text-anchor="end"
-              class="mark-label"
-              fill={ink.primary}>{text}</text
+              x={centre(i)}
+              y={ys(total) - 4}
+              text-anchor="middle"
+              class="mark-label tabular-nums"
+              fill={ink.primary}>{formatCount(total)}</text
             >
           {/each}
-        {/each}
-        <path
-          d="M{xAt(grid.earliestEnd - first) + 0.5},{top - 3}v-4H{plot - gap - 0.5}V{top -
-            3}M{plot - gap - 0.5},{top - 7}V{lineY(band.endsLine) + 4}"
-          fill="none"
-          stroke={ink.primary}
-        />
-        {#each band.ends as text, l (l)}
-          <text
-            x={plot - gap - (band.endsLine > 0 ? 5 : 0)}
-            y={lineY(band.endsLine + band.ends.length - 1 - l)}
-            text-anchor="end"
-            class="mark-label"
-            fill={ink.primary}>{text}</text
-          >
-        {/each}
 
-        <!-- The grid. -->
-        {#each cells as c (c.key)}
-          <path d={c.d} fill={c.fill} shape-rendering="crispEdges" />
-        {/each}
-        {#each marks as mark (mark.r)}
-          <line
-            x1={-PAD.left + 4}
-            x2="-3"
-            y1={rowY(mark.r) + 0.5}
-            y2={rowY(mark.r) + 0.5}
-            stroke={ink.axis}
-          />
-          <text x="-6" y={rowY(mark.r) + 13} text-anchor="end" class="tick">{mark.text}</text>
-        {/each}
-        {#each rows as firm, r (firm.id)}
-          {#if firm.status === "ceased"}
-            <rect x={plot + 3} y={rowY(r)} width="5" height={ROW} fill={ink.primary} />
-          {/if}
-        {/each}
-        {#each asides as aside (aside.y)}
-          {#if aside.rule !== undefined}
-            <path
-              d="M{aside.rule.x + 3},{aside.rule.y0 + 0.5}h-3V{aside.rule.y1 - 0.5}h3"
-              fill="none"
-              stroke={ink.primary}
+          <!-- The grid, band by band. -->
+          {#each cells as c (c.outcome)}
+            <path d={c.d} fill={c.fill} shape-rendering="crispEdges" />
+          {/each}
+          {#each missing as m (m.quarter)}
+            <MissingQuarter
+              x={xAt(m.i)}
+              width={wide(m.i)}
+              height={bottom}
+              label={m.quarter === MISSING_QUARTER}
+              labelX={beside ? centre(m.i) : xAt(m.i + 1)}
+              anchor={beside ? "middle" : "end"}
             />
-          {/if}
-          {#each aside.lines as text, l (l)}
-            <text
-              x={aside.x}
-              y={aside.y + l * LINE}
-              text-anchor="end"
-              class="mark-label"
-              fill={ink.primary}>{text}</text
-            >
           {/each}
-        {/each}
-
-        {#if cell !== undefined}
-          <!-- The firm's row again, taller, with the pointed-at quarter framed. -->
-          {@const y = cell.y - LOUPE / 2}
-          <g pointer-events="none">
-            <rect x="-1" y={y - 1} width={plot + 1} height={ROW + LOUPE + 2} fill={ink.surface} />
-            {#each cell.firm.cells as [quarter, filed] (quarter)}
-              <rect
-                x={xAt(quarter - first)}
-                {y}
-                width={wide(quarter - first)}
-                height={ROW + LOUPE}
-                fill={OUTCOMES[filed.state].colour}
+          {#each bands as band (band.id)}
+            {#if beside}
+              {@const lines = wrap(band.rule, GUTTER - 30)}
+              <line
+                x1="-7.5"
+                x2="-7.5"
+                y1={band.top}
+                y2={band.foot}
+                stroke={ink.axis}
+                stroke-width="1"
               />
-            {/each}
-            <rect
-              x="-0.5"
-              y={y - 1.5}
-              width={plot - gap + 1}
-              height={ROW + LOUPE + 3}
-              fill="none"
-              stroke={ink.primary}
-            />
-            <rect
-              x={xAt(cell.col) - 1}
-              y={y - 3}
-              width={wide(cell.col) + 2}
-              height={ROW + LOUPE + 6}
-              fill="none"
-              stroke={ink.primary}
-              stroke-width="2"
-            />
-          </g>
-        {:else if bar !== undefined}
-          <rect
-            x={xAt(bar) - 0.5}
-            y="-0.5"
-            width={wide(bar) + 1}
-            height={STRIP + 1}
-            fill="none"
-            stroke={ink.primary}
-            pointer-events="none"
-          />
-        {/if}
-      </Svg>
-    </Chart>
-  {/if}
+              {#each [plural(band.firms, "firm"), ...lines, ofNil(band)] as line, l (l)}
+                <text
+                  x="-14"
+                  y={band.top + 10 + l * LINE + (l > lines.length ? 2 : 0)}
+                  text-anchor="end"
+                  class="mark-label"
+                  font-weight={l === 0 ? 600 : 400}
+                  fill={l > lines.length ? ink.secondary : ink.primary}>{line}</text
+                >
+              {/each}
+            {:else}
+              <!-- Over the band, knocked out of the hatch it may meet. -->
+              <text
+                x="0"
+                y={band.top - 4}
+                class="mark-label"
+                fill={ink.primary}
+                stroke={ink.surface}
+                stroke-width="3"
+                stroke-linejoin="round"
+                paint-order="stroke">{over(band)}</text
+              >
+            {/if}
+          {/each}
 
-  <p class="sr-only" role="status">
-    {#if cell !== undefined}
-      {cell.firm.name}, {formatQuarter(cell.at.quarter)}: {cell.says}{#each cell.notes as note (note)}.
-        {note}{/each}
+          {#if cell !== undefined}
+            <!-- The firm's row again, taller, with the pointed-at quarter framed. -->
+            {@const y = cell.y - LOUPE / 2}
+            <g pointer-events="none">
+              <rect x="-1" y={y - 1} width={plot + 1} height={row + LOUPE + 2} fill={ink.surface} />
+              {#each cell.firm.cells as [quarter, filed] (quarter)}
+                <rect
+                  x={xAt(quarter - first)}
+                  {y}
+                  width={wide(quarter - first)}
+                  height={row + LOUPE}
+                  fill={OUTCOMES[filed.outcome].colour}
+                />
+              {/each}
+              <rect
+                x="-0.5"
+                y={y - 1.5}
+                width={plot - gap + 1}
+                height={row + LOUPE + 3}
+                fill="none"
+                stroke={ink.primary}
+              />
+              <rect
+                x={xAt(cell.col) - 1}
+                y={y - 3}
+                width={wide(cell.col) + 2}
+                height={row + LOUPE + 6}
+                fill="none"
+                stroke={ink.primary}
+                stroke-width="2"
+              />
+            </g>
+          {:else if strip !== undefined}
+            <rect
+              x={xAt(strip.i) - 0.5}
+              y="-0.5"
+              width={wide(strip.i) + 1}
+              height={STRIP + 1}
+              fill="none"
+              stroke={ink.primary}
+              pointer-events="none"
+            />
+          {/if}
+        </Svg>
+      </Chart>
     {/if}
-  </p>
-  {#if cell !== undefined}
-    <Tip
-      x={PAD.left + centre(cell.col)}
-      y={PAD.top + cell.y + (cell.y > (top + bottom) / 2 ? -cell.tip : cell.tip)}
-      gap={wide(cell.col) / 2 + 10}
-      {width}
-      {height}
-    >
-      <p class="text-[13px] font-semibold">{cell.firm.name}</p>
-      <p class="text-secondary">
-        {cell.firm.ceased === undefined
-          ? STATUSES[cell.firm.status]
-          : `Marked as ceased, ${formatDay(cell.firm.ceased)}`}
-      </p>
-      <p class="mt-1">
-        {#if cell.filed !== undefined}
-          <span
-            class="mr-1 inline-block size-2.5 rounded-[2px]"
-            style:background-color={OUTCOMES[cell.filed.state].colour}
-          ></span>
-        {/if}<span class="font-semibold">{formatQuarter(cell.at.quarter)}</span>
-        {cell.says}
-      </p>
-      {#each cell.notes as note (note)}
-        <p class="max-w-64 whitespace-normal text-secondary">{note}</p>
-      {/each}
-      <table class="mt-1 w-full tabular-nums">
-        <tbody>
-          <tr>
-            <td class="pr-3 text-secondary">Registered</td>
-            <td class="text-right">{formatDay(cell.firm.registered)}</td>
-          </tr>
-          <tr>
-            <td class="pr-3 text-secondary">First and last return</td>
-            <td class="text-right"
-              >{formatQuarter(cell.firm.first)} to {formatQuarter(cell.firm.last)}</td
-            >
-          </tr>
-          <tr>
-            <td class="pr-3 text-secondary">Quarters with a return</td>
-            <td class="text-right">{formatCount(cell.firm.filed)}</td>
-          </tr>
-          <tr>
-            <td class="pr-3 text-secondary">Nil returns</td>
-            <td class="text-right"
-              >{formatCount(cell.firm.nil)} ({formatShare(cell.firm.nil, cell.firm.filed)})</td
-            >
-          </tr>
-        </tbody>
-      </table>
-    </Tip>
-  {:else if bar !== undefined}
-    {@const c = grid.columns[bar]}
-    {@const registrants = grid.officials.get(c?.quarter ?? -1)}
-    {#if c !== undefined}
+
+    <p class="sr-only" role="status">
+      {#if cell !== undefined}
+        {cell.firm.name}, {formatQuarter(cell.at.quarter)}: {cell.says}
+      {/if}
+    </p>
+    {#if cell !== undefined}
       <Tip
-        x={PAD.left + centre(bar)}
-        y={PAD.top + STRIP / 2}
-        gap={wide(bar) / 2 + 10}
+        x={pad.left + centre(cell.col)}
+        y={pad.top + cell.y + (cell.y > bottom / 2 ? -TIP : TIP)}
+        gap={wide(cell.col) / 2 + 10}
         {width}
         {height}
       >
-        <p class="text-[13px] font-semibold">
-          {formatQuarter(c.quarter)}
-          <span class="font-normal text-secondary">{formatQuarterMonths(c.quarter)}</span>
-        </p>
-        {#if c.missing}
-          <p class="max-w-52 whitespace-normal text-secondary">
-            Not published: no profile shows this quarter, though returns were due.
-          </p>
-        {:else}
-          <table class="mt-1 w-full tabular-nums">
-            <tbody>
-              <tr class="font-semibold">
-                <td class="pr-3">Firms filing</td>
-                <td class="pr-2 text-right">{formatCount(c.total)}</td>
-                <td></td>
-              </tr>
-              {#each STACK.filter((o) => c.counts[o] > 0) as outcome (outcome)}
-                <tr>
-                  <td class="pr-3">
-                    <span
-                      class="mr-1 inline-block size-2.5 rounded-[2px]"
-                      style:background-color={OUTCOMES[outcome].colour}
-                    ></span>{OUTCOMES[outcome].label}
-                  </td>
-                  <td class="pr-2 text-right">{formatCount(c.counts[outcome])}</td>
-                  <td class="text-right text-secondary"
-                    >{formatShare(c.counts[outcome], c.total)}</td
-                  >
-                </tr>
-              {/each}
-              {#if c.first > 0}
-                <tr class="text-secondary">
-                  <td class="pt-1 pr-3">A firm's first return</td>
-                  <td class="pt-1 pr-2 text-right">{formatCount(c.first)}</td>
-                  <td></td>
-                </tr>
-              {/if}
-            </tbody>
-          </table>
-          {#if c.quarter === FIRST_QUARTER}
-            <p class="mt-1 max-w-56 whitespace-normal text-secondary">
-              Not a full quarter of the register: the duty to register began on 1 April 2015, and a
-              first return is for the three months before.
-            </p>
-          {/if}
-          {#if registrants !== undefined}
-            <p class="mt-1 max-w-56 whitespace-normal text-secondary">
-              The official register had {formatCount(registrants)} firms at 31 March {quarterYear(
-                c.quarter,
-              )}.
-            </p>
-          {/if}
-        {/if}
+        <TipRows title={cell.firm.short} rows={cell.rows} />
+      </Tip>
+    {:else if strip !== undefined}
+      <Tip
+        x={pad.left + centre(strip.i)}
+        y={pad.top + STRIP / 2}
+        gap={wide(strip.i) / 2 + 10}
+        {width}
+        {height}
+      >
+        <TipRows
+          title={formatQuarter(strip.c.quarter)}
+          sub={formatQuarterMonths(strip.c.quarter)}
+          rows={strip.rows}
+        />
       </Tip>
     {/if}
-  {/if}
+  </div>
 </div>
