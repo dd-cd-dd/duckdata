@@ -1,59 +1,37 @@
-import type { Bool, Int32, Utf8 } from "apache-arrow";
+import type { Int32 } from "apache-arrow";
 import {
   MISSING_QUARTER,
   NOT_MISDATED,
-  NOT_POLICY_CONNECT,
-  NO_DAY,
   POLICY_CONNECT,
   TABLE,
-  dayOf,
-  daySql,
-  quarterOf,
+  loadDeclarations,
+  loadReturns,
+  once,
   quarterSql,
-  quarterYear,
   read,
 } from "../data";
-import { formatDay, formatQuarter } from "../format";
+import { formatQuarter } from "../format";
 
-/** What the y axis counts: client rows, or each band's share of the quarter's rows. */
-export type Show = "rows" | "share";
+/** What the y axis counts: declarations, or each band's share of the quarter's declarations. */
+export type Show = "declarations" | "share";
 
-/** The quarter of 2024 in which the general election was called (22 May) and Parliament dissolved. */
-const ELECTION_CALLED = quarterOf(2024, 2);
-/** Policy Connect holds "nearly half" of a quarter's rows while its share stays above this. */
-const NEARLY_HALF = 0.4;
-/**
- * The first quarter after the long list arrives to end on a 31 March, the day a statement of
- * accounts counts the registrants: 2018 Q1, where the firms still shown are set beside that count.
- */
-const OFFICIAL = quarterOf(quarterYear(POLICY_CONNECT.from) + 1, 1);
-/** SQL true for Policy Connect alone, on a table with `registrant_id`. */
-const POLICY_CONNECT_ONLY = `registrant_id = '${POLICY_CONNECT.id}'`;
+/** Policy Connect's long run of large shares lasts while it has over two fifths of a quarter. */
+const TWO_FIFTHS = 0.4;
 
-/** One quarter's client rows: a client named by a firm for the quarter, once however often. */
+/** One quarter's declarations: a client name on one firm's return for the quarter. */
 export interface Quarter {
   /** year × 4 + quarter − 1. */
   readonly quarter: number;
-  /** Rows on Policy Connect's return. */
+  /** Declarations on Policy Connect's return. */
   readonly policyConnect: number;
-  /** Rows on the returns of every other firm. */
+  /** Declarations on the returns of every other firm: the reading without Policy Connect. */
   readonly others: number;
-  /** How many other firms named a client. */
-  readonly firms: number;
-  /** The longest list of any other firm. */
-  readonly largest: number;
-  /** Whose list that is, under today's name; more than one firm where they tie. */
-  readonly largestFirms: string;
   readonly total: number;
-  /** Policy Connect's fraction of the quarter's rows, and the longest other list's: 0 of nothing. */
+  /** Policy Connect's fraction of the quarter's declarations: 0 of nothing. */
   readonly share: number;
-  readonly largestShare: number;
-  /** Firms with a return for the quarter, Policy Connect among them, and those whose return says nil. */
-  readonly filed: number;
-  readonly nil: number;
-  /** Policy Connect's own return says nil. */
-  readonly policyConnectNil: boolean;
-  /** No profile shows the quarter: nothing was published, which is not nothing declared. */
+  /** Policy Connect's own return for the quarter says nil. */
+  readonly nil: boolean;
+  /** No return shows the quarter: nothing was published, which is not nothing declared. */
   readonly missing: boolean;
 }
 
@@ -63,181 +41,197 @@ export interface Step {
   readonly at: Quarter;
 }
 
+/**
+ * Of the declarations on returns whose firm also has a return for the next quarter, those whose
+ * client name is on that next return.
+ */
+export interface Kept {
+  readonly seen: number;
+  readonly kept: number;
+  /** `kept` of `seen`, 0 to 1. */
+  readonly share: number;
+}
+
 export interface Register {
-  /** Every quarter from the first with a client row to the last, the unpublished one among them. */
+  /** Every quarter from the first with a declaration to the last, the unpublished one among them. */
   readonly quarters: readonly Quarter[];
-  /** The most rows any quarter has. */
+  /** The most declarations any quarter has. */
   readonly peak: number;
-  /** The quarter Policy Connect began to list hundreds of clients. */
+  /** The quarter Policy Connect began to name hundreds of clients, beside the one before. */
   readonly arrival: Step;
-  /** The largest fall of its list from one published quarter to the next. */
-  readonly fall: Step;
   /**
-   * From its arrival, the unbroken run of quarters in which it has over two fifths of the rows: the
-   * last of them, the least and the most of a quarter it has, and its part of all their rows.
+   * From its arrival, the unbroken run of quarters in which it has over two fifths of the
+   * declarations: how many, the last of them, and the least and the most of a quarter it has.
    */
   readonly plateau: {
+    /** The share a quarter of the run has more than. */
+    readonly over: number;
+    readonly quarters: number;
     readonly to: number;
     readonly low: number;
     readonly high: number;
-    readonly share: number;
   };
-  /** The quarter the 2024 general election was called in, beside the one before. */
-  readonly election: Step;
+  /** The largest fall of all declarations from one published quarter to the next. */
+  readonly dip: Step;
   readonly latest: Quarter;
-  /** The earliest day a profile ceased: a firm that left before it is on the register no more. */
-  readonly earliestCeased: number;
+  /** Before its arrival: the most it named for a quarter, and the nil returns that close that time. */
+  readonly earlier: { readonly most: number; readonly nil: readonly number[] };
   /**
-   * What that costs: the firms with a return here for a quarter that ends on a 31 March, and the
-   * registrants the statement of accounts counts on that day.
+   * Over all quarters: every declaration, Policy Connect's, the client names it gives and those of
+   * them another firm names too, letter for letter.
    */
-  readonly official: {
-    readonly quarter: number;
-    readonly day: number;
-    readonly here: number;
-    readonly registrants: number;
+  readonly all: {
+    readonly declarations: number;
+    readonly policyConnect: number;
+    readonly names: number;
+    readonly shared: number;
   };
-  /** Policy Connect's client names, and those of them another firm names too, letter for letter. */
-  readonly names: { readonly all: number; readonly shared: number };
+  /**
+   * How much of a list is on the firm's next return, for Policy Connect and for all other firms,
+   * and the quarters left out of both because the data has no quarter after them.
+   */
+  readonly kept: {
+    readonly policyConnect: Kept;
+    readonly others: Kept;
+    readonly noNext: readonly number[];
+  };
+  /**
+   * The lists that look misdated, which a chart of changes leaves out and this one counts where
+   * the data puts them: how many, their declarations and their quarter (0 where there is none).
+   */
+  readonly misdated: {
+    readonly lists: number;
+    readonly declarations: number;
+    readonly quarter: number;
+  };
 }
 
 /**
- * Client rows by quarter, Policy Connect's apart from every other firm's, with the longest list of
- * any other firm. A firm's list is the names it gives for a quarter: where it shows the quarter
- * twice, a name on both returns is one row (2 rows of T&I Communications fall away). The three
- * returns of 2015 Q4 that hold clients of 2020-21 are left out (11 rows). Beside them, what the
- * section's words need: who filed and who said nil, the official size of the register, the first
- * profile to cease and the names Policy Connect shares.
+ * Declarations by quarter, Policy Connect's apart from every other firm's, with what the section's
+ * words need beside them. All of it is counted here from the page's shared reading of
+ * `return_clients` and `returns`: every declaration counts once, 31,275 in all, the three misdated
+ * returns of 2015 Q4 among them, so the quarters add up to the count the page gives elsewhere.
  */
-export async function loadRegister(): Promise<Register> {
-  const official = dayOf(quarterYear(OFFICIAL), 3, 31);
-  const [rows, returns, [facts]] = await Promise.all([
-    read<{
-      quarter: Int32;
-      policy_connect: Int32;
-      others: Int32;
-      firms: Int32;
-      largest: Int32;
-      largest_firms: Utf8;
-    }>(
-      `with lists as (
-  select ${quarterSql()} as period, ${NOT_POLICY_CONNECT} as other,
-    any_value(registrant_name) as firm, count(distinct client_name)::int as n
-  from ${TABLE.return_clients}
-  where ${NOT_MISDATED}
-  group by period, registrant_id
-), marked as (
-  select *, max(n) filter (where other) over (partition by period) as largest from lists
-)
-select period as quarter,
-  coalesce(sum(n) filter (where not other), 0)::int as policy_connect,
-  coalesce(sum(n) filter (where other), 0)::int as others,
-  count(*) filter (where other)::int as firms,
-  coalesce(max(largest), 0)::int as largest,
-  coalesce(string_agg(firm, ' and ' order by firm) filter (where other and n = largest), '') as largest_firms
-from marked
-group by period
-order by period`,
-      "client rows by quarter",
-    ),
-    read<{ quarter: Int32; filed: Int32; nil: Int32; policy_connect_nil: Bool }>(
-      `select ${quarterSql()} as quarter, count(distinct registrant_id)::int as filed,
-  count(distinct registrant_id) filter (where outcome = 'nil')::int as nil,
-  coalesce(bool_or(outcome = 'nil') filter (where ${POLICY_CONNECT_ONLY}), false) as policy_connect_nil
-from ${TABLE.returns}
-where ${NOT_MISDATED}
-group by all`,
-      "returns by quarter",
-    ),
-    read<{ names: Int32; shared: Int32; earliest_ceased: Int32; registrants: Int32 }>(
-      `with mine as (
-  select distinct client_name from ${TABLE.return_clients} where ${POLICY_CONNECT_ONLY} and ${NOT_MISDATED}
-), theirs as (
-  select distinct client_name from ${TABLE.return_clients} where ${NOT_POLICY_CONNECT} and ${NOT_MISDATED}
-)
-select (select count(*) from mine)::int as names,
-  (select count(*) from (select client_name from mine intersect select client_name from theirs))::int as shared,
-  coalesce((select min(${daySql("ceased_on")}) from ${TABLE.registrants}), ${String(NO_DAY)})::int as earliest_ceased,
-  coalesce((select max(registrants) from ${TABLE.accounts_years}
-    where ${daySql("year_end")} = ${String(official)}), 0)::int as registrants`,
-      "client names of Policy Connect",
+export const loadRegister = once(async (): Promise<Register> => {
+  const [returns, declarations, [misdated]] = await Promise.all([
+    loadReturns(),
+    loadDeclarations(),
+    read<{ lists: Int32; declarations: Int32; quarter: Int32 }>(
+      `select count(distinct registrant_id)::int as lists, count(*)::int as declarations,
+  coalesce(min(${quarterSql()}), 0)::int as quarter
+from ${TABLE.return_clients} where not (${NOT_MISDATED})`,
+      "count of misdated lists",
     ),
   ]);
-  if (facts === undefined || facts.earliest_ceased === NO_DAY || facts.registrants === 0)
-    throw new Error(
-      `No profile has ceased, or no statement of accounts counts the registrants at ${formatDay(official)}`,
-    );
-  const byQuarter = new Map(rows.map((r) => [r.quarter, r]));
-  const filing = new Map(returns.map((r) => [r.quarter, r]));
-  const [first, last] = [rows[0]?.quarter ?? 0, rows.at(-1)?.quarter ?? 0];
+  const isPolicyConnect = (firm: string): boolean => firm === POLICY_CONNECT.id;
+  const key = (firm: string, quarter: number): string => `${firm} ${String(quarter)}`;
+
+  const filed = new Set(returns.map((r) => key(r.firm, r.quarter)));
+  const published = new Set(returns.map((r) => r.quarter));
+  const nil = new Set(
+    returns.filter((r) => isPolicyConnect(r.firm) && r.outcome === "nil").map((r) => r.quarter),
+  );
+  /** The client names of each firm's quarter, and the declarations of each quarter. */
+  const lists = new Map<string, Set<string>>();
+  const counts = new Map<number, { policyConnect: number; others: number }>();
+  const names = { policyConnect: new Set<string>(), others: new Set<string>() };
+  for (const d of declarations) {
+    const who = isPolicyConnect(d.firm) ? "policyConnect" : "others";
+    const list = lists.get(key(d.firm, d.quarter)) ?? new Set<string>();
+    lists.set(key(d.firm, d.quarter), list.add(d.name));
+    const count = counts.get(d.quarter) ?? { policyConnect: 0, others: 0 };
+    count[who] += 1;
+    counts.set(d.quarter, count);
+    names[who].add(d.name);
+  }
+  /** A declaration is seen where its firm filed for the next quarter, and kept where that return has its name. */
+  const tally = { policyConnect: { seen: 0, kept: 0 }, others: { seen: 0, kept: 0 } };
+  for (const d of declarations) {
+    if (!filed.has(key(d.firm, d.quarter + 1))) continue;
+    const who = tally[isPolicyConnect(d.firm) ? "policyConnect" : "others"];
+    who.seen += 1;
+    if (lists.get(key(d.firm, d.quarter + 1))?.has(d.name) === true) who.kept += 1;
+  }
+  const kept = ({ seen, kept }: { seen: number; kept: number }): Kept => ({
+    seen,
+    kept,
+    share: seen === 0 ? 0 : kept / seen,
+  });
+
+  const [first, last] = [Math.min(...counts.keys()), Math.max(...counts.keys())];
   const quarters = Array.from({ length: last - first + 1 }, (_, i): Quarter => {
     const quarter = first + i;
-    const [r, f] = [byQuarter.get(quarter), filing.get(quarter)];
-    const [policyConnect, others, largest] = [
-      r?.policy_connect ?? 0,
-      r?.others ?? 0,
-      r?.largest ?? 0,
-    ];
+    const { policyConnect, others } = counts.get(quarter) ?? { policyConnect: 0, others: 0 };
     const total = policyConnect + others;
     return {
       quarter,
       policyConnect,
       others,
-      firms: r?.firms ?? 0,
-      largest,
-      largestFirms: r?.largest_firms ?? "",
       total,
       share: total === 0 ? 0 : policyConnect / total,
-      largestShare: total === 0 ? 0 : largest / total,
-      filed: f?.filed ?? 0,
-      nil: f?.nil ?? 0,
-      policyConnectNil: f?.policy_connect_nil ?? false,
+      nil: nil.has(quarter),
       missing: quarter === MISSING_QUARTER,
     };
   });
   const at = (quarter: number): Quarter => {
     const found = quarters[quarter - first];
     if (found === undefined || found.missing)
-      throw new Error(`No client rows for ${formatQuarter(quarter)}`);
+      throw new Error(`No declarations for ${formatQuarter(quarter)}`);
     return found;
   };
   const steps = quarters
     .slice(1)
     .map((q, i): Step => ({ before: quarters[i] ?? q, at: q }))
     .filter((s) => !s.before.missing && !s.at.missing);
-  const fall = steps.reduce((most, s) =>
-    s.at.policyConnect - s.before.policyConnect < most.at.policyConnect - most.before.policyConnect
-      ? s
-      : most,
-  );
+  const [step] = steps;
+  if (step === undefined) throw new Error("Fewer than two quarters of declarations in a row");
+
   const since = quarters.slice(POLICY_CONNECT.from - first);
-  const end = since.findIndex((q) => q.share <= NEARLY_HALF);
+  const end = since.findIndex((q) => q.share <= TWO_FIFTHS);
   const held = since.slice(0, end === -1 ? since.length : end);
   if (held.length === 0)
     throw new Error(
-      `Policy Connect has no more than two fifths of the client rows of ${formatQuarter(POLICY_CONNECT.from)}`,
+      `Policy Connect has no more than two fifths of the declarations of ${formatQuarter(POLICY_CONNECT.from)}`,
     );
-  const sum = (of: (q: Quarter) => number): number => held.reduce((all, q) => all + of(q), 0);
+  const before = quarters.slice(0, POLICY_CONNECT.from - first);
+  const lastNamed = before.findLastIndex((q) => !q.nil);
+
   return {
     quarters,
     peak: Math.max(...quarters.map((q) => q.total)),
     arrival: { before: at(POLICY_CONNECT.from - 1), at: at(POLICY_CONNECT.from) },
-    fall,
     plateau: {
+      over: TWO_FIFTHS,
+      quarters: held.length,
       to: POLICY_CONNECT.from + held.length - 1,
       low: Math.min(...held.map((q) => q.share)),
       high: Math.max(...held.map((q) => q.share)),
-      share: sum((q) => q.policyConnect) / sum((q) => q.total),
     },
-    election: { before: at(ELECTION_CALLED - 1), at: at(ELECTION_CALLED) },
+    dip: steps.reduce(
+      (most, s) => (s.at.total - s.before.total < most.at.total - most.before.total ? s : most),
+      step,
+    ),
     latest: at(last),
-    earliestCeased: facts.earliest_ceased,
-    official: {
-      quarter: OFFICIAL,
-      day: official,
-      here: at(OFFICIAL).filed,
-      registrants: facts.registrants,
+    earlier: {
+      most: Math.max(0, ...before.map((q) => q.policyConnect)),
+      nil: before
+        .slice(lastNamed + 1)
+        .filter((q) => q.nil)
+        .map((q) => q.quarter),
     },
-    names: { all: facts.names, shared: facts.shared },
+    all: {
+      declarations: declarations.length,
+      policyConnect: quarters.reduce((all, q) => all + q.policyConnect, 0),
+      names: names.policyConnect.size,
+      shared: [...names.policyConnect].filter((name) => names.others.has(name)).length,
+    },
+    kept: {
+      policyConnect: kept(tally.policyConnect),
+      others: kept(tally.others),
+      noNext: quarters
+        .filter((q) => !q.missing && !published.has(q.quarter + 1))
+        .map((q) => q.quarter),
+    },
+    misdated: misdated ?? { lists: 0, declarations: 0, quarter: 0 },
   };
-}
+});
