@@ -22,7 +22,7 @@ Measured 2026-12-30 on the publish of that day's 16:00 UTC, unless dated otherwi
 - **Current relationships only:** the manual (1, 1.3, 1.5) keeps a relationship while its record is `PUBLISHED` or `LAPSED` (its child's LEI was not renewed) and drops it otherwise. The file held 390,924 and 104,960 of those, 8 `PENDING_ARCHIVAL` and 1 `PENDING_TRANSFER`. An ended relationship or exception is just missing from the next publish: only the older landings show it.
 - **Exceptions have no date and no status:** only the publishes that hold one date it.
 - **One publish, three files, not one instant:** the headers of the XML files put the cut of `lei2` at 16:22, of `repex` at 16:53 and of `rr` at 17:04 UTC. A relationship enters only when its child has an LEI record (manual, 1.3), but the manual says nothing of its parent: do not expect every LEI in Level 2 to be in Level 1. Every child and every LEI of an exception was; the parents of 4 relationships were not.
-- **Reported, not checked by GLEIF:** it validates the issuers' files against the schema only, not their content (manual, 1.9), and it adds geocoded addresses but changes nothing (1.10). Its [conformity flag](https://www.gleif.org/en/lei-data/access-and-use-lei-data/policy-conformity-flag) says whether an entity's registration is current and its parents reported, not whether the data is right.
+- **Reported by the entity:** GLEIF validates the issuers' files against the schema only, not their content (manual, 1.9), and it adds geocoded addresses but changes nothing (1.10). Its [conformity flag](https://www.gleif.org/en/lei-data/access-and-use-lei-data/policy-conformity-flag) says whether an entity's registration is current and its parents reported, not whether the data is right.
 - **Archive:** the API lists every cut-off from 2018-02-09 00:00 to 2026-12-30 16:00 but one, 2023-10-19 16:00: 9,740 publishes. The scraper reads those from 2022-03-01 00:00, where today's format versions begin: 5,297. Of the old ones, the whole `rr` files of 2022-03-01 and 2023-08-01 were read, and the start of the `repex` file of 2022-03-01 and of the `lei2` files of 2022-03-01 and 2024-01-01. Whole `lei2` and `repex` files of 2022 to 2025 are unverified.
 
 ### Short relationship files, August 2023
@@ -169,7 +169,7 @@ qualify dense_rank() over (order by dd_as_at_date desc, dd_sourced_at desc) = 1;
 - **One publish a run:** landings are told apart by their run, so a command that names two publishes is refused before any request.
 - **Refused before the lake is opened:** a publish that lacks a full JSON file, another `cdf_version`, a file whose size or record count is not the API's, and any member or attribute that no column would hold, by name.
 - **No resume:** a run that stops lands nothing. Run it again.
-- **Cost:** 6 to 7 minutes without the download, 9 GB of memory at the peak, and 767 MB in 46 files for each publish (two runs in a throwaway lake, 2026-12-30). Every landing is a full copy: monthly that is 9 GB a year, daily 280 GB. A month missed can be landed later, from the [archive](#coverage-and-limitations).
+- **Cost:** 6 to 7 minutes without the download, 9 GB of memory at the peak, and 767 MB in 47 files for each publish (2026-12-30). Every landing is a full copy: monthly that is 9 GB a year, daily 280 GB. A month missed can be landed later, from the [archive](#coverage-and-limitations).
 
 Any publish held can be read whole: the rows of its `dd_as_at_date`, the same in the three tables, with the greatest `dd_sourced_at`.
 
@@ -181,7 +181,7 @@ Each is one value for all the rows of a landing, the same in the three tables.
 |---|---|---|
 | `dd_effective_date` | The UTC date of `dd_as_at_date`: a publish is a snapshot, with no period ([rule](../../dev/ARCHITECTURE.md#effective-date)) | `2026-12-30` |
 | `dd_as_at_date` | The API's `publish_date`, the cut-off in UTC. Not `Last-Modified`, which differs between the three files by up to half an hour | `2026-12-30 16:00:00+00` |
-| `dd_sourced_at` | The run's start, whole UTC seconds | `2026-12-30 21:00:01+00` |
+| `dd_sourced_at` | The run's start, whole UTC seconds | `2026-12-30 22:28:57+00` |
 
 - **The stamp identifies the files:** for the 90 files of 30 publishes from 2022 to 2026 the size served was the API's, and no `Last-Modified` pointed to a later upload.
 - **`LastUpdateDate` is not lineage:** `repex` has none, and it does not move with every change. Of the records that changed between the publishes of 2026-12-29 and 2026-12-30 16:00, 2,868 of 12,346 in `lei2` and 309 of 1,930 in `rr` kept theirs. The latest in `lei2` is 39 minutes after its own cut-off.

@@ -6,9 +6,11 @@ Access, observed 2026-12-30: no account or key. The files and the API that lists
 
 ## Datasets we source
 
-| Dataset | Sourcing file | Lake tables |
-|---|---|---|
-| Golden Copy, LEI Level 1 and Level 2 | [GOLDEN_COPY_lei_level_1_and_2.md](GOLDEN_COPY_lei_level_1_and_2.md) | `duckdata.raw.gleif.golden_copy.lei2`, `duckdata.raw.gleif.golden_copy.rr`, `duckdata.raw.gleif.golden_copy.repex` ([Raw tables](GOLDEN_COPY_lei_level_1_and_2.md#raw-tables)) |
+| Dataset | Sourcing file | Knowledge base | Lake tables |
+|---|---|---|---|
+| Golden Copy, LEI Level 1 and Level 2 | [GOLDEN_COPY_lei_level_1_and_2.md](GOLDEN_COPY_lei_level_1_and_2.md) | [golden_copy](../../knowledge-base/gleif/golden_copy/README.md) | `duckdata.raw.gleif.golden_copy.lei2`, `duckdata.raw.gleif.golden_copy.rr`, `duckdata.raw.gleif.golden_copy.repex` ([Raw tables](GOLDEN_COPY_lei_level_1_and_2.md#raw-tables)) |
+
+What the files contain and how to query the tables: [GLEIF knowledge-base README](../../knowledge-base/gleif/README.md).
 
 Scraper: `packages/dd_scrape/src/dd_scrape/gleif/golden_copy.py` (`uv run dd-scrape discover gleif golden_copy`, `just scrape <--from-scratch|--if-changed> gleif golden_copy`). Migration: `incubator/V36__raw_gleif_golden_copy.sql`.
 

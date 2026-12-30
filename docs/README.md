@@ -34,6 +34,7 @@
 | [Knowledge base: Fannie Mae](knowledge-base/fanniemae/README.md) | What the loan performance rows mean and how to query them |
 | [Knowledge base: FFIEC](knowledge-base/ffiec/README.md) | What the HMDA tables mean and how to query them |
 | [Knowledge base: FRED](knowledge-base/fred/README.md) | What the FRED tables mean and how to query them |
+| [Knowledge base: GLEIF](knowledge-base/gleif/README.md) | What LEI records, relationships and exceptions mean and how to query them |
 | [Knowledge base: ORCL](knowledge-base/orcl/README.md) | What the tables of the UK lobbying register mean and how to query them |
 | [DuckLake specification](https://ducklake.select/docs/stable/specification/introduction) | The lakehouse format the lake is written in |
 | [DuckLake docs](https://ducklake.select/docs/stable/) | Using DuckLake from DuckDB |
