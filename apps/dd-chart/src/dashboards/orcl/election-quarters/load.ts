@@ -1,40 +1,17 @@
 import type { Bool, Int32 } from "apache-arrow";
 import {
-  MISSING_QUARTER,
+  ELECTIONS,
   NOT_MISDATED,
   NOT_POLICY_CONNECT,
   TABLE,
-  dayOf,
-  quarterOf,
+  once,
   quarterSql,
   read,
+  readAny,
 } from "../data";
 
-/**
- * The four general elections since the register began. None of this is in the lake: the days are
- * typed in here. `campaign` is the quarter that holds most of the days from the dissolution of
- * Parliament to polling day; in 2024 that is the quarter before polling day, which fell four days
- * into the next one.
- */
-export const ELECTIONS = [
-  { campaign: quarterOf(2015, 2), dissolved: dayOf(2015, 3, 30), polled: dayOf(2015, 5, 7) },
-  { campaign: quarterOf(2017, 2), dissolved: dayOf(2017, 5, 3), polled: dayOf(2017, 6, 8) },
-  { campaign: quarterOf(2019, 4), dissolved: dayOf(2019, 11, 6), polled: dayOf(2019, 12, 12) },
-  { campaign: quarterOf(2024, 2), dissolved: dayOf(2024, 5, 30), polled: dayOf(2024, 7, 4) },
-] as const satisfies readonly Election[];
-export interface Election {
-  readonly campaign: number;
-  readonly dissolved: number;
-  readonly polled: number;
-}
-
-/** What a quarter is to the elections: that of a campaign, the one after it, or neither. */
-export type Flag = "election" | "after" | "other";
-export const FLAGS: Readonly<Record<Flag, string>> = {
-  election: "Quarter of a general-election campaign",
-  after: "Quarter after",
-  other: "Other quarters",
-};
+/** What a quarter is to a general election: that of its campaign, the one after it, or neither. */
+export type Role = "campaign" | "after" | "other";
 
 /**
  * One quarter against the quarter before it, among the firms with a return in both whose earlier
@@ -44,51 +21,52 @@ export const FLAGS: Readonly<Record<Flag, string>> = {
 export interface Change {
   /** year × 4 + quarter − 1: the later quarter of the two. */
   readonly quarter: number;
-  readonly flag: Flag;
-  /** The election this quarter is the campaign of, or follows. */
-  readonly election: Election | undefined;
+  readonly role: Role;
   /**
-   * True of the first comparison alone: every firm's earlier return is its first, so there is
-   * nothing else to measure from and all of them are compared.
+   * True of the first comparison alone (2015 Q2): every firm's earlier return is its first, so
+   * there is nothing else to measure from and all of them are compared.
    */
   readonly fromFirst: boolean;
   /** The firms compared. */
   readonly firms: number;
   /** Client names those firms listed in the quarter before, and in this one. */
   readonly before: number;
-  readonly after: number;
-  /** (after − before) / before, a fraction. */
+  readonly now: number;
+  /** now / before − 1, a fraction. */
   readonly change: number;
-  /** Of the firms, those that named a client the quarter before, and those of them that name none now. */
-  readonly hadClients: number;
-  readonly wentToNone: number;
-  /** Those that named none the quarter before, and those of them that name a client now. */
-  readonly hadNone: number;
-  readonly cameBack: number;
-  /** The most clients any one of the firms lost. */
-  readonly largestLoss: number;
-  /** Firms with a return in both quarters that are left out, the earlier being their first. */
-  readonly joiners: number;
-  /** Every firm with a return for this quarter, Policy Connect too, and those whose return is nil. */
-  readonly filers: number;
-  readonly nil: number;
-  /**
-   * Those of the firms that have a return for the next quarter as well, and their clients in the
-   * quarter before, in this one and in the next: no firms where the next quarter has no returns.
-   */
-  readonly followed: {
-    readonly firms: number;
-    readonly before: number;
-    readonly now: number;
-    readonly next: number;
-  };
 }
 
-/** An election's two quarters. `campaign.followed` follows the firms of the fall into the rise. */
-export interface Run {
-  readonly election: Election;
+/** A general election with a change for its campaign's quarter and for the quarter after. */
+export interface Election {
+  /** Polling day, typed in (`ELECTIONS` of data.ts). */
+  readonly day: number;
   readonly campaign: Change;
   readonly after: Change;
+  /**
+   * The firms of the campaign's change that have a return for the quarter after as well: their
+   * client names in the quarter before the campaign and in the quarter after it, and the second
+   * over the first. Where the rise ended, against where the fall began.
+   */
+  readonly level: {
+    readonly firms: number;
+    readonly before: number;
+    readonly after: number;
+    readonly share: number;
+  };
+  /**
+   * The same calendar quarter as the campaign's in the other years: the largest fall and the
+   * largest rise among them, and how many they are. Only the campaign quarters and the quarters
+   * after them are left out, so a year with an election in another quarter is among them.
+   */
+  readonly season: { readonly low: Change; readonly high: Change; readonly years: number };
+}
+
+/** The Registrar's quarterly file for a campaign quarter beside the file for the quarter before. */
+export interface FileCheck {
+  readonly quarter: number;
+  /** Declarations in the two files, every firm in them counted, Policy Connect too. */
+  readonly before: number;
+  readonly now: number;
 }
 
 export interface Changes {
@@ -97,36 +75,31 @@ export interface Changes {
   readonly changes: readonly Change[];
   /** The slots without a change: the unpublished quarter and the one after, which has nothing to be compared with. */
   readonly gap: readonly number[];
-  /** The elections whose two quarters both have a change. */
-  readonly runs: readonly Run[];
+  readonly elections: readonly Election[];
+  /** The campaign quarters that a whole quarterly file covers, with a whole one for the quarter before. */
+  readonly files: readonly FileCheck[];
 }
 
 /**
- * Each firm's client names by quarter beside its own quarter before and after, with the nil share
- * of the quarter's returns. A quarter a firm lists twice counts each name once. Policy Connect is
- * left out of the comparison (its change of habit in 2017 Q3 alone would read +162%), and so are
- * the three misdated lists of 2015 Q4.
+ * Each firm's distinct client names by quarter beside its own quarter before and after. A quarter a
+ * firm lists twice counts each name once. Policy Connect is left out (from 2017 Q3 it names
+ * hundreds of clients a quarter, so its change of habit would swamp every other firm's), and so
+ * are the three misdated lists of 2015 Q4. The quarterly files, which keep an earlier state of
+ * the returns from 2023 on, are counted beside it.
  */
-export async function loadChanges(): Promise<Changes> {
-  const rows = await read<{
-    quarter: Int32;
-    from_first: Bool;
-    firms: Int32;
-    clients_before: Int32;
-    clients_now: Int32;
-    had_clients: Int32;
-    went_to_none: Int32;
-    came_back: Int32;
-    largest_loss: Int32;
-    followed_firms: Int32;
-    followed_before: Int32;
-    followed_now: Int32;
-    followed_next: Int32;
-    joiners: Int32;
-    filers: Int32;
-    nil: Int32;
-  }>(
-    `with firm as (
+export const loadChanges = once(async (): Promise<Changes> => {
+  const [rows, files] = await Promise.all([
+    read<{
+      quarter: Int32;
+      from_first: Bool;
+      firms: Int32;
+      clients_before: Int32;
+      clients_now: Int32;
+      followed_firms: Int32;
+      followed_before: Int32;
+      followed_next: Int32;
+    }>(
+      `with firm as (
   select registrant_id, ${quarterSql()} as quarter, count(distinct client_name)::int as clients
   from ${TABLE.returns} left join ${TABLE.return_clients} using (registrant_id, quarter_start, return_no)
   where ${NOT_POLICY_CONNECT} and ${NOT_MISDATED}
@@ -139,84 +112,80 @@ export async function loadChanges(): Promise<Changes> {
   window w as (partition by registrant_id order by quarter)
 ), pair as (
   select *, bool_and(fresh) over (partition by quarter) as all_fresh from chain where paired
-), change as (
-  select quarter, all_fresh as from_first, count(*)::int as firms,
-    sum(before)::int as clients_before, sum(now)::int as clients_now,
-    count(*) filter (where before > 0)::int as had_clients,
-    count(*) filter (where before > 0 and now = 0)::int as went_to_none,
-    count(*) filter (where before = 0 and now > 0)::int as came_back,
-    greatest(max(before - now), 0)::int as largest_loss,
-    count(*) filter (where followed)::int as followed_firms,
-    coalesce(sum(before) filter (where followed), 0)::int as followed_before,
-    coalesce(sum(now) filter (where followed), 0)::int as followed_now,
-    coalesce(sum(next) filter (where followed), 0)::int as followed_next
-  from pair
-  where all_fresh or not fresh
-  group by all
-  having sum(before) > 0
-), joined as (
-  select quarter, count(*)::int as joiners from pair where fresh and not all_fresh group by all
-), filed as (
-  select quarter, count(*)::int as filers, count(*) filter (where nil)::int as nil
-  from (
-    select registrant_id, ${quarterSql()} as quarter, bool_and(outcome = 'nil') as nil
-    from ${TABLE.returns}
-    where ${NOT_MISDATED}
-    group by all
-  )
-  group by all
 )
-select change.*, coalesce(joined.joiners, 0)::int as joiners, filed.filers, filed.nil
-from change inner join filed using (quarter) left join joined using (quarter)
+select quarter, all_fresh as from_first, count(*)::int as firms,
+  sum(before)::int as clients_before, sum(now)::int as clients_now,
+  count(*) filter (where followed)::int as followed_firms,
+  coalesce(sum(before) filter (where followed), 0)::int as followed_before,
+  coalesce(sum(next) filter (where followed), 0)::int as followed_next
+from pair
+where all_fresh or not fresh
+group by all
+having sum(before) > 0
 order by quarter`,
-    "quarters to compare",
-  );
-  const changes = rows.map((r): Change => {
-    const election = ELECTIONS.find(
-      (e) => r.quarter === e.campaign || r.quarter === e.campaign + 1,
-    );
-    return {
-      quarter: r.quarter,
-      flag:
-        election === undefined ? "other" : r.quarter === election.campaign ? "election" : "after",
-      election,
-      fromFirst: r.from_first,
-      firms: r.firms,
-      before: r.clients_before,
-      after: r.clients_now,
-      change: (r.clients_now - r.clients_before) / r.clients_before,
-      hadClients: r.had_clients,
-      wentToNone: r.went_to_none,
-      hadNone: r.firms - r.had_clients,
-      cameBack: r.came_back,
-      largestLoss: r.largest_loss,
-      joiners: r.joiners,
-      filers: r.filers,
-      nil: r.nil,
-      followed: {
-        firms: r.followed_firms,
-        before: r.followed_before,
-        now: r.followed_now,
-        next: r.followed_next,
-      },
-    };
+      "quarters to compare",
+    ),
+    readAny<{ quarter: Int32; declarations: Int32 }>(
+      `select ${quarterSql()} as quarter, count(*)::int as declarations
+from ${TABLE.quarterly_file_clients}
+where not partial_file
+group by all`,
+    ),
+  ]);
+  const campaigns = new Set<number>(ELECTIONS.days.map((e) => e.campaign));
+  const changes = rows.map((r): Change => ({
+    quarter: r.quarter,
+    role: campaigns.has(r.quarter) ? "campaign" : campaigns.has(r.quarter - 1) ? "after" : "other",
+    fromFirst: r.from_first,
+    firms: r.firms,
+    before: r.clients_before,
+    now: r.clients_now,
+    change: r.clients_now / r.clients_before - 1,
+  }));
+  const elections = ELECTIONS.days.flatMap((e): Election[] => {
+    const row = rows.find((r) => r.quarter === e.campaign);
+    const campaign = changes.find((c) => c.quarter === e.campaign);
+    const after = changes.find((c) => c.quarter === e.campaign + 1);
+    const season = changes
+      .filter((c) => c.role === "other" && c.quarter % 4 === e.campaign % 4)
+      .toSorted((a, b) => a.change - b.change);
+    const [low, high] = [season[0], season.at(-1)];
+    return row === undefined ||
+      campaign === undefined ||
+      after === undefined ||
+      low === undefined ||
+      high === undefined ||
+      row.followed_before === 0
+      ? []
+      : [
+          {
+            day: e.day,
+            campaign,
+            after,
+            level: {
+              firms: row.followed_firms,
+              before: row.followed_before,
+              after: row.followed_next,
+              share: row.followed_next / row.followed_before,
+            },
+            season: { low, high, years: season.length },
+          },
+        ];
   });
-  const [first, last] = [
-    changes[0]?.quarter ?? MISSING_QUARTER,
-    changes.at(-1)?.quarter ?? MISSING_QUARTER,
-  ];
+  const [first, last] = [changes[0]?.quarter ?? 0, changes.at(-1)?.quarter ?? 0];
   const slots = Array.from({ length: last - first + 1 }, (_, i) => first + i);
   const held = new Set(changes.map((c) => c.quarter));
-  const runs = ELECTIONS.flatMap((election): Run[] => {
-    const campaign = changes.find((c) => c.quarter === election.campaign);
-    const after = changes.find((c) => c.quarter === election.campaign + 1);
-    return campaign === undefined || after === undefined || campaign.followed.before === 0
-      ? []
-      : [{ election, campaign, after }];
-  });
-  return { slots, changes, gap: slots.filter((q) => !held.has(q)), runs };
-}
-
-/** Where the firms of a campaign's fall stood the quarter after, against the quarter before it: a fraction. */
-export const level = (run: Run): number =>
-  run.campaign.followed.next / run.campaign.followed.before;
+  const filed = new Map(files.map((f) => [f.quarter, f.declarations]));
+  return {
+    slots,
+    changes,
+    gap: slots.filter((q) => !held.has(q)),
+    elections,
+    files: elections.flatMap((e): FileCheck[] => {
+      const [before, now] = [filed.get(e.campaign.quarter - 1), filed.get(e.campaign.quarter)];
+      return before === undefined || now === undefined
+        ? []
+        : [{ quarter: e.campaign.quarter, before, now }];
+    }),
+  };
+});
