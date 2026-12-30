@@ -43,8 +43,8 @@ flowchart LR
 The same shape for every dataset; OEWS is the example. The datasets that exist are the members of
 `duckdata.registry.KnownDatasetName`, and each producer's sourcing README
 ([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
-[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [orcl](../sourcing/orcl/README.md),
-[ukec](../sourcing/ukec/README.md)) lists their tables.
+[ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [gleif](../sourcing/gleif/README.md),
+[orcl](../sourcing/orcl/README.md), [ukec](../sourcing/ukec/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -221,7 +221,8 @@ existing directory is an error (two runs of one dataset in the same second must 
 The cache is lineage only: nothing reads an earlier run, and its directories can be deleted freely.
 The exception is a [crawl](#landings), whose directory holds one file per response
 (`<endpoint>/<request>.json.gz` for FRED) so that `--resume` can continue the latest one, asking only
-for what it lacks. Keep a crawl's directory until it has landed.
+for what it lacks. Keep a crawl's directory until it has landed. GLEIF's zips are kept as sent, so
+their names end in `.zip`.
 
 ## Lineage
 
@@ -241,11 +242,14 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 - **`dd_as_at_date`**: according to the source, when the data was last modified: the server's
   `Last-Modified` of the file that delivered the row (for a zipped file, of the zip). It is a
   timestamp despite its name: [change detection](#change-detection) compares it for equality, to the
-  second, and a `date` would miss a same-day re-upload. One exception, in
+  second, and a `date` would miss a same-day re-upload. Two exceptions. In
   `data.fred.series.observations`: the value's publication date, its ALFRED vintage at 00:00
   America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
   `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
   value by its own vintage ([clean_tables.md](../knowledge-base/fred/series/clean_tables.md)).
+  In `raw.gleif.golden_copy`: the publish stamp GLEIF's API states, the UTC cut-off the three files
+  of a publish share, as their `Last-Modified` differs by up to half an hour
+  ([sourcing](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md)).
   The fallback, where a source sends no `Last-Modified` and states no modification time in the
   data (`raw.ukec.pef`): the response's `Date`, the time of the download.
 - **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
@@ -361,7 +365,7 @@ restamp files without changing them:
   not payroll values changed.
 
 Dates a source publishes outside the files we fetch (a release calendar, a snapshot's "published
-date") are not used.
+date") are not used, but for GLEIF's publish stamp, the cut-off its three files share.
 
 ## Landings
 
@@ -376,7 +380,7 @@ have one meaning here and in the other docs.
 
 | Raw tables | Unit | Current landing |
 |---|---|---|
-| `bls.oews`, `bls.ces`, `bls.sae` | The table: one source file each | The greatest `dd_as_at_date`, then `dd_sourced_at` |
+| `bls.oews`, `bls.ces`, `bls.sae`, `gleif.golden_copy` | The table: one source file each. GLEIF's three tables land together, in one transaction | The greatest `dd_as_at_date`, then `dd_sourced_at` |
 | `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | A `filename` | The same |
 | `fred.catalog`, `orcl.rcl`, `ukec.pef` | The table | The greatest `dd_sourced_at`, in each table on its own |
 | `fred.series`: `series`, `release`, `tags` | A series (`id` or `series_id`) | The greatest `dd_sourced_at` |
@@ -426,6 +430,7 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 | Dataset | `--if-changed` leaves out | It cannot see |
 |---|---|---|
 | BLS, HMDA, SFLP | A file whose served `Last-Modified` equals the `dd_as_at_date` of any landing held. One request asks; a file the lake holds nothing of is downloaded without asking | Content changed under the same `Last-Modified`; an upload replaced by another between two runs |
+| `gleif.golden_copy` | A publish whose cut-off is the `dd_as_at_date` of a landing held. One request finds the latest; a publish named is not asked for | A file replaced under the same cut-off |
 | `fred.series` | A series whose `last_updated`, as its release lists it, equals the one held. Of a series it does crawl, the observations that equal the last sourced ones. A series not held, or that its release does not list, is crawled | An edit of a title, note, popularity or tag that leaves `last_updated` alone |
 
 The test on a file is equality with any landing held, not "newer": where a source goes back to an older upload the lake

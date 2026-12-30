@@ -60,7 +60,8 @@ neither can publish, nor pull the other's. The way out is to copy the files betw
 
 **In parallel.** Different datasets may be scraped and built side by side, in a shell each; five at once used at most
 11 GB of 31 GB. One process at a time scrapes, builds or merges a given dataset. `fred catalog` and `fred series` share
-one key's 120 requests a minute, so run them one after the other.
+one key's 120 requests a minute, so run them one after the other. A `gleif golden_copy` scrape takes 9 GB by itself, so
+run it alone.
 
 ## Datasets
 
@@ -76,6 +77,7 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `fanniemae sflp` | both | 64.5 min with nothing new, at one request per 36 s; 65 GB of zips for a release. `just scrape --if-changed fanniemae sflp 2000Q1` tells quickly whether there is one, as a release uploads every quarter again | None: raw only |
 | `fred series` | both | From scratch 3 h 30 min, about 24,600 requests. If changed, about 209 requests for the listings (computed, 2026-12-24), then about 5 for each changed series. A series outside the included list is scraped only when named | Under a minute. Reads the catalog too: scrape it once first, and again after adding a series or when a check names it |
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
+| `gleif golden_copy` | both | 8 min, 2 of them the download, 1.3 GB of zips (2026-12-30). Once a month: every landing is a full copy. A subset is one publish, by its UTC cut-off, and a run takes one: `just scrape --from-scratch gleif golden_copy 20261201-0000`. A backfill leaves out the publishes of 2023-07-31 to 2023-08-10, whose relationships are short at the source: take `20230730-1600` or `20230811-0000` instead ([coverage](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md#coverage-and-limitations)) | None yet |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
 | `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
 
@@ -87,8 +89,9 @@ its tables must be built, `loans` first, before anything is published. `just bui
 one fails: run it again until it exits 0.
 
 **Growth.** Every landing adds its full size, here and online, and none is deleted. One landing of all of SFLP is 1,788
-files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB; any other dataset is under 80 files and 0.4 GB. The
-published lake holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment takes.
+files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of GLEIF 47 and 0.8 GB; any other dataset is under 80
+files and 0.4 GB. A year of GLEIF is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake
+holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment takes.
 
 ## Failures
 
