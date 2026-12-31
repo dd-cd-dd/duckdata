@@ -2,11 +2,7 @@ import { SECTORS, loadQuarterly } from "../data";
 import { formatQuarter, formatYears } from "../format";
 
 /** Changes that are bookkeeping, not jobs, left undrawn: a sector's quarters, and why. */
-const ARTIFACTS: readonly {
-  readonly codes: readonly string[];
-  readonly quarters: readonly string[];
-  readonly why: string;
-}[] = [
+const ARTIFACTS = [
   {
     codes: ["55"],
     quarters: ["1991 Q1", "1991 Q2", "1991 Q3", "1991 Q4"],
@@ -24,132 +20,91 @@ const ARTIFACTS: readonly {
   },
 ];
 
+/** Why a sector's change in a quarter is not drawn, where it is an artifact. */
+export const artifact = (code: string, quarter: number): string | undefined =>
+  ARTIFACTS.find((a) => a.codes.includes(code) && a.quarters.includes(formatQuarter(quarter)))?.why;
+
 export interface Sector {
   readonly code: string;
   readonly label: string;
   readonly name: string;
-  /** Per column, average jobs over the quarter's three months and the same quarter a year before. */
-  readonly jobs: readonly (readonly [now: number, before: number] | undefined)[];
+  /** Average jobs over the three months of each quarter. */
+  readonly jobs: ReadonlyMap<number, number>;
   /** Per column, the change from the same quarter a year before; none for an artifact. */
   readonly change: readonly (number | undefined)[];
-  /** Per column, why the change is not drawn, where it is an artifact. */
-  readonly artifact: readonly (string | undefined)[];
-  /** Mean change over the columns in which private jobs fell: the row order, most hurt first. */
-  readonly inDownturns: number;
-  readonly shrinking: number;
-  readonly measured: number;
-}
-
-/** A run of columns, inclusive. */
-export interface Run {
-  readonly from: number;
-  readonly to: number;
-  readonly label: string;
 }
 
 export interface Fingerprints {
   /** The columns, as quarters since Q1 of year 0: every quarter with one a year before it. */
   readonly quarters: readonly number[];
-  /** The first preliminary column; quarters.length when none is. */
-  readonly preliminary: number;
+  readonly preliminary: ReadonlySet<number>;
   /** Sectors, hardest hit in downturns first. */
   readonly sectors: readonly Sector[];
   /** All private employers, read from its own row. */
   readonly total: Sector;
-  /** Per column, how many sectors had fewer jobs than a year before, of how many measured. */
-  readonly breadth: readonly { readonly shrank: number; readonly of: number }[];
-  /** Runs of two quarters or more in which private jobs were below the same quarter a year before. */
-  readonly downturns: readonly Run[];
+  /** Runs of columns, inclusive: two quarters or more with fewer private jobs than a year before. */
+  readonly downturns: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly label: string;
+  }[];
+}
+
+/** How many of the changes drawn are falls: "7 of 19". */
+export function shrinking(changes: readonly (number | undefined)[]) {
+  const drawn = changes.filter((c) => c !== undefined);
+  const shrank = drawn.filter((c) => c < 0).length;
+  return { shrank, text: `${String(shrank)} of ${String(drawn.length)}` };
 }
 
 /** The private total and private sectors of the shared quarterly read, quarter on quarter. */
 export async function loadFingerprints(): Promise<Fingerprints> {
   const rows = (await loadQuarterly()).filter(
-    (r) => r.ownership === "private" && (r.level === "ownership_total" || r.level === "sector"),
+    (r) => r.ownership === "private" && r.level !== "naics4",
   );
-  const start = Math.min(...rows.map((r) => r.quarter));
-  const end = Math.max(...rows.map((r) => r.quarter));
-  // Columns start a year in, so every one has a year-earlier quarter to compare with.
-  const quarters = Array.from({ length: end - start - 3 }, (_, i) => start + 4 + i);
-  const byCode = new Map<string, { name: string; jobs: Map<number, number> }>();
-  let preliminary = quarters.length;
-  for (const r of rows) {
-    const code = r.level === "ownership_total" ? "private" : r.code;
-    const own = byCode.get(code) ?? { name: r.name, jobs: new Map<number, number>() };
-    byCode.set(code, own);
-    own.jobs.set(r.quarter, (r.jobs[0] + r.jobs[1] + r.jobs[2]) / 3);
-    if (r.preliminary) preliminary = Math.min(preliminary, Math.max(0, r.quarter - start - 4));
-  }
+  const quarters = [...new Set(rows.map((r) => r.quarter))].toSorted((a, b) => a - b).slice(4);
 
-  const series = (code: string, own: ReadonlyMap<number, number>) => {
-    const jobs = quarters.map((q): readonly [number, number] | undefined => {
-      const [now, before] = [own.get(q), own.get(q - 4)];
-      return now === undefined || before === undefined || before <= 0 ? undefined : [now, before];
-    });
-    const artifact = quarters.map(
-      (q) =>
-        ARTIFACTS.find((a) => a.codes.includes(code) && a.quarters.includes(formatQuarter(q)))?.why,
+  const sector = (code: string, label: string, name: string): Sector => {
+    const jobs = new Map(
+      rows
+        .filter((r) => r.code === code)
+        .map((r) => [r.quarter, (r.jobs[0] + r.jobs[1] + r.jobs[2]) / 3]),
     );
-    const change = jobs.map((pair, i) =>
-      pair === undefined || artifact[i] !== undefined ? undefined : pair[0] / pair[1] - 1,
-    );
-    return { jobs, change, artifact };
-  };
-
-  const privateJobs = byCode.get("private")?.jobs;
-  if (privateJobs === undefined) throw new Error("national_quarterly has no private total");
-  const falling = series("private", privateJobs).change.map((c) => c !== undefined && c < 0);
-
-  const sector = (code: string, name: string, own: ReadonlyMap<number, number>): Sector => {
-    const { jobs, change, artifact } = series(code, own);
-    const measured = change.filter((c) => c !== undefined);
-    const down = change.flatMap((c, i) => (c !== undefined && falling[i] === true ? [c] : []));
-    return {
-      code,
-      label: SECTORS[code] ?? name,
-      name,
-      jobs,
-      change,
-      artifact,
-      inDownturns: down.reduce((a, c) => a + c, 0) / Math.max(1, down.length),
-      shrinking: measured.filter((c) => c < 0).length,
-      measured: measured.length,
-    };
-  };
-  const sectors = [...byCode]
-    .filter(([code]) => code !== "private")
-    .map(([code, own]) => sector(code, own.name, own.jobs))
-    .toSorted((a, b) => a.inDownturns - b.inDownturns);
-  const total = {
-    ...sector("private", "", privateJobs),
-    label: "All private",
-    name: "All private employers",
-  };
-
-  const breadth = quarters.map((_, i) => {
-    const measured = sectors.flatMap((s) => {
-      const c = s.change[i];
-      return c === undefined ? [] : [c];
+    const change = quarters.map((q) => {
+      const [now, before] = [jobs.get(q), jobs.get(q - 4)];
+      return now === undefined || before === undefined || artifact(code, q) !== undefined
+        ? undefined
+        : now / before - 1;
     });
-    return { shrank: measured.filter((c) => c < 0).length, of: measured.length };
-  });
+    return { code, label, name, jobs, change };
+  };
 
+  const total = sector("10", "All private", "All private employers");
   const runs: { from: number; to: number }[] = [];
-  falling.forEach((down, i) => {
+  total.change.forEach((c, i) => {
+    if (c === undefined || c >= 0) return;
     const last = runs.at(-1);
-    if (!down) return;
     if (last?.to === i - 1) last.to = i;
     else runs.push({ from: i, to: i });
   });
+  const downturns = runs.filter((d) => d.to > d.from);
+
+  /** A sector's mean change over the downturns. */
+  const hit = ({ change }: Sector) => {
+    const down = downturns
+      .flatMap((d) => change.slice(d.from, d.to + 1))
+      .filter((c) => c !== undefined);
+    return down.reduce((a, c) => a + c, 0) / down.length;
+  };
+  const names = new Map(rows.filter((r) => r.level === "sector").map((r) => [r.code, r.name]));
   const year = (i: number) => Math.floor((quarters[i] ?? 0) / 4);
   return {
     quarters,
-    preliminary,
-    sectors,
+    preliminary: new Set(rows.filter((r) => r.preliminary).map((r) => r.quarter)),
+    sectors: [...names]
+      .map(([code, name]) => sector(code, SECTORS[code] ?? name, name))
+      .toSorted((a, b) => hit(a) - hit(b)),
     total,
-    breadth,
-    downturns: runs
-      .filter((d) => d.to > d.from)
-      .map((d) => ({ ...d, label: formatYears(year(d.from), year(d.to)) })),
+    downturns: downturns.map((d) => ({ ...d, label: formatYears(year(d.from), year(d.to)) })),
   };
 }

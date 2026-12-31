@@ -3,38 +3,18 @@
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Heatmap from "./Heatmap.svelte";
-  import { loadFingerprints, type Fingerprints, type Run, type Sector } from "./load";
+  import { loadFingerprints, shrinking, type Fingerprints } from "./load";
 
   const load = loadFingerprints();
 
-  /** A sector's lowest change within a run of columns. */
-  function worst(sector: Sector, d: Run): number | undefined {
-    const within = sector.change.slice(d.from, d.to + 1).filter((c) => c !== undefined);
-    return within.length === 0 ? undefined : Math.min(...within);
-  }
-
-  const rows = (data: Fingerprints) =>
-    [data.total, ...data.sectors].map((s) => {
-      const now = s.change.at(-1);
-      return {
-        key: s.code,
-        strong: s === data.total,
-        cells: [
-          s.label,
-          ...data.downturns.map((d) => {
-            const w = worst(s, d);
-            return w === undefined ? "–" : formatChange(w);
-          }),
-          now === undefined ? "–" : formatChange(now),
-          `${String(s.shrinking)} of ${String(s.measured)}`,
-        ],
-      };
-    });
+  /** The lowest of a run of changes; none where part of the run is not drawn. */
+  const lowest = (changes: readonly (number | undefined)[]) =>
+    changes.every((c) => c !== undefined) ? formatChange(Math.min(...changes)) : "–";
 </script>
 
 <Section
   title="Which sectors does each downturn hit?"
-  deck="Private jobs in each sector against the same quarter a year before: blue is fewer, green more. The bars count the sectors shrinking. Struck-through cells are changes in how jobs were classified."
+  deck="Private jobs against the same quarter a year before: green is more, blue fewer. Brackets mark downturns, two or more quarters with private jobs down; the sectors they hit hardest are on top. Struck-through cells are breaks in the data, not real changes."
   {load}
   what="quarterly jobs by sector"
   height="466px"
@@ -42,16 +22,26 @@
   {#snippet children(data: Fingerprints)}
     <Heatmap {data} />
   {/snippet}
-  {#snippet table(data: Fingerprints)}
+  {#snippet table({ quarters, preliminary, sectors, total, downturns }: Fingerprints)}
+    {@const latest = quarters.at(-1) ?? 0}
     <TableView
-      summary="{data.sectors.length} sectors, lowest change in each downturn"
+      summary="{sectors.length} sectors, lowest change in each downturn"
       columns={[
         "Sector",
-        ...data.downturns.map((d) => d.label),
-        formatQuarter(data.quarters.at(-1) ?? 0),
+        ...downturns.map((d) => d.label),
+        `${formatQuarter(latest)}${preliminary.has(latest) ? " (preliminary)" : ""}`,
         "Quarters shrinking",
       ]}
-      rows={rows(data)}
+      rows={[total, ...sectors].map((s) => ({
+        key: s.code,
+        strong: s === total,
+        cells: [
+          s.label,
+          ...downturns.map((d) => lowest(s.change.slice(d.from, d.to + 1))),
+          lowest(s.change.slice(-1)),
+          shrinking(s.change).text,
+        ],
+      }))}
     />
   {/snippet}
 </Section>
