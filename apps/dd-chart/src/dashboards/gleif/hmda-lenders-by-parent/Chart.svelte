@@ -3,7 +3,6 @@
   // dot at their sum, joined by a hairline. The most lenders come first. One lender that names no
   // parent, though it is known to be a drawn group's, is a hollow ring on that group's row: without
   // it the row misleads. On a phone a row's name stands over its dots, which take the whole width.
-  // LayerChart holds the drawing; the marks are plain SVG on a scale of the chart's own width.
   import { scaleLog } from "d3-scale";
   import { Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
@@ -14,23 +13,15 @@
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
-  import { YEAR, type Group, type Lender } from "./load";
+  import type { Group, Lender, Lenders } from "./load";
 
-  let {
-    groups,
-    filers,
-  }: {
-    groups: readonly Group[];
-    /** The lenders that filed for the year, which a rank is among. */
-    filers: number;
-  } = $props();
+  let { drawn: groups, filers, year }: Lenders = $props();
 
   let width = $state(0);
   /** A row's name stands over its dots rather than beside them. */
   const stacked = $derived(width < 640);
   const R = $derived(stacked ? 3.5 : 4.5);
   const SUM_R = $derived(R + 2.5);
-  const TICKS = [100, 1_000, 10_000, 100_000] as const;
 
   // Down the chart: the axis title, the ticks' numbers and the columns' heads, the rows, and on a
   // phone, where the first ticks are off the screen by the last row, their numbers again.
@@ -42,21 +33,16 @@
   const height = $derived(floor + (stacked ? 18 : 2));
 
   // Across it: the names, the plot, and the columns of lenders and of their sum.
-  const HEADS = { lenders: "Lenders", sum: "Sum" } as const;
   const SUM_WIDTH = 62;
   const left = $derived(
     stacked ? SUM_R + 1 : Math.ceil(Math.max(0, ...groups.map((g) => textWidth(g.name)))) + 14,
   );
   const right = $derived(
-    Math.max(left + 1, width - (stacked ? SUM_R + 1 : SUM_WIDTH + textWidth(HEADS.lenders) + 20)),
+    Math.max(left + 1, width - (stacked ? SUM_R + 1 : SUM_WIDTH + textWidth("Lenders") + 20)),
   );
   /** Every mark's value; the scale runs from a little under the least to a little over the most. */
   const values = $derived(
-    groups.flatMap((g) => [
-      g.sum,
-      ...g.lenders.map((l) => l.records),
-      ...(g.untied === undefined ? [] : [g.untied.records]),
-    ]),
+    groups.flatMap((g) => [g.sum, g.untied?.records ?? g.sum, ...g.lenders.map((l) => l.records)]),
   );
   const x = $derived(
     scaleLog()
@@ -64,8 +50,9 @@
       .range([left, right]),
   );
 
-  interface Dot {
-    readonly lender: Lender;
+  interface Mark {
+    /** None for the group's sum. */
+    readonly lender?: Lender;
     readonly cx: number;
     readonly cy: number;
   }
@@ -76,7 +63,7 @@
   const rows = $derived(
     groups.map((group, i) => {
       const cy = TOP + i * ROW + LINE;
-      const dots = group.lenders.reduce<Dot[]>((placed, lender) => {
+      const dots = group.lenders.reduce<Required<Mark>[]>((placed, lender) => {
         const cx = x(lender.records);
         const room = (dy: number): number =>
           Math.min(Infinity, ...placed.map((p) => Math.hypot(p.cx - cx, p.cy - cy - dy)));
@@ -86,63 +73,25 @@
           tries.reduce((best, t) => (room(t) > room(best) ? t : best), 0);
         return [...placed, { lender, cx, cy: cy + dy }];
       }, []);
-      const ring =
-        group.untied === undefined
-          ? undefined
-          : { lender: group.untied, cx: x(group.untied.records), cy };
-      return { group, top: TOP + i * ROW, cy, sum: x(group.sum), dots, ring };
+      const sum: Mark = { cx: x(group.sum), cy };
+      const { untied } = group;
+      const ring = untied && { lender: untied, cx: x(untied.records), cy };
+      /** As the arrow keys go: the lenders from the fewest records to the most, the sum, the ring. */
+      const marks: readonly Mark[] = [...dots.toReversed(), sum, ...(ring ? [ring] : [])];
+      return { group, top: TOP + i * ROW, cy, sum, dots, ring, marks };
     }),
   );
 
-  const ordinal = new Intl.PluralRules("en-GB", { type: "ordinal" });
-  const SUFFIX: Readonly<Record<Intl.LDMLPluralRule, string>> = {
-    zero: "th",
-    one: "st",
-    two: "nd",
-    few: "rd",
-    many: "th",
-    other: "th",
-  };
-  /** The words on the ring, in the fullest form its row has room for: beside it, or on a phone over it. */
-  const note = $derived.by(() => {
-    const row = rows.find((r) => r.ring !== undefined);
-    if (row?.ring === undefined) return undefined;
-    const { lender, cx, cy } = row.ring;
-    const place = `${formatCount(lender.rank)}${SUFFIX[ordinal.select(lender.rank)]}`;
-    const owner = `${row.group.name.split(" ")[0] ?? row.group.name}’s`;
-    const forms = [
-      `${lender.name}, ${place} largest by records, is ${owner} but names no parent`,
-      `${lender.name}, ${place} largest, is ${owner} but names no parent`,
-      `${lender.name} is ${owner} but names no parent`,
-      `${owner} ${lender.name} names no parent`,
-    ];
-    const at = stacked ? { x: width - 4, y: row.top + 13 } : { x: cx - R - 22, y: cy + 4 };
-    const from = stacked ? textWidth(heading(row.group)) + 14 : row.sum + SUM_R + 8;
-    const text = forms.find((f) => textWidth(f) <= at.x - from) ?? lender.name;
-    return { ...at, text, to: { x: cx - (stacked ? 0 : R + 1), y: cy - (stacked ? R + 1 : 0) } };
-  });
-  /** A stacked row's name with its number of lenders, which has no column there: the first says of what. */
-  const heading = (g: Group): string =>
-    `${g.name}, ${formatCount(g.lenders.length)}${g === groups[0] ? " lenders" : ""}`;
-
-  // What the pointer or the arrow keys are on: a row, and one of its lenders or, with none, the group.
-  interface At {
-    readonly row: number;
-    readonly lender: Lender | undefined;
-  }
-  let at = $state.raw<At>();
+  /** What the pointer or the arrow keys are on: a row, and one of its `marks`. */
+  let at = $state.raw<{ readonly row: number; readonly mark: number }>();
   let box = $state<HTMLElement>();
-  /** The row pointed at, and the mark: a lender's, or the sum's. */
   const lit = $derived.by(() => {
-    const row = at === undefined ? undefined : rows[at.row];
-    if (at === undefined || row === undefined) return undefined;
-    const lei = at.lender?.lei;
-    const dot = [...row.dots, ...(row.ring === undefined ? [] : [row.ring])].find(
-      (d) => d.lender.lei === lei,
-    );
-    return { row, dot, cx: dot?.cx ?? row.sum, cy: dot?.cy ?? row.cy };
+    const row = rows[at?.row ?? -1];
+    const mark = row?.marks[at?.mark ?? -1];
+    return row && mark && { row, ...mark };
   });
 
+  /** The mark under the pointer, or else the sum of the row it is in. */
   function point(e: PointerEvent) {
     if (box === undefined) return;
     const { left: x0, top: y0 } = box.getBoundingClientRect();
@@ -153,77 +102,35 @@
       at = undefined;
       return;
     }
-    const nearest = [...row.dots, ...(row.ring === undefined ? [] : [row.ring])]
-      .map((d) => ({ lender: d.lender, far: Math.hypot(d.cx - px, d.cy - py) }))
-      .filter((n) => n.far <= R + 5)
-      .toSorted((a, b) => a.far - b.far)[0];
-    // The sum's dot is hit before a lender's that is no nearer.
-    const toSum = Math.hypot(row.sum - px, row.cy - py);
-    at = {
-      row: i,
-      lender: nearest === undefined || toSum < nearest.far ? undefined : nearest.lender,
-    };
+    const far = row.marks.map((m) => Math.hypot(m.cx - px, m.cy - py));
+    const least = Math.min(...far);
+    at = { row: i, mark: least <= R + 5 ? far.indexOf(least) : row.marks.indexOf(row.sum) };
   }
-  /** Up and down go from group to group; left and right along the marks of a row, the sum among them. */
+  /** Up and down go from group to group, at its sum; left and right along the marks of a row. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && at !== undefined) {
-      at = undefined;
-      e.preventDefault();
-      return;
-    }
+    if (e.key === "Escape") at = undefined;
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    if (at === undefined) {
-      at = { row: 0, lender: undefined };
-      return;
-    }
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      at = { row: Math.max(0, Math.min(rows.length - 1, at.row + step)), lender: undefined };
-      return;
-    }
-    const group = groups[at.row];
-    if (group === undefined) return;
-    // From the least to the most records, as they lie on the axis: the sum is over its lenders.
-    const marks = [
-      ...group.lenders.toReversed(),
-      undefined,
-      ...(group.untied === undefined ? [] : [group.untied]),
-    ];
-    const lei = at.lender?.lei;
-    const now = marks.findIndex((m) => m?.lei === lei);
-    at = {
-      row: at.row,
-      lender: marks[Math.max(0, Math.min(marks.length - 1, now + step))],
-    };
+    const along = at !== undefined && (e.key === "ArrowLeft" || e.key === "ArrowRight");
+    const i = at === undefined ? 0 : at.row + (along ? 0 : step);
+    const row = rows[i];
+    if (row === undefined) return;
+    const mark = along && at !== undefined ? at.mark + step : row.marks.indexOf(row.sum);
+    if (mark in row.marks) at = { row: i, mark };
   }
 
-  const groupRows = (g: Group): TipRow[] => {
-    const [largest, second] = g.lenders;
-    const least = g.lenders.at(-1) ?? second;
-    return [
-      { label: "Lenders tied to it", value: formatCount(g.lenders.length), colour: COLOUR.entity },
-      { label: "Sum of their records", value: formatCount(g.sum), colour: COLOUR.parent },
-      { label: largest.name, value: formatCount(largest.records) },
-      g.lenders.length === 2
-        ? { label: second.name, value: formatCount(second.records) }
-        : {
-            label: `The other ${formatCount(g.lenders.length - 1)}`,
-            value: `${formatCount(least.records)} to ${formatCount(second.records)}`,
-          },
-      ...(g.untied === undefined
-        ? []
-        : [
-            {
-              label: `${g.untied.name}, not in the sum`,
-              value: formatCount(g.untied.records),
-            },
-          ]),
-    ];
-  };
+  const groupRows = (g: Group): TipRow[] => [
+    { label: "Lenders tied to it", value: formatCount(g.lenders.length), colour: COLOUR.entity },
+    { label: "Sum of their records", value: formatCount(g.sum), colour: COLOUR.parent },
+    ...g.lenders.slice(0, 3).map((l) => ({ label: l.name, value: formatCount(l.records) })),
+    ...(g.untied
+      ? [{ label: `${g.untied.name}, not in the sum`, value: formatCount(g.untied.records) }]
+      : []),
+  ];
   const lenderRows = (g: Group, l: Lender): TipRow[] => [
     {
-      label: `Records filed for ${String(YEAR)}`,
+      label: `Records filed for ${String(year)}`,
       value: formatCount(l.records),
       ...(l === g.untied ? {} : { colour: COLOUR.entity }),
     },
@@ -238,14 +145,6 @@
     },
   ];
 </script>
-
-{#snippet tip(row: (typeof rows)[number], lender: Lender | undefined)}
-  {#if lender === undefined}
-    <TipRows title={row.group.name} rows={groupRows(row.group)} />
-  {:else}
-    <TipRows title={lender.name} rows={lenderRows(row.group, lender)} />
-  {/if}
-{/snippet}
 
 <div class="font-chart space-y-3">
   <Key
@@ -280,7 +179,7 @@
     {@attach dismiss(() => (at = undefined))}
     bind:clientWidth={width}
     role="application"
-    aria-label="{groups.length} groups of mortgage lenders, a row each, with a dot for every lender by the records it filed for {YEAR} on a log scale and one for their sum. Up and down arrows move between groups, left and right between lenders; the table view has every one."
+    aria-label="{groups.length} groups of mortgage lenders, a row each, with a dot for every lender by the records it filed for {year} on a log scale and one for their sum. Up and down arrows move between groups, left and right between lenders; the table view has every one."
     tabindex="0"
     onpointermove={point}
     onpointerdown={point}
@@ -294,19 +193,17 @@
       <Chart padding={{ left: 0, right: 0, top: 0, bottom: 0 }}>
         <Svg>
           <text x={stacked ? 0 : left} y="13" class="axis-title"
-            >Mortgage records filed for {YEAR} (log scale)</text
+            >Mortgage records filed for {year} (log scale)</text
           >
           {#if !stacked}
-            <text x={width - SUM_WIDTH} y={TOP - 8} text-anchor="end" class="tick"
-              >{HEADS.lenders}</text
-            >
-            <text x={width} y={TOP - 8} text-anchor="end" class="tick">{HEADS.sum}</text>
+            <text x={width - SUM_WIDTH} y={TOP - 8} text-anchor="end" class="tick">Lenders</text>
+            <text x={width} y={TOP - 8} text-anchor="end" class="tick">Sum</text>
           {/if}
 
           {#if lit !== undefined}
             <rect x="0" y={lit.row.top} {width} height={ROW} fill={ink.wash} />
           {/if}
-          {#each TICKS as v (v)}
+          {#each x.ticks(3) as v (v)}
             <line x1={x(v)} x2={x(v)} y1={TOP} y2={floor} stroke={ink.hairline} />
             {#each stacked ? [TOP - 8, floor + 14] : [TOP - 8] as y (y)}
               <text x={x(v)} {y} text-anchor="middle" class="tick">{formatCompact(v)}</text>
@@ -324,7 +221,8 @@
                 stroke={ink.surface}
                 stroke-width="3"
                 stroke-linejoin="round"
-                paint-order="stroke">{heading(g)}</text
+                paint-order="stroke"
+                >{g.name}, {formatCount(g.lenders.length)}{g === groups[0] ? " lenders" : ""}</text
               >
             {:else}
               <text
@@ -352,15 +250,9 @@
                 fill={ink.primary}>{formatCount(g.sum)}</text
               >
             {/if}
-            <line
-              x1={x((g.lenders.at(-1) ?? g.lenders[1]).records)}
-              x2={row.sum}
-              y1={row.cy}
-              y2={row.cy}
-              stroke={ink.axis}
-            />
+            <line x1={row.marks[0]?.cx} x2={row.sum.cx} y1={row.cy} y2={row.cy} stroke={ink.axis} />
             <!-- The sum lies under its lenders: where one lender is most of it, both still show. -->
-            <circle cx={row.sum} cy={row.cy} r={SUM_R} fill={COLOUR.parent} />
+            <circle cx={row.sum.cx} cy={row.cy} r={SUM_R} fill={COLOUR.parent} />
             {#each row.dots as d (d.lender.lei)}
               <circle
                 cx={d.cx}
@@ -380,17 +272,26 @@
                 stroke={ink.mixed}
                 stroke-width="2"
               />
+              <Annotation
+                x={stacked ? width - 4 : row.ring.cx - R - 22}
+                y={stacked ? row.top + 13 : row.cy - 3}
+                anchor="end"
+                text={stacked
+                  ? "Newrez is Rithm’s but names no parent"
+                  : ["Newrez is Rithm’s", "but names no parent"]}
+                to={{
+                  x: row.ring.cx - (stacked ? 0 : R + 1),
+                  y: row.cy - (stacked ? R + 1 : 0),
+                }}
+              />
             {/if}
           {/each}
 
-          {#if note !== undefined}
-            <Annotation x={note.x} y={note.y} anchor="end" text={note.text} to={note.to} />
-          {/if}
           {#if lit !== undefined}
             <circle
               cx={lit.cx}
               cy={lit.cy}
-              r={(lit.dot === undefined ? SUM_R : R) + 2}
+              r={(lit.lender === undefined ? SUM_R : R) + 2}
               fill="none"
               stroke={ink.primary}
               stroke-width="1.5"
@@ -400,26 +301,19 @@
       </Chart>
 
       {#if lit !== undefined}
-        {#if stacked}
-          <!-- No room beside a mark: under its row, or over it in the lower half. -->
-          {@const below = lit.row.top + ROW / 2 <= height / 2}
-          {@const from = below ? lit.row.top + ROW + 2 : 0}
-          <div class="absolute inset-x-0" style:top="{from}px">
-            <Tip
-              x={0}
-              y={below ? 0 : lit.row.top - 2}
-              gap={0}
-              {width}
-              height={below ? height - from : lit.row.top - 2}
-            >
-              {@render tip(lit.row, lit.dot?.lender)}
-            </Tip>
-          </div>
-        {:else}
-          <Tip x={lit.cx} y={lit.cy} gap={SUM_R + 9} {width} {height}>
-            {@render tip(lit.row, lit.dot?.lender)}
+        {@const { row, lender } = lit}
+        <!-- On a phone there is no room beside a mark: under its row, or over it in the lower half. -->
+        {@const below = row.cy <= height / 2}
+        {@const from = stacked && below ? row.top + ROW + 2 : 0}
+        {@const to = stacked && !below ? row.top - 2 : height}
+        <div class="absolute inset-x-0" style:top="{from}px">
+          <Tip x={lit.cx} y={lit.cy - from} gap={SUM_R + 9} {width} height={to - from}>
+            <TipRows
+              title={lender?.name ?? row.group.name}
+              rows={lender ? lenderRows(row.group, lender) : groupRows(row.group)}
+            />
           </Tip>
-        {/if}
+        </div>
       {/if}
     {/if}
   </div>
