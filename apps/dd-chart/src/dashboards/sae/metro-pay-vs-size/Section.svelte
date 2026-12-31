@@ -1,12 +1,16 @@
 <script lang="ts">
+  import { regionColour } from "../areas";
   import { formatChange, formatCount, formatDollars, formatHours } from "../format";
+  import Key from "../Key.svelte";
   import Section from "../Section.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { KEY, loadPayVsSize, regionName, type PayVsSize, type View } from "./model";
+  import { ROWS, loadPayVsSize, regionName, type PayVsSize, type View } from "./model";
 
   const id = $props.id();
   let view = $state<View>("size");
+  let picked = $state("");
+  const KEY = ROWS.map((id) => ({ id, label: regionName(id), colour: regionColour(id) }));
   const VIEWS: readonly { readonly value: View; readonly label: string }[] = [
     { value: "size", label: "Pay against size" },
     { value: "trend", label: "Against the trend, by region" },
@@ -19,8 +23,8 @@
     : "For their size, Western metros pay more and Southern ones less"}
   deck={(data: PayVsSize) =>
     view === "size"
-      ? `Each dot is a metro, by its nonfarm jobs and the average hourly pay of its private-sector employees in ${String(data.year)}, on log scales. The line is the trend, Puerto Rico left out.`
-      : `Each dot is a metro, by how far its average hourly pay in ${String(data.year)} sits above or below the trend for a metro with its number of jobs.`}
+      ? `Metros in ${String(data.year)} by jobs and private-sector hourly pay, on log scales. The line is the trend without Puerto Rico.`
+      : `Each metro’s private-sector hourly pay in ${String(data.year)} against the trend for its number of jobs. The trend leaves out Puerto Rico.`}
   load={loadPayVsSize()}
   reading="metro jobs and pay"
   height="h-[480px] sm:h-[560px]"
@@ -37,19 +41,9 @@
           </label>
         {/each}
       </fieldset>
-      <div
-        class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
-        aria-label="Colour key"
-      >
-        {#each KEY as k (k.label)}
-          <span class="inline-flex items-center gap-1.5">
-            <span class="inline-block size-2.5 rounded-full" style:background-color={k.fill}></span>
-            {k.label}
-          </span>
-        {/each}
-      </div>
+      <Key items={KEY} bind:picked label="Region" />
     </div>
-    <Chart {data} {view} />
+    <Chart {data} {view} {picked} />
   {/snippet}
   {#snippet head()}
     <th class={TABLE.th}>Metro</th>
@@ -62,7 +56,7 @@
   {#snippet rows(data: PayVsSize)}
     {#each data.metros.toSorted((a, b) => b.gap - a.gap) as m (m.code)}
       <tr class={TABLE.row}>
-        <td class="{TABLE.td} whitespace-nowrap">{m.name}</td>
+        <td class={TABLE.td}>{m.name}</td>
         <td class="{TABLE.td} whitespace-nowrap">{regionName(m.region)}</td>
         <td class={TABLE.num}>{formatCount(m.jobs)}</td>
         <td class={TABLE.num}>{formatDollars(m.pay)}</td>

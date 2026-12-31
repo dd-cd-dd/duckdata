@@ -1,7 +1,6 @@
-import { ink } from "../../../palette";
-import { firstState, regionColour, regionOf, shortName, type Region } from "../areas";
+import { firstState, regionOf, shortName, type Region } from "../areas";
 import { TOTAL, TOTAL_PRIVATE, loadMetros } from "../data";
-import { fit, groupBy, type Fit } from "../stats";
+import { fit, groupBy } from "../stats";
 
 export type View = "size" | "trend";
 
@@ -10,41 +9,6 @@ export const ROWS: readonly Region[] = ["West", "Northeast", "Midwest", "South",
 /** Every territory metro is in Puerto Rico. */
 export const regionName = (region: Region): string =>
   region === "Territory" ? "Puerto Rico" : region;
-
-/**
- * West and South, mostly above and mostly below the trend, in their colours from the page's region
- * key; Northeast and Midwest, which sit either side of it, in pale grey;
- * Puerto Rico in a darker one.
- */
-export const KEY: readonly {
-  readonly label: string;
-  readonly regions: readonly Region[];
-  readonly fill: string;
-  /** Draw order: the greys under the two hues. */
-  readonly order: number;
-}[] = [
-  { label: "West", regions: ["West"], fill: regionColour("West"), order: 1 },
-  {
-    label: "South",
-    regions: ["South"],
-    fill: regionColour("South"),
-    order: 1,
-  },
-  {
-    label: "Northeast and Midwest",
-    regions: ["Northeast", "Midwest"],
-    fill: ink.hairline,
-    order: 0,
-  },
-  {
-    label: "Puerto Rico",
-    regions: ["Territory"],
-    fill: regionColour("Territory"),
-    order: 0,
-  },
-];
-export const paint = (region: Region): Omit<(typeof KEY)[number], "label" | "regions"> =>
-  KEY.find((k) => k.regions.includes(region)) ?? { fill: ink.mixed, order: 0 };
 
 /** One metro in the latest annual year. */
 export interface Metro {
@@ -60,7 +24,7 @@ export interface Metro {
   readonly pay: number;
   /** Total private average weekly hours. */
   readonly hours: number;
-  /** What the U.S. trend predicts for a metro of this size, USD an hour. */
+  /** The trend's USD an hour for this many jobs: ln(pay) on ln(jobs), without Puerto Rico. */
   readonly expected: number;
   /** pay / expected − 1: +0.2 is 20% above the trend. */
   readonly gap: number;
@@ -70,8 +34,6 @@ export interface PayVsSize {
   readonly year: number;
   /** Every metro with published pay, largest first. */
   readonly metros: readonly Metro[];
-  /** ln(pay) on ln(jobs), least squares over the U.S. metros (Puerto Rico left out). */
-  readonly fit: Fit;
 }
 
 export async function loadPayVsSize(): Promise<PayVsSize> {
@@ -87,7 +49,6 @@ export async function loadPayVsSize(): Promise<PayVsSize> {
     ];
   });
   const us = parsed.filter((m) => m.region !== "Territory");
-  if (us.length === 0) throw new Error("metro_annual has no metro with total private pay");
   const line = fit(us.map((m) => [Math.log(m.jobs), Math.log(m.pay)]));
   return {
     year: rows[0]?.year ?? 0,
@@ -97,6 +58,5 @@ export async function loadPayVsSize(): Promise<PayVsSize> {
         return { ...m, expected, gap: m.pay / expected - 1 };
       })
       .toSorted((p, q) => q.jobs - p.jobs),
-    fit: line,
   };
 }
