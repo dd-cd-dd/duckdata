@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
+import duckdb
 import pytest
 
 from dd_clean import bls, cli
@@ -57,6 +58,30 @@ def test_a_build_takes_datasets_and_tables_and_needs_the_files_of_those_alone(
         assert capsys.readouterr().out == ""
         if moved is not None:
             moved.rename(moved.with_suffix(".parquet"))
+
+
+@pytest.mark.usefixtures("lake")
+def test_a_dataset_built_whole_is_one_line_of_builds(
+    capsys: pytest.CaptureFixture[str], logs: list[str]
+) -> None:
+    def fails(_: duckdb.DuckDBPyConnection) -> dict[str, int]:
+        raise ValueError("a bad row")
+
+    app = cli.whole(
+        "gleif",
+        {
+            "gleif.golden_copy": fails,
+            "gleif.code_lists": lambda _: {"lake.data.gleif.code_lists.roles": 3},
+            "orcl.rcl": fails,
+        },
+    )
+    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: golden_copy$"):
+        app("build")
+    assert "a bad row" in logs[-1]
+    assert capsys.readouterr().out.split() == ["lake.data.gleif.code_lists.roles", "3", "rows"]
+    app("build code_lists", result_action="return_value")
+    with pytest.raises(SystemExit, match=r"^gleif has no dataset rcl: golden_copy, code_lists$"):
+        app("build rcl")
 
 
 @pytest.mark.usefixtures("lake")

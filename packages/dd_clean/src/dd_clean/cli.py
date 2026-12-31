@@ -15,7 +15,7 @@ from dd_clean.ffiec import hmda
 from dd_clean.orcl import rcl
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
-from duckdata.registry import LAYERS, SourceName
+from duckdata.registry import LAYERS, KnownDatasetName, SourceName
 from duckify import App, Parameter
 
 app: Final = App(
@@ -51,6 +51,14 @@ gleif_app: Final = App(
     "lake.data.gleif.golden_copy and .code_lists.",
 )
 app.command(gleif_app)
+
+type Build = Callable[[duckdb.DuckDBPyConnection], Mapping[str, int]]
+"""Build a dataset's tables on a connection that writes: the rows written, by the table's path."""
+
+BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
+    # "<source>.<dataset>": <its module>.build,
+}
+"""The datasets of the sources that have no app above, each built whole, in this order."""
 
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
@@ -508,3 +516,42 @@ def gleif_build(*tables: gleif.CodeListName | Literal["golden_copy", "code_lists
     order: list[gleif.CodeListName | Literal["golden_copy"]] = [*gleif.CODE_LISTS, "golden_copy"]
     todo: list[gleif.CodeListName | Literal["golden_copy"]] = chosen(tables, order)
     _each("write", _needs("gleif", todo), todo, one)
+
+
+def whole(source: str, builds: Mapping[KnownDatasetName, Build]) -> App:
+    """The app of ``source``: its ``build`` runs those of ``builds`` that are the source's."""
+    of: dict[str, Build] = {
+        key.partition(".")[2]: build
+        for key, build in builds.items()
+        if key.startswith(f"{source}.")
+    }
+
+    def build(*datasets: str) -> None:
+        if unknown := sorted(set(datasets) - set(of)):
+            sys.exit(f"{source} has no dataset {', '.join(unknown)}: {', '.join(of)}")
+
+        def one(con: duckdb.DuckDBPyConnection, dataset: str) -> None:
+            for name, rows in of[dataset](con).items():
+                _wrote(name, rows)
+
+        todo: list[str] = chosen(datasets, list(of))
+        scopes = [f"lake.{layer}.{source}.{dataset}" for dataset in todo for layer in LAYERS]
+        _each("write", scopes, todo, one)
+
+    sub: App = App(
+        name=source, help=f"Read lake.raw.{source} (from dd-scrape), write lake.data.{source}."
+    )
+    sub.command(
+        build,
+        name="build",
+        help=f"Build the tables of lake.data.{source} from lake.raw.{source}, of the datasets "
+        f"named or of all: {', '.join(of)}. Run from the repo root, on a migrated lake that has "
+        "every live file of those datasets, raw and clean, on this machine. Each table prints its "
+        "rows as it is written. A dataset that fails is logged and the rest still run; exits 1 if "
+        "any failed.",
+    )
+    return sub
+
+
+for _source in dict.fromkeys(key.partition(".")[0] for key in BUILDS):
+    app.command(whole(_source, BUILDS))

@@ -948,9 +948,9 @@ def raw_lake(
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG``, ``RAW_RCL``, ``RAW_GLEIF``
-    and ``RAW_CODE_LISTS`` written once a session, as ``(root, database)``; never written to
-    afterwards (``lake`` clones it)."""
+    """``hatched`` with the rows below written once a session, as ``(root, database)``; never
+    written to afterwards (``lake`` clones it). The rows of a dataset may be a module's of their
+    own, ``seed_<source>_<dataset>.RAW``, by table path as ``RAW_RCL``'s are."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
@@ -966,8 +966,7 @@ def raw_lake(
                 *((table("raw", "gleif.code_lists", n), df) for n, df in RAW_CODE_LISTS.items()),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                # FRED's, RCL's and GLEIF's are declared by V15, V16, V28, V36 and V38; a BLS
-                # sink creates its own
+                # a migration declares every table but those of BLS, whose sinks create their own
                 con.execute(f"create table if not exists {target} as from src with no data")
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")

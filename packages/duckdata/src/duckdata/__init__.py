@@ -28,6 +28,31 @@ SOURCED_AT: Final = "dd_sourced_at"
 LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 """In column order, as every raw and data table ends; see docs/dev/ARCHITECTURE.md#lineage."""
 
+_UNITS: Final[Mapping[KnownDatasetName, tuple[str, ...]]] = {
+    "bls.oews": (),
+    "bls.ces": (),
+    "bls.sae": (),
+    "bls.qcew": ("filename",),
+    "fanniemae.sflp": ("filename",),
+    "ffiec.hmda": ("filename",),
+    "fred.catalog": (),
+    "gleif.golden_copy": (),
+    "gleif.code_lists": (),
+    "orcl.rcl": (),
+    "ukec.pef": (),
+}
+"""The key of ``unit_key`` for a dataset whose tables, any documents apart, all have the same."""
+_LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
+    {
+        "fred.catalog",
+        "fred.series",
+        "gleif.code_lists",
+        "orcl.rcl",
+        "ukec.pef",
+    }
+)
+"""Those whose current landing is the last read, whatever its as-at date: see ``current``."""
+
 
 def unit_key(name: str, /) -> tuple[str, ...] | None:
     """The columns that tell the units of the raw table ``name`` apart; ``()``: the table is one.
@@ -42,27 +67,14 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
     match loc.layer, loc.dataset, loc.table:
         case "raw", str(), "documents":  # of any dataset (dd_scrape._documents)
             return ("document_id",)
-        case (
-            "raw",
-            "bls.oews"
-            | "bls.ces"
-            | "bls.sae"
-            | "fred.catalog"
-            | "gleif.golden_copy"
-            | "gleif.code_lists"
-            | "orcl.rcl"
-            | "ukec.pef",
-            str(),
-        ):
-            return ()
-        case "raw", "bls.qcew" | "ffiec.hmda" | "fanniemae.sflp", str():
-            return ("filename",)
         case "raw", "fred.series", "series":
             return ("id",)
         case "raw", "fred.series", "release" | "tags":
             return ("series_id",)
         case ("data", _, str()) | ("raw", "fred.series", "observations"):
             return None
+        case "raw", str() as dataset, str() if dataset in _UNITS:
+            return _UNITS[dataset]
         case _:
             raise ValueError(f"{name}: not a lake table whose unit is known")
 
@@ -117,11 +129,7 @@ def current(
         return f"{source} where true"
     keyed: str = "".join(f"{column}, " for column in key)
     loc = DuckdataLocator(name)
-    last_read: bool = (
-        loc.source in ("fred", "orcl", "ukec")
-        or loc.dataset == "gleif.code_lists"
-        or loc.table == "documents"
-    )
+    last_read: bool = loc.dataset in _LAST_READ or loc.table == "documents"
     return (  # name is a table unit_key knows, the values quoted above
         f"{source} where ({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
         f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
