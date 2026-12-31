@@ -167,7 +167,7 @@
             <span class="flex min-w-0 items-baseline gap-1.5">
               <button
                 type="button"
-                class="cursor-pointer truncate text-left font-mono hover:underline"
+                class="cursor-pointer truncate text-left font-mono hover:underline max-sm:break-all max-sm:whitespace-normal"
                 title={t.kind === "column" ? t.column.name : n.id}
                 aria-pressed={t.kind === "column" ? selected : undefined}
                 onclick={() => {
