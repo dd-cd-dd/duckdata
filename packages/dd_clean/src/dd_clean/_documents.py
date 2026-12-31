@@ -59,8 +59,8 @@ alter table lake.data.{dataset}.documents set sorted by (document_id);
 alter table lake.data.{dataset}.pages set sorted by (document_id, page_no);
 """
 """What a dataset's clean migration holds for its documents once it has created its schema,
-``{dataset}`` its ``<source>.<dataset>``. The last option keeps a file of long pages under the 25 MiB that Pages publishes:
-a default row group is 122,880 rows."""
+``{dataset}`` its ``<source>.<dataset>``. The last option keeps a file of long pages under the 25 MiB
+that Pages publishes: a default row group is 122,880 rows."""
 type TextStatus = Literal["text", "partial", "none", "unreadable", "not_pdf"]
 """Every page has text; some have; none has (a scan); pypdf cannot read the file; an image, a web
 page or anything else that is no PDF."""

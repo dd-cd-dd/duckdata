@@ -40,7 +40,7 @@ from dd_flock import lakes
 from dd_flock.staging import transaction
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
 from dd_scrape._run import RUN_STAMP, Landed, Run, insert
-from duckdata import AS_AT_DATE, claim, current, open_lake
+from duckdata import AS_AT_DATE, SOURCED_AT, claim, current, open_lake
 from duckdata.registry import KnownDatasetName, table
 
 DDL: Final = """
@@ -65,8 +65,8 @@ call lake.set_option(
 """What a dataset's raw migration holds for its documents once it has created its schema,
 ``{dataset}`` its ``<source>.<dataset>``.
 
-The last option keeps a file under the 25 MiB that Pages publishes: DuckLake ends a file at the first
-row group past 15 MB, and without it a landing is one row group.
+The last option keeps a file under the 25 MiB that Pages publishes: DuckLake ends a file at the
+first row group past 15 MB, and without it a landing is one row group.
 """
 COLUMNS: Final = pl.Schema(
     {
@@ -286,8 +286,9 @@ def land_documents(
     Every document given is asked for, unless the run's cache has it: leave out those that
     ``held_documents`` shows are held and that the source has not changed since. A download of the
     same bytes as the lake holds lands nothing. ``session`` is the source's: its hooks set the pace,
-    its adapters the route; ``workers`` share it. ``media_types`` are those of ``MEDIA`` that the
-    source may serve.
+    its adapters the route; ``workers`` share it, so a hook that only sleeps lets each of them send
+    at that pace: hold a lock over the sleep. ``media_types`` are those of ``MEDIA`` that the source
+    may serve.
 
     Documents land in batches of ``BATCH_BYTES``, one transaction each. A document that is not there
     (404, 410) is logged and left out, so the index lists one the table lacks. Anything else that
@@ -299,11 +300,19 @@ def land_documents(
     into: Path = run.dir(dataset) / "documents"
     into.mkdir(parents=True, exist_ok=True)
     have: dict[str, Held] = held_documents(dataset)
+    with open_lake() as con:  # by this run itself: a later one may have landed other bytes since
+        ours: frozenset[tuple[object, ...]] = frozenset(
+            con.execute(
+                f"select document_id, sha256 from {name} where {SOURCED_AT} = ? and part_no = 1",  # noqa: S608
+                [run.sourced_at],
+            ).fetchall()
+        )
     suffixes: dict[str, str] = {suffix: media for media, suffix in MEDIA.items()}
-    cached: dict[str, Path] = {
-        unquote(path.name.rpartition("_")[0].rpartition(".")[0]): path
-        for path in sorted(into.glob("*.gz"))
-    }
+    cached: dict[str, Path] = {}
+    for path in into.glob("*.gz"):
+        document_id: str = unquote(path.name.rpartition("_")[0].rpartition(".")[0])
+        if (other := cached.setdefault(document_id, path)) != path:
+            raise ValueError(f"{into}: {other.name} and {path.name}, but a run has one version")
     tally: Counter[str] = Counter()
 
     def once() -> Iterator[Document]:
@@ -332,7 +341,9 @@ def land_documents(
             if isinstance(body, Document):
                 tally["not there"] += 1
                 logger.warning(f"{body.url}: not there, though the index lists it")
-            elif (held := have.get(body.document.id)) and held.sha256 == body.sha256:
+            elif (body.document.id, body.sha256) in ours or (
+                (held := have.get(body.document.id)) and held.sha256 == body.sha256
+            ):
                 tally["unchanged"] += 1
             else:
                 yield body

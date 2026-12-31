@@ -143,7 +143,7 @@ For a dataset whose index lists files to keep as served, such as PDFs (`dd_scrap
 | Transactions of 512 MiB or 5,000 documents, the index landed before them in its own | Used | A crawl of hours keeps what it has. Killed after 302 of 702 documents had landed, `--resume` asked for the 369 not in the cache and landed the other 400, all under one `dd_sourced_at`. An index row whose document is not there shows what is missing |
 | The index and all its documents in one transaction | Rejected | Nothing would be kept of a crawl cut short, and the transaction would stay open for hours |
 | Parts read from the cache as a stream into the insert (a polars IO source), a batch of 4 MiB at a time | Used | 700 documents, 3.2 GB, at 1.0 GB peak RSS; one of 1 GiB at 0.8 GB |
-| `--resume --cache` of a crawl made elsewhere | Used | It lands in a lake that lacks it without a request, with the same rows and lineage: a crawl tried on a private lake is not asked of the source twice |
+| `--resume --cache` of a crawl made elsewhere | Used, a run at a time, oldest first | It lands in a lake that lacks it without a request, with the same rows and lineage: a crawl tried on a private lake is not asked of the source twice. Several runs' downloads put into one directory is refused where it shows: a run has one version of a document, and the rows of the older runs would carry the last one's `dd_sourced_at` |
 
 ## Reading
 

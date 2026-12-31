@@ -99,7 +99,8 @@ def checked(
 
     ``ValueError``, ``FileNotFoundError`` or ``duckdb.Error``, no source asked: a mode, a token or
     ``--resume`` the dataset does not take, a key not set, a lake not migrated, lake files that
-    ``if-changed`` reads and this machine lacks, a run that has landed, or a clock behind the lake.
+    this machine lacks and ``if-changed`` reads, or a scrape of documents in either mode, a run that
+    has landed, or a clock behind the lake.
     """
     now: datetime = datetime.now(UTC).replace(microsecond=0)
     runs: dict[KnownDatasetName, Run] = {}
@@ -127,6 +128,8 @@ def checked(
         for key, run in runs.items():
             stamp = f"{run.sourced_at:%Y-%m-%dT%H:%M:%SZ}"
             names = tables(con, "raw", key)  # its CatalogException: the lake is not migrated
+            if "documents" in names:
+                lakes.require(con, table("raw", key, "documents"))
             for name in names if chosen[key].resumes else ():
                 # a crawl is current by its stamp alone; neither query opens the file of another run
                 if resume and "documents" in names:
@@ -217,8 +220,8 @@ def scrape(
 
     Exit status: 0 when everything landed or was nothing new; 1 when any failed, with the command
     that scrapes what is left; 130 after Ctrl-C, with the same; 2 when nothing was asked of any
-    source (a wrong argument, a key not set, a lake not migrated, or files --if-changed must read
-    and this machine lacks).
+    source (a wrong argument, a key not set, a lake not migrated, or files that must be read and
+    this machine lacks).
 
     Parameters
     ----------
@@ -230,7 +233,8 @@ def scrape(
         Parts of the dataset, as its line below spells them. Default: all of it.
     from_scratch
         Land everything asked for. The lake's files need not be on this machine. What the lake
-        holds already lands again, as the newer landing that readers take.
+        holds already lands again, as the newer landing that readers take. But a document (a PDF,
+        a page image) lands only if new or changed, and those held must be on this machine.
     if_changed
         Leave out what the lake holds already, as well as the source lets it tell. Needs the
         dataset's raw files on this machine (dd-scrape pull raw SOURCE DATASET).

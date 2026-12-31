@@ -308,6 +308,10 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
     landed("2099-01-01 00:00:00Z")
     assert status("scrape --from-scratch fred catalog") == 2
     assert "lake.raw.fred.catalog.sources holds a run later than" in capsys.readouterr().err
+    for p in Path("duckdata").rglob("documents/*.parquet"):
+        p.unlink()  # what a run compares its downloads with
+    assert status("scrape --from-scratch fred catalog") == 2
+    assert "are not on this machine: just pull raw fred catalog" in capsys.readouterr().err
     assert len(ran) == 3
 
 

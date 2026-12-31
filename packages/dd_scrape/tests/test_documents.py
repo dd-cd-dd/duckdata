@@ -76,7 +76,14 @@ def test_a_stopped_run_goes_on_and_the_next_lands_only_what_changed(lake: Lake) 
     assert land_documents(RUNS[1], "orcl.rcl", [A, C], session) == [Landed(NAME, 2)]
     assert read(lake) == {A.id: b"%PDF-1.4 older", C.id: b"%PDF-1.4 c"}
     assert held_documents("orcl.rcl")[A.id].as_at == datetime(2026, 5, 1, 12, tzinfo=UTC)
+    # the first run again: a later one has replaced its A, which is no reason to land it twice
+    assert land_documents(RUNS[0], "orcl.rcl", [A, C], serving({})[0]) == []
     assert lake(f"select count(*) as n from {NAME}").item() == 6  # noqa: S608
+
+    first_files, second_files = (run.dir("orcl.rcl") / "documents" for run in RUNS)
+    shutil.copytree(first_files, second_files, dirs_exist_ok=True)
+    with pytest.raises(ValueError, match="a run has one version"):
+        land_documents(RUNS[1], "orcl.rcl", [A, C], serving({})[0])
 
 
 def test_a_cached_run_lands_in_another_lake_without_a_request(lake: Lake) -> None:
