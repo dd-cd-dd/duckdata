@@ -4,13 +4,13 @@
   import Section from "../Section.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { AGE_LABEL, PRODUCTS, loadAgeProduct, type AgeProduct } from "./load";
+  import { PRODUCTS, loadAgeProduct, type AgeProduct } from "./load";
 </script>
 
 <Section
   title="The young borrow to buy a home, the old to borrow against one"
   deck={(data?: AgeProduct) =>
-    `Loans made${data ? ` in ${String(data.year)}` : ""}, by the first applicant's age and what the loan is for, with the number of loans beneath.`}
+    `Loans made${data ? ` in ${String(data.year)}` : ""}, by the first applicant's age and what the loan is for, with the number of loans beneath. Loans missing either are left out.`}
   what="the latest year's loans and their applicants' ages"
   load={loadAgeProduct}
   height="h-[370px] sm:h-[430px]"
@@ -35,14 +35,13 @@
       </tr>
     </thead>
     <tbody>
-      {#each data.bands as band (band.age)}
+      {#each data.bands as band (band.key)}
         <tr class={TABLE.row}>
-          <td class={TABLE.td}>{AGE_LABEL[band.age]}</td>
-          {#each PRODUCTS as product, p (product.key)}
-            {@const n = band.counts[p] ?? 0}
+          <td class={TABLE.td}>{band.label}</td>
+          {#each band.parts as { product, n, share } (product.key)}
             <td class={TABLE.num}>
               {formatCompact(n)}
-              <span class={TABLE.aside}>{formatPercent(n / band.total)}</span>
+              <span class={TABLE.aside}>{formatPercent(share)}</span>
             </td>
           {/each}
           <td class={TABLE.num}>{formatCompact(band.total)}</td>

@@ -1,39 +1,23 @@
-import type { Int64, Utf8 } from "apache-arrow";
+import type { Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { ink, palette } from "../../../palette";
 import { loadLatestYear } from "../data";
 
-/** The public age bands of the first applicant, youngest first (sort by this list, never as text). */
-export const AGES = ["<25", "25-34", "35-44", "45-54", "55-64", "65-74", ">74"] as const;
-export type Age = (typeof AGES)[number];
-
-/** How a band reads on the axis and in the tooltip. */
-export const AGE_LABEL: Readonly<Record<Age, string>> = {
-  "<25": "Under 25",
-  "25-34": "25–34",
-  "35-44": "35–44",
-  "45-54": "45–54",
-  "55-64": "55–64",
-  "65-74": "65–74",
-  ">74": "75 and over",
-};
-
-/** The axis label where columns are narrow. */
-export const AGE_TICK: Readonly<Record<Age, string>> = {
-  "<25": "<25",
-  "25-34": "25–34",
-  "35-44": "35–44",
-  "45-54": "45–54",
-  "55-64": "55–64",
-  "65-74": "65–74",
-  ">74": "75+",
-};
-
-export type ProductKey = "purchase" | "refinance" | "other" | "cashout" | "line" | "reverse";
+/** The public age bands, youngest first. `tick` is the axis label where columns are narrow. */
+const AGES = [
+  { key: "<25", label: "Under 25", tick: "<25" },
+  { key: "25-34", label: "25–34", tick: "25–34" },
+  { key: "35-44", label: "35–44", tick: "35–44" },
+  { key: "45-54", label: "45–54", tick: "45–54" },
+  { key: "55-64", label: "55–64", tick: "55–64" },
+  { key: "65-74", label: "65–74", tick: "65–74" },
+  { key: ">74", label: "75 and over", tick: "75+" },
+] as const;
 
 /** What a loan is for: one segment of an age band's column. */
 export interface Product {
-  readonly key: ProductKey;
+  /** The query's name for it. */
+  readonly key: string;
   readonly label: string;
   /** What the segment counts, for the key and the table's header. */
   readonly gloss: string;
@@ -41,21 +25,19 @@ export interface Product {
 }
 
 /**
- * The stack, bottom to top: buying a home on the floor, so its fall from the youngest band to the
- * oldest reads against the baseline; the three ways of drawing on a home's equity hang from the
- * top, so their growth reads against the 100% line; plain refinancing and the small purposes in
- * between. Purchase, refinance and cash-out keep the hues the dashboard's volume chart gives them.
- * Some are nearly as light as the background, so every segment is named in the key and the table.
+ * The stack, bottom to top: buying a home on the floor, so its fall with age reads against the
+ * baseline; the three ways of drawing on a home's equity at the top, so their growth reads against
+ * the 100% line. Purchase, refinance and cash-out have the hues of the dashboard's volume chart.
  */
 export const PRODUCTS: readonly Product[] = [
   {
-    key: "purchase",
+    key: "home_purchase",
     label: "Home purchase",
     gloss: "Closed-end loans to buy a home",
     fill: palette.categorical[0],
   },
   {
-    key: "refinance",
+    key: "refinancing",
     label: "Refinance",
     gloss: "Closed-end refinancing that takes out no more than is owed",
     fill: palette.categorical[2],
@@ -67,7 +49,7 @@ export const PRODUCTS: readonly Product[] = [
     fill: ink.mixed,
   },
   {
-    key: "cashout",
+    key: "cash_out_refinancing",
     label: "Cash-out refinance",
     gloss: "Closed-end refinancing that takes out cash; where it starts is each lender's own rule",
     fill: palette.categorical[1],
@@ -86,61 +68,37 @@ export const PRODUCTS: readonly Product[] = [
   },
 ];
 
-/** One age band's originations by product, in PRODUCTS order. */
-export interface Band {
-  readonly age: Age;
-  readonly counts: readonly number[];
-  readonly total: number;
-}
-
-/** A year's originations by the first applicant's age band and product. */
-export interface AgeProduct {
-  readonly year: number;
-  readonly bands: readonly Band[];
-}
-
 /**
- * The latest year's originations by the first applicant's age band and product: a join of loans to
- * applicants on (activity_year, loan_id), with the year on both sides, as only that year's files
- * of each table are read. A product flag is
- * null where the filer was exempt: unknown, not closed-end, so such loans are left out, as are
- * those whose first applicant has no age (a business or trust).
+ * The latest year's originations by the first applicant's age band, each split by product in
+ * PRODUCTS order. A product flag is null where the filer was exempt: unknown, not closed-end, so
+ * such loans are left out, as are those whose first applicant has no age (a business or trust).
  */
-export async function loadAgeProduct(): Promise<AgeProduct> {
+export async function loadAgeProduct() {
   const year = await loadLatestYear();
-  const y = String(year);
-  const rows = await fetched<{ age: Utf8; product: Utf8; n: Int64 }>(
-    `select a.age_band as age,
+  const rows = await fetched<{ age: Utf8; product: Utf8; n: Int32 }>(
+    `select age_band as age,
   case
-    when l.reverse_mortgage then 'reverse'
-    when l.reverse_mortgage is null or l.open_end_line_of_credit is null then 'unknown'
-    when l.open_end_line_of_credit then 'line'
-    when l.loan_purpose = 'home_purchase' then 'purchase'
-    when l.loan_purpose = 'refinancing' then 'refinance'
-    when l.loan_purpose = 'cash_out_refinancing' then 'cashout'
+    when reverse_mortgage then 'reverse'
+    when open_end_line_of_credit then 'line'
+    when loan_purpose in ('home_purchase', 'refinancing', 'cash_out_refinancing') then loan_purpose
     else 'other'
   end as product,
-  count(*) as n
+  count(*)::int as n
 from lake.data.ffiec.hmda.loans l
-join lake.data.ffiec.hmda.applicants a on a.activity_year = l.activity_year and a.loan_id = l.loan_id
-where l.activity_year = ${y} and a.activity_year = ${y}
-  and l.action_taken = 'originated' and a.applicant_role = 'applicant'
+join lake.data.ffiec.hmda.applicants a using (activity_year, loan_id)
+where activity_year = ${String(year)} and action_taken = 'originated' and applicant_role = 'applicant'
+  and reverse_mortgage is not null and open_end_line_of_credit is not null
 group by all`,
     { by: "activity_year", values: [year] },
   );
-  const counts = new Map<Age, number[]>(AGES.map((age) => [age, PRODUCTS.map(() => 0)]));
-  for (const row of rows) {
-    const n = Number(row.n);
-    const band = AGES.find((age) => age === row.age);
-    if (band === undefined || row.product === "unknown") continue;
-    const p = PRODUCTS.findIndex((product) => product.key === row.product);
-    const list = counts.get(band);
-    if (p < 0 || list === undefined) throw new Error(`unexpected product ${row.product}`);
-    list[p] = (list[p] ?? 0) + n;
-  }
   const bands = AGES.map((age) => {
-    const list = counts.get(age) ?? [];
-    return { age, counts: list, total: list.reduce((a, b) => a + b, 0) };
+    const counts = PRODUCTS.map((product) => ({
+      product,
+      n: rows.find((r) => r.age === age.key && r.product === product.key)?.n ?? 0,
+    }));
+    const total = counts.reduce((sum, c) => sum + c.n, 0);
+    return { ...age, total, parts: counts.map((c) => ({ ...c, share: c.n / total })) };
   });
   return { year, bands };
 }
+export type AgeProduct = Awaited<ReturnType<typeof loadAgeProduct>>;
