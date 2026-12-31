@@ -17,6 +17,7 @@ from typing import Final, override
 from urllib.parse import urlsplit
 
 import niquests
+from loguru import logger
 from niquests.adapters import HTTPAdapter
 from niquests.models import PreparedRequest
 from urllib3 import HTTPConnectionPool, HTTPSConnectionPool
@@ -41,23 +42,30 @@ def scrub(text: str) -> str:
     return text.replace(token, "<proxy token>") if token else text
 
 
-def _scrubbed[**P, R](send: Callable[P, R]) -> Callable[P, R]:
-    """``send``, its errors scrubbed: urllib3 quotes the path it asked for."""
+def _told[**P](send: Callable[P, niquests.Response]) -> Callable[P, niquests.Response]:
+    """``send``, telling why it failed: a 403 where no proxy is set is logged.
 
-    def scrubbed(*args: P.args, **kwargs: P.kwargs) -> R:
+    Its errors are scrubbed, as urllib3 quotes the path it asked for.
+    """
+
+    def told(*args: P.args, **kwargs: P.kwargs) -> niquests.Response:
         try:
-            return send(*args, **kwargs)
+            resp: niquests.Response = send(*args, **kwargs)
         except niquests.exceptions.RequestException as e:
             failed = type(e)(scrub(str(e)), request=e.request)
+        else:
+            if resp.status_code == 403 and not _base():
+                logger.warning(f"{resp.url}: a 403, and US_PROXY (.env) is not set")
+            return resp
         raise failed  # outside the except, or it would carry the first as its context
 
-    return scrubbed
+    return told
 
 
 class UsProxy(HTTPAdapter):
     """niquests' own adapter, its connections and paths the proxy's."""
 
-    send = _scrubbed(HTTPAdapter.send)
+    send = _told(HTTPAdapter.send)
 
     @override
     def get_connection(
