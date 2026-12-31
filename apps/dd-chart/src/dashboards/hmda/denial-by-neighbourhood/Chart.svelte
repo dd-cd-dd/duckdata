@@ -7,9 +7,9 @@
   import { formatCompact } from "../format";
   import Tip from "../Tip.svelte";
   import { beside, FOCUS, pointing } from "../ui";
-  import { BINS, LEVELS, binLabel, type Cell, type Who } from "./load";
+  import { LEVELS, type Bin, type Who } from "./load";
 
-  let { cells, who }: { cells: readonly Cell[]; who: Who } = $props();
+  let { bins, who }: { bins: readonly Bin[]; who: Who } = $props();
 
   let width = $state(0);
   const narrow = $derived(width < 640);
@@ -18,45 +18,40 @@
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
   const tall = $derived(height - pad.top - pad.bottom);
   const x = $derived(scaleLinear().domain([0, 100]).range([0, inner]));
-  const rate = (c: Cell): number | undefined => denialRate(c[who]);
-  const top = $derived(Math.ceil(Math.max(0.3, ...cells.map((c) => rate(c) ?? 0)) * 20) / 20);
-  const y = $derived(scaleLinear().domain([0, top]).range([tall, 0]));
-  const yTicks = $derived(y.ticks(top > 0.3 ? 4 : 3));
+  // One scale for both choices of applicants, so that switching shows how far the lines move.
+  const top = $derived(
+    Math.max(
+      ...bins.flatMap((b) =>
+        b.cells.flatMap((c) => [denialRate(c.all) ?? 0, denialRate(c.white) ?? 0]),
+      ),
+    ),
+  );
+  const y = $derived(scaleLinear().domain([0, top]).nice().range([tall, 0]));
+  const yTicks = $derived(y.ticks(4));
   const mid = (bin: number): number => x(bin * 10 + 5);
 
   const lines = $derived(
-    LEVELS.map((level) => {
-      const points = cells
-        .filter((c) => c.level === level.key)
-        .flatMap((c) => {
-          const r = rate(c);
-          return r === undefined ? [] : [{ bin: c.bin, r }];
-        });
-      const d = points
-        .map((p, i) => `${i === 0 ? "M" : "L"}${mid(p.bin).toFixed(1)},${y(p.r).toFixed(1)}`)
-        .join("");
-      return { level, points, d };
-    }),
+    LEVELS.map((level, i) => ({
+      ...level,
+      points: bins.flatMap(({ cells }, bin) => {
+        const cell = cells[i];
+        const rate = cell && denialRate(cell[who]);
+        return rate === undefined ? [] : [{ bin, x: mid(bin), y: y(rate) }];
+      }),
+    })),
   );
 
   /** The bin under the pointer or the keys. */
   let active = $state<number>();
-  const at = $derived(
-    active === undefined
-      ? undefined
-      : LEVELS.map((level) => ({
-          level,
-          cell: cells.find((c) => c.level === level.key && c.bin === active),
-        })),
-  );
+  const at = $derived(active === undefined ? undefined : bins[active]);
 
   function key(ev: KeyboardEvent) {
     const now = active ?? -1;
     const next: Partial<Record<string, number>> = {
       ArrowLeft: Math.max(0, now - 1),
-      ArrowRight: Math.min(BINS.length - 1, now + 1),
+      ArrowRight: Math.min(bins.length - 1, now + 1),
       Home: 0,
-      End: BINS.length - 1,
+      End: bins.length - 1,
     };
     if (ev.key === "Escape") active = undefined;
     else if (next[ev.key] !== undefined) active = next[ev.key];
@@ -74,18 +69,21 @@
       tabindex="0"
       aria-label="Denial rate by the minority share of the property's census tract, one line per tract income level; arrow keys step through the bins"
       aria-valuemin={0}
-      aria-valuemax={BINS.length - 1}
+      aria-valuemax={bins.length - 1}
       aria-valuenow={active ?? 0}
-      aria-valuetext={at === undefined || active === undefined
+      aria-valuetext={at === undefined
         ? "No bin chosen"
-        : `Tracts ${binLabel(active)} minority: ${at.map(({ level, cell }) => `${level.label} ${cell ? formatDenialRate(cell[who]) : "none"}`).join(", ")}`}
+        : `Tracts ${at.label} minority: ${at.cells.map((c) => `${c.label} ${formatDenialRate(c[who])}`).join(", ")}`}
       class={FOCUS}
       {...pointing(
         () => (active = undefined),
         (ev) => {
           const r = ev.currentTarget.getBoundingClientRect();
           const share = x.invert(ev.clientX - r.left - pad.left);
-          active = share < 0 || share > 100 ? undefined : Math.min(9, Math.floor(share / 10));
+          active =
+            share < 0 || share > 100
+              ? undefined
+              : Math.min(bins.length - 1, Math.floor(share / 10));
         },
       )}
       onkeydown={key}
@@ -103,50 +101,37 @@
         <text x={inner / 2} y={tall + 44} text-anchor="middle" class="axis-title"
           >Minority share of the tract's residents</text
         >
-        <g>
-          {#each yTicks as t (t)}
-            <line
-              x1={0}
-              x2={inner}
-              y1={y(t)}
-              y2={y(t)}
-              stroke={t === 0 ? ink.axis : ink.hairline}
-            />
+        {#each yTicks as t (t)}
+          <line x1={0} x2={inner} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
+        {/each}
+        {#if active !== undefined}
+          <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
+          <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
+        {/if}
+        {#each lines as line (line.label)}
+          <polyline
+            points={line.points.map((p) => `${String(p.x)},${String(p.y)}`).join(" ")}
+            fill="none"
+            stroke={line.stroke}
+            stroke-width="2"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          {#each line.points as p (p.bin)}
+            <circle cx={p.x} cy={p.y} r={active === p.bin ? 5 : 4} fill={line.stroke} />
           {/each}
-          {#if active !== undefined}
-            <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
-            <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
+          {@const first = line.points[0]}
+          {#if first !== undefined}
+            <text
+              x={first.x - 10}
+              y={first.y}
+              dy="0.32em"
+              text-anchor="end"
+              class="mark-label"
+              fill={ink.primary}>{line.label}</text
+            >
           {/if}
-          {#each lines as line (line.level.key)}
-            <path
-              d={line.d}
-              fill="none"
-              stroke={line.level.stroke}
-              stroke-width="2"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-            {#each line.points as p (p.bin)}
-              <circle
-                cx={mid(p.bin)}
-                cy={y(p.r)}
-                r={active === p.bin ? 5 : 4}
-                fill={line.level.stroke}
-              />
-            {/each}
-            {@const first = line.points[0]}
-            {#if first !== undefined}
-              <text
-                x={mid(first.bin) - 10}
-                y={y(first.r)}
-                dy="0.32em"
-                text-anchor="end"
-                class="mark-label"
-                fill={ink.primary}>{line.level.label}</text
-              >
-            {/if}
-          {/each}
-        </g>
+        {/each}
       </g>
     </svg>
   {/if}
@@ -154,14 +139,14 @@
   {#if at !== undefined && active !== undefined}
     <Tip
       {...beside(pad.left + mid(active), width, 14)}
-      bottom={height - pad.top - tall + 8}
-      title="Tracts {binLabel(active)} minority"
-      sub="Denial rate, and decided applications"
-      facts={at.map(({ level, cell }) => ({
-        label: level.label,
-        colour: level.stroke,
-        value: cell ? formatDenialRate(cell[who]) : "–",
-        aside: formatCompact(cell?.[who].decided ?? 0),
+      bottom={pad.bottom + 8}
+      title="Tracts {at.label} minority"
+      sub="Denied, of applications decided"
+      facts={at.cells.map((cell) => ({
+        label: `${cell.label} (${cell.band})`,
+        colour: cell.stroke,
+        value: formatDenialRate(cell[who]),
+        aside: `of ${formatCompact(cell[who].decided)}`,
       }))}
     />
   {/if}

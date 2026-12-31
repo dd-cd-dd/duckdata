@@ -1,86 +1,47 @@
-import type { Float64, Int8, Utf8 } from "apache-arrow";
+import type { Float64, Int32 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { palette } from "../../../palette";
 import { DECIDED, loadLatestYear, type Decisions } from "../data";
 
-/** A tract income level: the tract's median family income as a share of its area's median. */
-export interface Level {
-  readonly key: "low" | "moderate" | "middle" | "upper";
-  readonly label: string;
-  /** The band of tract_to_msa_income_percent it covers, for the tooltip and the table. */
-  readonly band: string;
-  readonly stroke: string;
-}
-
 /**
- * Lowest income first. Four steps of the sequential ramp, darkest for the richest tracts: the first is
- * dark enough for a line on the background, and the last stops short of black. Every line is also named at
- * its start.
+ * The tract income levels, lowest first, and the share of the area's median family income each covers.
+ * Four steps of the sequential ramp, darkest for the richest tracts: the first is dark enough for a
+ * line on the background, and the last stops short of black.
  */
-export const LEVELS: readonly Level[] = [
-  {
-    key: "low",
-    label: "Low income",
-    band: "under 50% of the area median",
-    stroke: palette.sequential.continuous(0.65),
-  },
-  {
-    key: "moderate",
-    label: "Moderate",
-    band: "50% to under 80%",
-    stroke: palette.sequential.continuous(0.9),
-  },
-  {
-    key: "middle",
-    label: "Middle",
-    band: "80% to under 120%",
-    stroke: palette.sequential.continuous(1.15),
-  },
-  {
-    key: "upper",
-    label: "Upper income",
-    band: "120% or more",
-    stroke: palette.sequential.continuous(1.4),
-  },
-];
-export type LevelKey = Level["key"];
+export const LEVELS = [
+  { label: "Low income", band: "under 50%", stroke: palette.sequential.continuous(0.65) },
+  { label: "Moderate", band: "50–80%", stroke: palette.sequential.continuous(0.9) },
+  { label: "Middle", band: "80–120%", stroke: palette.sequential.continuous(1.15) },
+  { label: "Upper income", band: "120% or more", stroke: palette.sequential.continuous(1.4) },
+] as const;
 
-/** Ten bins of the tract's minority share: bin b is b×10% to under (b+1)×10%, the last takes 100%. */
-export const BINS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
-export const binLabel = (bin: number): string => `${String(bin * 10)}–${String(bin * 10 + 10)}%`;
-
-/** One cell of the 4 × 10 grid: every decided application, and those of White applicants alone. */
-export interface Cell {
-  readonly level: LevelKey;
-  readonly bin: number;
-  readonly all: Decisions;
-  readonly white: Decisions;
-}
-
-/** Whose applications a line counts. */
+/** Whose applications are counted: everyone's, or those of non-Hispanic White applicants. */
 export type Who = "all" | "white";
 
-/** One year of decided applications, placed by the census tract of the property. */
+/** The tracts of one tenth of the minority share. */
+export interface Bin {
+  /** "20–30%": from 20% to under 30%. The last bin takes 100% too. */
+  readonly label: string;
+  /** The decided applications in the bin's tracts of each income level, in LEVELS order. */
+  readonly cells: readonly ((typeof LEVELS)[number] & Readonly<Record<Who, Decisions>>)[];
+}
+
 export interface Neighbourhoods {
   readonly year: number;
-  /** Every level × bin, in LEVELS then BINS order; a cell no application fell in is zero. */
-  readonly cells: readonly Cell[];
+  readonly bins: readonly Bin[];
 }
 
 /**
- * The latest year's decided applications (originated, approved but not accepted, denied: the CFPB's
- * denominator for a denial rate) by the income level and minority-share bin of the property's
- * census tract. Reads loans (loan_id, action_taken, derived_race), subject_properties (loan_id,
- * census_tract) and census_tracts for that year.
- * Counted per tract before the tracts' figures are joined on, so that join is of one row a tract,
- * not one an application. Records with no tract, or whose tract lacks either figure, are left out.
+ * The latest year's decided applications by the income level and minority share of the property's
+ * census tract. Records with no tract, or whose tract lacks either figure, are left out.
+ * Counted per tract first: a second faster in the browser than joining the tracts to every record.
  */
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
   const y = String(year);
   const rows = await fetched<{
-    level: Utf8;
-    bin: Int8;
+    level: Int32;
+    bin: Int32;
     decided: Float64;
     denied: Float64;
     white_decided: Float64;
@@ -88,51 +49,43 @@ export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   }>(
     `with by_tract as (
   select p.census_tract,
-         count(*)::double as decided,
-         count(*) filter (where l.action_taken = 'denied')::double as denied,
-         count(*) filter (where l.derived_race = 'White')::double as white_decided,
-         count(*) filter (where l.derived_race = 'White' and l.action_taken = 'denied')::double as white_denied
+         count(*) as decided,
+         count(*) filter (where l.action_taken = 'denied') as denied,
+         count(*) filter (where l.derived_race = 'White'
+           and l.derived_ethnicity = 'Not Hispanic or Latino') as white_decided,
+         count(*) filter (where l.derived_race = 'White'
+           and l.derived_ethnicity = 'Not Hispanic or Latino'
+           and l.action_taken = 'denied') as white_denied
   from lake.data.ffiec.hmda.loans l
   join lake.data.ffiec.hmda.subject_properties p on p.activity_year = ${y} and p.loan_id = l.loan_id
   where l.activity_year = ${y} and ${DECIDED}
   group by all
 )
-select case when t.tract_to_msa_income_percent < 50 then 'low'
-            when t.tract_to_msa_income_percent < 80 then 'moderate'
-            when t.tract_to_msa_income_percent < 120 then 'middle'
-            else 'upper' end as level,
-       least(floor(t.minority_population_percent / 10), 9)::tinyint as bin,
-       sum(b.decided) as decided, sum(b.denied) as denied,
-       sum(b.white_decided) as white_decided, sum(b.white_denied) as white_denied
+select case when t.tract_to_msa_income_percent < 50 then 0
+            when t.tract_to_msa_income_percent < 80 then 1
+            when t.tract_to_msa_income_percent < 120 then 2
+            else 3 end as level,
+       least(floor(t.minority_population_percent / 10), 9)::int as bin,
+       sum(b.decided)::double as decided, sum(b.denied)::double as denied,
+       sum(b.white_decided)::double as white_decided, sum(b.white_denied)::double as white_denied
 from by_tract b
-join lake.data.ffiec.hmda.census_tracts t on t.activity_year = ${y} and t.census_tract = b.census_tract
+join lake.data.ffiec.hmda.census_tracts t
+  on t.activity_year = ${y} and t.census_tract = b.census_tract
 where t.tract_to_msa_income_percent is not null and t.minority_population_percent is not null
 group by all`,
     { by: "activity_year", values: [year] },
   );
-  const empty: Decisions = { decided: 0, denied: 0 };
-  const grid = new Map<string, Cell>();
-  for (const row of rows) {
-    const level = LEVELS.find((l) => l.key === row.level);
-    if (level === undefined) throw new Error(`unexpected tract income level ${row.level}`);
-    grid.set(`${level.key}/${String(row.bin)}`, {
-      level: level.key,
-      bin: row.bin,
-      all: { decided: row.decided, denied: row.denied },
-      white: { decided: row.white_decided, denied: row.white_denied },
-    });
-  }
-  if (grid.size === 0) throw new Error(`no decided applications in ${y}`);
-  const cells = LEVELS.flatMap((level) =>
-    BINS.map(
-      (bin): Cell =>
-        grid.get(`${level.key}/${String(bin)}`) ?? {
-          level: level.key,
-          bin,
-          all: empty,
-          white: empty,
-        },
-    ),
-  );
-  return { year, cells };
+  if (rows.length === 0) throw new Error(`no decided applications in ${y}`);
+  const bins = Array.from({ length: 10 }, (_, bin) => ({
+    label: `${String(bin * 10)}–${String(bin * 10 + 10)}%`,
+    cells: LEVELS.map((level, i) => {
+      const row = rows.find((r) => r.bin === bin && r.level === i);
+      return {
+        ...level,
+        all: { decided: row?.decided ?? 0, denied: row?.denied ?? 0 },
+        white: { decided: row?.white_decided ?? 0, denied: row?.white_denied ?? 0 },
+      };
+    }),
+  }));
+  return { year, bins };
 }
