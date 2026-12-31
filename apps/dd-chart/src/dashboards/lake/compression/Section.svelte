@@ -9,68 +9,59 @@
   import TableView from "../TableView.svelte";
   import { COPY, TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { loadFooterSample } from "./load";
-  import { lakeTotals, toPoints, type Mode } from "./model";
+  import { bubbleOf, loadSamples, type TableSample } from "./load";
 
   let { lake }: { lake: Lake } = $props();
 
+  type Mode = "dataset" | "table";
   const at = $derived(resolve(lake, focus.id));
   const scope = $derived(scopeOf(at));
-  // Datasets first: each one fits with its values labelled. A dataset's own view is its tables.
+  // Datasets first: each one fits with its name. A dataset's own view is its tables.
   let chosen = $state<Mode>("dataset");
   const mode = $derived<Mode>(scope.level === "dataset" ? "table" : chosen);
   const selected = $derived(at.level === "table" ? at.id : "");
-  let progress = $state<{ done: number; total: number }>();
+  let progress = $state("Reading the parquet file list…");
   // The table-view row under the pointer or keyboard: the chart shows its tooltip.
   let pointed = $state("");
 
-  const load = $derived(
-    loadFooterSample(lake, (done, total) => {
-      progress = { done, total };
-    }),
-  );
-  const MODES: readonly { readonly value: Mode; readonly label: string }[] = [
-    { value: "dataset", label: "Datasets" },
-    { value: "table", label: "Tables" },
-  ];
+  const load = loadSamples((done, total) => {
+    progress = `Reading parquet footers (${formatCount(done)} of ${formatCount(total)})…`;
+  });
+  /** Every measured dataset or table, largest first. */
+  const bubblesOf = (samples: readonly TableSample[]) =>
+    [...lake.byId.values()]
+      .filter((node) => node.level === mode)
+      .map((node) => bubbleOf(node, samples))
+      .filter((b) => b.sampled > 0)
+      .sort((a, b) => b.bytes - a.bytes);
 </script>
 
 <Frame
   title="How much does compression save?"
-  deck="Each bubble is a {mode}: its size on disk, and the share Snappy compression took off on top of parquet's own encoding."
+  deck="Each bubble is a {mode}: its size on disk, and the share compression took off on top of parquet's own encoding."
 >
+  <RadioGroup
+    label="Bubbles"
+    options={[
+      { value: "dataset", label: "Datasets" },
+      { value: "table", label: "Tables" },
+    ]}
+    bind:value={() => mode, (v) => (chosen = v)}
+    disabled={scope.level === "dataset" ? ["dataset"] : []}
+  />
   {#await load}
-    <!-- The same rows as the loaded section, so nothing jumps. -->
-    <RadioGroup
-      label="Bubbles"
-      options={MODES}
-      bind:value={() => mode, (v) => (chosen = v)}
-      disabled={scope.level === "dataset" ? ["dataset"] : []}
-    />
-    <div class="h-[466px] sm:h-[546px]">
-      <Pending
-        height="100%"
-        label={progress
-          ? `Reading parquet footers (${formatCount(progress.done)} of ${formatCount(progress.total)})…`
-          : "Reading the parquet file list…"}
+    <!-- As tall as the loaded chart, so nothing jumps. -->
+    <div class="h-[466px] sm:h-[546px]"><Pending height="100%" label={progress} /></div>
+  {:then samples}
+    <div class="space-y-2">
+      <Chart
+        bubbles={bubblesOf(samples)}
+        {scope}
+        {selected}
+        lakeSaved={bubbleOf(lake.root, samples).saved}
+        {pointed}
       />
     </div>
-  {:then sample}
-    {@const total = lakeTotals(toPoints(sample, "table"))}
-    {@const points = toPoints(sample, mode)}
-    <RadioGroup
-      label="Bubbles"
-      options={MODES}
-      bind:value={() => mode, (v) => (chosen = v)}
-      disabled={scope.level === "dataset" ? ["dataset"] : []}
-    />
-    {#if points.length === 0}
-      <p class={COPY.caption}>The lake has no parquet files to measure.</p>
-    {:else}
-      <div class="space-y-2">
-        <Chart {points} {mode} {scope} {selected} lake={total} {pointed} />
-      </div>
-    {/if}
   {:catch error}
     <p class={COPY.failed}>Could not read parquet footers: {String(error)}</p>
   {/await}
@@ -78,10 +69,8 @@
     {#await load}
       <!-- The table view's summary line. -->
       <div class="h-5"></div>
-    {:then sample}
-      {@const listed = toPoints(sample, mode)
-        .filter((p) => within(p.key, scope.id))
-        .toSorted((a, b) => b.bytes - a.bytes)}
+    {:then samples}
+      {@const listed = bubblesOf(samples).filter((b) => within(b.node.id, scope.id))}
       <TableView count={listed.length} noun={mode}>
         <table class={TABLE.table}>
           <thead>
@@ -90,38 +79,41 @@
               <th class={TABLE.thNum}>On disk</th>
               <th class={TABLE.thNum}>Ratio</th>
               <th class={TABLE.thNum}>Saved</th>
-              <th class={TABLE.thNum}>≈ Before Snappy</th>
+              <th class={TABLE.thNum}>≈ Before compression</th>
+              <th class={TABLE.th}>Codec</th>
               <th class={TABLE.thNum}>Rows</th>
-              <th class={TABLE.thNum}>Footers read / files</th>
+              <th class={TABLE.thNum}>Files sampled</th>
             </tr>
           </thead>
           <tbody>
-            {#each listed as p (p.key)}
+            {#each listed as { node, bytes, before, saved, codecs, sampled } (node.id)}
               <tr
-                class={[TABLE.row, p.key === selected ? "bg-track font-medium" : "hover:bg-wash"]}
-                onpointerenter={() => (pointed = p.key)}
+                class={[TABLE.row, node.id === selected ? "bg-track font-medium" : "hover:bg-wash"]}
+                onpointerenter={() => (pointed = node.id)}
                 onpointerleave={() => (pointed = "")}
               >
                 <td class={TABLE.td}>
                   <span class="inline-flex items-center gap-1.5">
-                    <Swatch paint={p.node.paint} />
+                    <Swatch paint={node.paint} />
                     <button
                       type="button"
                       class="cursor-pointer font-mono text-[13px] hover:underline"
                       onclick={() => {
-                        focus.set(p.key);
+                        focus.set(node.id);
                       }}
-                      onfocus={() => (pointed = p.key)}
-                      onblur={() => (pointed = "")}>{relative(p.key, scope.id)}</button
+                      onfocus={() => (pointed = node.id)}
+                      onblur={() => (pointed = "")}>{relative(node.id, scope.id)}</button
                     >
                   </span>
                 </td>
-                <td class={TABLE.num}>{formatBytes(p.bytes)}</td>
-                <td class={TABLE.num}>{formatRatio(p.ratio)}</td>
-                <td class={TABLE.num}>{formatShare(p.saved, 1)}</td>
-                <td class={TABLE.num}>{formatBytes(p.before)}</td>
-                <td class={TABLE.num}>{formatCount(p.node.totals.rows)}</td>
-                <td class={TABLE.num}>{formatCount(p.sampledFiles)} / {formatCount(p.files)}</td>
+                <td class={TABLE.num}>{formatBytes(bytes)}</td>
+                <td class={TABLE.num}>{formatRatio(before / bytes)}</td>
+                <td class={TABLE.num}>{formatShare(saved, 1)}</td>
+                <td class={TABLE.num}>{formatBytes(before)}</td>
+                <td class={TABLE.td}>{codecs}</td>
+                <td class={TABLE.num}>{formatCount(node.totals.rows)}</td>
+                <td class={TABLE.num}>{formatCount(sampled)} of {formatCount(node.totals.files)}</td
+                >
               </tr>
             {/each}
           </tbody>
