@@ -1,9 +1,8 @@
 <script lang="ts">
-  // Twelve ridges on one axis of years, log in age, hand-drawn: a stepped histogram a kind, oldest median on
-  // top. Every row is on one height scale, so all have the same area, and a row is only as tall as
-  // its own highest bar needs. The upright rule is the median with its year; in the five kinds with
-  // many early dates a tick on the baseline is a founding year before 1800, as those entities are
-  // too small a share to show as area; a ring is one named example.
+  // Twelve ridges on one axis of years, log in age, hand-drawn: a stepped histogram a kind, oldest
+  // median on top. Every row is on one height scale, so all have the same area, and a row is only as
+  // tall as its own highest bar needs. A founding year before 1800 is a tick on the baseline, as
+  // those entities are too small a share to show as area.
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
@@ -12,8 +11,7 @@
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
-  import { AS_OF, BINS, STEP, TAX_DAY, placeOf, timeOf, type Kind, type Kinds } from "./load";
-  import { formatShare, formatMonthShort, foundedIn } from "./words";
+  import { BINS, STEP, TAX_DAY, formatShare, type Kind, type Kinds } from "./load";
 
   let { data }: { data: Kinds } = $props();
 
@@ -35,7 +33,7 @@
       colour: COLOUR.entity,
       mark: "line",
       gloss:
-        "A tick on the baseline is a year in which at least one was founded. Drawn for the five kinds with more than a handful; elsewhere most so early are typing errors",
+        "A tick on the baseline is a year in which at least one was founded. Not drawn for companies or a kind with fewer than ten, where most so early are typing errors",
     },
     {
       label: "One example",
@@ -45,9 +43,7 @@
     },
   ];
 
-  /** Years with a grid line at their first day, as many as their labels leave room for. */
-  const YEARS = [1000, 1500, 1800, 1900, 1950, 1980, 2000, 2010, 2020, 2024, 2026] as const;
-  const FEW_YEARS = [1000, 1600, 1900, 1980, 2010, 2020] as const;
+  const YEAR = 365.25 * 86_400_000;
   /** The top of the plot, under the axis title and the years, and the foot, with the years again. */
   const HEAD = 44;
   const FOOT = 20;
@@ -65,106 +61,92 @@
     narrow ? 0 : Math.ceil(Math.max(...data.kinds.map((k) => textWidth(k.label))) * 1.08) + 16,
   );
   const plotW = $derived(Math.max(1, width - gutter - 8));
-  /** Where a place on the axis (log10 of age + 1) falls: time runs to the right, so today is last. */
-  const xOf = $derived((place: number): number => gutter + plotW * (1 - place / (BINS * STEP)));
+  /** Where a day falls on the axis, in bins back from the files' day, and where such a place is drawn. */
+  const placeOf = $derived(
+    (day: string): number =>
+      Math.log10((Date.parse(data.asOf) - Date.parse(day)) / YEAR + 1) / STEP,
+  );
+  const xOf = $derived((place: number): number => gutter + plotW * (1 - place / BINS));
+  const month = new Intl.DateTimeFormat("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  /** Years with a grid line at their first day, as many as their labels leave room for, and the files' day. */
   const grid = $derived([
-    // The last New Year's label would run into the snapshot's month on a middling chart.
-    ...(plotW < 560 ? FEW_YEARS : plotW < 760 ? YEARS.slice(0, -1) : YEARS).map((year) => ({
-      x: xOf(placeOf(timeOf(`${String(year)}-01-01`))),
-      label: String(year),
-      anchor: "middle",
-    })),
-    { x: xOf(0) + 6, label: formatMonthShort(AS_OF), anchor: "end" },
+    ...(plotW < 560
+      ? [1000, 1600, 1900, 1980, 2010, 2020]
+      : [1000, 1500, 1800, 1900, 1950, 1980, 2000, 2010, 2020, 2024, +data.asOf.slice(0, 4)]
+    )
+      .map((year) => ({
+        x: xOf(placeOf(`${String(year)}-01-01`)),
+        label: String(year),
+        anchor: "middle",
+      }))
+      .filter(({ x }) => x < xOf(0) - 68),
+    { x: xOf(0), label: month.format(Date.parse(data.asOf)), anchor: "end" },
   ]);
 
-  interface Row {
-    readonly kind: Kind;
-    readonly top: number;
-    readonly base: number;
-    readonly heights: readonly number[];
-    readonly outline: string;
-    readonly median: { readonly x: number; readonly bin: number; readonly up: number };
-    readonly example:
-      | { readonly x: number; readonly textX: number; readonly text: string }
-      | undefined;
-  }
-
   /**
-   * What an example is called and where: above its ring, in full or in short, starting at it, about
-   * it, ending at it or ending short of the first tall bar, and inside the plot. The first that no
-   * bar reaches up to.
+   * An example is named above its ring, starting at it, or further left to end short of the first
+   * tall bar, in short where there is no room for that.
    */
-  function named(kind: Kind, heights: readonly number[]): Row["example"] {
-    if (kind.example === undefined) return undefined;
-    const { label, short, day } = kind.example;
-    const x = xOf(placeOf(timeOf(day)));
-    const tall = xOf((heights.findLastIndex((h) => h >= NAMED - 4) + 1) * STEP);
-    const tries = [label, short].flatMap((text) => {
-      const w = textWidth(text);
-      return [x - RING, x - w / 2, x + RING - w, tall - 5 - w].map((from) => {
-        const textX = Math.min(gutter + plotW - w, Math.max(gutter, from));
-        const clear = heights.every((h, bin) => {
-          const [left, right] = [xOf((bin + 1) * STEP), xOf(bin * STEP)];
-          return h < NAMED - 4 || right < textX - 4 || left > textX + w + 4;
-        });
-        return { x, textX, text, clear };
-      });
-    });
-    return tries.find((t) => t.clear) ?? tries.at(-1);
+  function named({ example }: Kind, heights: readonly number[]) {
+    if (example === undefined) return undefined;
+    const end = xOf(heights.findLastIndex((h) => h >= NAMED - 4) + 1) - 5;
+    const dated = (name: string) => `${name}, ${String(Number(example.day.slice(0, 4)))}`;
+    const label = dated(example.label);
+    const text = end - textWidth(label) < gutter ? dated(example.short) : label;
+    const x = xOf(placeOf(example.day));
+    return { x, text, textX: Math.max(gutter, Math.min(x - RING, end - textWidth(text))) };
   }
 
   const layout = $derived.by(() => {
-    // The tallest bar of the page, the sole proprietors' of 2017.
-    const scale = (narrow ? 62 : 84) / data.peak;
+    const scale =
+      (narrow ? 62 : 84) / Math.max(...data.kinds.flatMap((k) => k.bins.map((n) => n / k.used)));
     let y = HEAD;
-    const rows = data.kinds.map((kind): Row => {
+    const rows = data.kinds.map((kind) => {
       const heights = kind.bins.map((n) => (n / kind.used) * scale);
-      const place = placeOf(timeOf(kind.median));
-      const bin = Math.min(BINS - 1, Math.floor(place / STEP));
-      const x = xOf(place);
+      const place = placeOf(kind.median);
       // The rule stands clear of its own bar and of any that its year would lie across.
-      const up =
-        Math.max(
-          ...heights.filter(
-            (_, i) => xOf((i + 1) * STEP) < x + YEAR_HALF && xOf(i * STEP) > x - YEAR_HALF,
-          ),
-        ) + 5;
+      const reach = (YEAR_HALF * BINS) / plotW;
+      const under = heights.slice(Math.max(0, Math.floor(place - reach)), Math.ceil(place + reach));
+      const up = Math.max(...under) + 5;
       const top = y;
       // On a narrow chart the kind is named on a line of its own, above its bars.
       const base = top + (narrow ? 20 : 8) + Math.max(26, up + 13, ...heights.map((h) => h + 2));
       y = base + (narrow ? 12 : 8);
-      const outline = heights
-        .map((h, i) => ({ h, i }))
-        .toReversed()
-        .map(({ h, i }) => `V${String(base - h)}H${String(xOf(i * STEP))}`)
-        .join("");
+      const steps = heights.map((h, bin) => `V${String(base - h)}H${String(xOf(bin + 1))}`);
       return {
         kind,
         top,
         base,
         heights,
-        outline: `M${String(xOf(BINS * STEP))},${String(base)}${outline}V${String(base)}Z`,
-        median: { x, bin, up },
+        outline: `M${String(xOf(0))},${String(base)}${steps.join("")}V${String(base)}Z`,
+        median: { x: xOf(place), bin: Math.floor(place), up },
         example: named(kind, heights),
       };
     });
-    return { rows, floor: y, height: y + FOOT };
+    return { rows, tenth: scale / 10, floor: y, height: y + FOOT };
   });
 
-  /** India's tax day, a sixth of the sole proprietors' dates, named left of the bar it makes. */
+  /** India's tax day, a spike in the sole proprietors' dates, named left of the bar it makes. */
   const taxDay = $derived.by(() => {
     const row = layout.rows.find((r) => r.kind.id === "sole");
     if (row === undefined) return undefined;
-    const bin = Math.floor(placeOf(timeOf(TAX_DAY)) / STEP);
-    const [x, y] = [xOf((bin + 1) * STEP), row.base - (row.heights[bin] ?? 0)];
-    const share = formatPercent(data.taxDay / row.kind.used, 0);
+    const bin = Math.floor(placeOf(TAX_DAY));
+    const [x, y] = [xOf(bin + 1), row.base - (row.heights[bin] ?? 0)];
+    const share = formatPercent(row.kind.taxDay / row.kind.used, 0);
     return {
       x: x - 14,
       y: y + 12,
       to: { x: x + 2, y: y + 8 },
       text: narrow
-        ? [`${share} on 1 July 2017,`, "when India’s GST began"]
-        : [`${share} on one day, 1 July 2017, when`, "India’s goods and services tax began"],
+        ? [`${share} on ${formatDay(TAX_DAY)},`, "when India’s GST began"]
+        : [
+            `${share} on one day, ${formatDay(TAX_DAY)}, when`,
+            "India’s goods and services tax began",
+          ],
     };
   });
 
@@ -176,6 +158,7 @@
   }
   let active = $state.raw<Active>();
   let held: Active | undefined;
+  const clamp = (n: number, max: number): number => Math.max(0, Math.min(max, n));
   function point(e: PointerEvent) {
     const bounds = box?.getBoundingClientRect();
     if (bounds === undefined) return;
@@ -190,9 +173,7 @@
     }
     // Beside the plot, on a kind's name, the row's median bar speaks for it.
     const bin =
-      px < gutter
-        ? at.median.bin
-        : Math.max(0, Math.min(BINS - 1, Math.floor((1 - (px - gutter) / plotW) * BINS)));
+      px < gutter ? at.median.bin : clamp(Math.floor((1 - (px - gutter) / plotW) * BINS), BINS - 1);
     const example =
       at.example !== undefined && Math.hypot(px - at.example.x, py - at.base) < (narrow ? 14 : 10);
     active = { row, bin, example };
@@ -212,18 +193,16 @@
     const step = steps[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    const row = Math.max(
-      0,
-      Math.min(layout.rows.length - 1, (active?.row ?? 0) + (active ? step[0] : 0)),
-    );
-    const bin = active?.bin ?? layout.rows[row]?.median.bin ?? 0;
+    // The first press shows the top row's median bar, and the next ones move from it.
+    const { row, bin } = active ?? { row: 0, bin: layout.rows[0]?.median.bin ?? 0 };
+    const [down, back] = active === undefined ? [0, 0] : step;
     active = {
-      row,
-      bin: Math.max(0, Math.min(BINS - 1, bin + (active ? step[1] : 0))),
+      row: clamp(row + down, layout.rows.length - 1),
+      bin: clamp(bin + back, BINS - 1),
       example: false,
     };
     // The chart is taller than some windows: the page follows the row.
-    const at = layout.rows[row];
+    const at = layout.rows[active.row];
     if (box === undefined || at === undefined) return;
     const y = box.getBoundingClientRect().top + at.base;
     const room = Math.min(160, innerHeight / 3);
@@ -231,18 +210,27 @@
     if (by !== 0) scrollBy({ top: by, behavior: "instant" });
   }
 
-  /** What the tooltip says, and where it hangs. */
+  /** The span of founding dates a bin holds: in months for the last seven years, else in years. */
+  function foundedIn(bin: number): string {
+    const write = (place: number): string => {
+      // No date before 300 is used.
+      if (place === BINS) return "300";
+      const time = Date.parse(data.asOf) - (10 ** (place * STEP) - 1) * YEAR;
+      return bin < 6 ? month.format(time) : String(new Date(time).getUTCFullYear());
+    };
+    return `${write(bin + 1)} to ${write(bin)}`;
+  }
+
+  /** What the tooltip says, and where it hangs: under the row it is about, or above the last ones. */
   const tip = $derived.by(() => {
     const at = active === undefined ? undefined : layout.rows[active.row];
     if (active === undefined || at === undefined) return undefined;
-    const { kind, top, base, heights, example } = at;
-    // A narrow chart has no room beside the bar: the box goes under its row, or above the last ones.
-    const beside = base + 170 < layout.height ? base + 82 : top - 70;
+    const { kind, top, base, example } = at;
+    const y = base + 170 < layout.height ? base + 82 : top - 70;
     if (active.example && kind.example !== undefined && example !== undefined)
       return {
         x: example.x,
-        y: base,
-        beside,
+        y,
         title: kind.example.name,
         rows: [
           { label: "Kind", value: kind.label },
@@ -251,9 +239,8 @@
       };
     const n = kind.bins[active.bin] ?? 0;
     return {
-      x: (xOf(active.bin * STEP) + xOf((active.bin + 1) * STEP)) / 2,
-      y: base - (heights[active.bin] ?? 0) / 2,
-      beside,
+      x: xOf(active.bin + 0.5),
+      y,
       title: kind.label,
       rows: [
         {
@@ -311,10 +298,11 @@
         {/if}
         <text x={gutter} y="13" class="axis-title">Year founded (log scale of years ago)</text>
         {#each grid as { x, label, anchor } (label)}
-          {@const at = anchor === "end" ? x - 6 : x}
-          <line x1={at} x2={at} y1={HEAD - 8} y2={layout.floor} stroke={ink.hairline} />
+          <line x1={x} x2={x} y1={HEAD - 8} y2={layout.floor} stroke={ink.hairline} />
           {#each [HEAD - 13, layout.floor + 14] as y (y)}
-            <text {x} {y} text-anchor={anchor} class="tick">{label}</text>
+            <text {x} dx={anchor === "end" ? 6 : 0} {y} text-anchor={anchor} class="tick"
+              >{label}</text
+            >
           {/each}
         {/each}
 
@@ -337,7 +325,7 @@
           {#if active?.row === i && !active.example}
             {@const h = Math.max(3, row.heights[active.bin] ?? 0)}
             <rect
-              x={xOf((active.bin + 1) * STEP)}
+              x={xOf(active.bin + 1)}
               y={base - h}
               width={plotW / BINS}
               height={h}
@@ -347,16 +335,8 @@
             />
           {/if}
           {#each kind.old?.years ?? [] as year (year)}
-            {@const x = xOf(placeOf(timeOf(`${String(year).padStart(4, "0")}-07-01`)))}
-            <line
-              x1={x}
-              x2={x}
-              y1={base - TICK}
-              y2={base}
-              stroke={kind.colour}
-              stroke-width="1"
-              stroke-opacity="0.6"
-            />
+            {@const x = xOf(placeOf(`${String(year).padStart(4, "0")}-07-01`))}
+            <line x1={x} x2={x} y1={base - TICK} y2={base} stroke={kind.colour} />
           {/each}
           <line
             x1={median.x}
@@ -387,18 +367,24 @@
             />
           {/if}
         {/each}
+        {#if layout.rows[0]}
+          <!-- The one height scale, at the end of the top row, where the oldest kind has next to nothing. -->
+          {@const { base } = layout.rows[0]}
+          <path
+            d="M{xOf(0) - 4},{base - layout.tenth}h8m-4,0V{base}"
+            stroke={ink.secondary}
+            stroke-width="1.5"
+          />
+          <text x={xOf(0) - 8} y={base - layout.tenth + 4} text-anchor="end" class="halo tick"
+            >10% of a kind</text
+          >
+        {/if}
         {#if taxDay}
           <Annotation x={taxDay.x} y={taxDay.y} text={taxDay.text} anchor="end" to={taxDay.to} />
         {/if}
       </svg>
       {#if tip}
-        <Tip
-          x={tip.x}
-          y={narrow ? tip.beside : tip.y}
-          gap={plotW / BINS / 2 + 10}
-          {width}
-          height={layout.height}
-        >
+        <Tip x={tip.x} y={tip.y} gap={plotW / BINS / 2 + 10} {width} height={layout.height}>
           <TipRows title={tip.title} rows={tip.rows} />
         </Tip>
       {/if}
