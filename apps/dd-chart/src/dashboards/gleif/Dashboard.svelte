@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
   import CrossBorderOwnership from "./cross-border-ownership/Section.svelte";
+  import EveryEntity from "./every-entity/Section.svelte";
   import GrowthOfLeis from "./growth-of-leis/Section.svelte";
   import HmdaLendersByParent from "./hmda-lenders-by-parent/Section.svelte";
   import InsideAGroup from "./inside-a-group/Section.svelte";
@@ -27,7 +28,10 @@
       id: "gleif-contents",
       short: "Contents",
       heading: "What is in the data",
-      charts: [{ name: "What is said, and how often", Section: WhatsInside }],
+      charts: [
+        { name: "What is said, and how often", Section: WhatsInside },
+        { name: "Every entity, by kind or by tie", Section: EveryEntity },
+      ],
     },
     {
       id: "gleif-breadth",
