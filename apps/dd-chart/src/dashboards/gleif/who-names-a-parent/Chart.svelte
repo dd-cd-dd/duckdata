@@ -1,10 +1,8 @@
 <script lang="ts">
   // What current LEIs say of a parent: all of them, by kind, then by country. The countries make one
   // block, each as tall as its share of the LEIs, so that there area is LEIs; the kinds are bars of
-  // one height, as companies are seven in eight of them all. LayerChart lays it out and draws the axis;
-  // the marks are rects. The pointer is read from the chart's own box, and takes a whole row: the
-  // segments that matter are often a few px wide.
-  import { scaleLinear } from "d3-scale";
+  // one height, as companies are seven in eight of them all. The pointer is read from the chart's own
+  // box and takes a whole row: the segments that matter are often a few px wide.
   import { Axis, Chart, Svg } from "layerchart";
   import { ink, labelInk } from "../../../palette";
   import Annotation from "../Annotation.svelte";
@@ -19,17 +17,8 @@
   } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
-  import {
-    REASONS,
-    REASON_NAMES,
-    SAYS,
-    mostCommon,
-    type Group,
-    type Reason,
-    type Register,
-    type Says,
-  } from "./load";
+  import TipRows from "../TipRows.svelte";
+  import { REASONS, SAYS, type Group, type Register, type Says } from "./load";
 
   let { register }: { register: Register } = $props();
 
@@ -59,63 +48,48 @@
         "People control it, its owners need not consolidate it, or no known person controls it",
     },
   } as const satisfies Record<Says, KeyItem>;
-  const INKS = {
-    named: labelInk(COLOUR.parent),
-    unnamed: ink.primary,
-    tie: labelInk(COLOUR.fund),
-    none: ink.primary,
-  } as const satisfies Record<Says, string>;
-
-  /** Why there is none, on the bar of all: in full, and where that has no room, in brief. */
-  const WHY = [
-    {
-      people: "controlled by people",
-      exempt: "owners need not consolidate",
-      unknown: "no known controller",
-    },
-    { people: "people", exempt: "need not consolidate", unknown: "not known" },
-  ] as const satisfies readonly Record<Reason, string>[];
 
   /** The bars of all LEIs and of each kind; then room for a line of text and its leader. */
   const BAR = 24;
   const KIND = 20;
   const BETWEEN = 34;
-  /** The block: tall enough that the smallest country drawn has a row of a label's height. */
+  /** The block: tall enough that the smallest country drawn has the height of its label. */
   const BLOCK = 604;
   const GAP = 2;
   /** Over the bar of all, where its reasons are told apart: a line of text and its bracket. */
   const OVER = 26;
   /** About the size of the tooltip, to settle where it goes. */
-  const TIP = { width: 290, height: 134 } as const;
+  const TIP = { width: 290, height: 176 } as const;
 
   let width = $state(0);
-  /** The bars of one height, which say how many LEIs they hold where there is room. */
-  const named = $derived(
-    [register.all, ...register.kinds.filter((g) => g.id !== "")].map((group) => {
-      const { id, label, counts } = group;
-      if (id === "all")
-        return {
-          group,
-          label: width < 700 ? label : `All ${(counts.total / 1e6).toFixed(2)}m current LEIs`,
-        };
-      if (width < 700) return { group, label: id === "GENERAL" ? "Companies etc." : label };
-      return { group, label: width < 1000 ? label : `${label}, ${formatCompact(counts.total)}` };
-    }),
-  );
+  const kinds = $derived(register.kinds.filter((g) => g.id !== ""));
+  /** A row's name, with how many LEIs it holds where there is room. */
+  const labelOf = $derived(({ id, label, counts }: Group): string => {
+    if (width < 700) return id === "GENERAL" ? "Companies etc." : label;
+    if (id === "all") return `All ${(counts.total / 1e6).toFixed(2)}m current LEIs`;
+    return width < 1000 ? label : `${label}, ${formatCompact(counts.total)}`;
+  });
   const gutter = $derived(
-    Math.ceil(Math.max(...[...named, ...register.drawn].map((g) => textWidth(g.label)))) + 9,
+    9 +
+      Math.ceil(
+        Math.max(...[register.all, ...kinds, ...register.drawn].map((g) => textWidth(labelOf(g)))),
+      ),
   );
-  const plot = $derived(Math.max(0, width - gutter - 14));
-  const x = $derived(scaleLinear().domain([0, 1]).range([0, plot]));
+  const plot = $derived(width - gutter - 14);
+  /** Why there is none, on the bar of all: in full, in brief where that has no room, or not at all. */
   const reasons = $derived.by(() => {
     const { counts } = register.all;
-    return WHY.map((words) =>
-      REASON_NAMES.map((reason) => ({
-        reason,
-        share: counts[reason] / counts.total,
-        text: `${formatPercent(counts[reason] / counts.total)} ${words[reason]}`,
-      })),
-    ).find((all) => all.every(({ share, text }) => x(share) >= textWidth(text) + 4));
+    return (["label", "brief"] as const)
+      .map((wording) => {
+        let end = plot * (1 - counts.none / counts.total);
+        return REASONS.map((r) => {
+          const share = counts[r.reason] / counts.total;
+          const [x, w] = [end, plot * share];
+          end += w;
+          return { x, w, text: `${formatPercent(share)} ${r[wording].toLowerCase()}` };
+        });
+      })
+      .find((parts) => parts.every(({ w, text }) => w >= textWidth(text) + 4));
   });
   const pad = $derived({
     left: gutter,
@@ -126,119 +100,90 @@
 
   /** The rows in px of the plot, the bar of all first, each with its segments and their labels. */
   const rows = $derived.by(() => {
+    const { all, drawn } = register;
+    const room = BLOCK - GAP * (drawn.length - 1);
     let y = 0;
-    const place = (group: Group, label: string, h: number, after: number) => {
-      const at = { group, label, y, h };
-      y += h + after;
-      return at;
-    };
-    const bars = named.map(({ group, label }, i) =>
-      i === 0
-        ? place(group, label, BAR, 8)
-        : place(group, label, KIND, i === named.length - 1 ? BETWEEN : GAP),
-    );
-    const room = BLOCK - GAP * (register.drawn.length - 1);
-    const block = register.drawn.map((g) =>
-      place(g, g.label, (g.counts.total / register.all.counts.total) * room, GAP),
-    );
-    return [...bars, ...block].map((row) => {
-      const { id, counts } = row.group;
-      const whole = id === "all";
+    return [
+      { group: all, h: BAR, after: 8 },
+      ...kinds.map((group, i) => ({
+        group,
+        h: KIND,
+        after: i === kinds.length - 1 ? BETWEEN : GAP,
+      })),
+      ...drawn.map((group) => ({
+        group,
+        h: (group.counts.total / all.counts.total) * room,
+        after: GAP,
+      })),
+    ].map(({ group, h, after }) => {
+      const { id, counts } = group;
       let before = 0;
       const segments = SAYS.flatMap((says) => {
         const share = counts[says] / counts.total;
-        const [from, to] = [x(before) + (before > 0 ? 1 : 0), x(before + share)];
+        const x = before * plot + (before > 0 ? 1 : 0);
         before += share;
         if (share === 0) return [];
-        // The bar of all has a decimal, as its first two parts are told apart by one.
-        const figure = whole ? formatPercent(share) : formatPercentWhole(share);
-        const w = Math.max(0.5, to - from);
-        const text = [
-          // The funds' bar says what the green is.
-          ...(id === "FUND" && says === "tie"
-            ? [`${figure} name only a manager, an umbrella or a master fund`]
-            : []),
-          figure,
-        ].find((t) => row.h >= 11 && w >= textWidth(t) + (whole ? 0 : 6));
-        return [
-          {
-            says,
-            x: from,
-            w,
-            text: whole && says === "none" && reasons !== undefined ? "" : (text ?? ""),
-          },
-        ];
+        const w = Math.max(0.5, before * plot - x);
+        if (id === "all") {
+          // To a decimal, as its first two parts are told apart by one.
+          const text = says === "none" && reasons !== undefined ? "" : formatPercent(share);
+          return [{ says, x, w, text: w >= textWidth(text) ? text : "" }];
+        }
+        const figure = formatPercentWhole(share);
+        // What a long green bar is. A country's ties are nearly all funds' wherever it has many.
+        const words =
+          id === "FUND"
+            ? " name only a manager, an umbrella or a master fund"
+            : ", nearly all funds";
+        const text = [...(says === "tie" && share > 1 / 3 ? [figure + words] : []), figure].find(
+          (t) => w >= textWidth(t) + 6,
+        );
+        return [{ says, x, w, text: text ?? "" }];
       });
-      return { ...row, segments };
+      const row = { group, y, h, segments };
+      y += h + after;
+      return row;
     });
   });
   const foot = $derived(Math.max(...rows.map((r) => r.y + r.h)));
   const height = $derived(pad.top + foot + pad.bottom + 6);
 
-  /**
-   * The words on the block. Over its top row, where that leaves far more parents unnamed than it
-   * names; and in Luxembourg's row, whose green is funds. Each is left out where it has no room.
-   */
-  const notes = $derived.by(() => {
-    const top = rows[named.length];
+  /** Over the block, where its top country leaves far more parents unnamed than it names. */
+  const note = $derived.by(() => {
+    const top = rows.find((r) => r.group === register.drawn[0]);
     const blank = top?.segments.find((s) => s.says === "unnamed");
-    const ratio = top === undefined ? 0 : top.group.counts.unnamed / top.group.counts.named;
-    const over =
-      top === undefined || blank === undefined || ratio < 1.5
-        ? undefined
-        : [
-            `${ratio.toFixed(1)} times as many leave a parent unnamed as name one`,
-            `${ratio.toFixed(1)} times as many unnamed as named`,
-            `${ratio.toFixed(1)} times the number named`,
-          ]
-            .filter((text) => blank.x + textWidth(text) <= plot)
-            .map((text) => ({ text, x: blank.x, y: top.y, to: blank.x + 12 }))[0];
-    const lux = rows.find((r) => r.group.id === "LU");
-    const green = lux?.segments.find((s) => s.says === "tie");
-    const text = "Nearly all funds";
-    const beside =
-      lux === undefined ||
-      green === undefined ||
-      register.luxembourgFunds < 0.95 * lux.group.counts.tie ||
-      green.x + green.w + 28 + textWidth(text) > plot - 40
-        ? undefined
-        : { text, x: green.x + green.w, y: lux.y + lux.h / 2 };
-    return { over, beside };
+    if (top === undefined || blank === undefined) return undefined;
+    const ratio = top.group.counts.unnamed / top.group.counts.named;
+    const text = `${top.group.label}: ${ratio.toFixed(1)} times as many unnamed as named`;
+    return ratio < 1.5
+      ? undefined
+      : {
+          text,
+          x: Math.min(blank.x, plot - textWidth(text)),
+          y: top.y - 14,
+          to: { x: blank.x + 12, y: top.y + 3 },
+        };
   });
 
   /** The row under the pointer or chosen by the keyboard: 0 is the bar of all. */
   let active = $state<number>();
   const shown = $derived(rows[active ?? -1]);
-  /** What the row holds, and how many: the bar of all is its own unit. */
-  const heading = $derived.by((): { title: string; sub?: string } => {
-    if (shown === undefined) return { title: "" };
-    const { id, label, counts } = shown.group;
-    return id === "all"
-      ? { title: `All ${formatCount(counts.total)} current LEIs` }
-      : { title: label, sub: `${formatCount(counts.total)} current LEIs` };
-  });
-  const tip = $derived.by((): readonly TipRow[] => {
+  const tip = $derived.by(() => {
     if (shown === undefined) return [];
     const { counts } = shown.group;
-    const common = mostCommon(counts);
     return [
       ...SAYS.map((says) => ({
         label: KEY[says].label,
         value: `${formatCount(counts[says])} (${formatPercent(counts[says] / counts.total)})`,
       })),
-      ...(common.n === 0
-        ? []
-        : [
-            {
-              label: `Of which ${REASONS[common.reason].toLowerCase()}`,
-              value: `${formatCount(common.n)} (${formatPercent(common.n / counts.total)})`,
-            },
-          ]),
+      ...REASONS.map(({ reason, label }) => ({
+        label,
+        value: `${formatPercent(counts[reason] / counts.none)} of those`,
+      })),
     ];
   });
 
   let box = $state<HTMLElement>();
-  /** The row at the pointer. */
   function point(e: PointerEvent) {
     if (box === undefined) return;
     const y = e.clientY - box.getBoundingClientRect().top - pad.top;
@@ -259,8 +204,8 @@
     const row = rows[active];
     if (box === undefined || row === undefined) return;
     const y = box.getBoundingClientRect().top + pad.top + row.y + row.h / 2;
-    const far = y < 110 ? y - 110 : y > innerHeight - 110 ? y - innerHeight + 110 : 0;
-    if (far !== 0) scrollBy({ top: far, behavior: "instant" });
+    const far = Math.min(0, y - 110) + Math.max(0, y - innerHeight + 110);
+    scrollBy({ top: far, behavior: "instant" });
   }
 </script>
 
@@ -293,7 +238,7 @@
           <Axis
             placement="bottom"
             ticks={[0, 0.25, 0.5, 0.75, 1]}
-            format={(share: number) => formatPercentWhole(share)}
+            format={formatPercentWhole}
             classes={{ tickLabel: "tick" }}
           />
           <text x={plot / 2} y={foot + 43} text-anchor="middle" class="axis-title"
@@ -308,7 +253,7 @@
               text-anchor="end"
               class="mark-label"
               font-weight={row.group.id === "all" ? 600 : 400}
-              fill={ink.primary}>{row.label}</text
+              fill={ink.primary}>{labelOf(row.group)}</text
             >
             {#each row.segments as s (s.says)}
               {#if s.says === "unnamed"}
@@ -318,7 +263,7 @@
                   x={s.x + line / 2}
                   y={row.y + line / 2}
                   width={Math.max(0.25, s.w - line)}
-                  height={Math.max(0.25, row.h - line)}
+                  height={row.h - line}
                   fill={ink.hollow}
                   stroke={COLOUR.parent}
                   stroke-width={line}
@@ -333,60 +278,39 @@
                   y={middle + 4}
                   text-anchor={s.says === "none" ? "end" : "middle"}
                   class="mark-label tabular-nums"
-                  fill={INKS[s.says]}>{s.text}</text
+                  fill={s.says === "named" || s.says === "tie"
+                    ? labelInk(KEY[s.says].colour)
+                    : ink.primary}>{s.text}</text
                 >
               {/if}
             {/each}
           {/each}
 
           {#if reasons !== undefined}
-            {@const end = rows[0]?.segments.at(-1)}
-            {#each reasons as { reason, share, text }, i (reason)}
-              {@const from =
-                (end?.x ?? 0) + x(reasons.slice(0, i).reduce((s, r) => s + r.share, 0))}
+            {#each reasons as { x, w, text }, i (text)}
               {#if i > 0}
-                <line x1={from} x2={from} y1="0" y2={BAR} stroke={ink.surface} stroke-width="2" />
+                <line x1={x} x2={x} y1="0" y2={BAR} stroke={ink.surface} stroke-width="2" />
               {/if}
               <text
-                x={from + x(share) / 2}
+                x={x + w / 2}
                 y={BAR / 2 + 4}
                 text-anchor="middle"
                 class="mark-label tabular-nums"
                 fill={ink.primary}>{text}</text
               >
             {/each}
-            {#if end !== undefined}
-              <Annotation
-                x={end.x + end.w / 2}
-                y={-14}
-                anchor="middle"
-                text="{formatPercent(
-                  register.all.counts.none / register.all.counts.total,
-                )} say they have none"
-                span={{ x1: end.x, x2: plot, y: -8 }}
-              />
-            {/if}
-          {/if}
-
-          {#if notes.over !== undefined}
+            {@const from = plot * (1 - register.all.counts.none / register.all.counts.total)}
             <Annotation
-              x={notes.over.x}
-              y={notes.over.y - 14}
-              text={notes.over.text}
-              to={{ x: notes.over.to, y: notes.over.y + 3 }}
+              x={(from + plot) / 2}
+              y={-14}
+              anchor="middle"
+              text="{formatPercent(
+                register.all.counts.none / register.all.counts.total,
+              )} say they have none"
+              span={{ x1: from, x2: plot, y: -8 }}
             />
           {/if}
-          {#if notes.beside !== undefined}
-            <!-- On the track, so knocked out of that and not of the figure. -->
-            <g style:--surface={ink.track}>
-              <Annotation
-                x={notes.beside.x + 24}
-                y={notes.beside.y + 4}
-                text={notes.beside.text}
-                to={{ x: notes.beside.x, y: notes.beside.y }}
-              />
-            </g>
-          {/if}
+          {#if note !== undefined}<Annotation {...note} />{/if}
 
           {#if shown !== undefined}
             <rect
@@ -406,16 +330,14 @@
 
     <p class="sr-only" role="status">
       {#if shown !== undefined}
-        {[heading.title, heading.sub].filter((t) => t !== undefined).join(", ")}: {SAYS.map(
-          (says) =>
-            `${KEY[says].label.toLowerCase()} ${formatPercent(shown.group.counts[says] / shown.group.counts.total)}`,
-        ).join(", ")}
+        {shown.group.label}, {formatCount(shown.group.counts.total)}: {tip
+          .map(({ label, value }) => `${label} ${value}`)
+          .join(", ")}
       {/if}
     </p>
     {#if shown !== undefined}
-      {@const orange =
-        x((shown.group.counts.named + shown.group.counts.unnamed) / shown.group.counts.total) +
-        pad.left}
+      {@const { id, label, counts } = shown.group}
+      {@const orange = pad.left + (plot * (counts.named + counts.unnamed)) / counts.total}
       {@const below = pad.top + shown.y + shown.h}
       <!-- Right of what it names; where that has no room, under the row or over it, clear of a finger. -->
       <Tip
@@ -429,7 +351,11 @@
         {width}
         {height}
       >
-        <TipRows {...heading} rows={tip} />
+        <TipRows
+          title={label}
+          sub="{formatCount(counts.total)}{id === 'all' ? '' : ' current LEIs'}"
+          rows={tip}
+        />
       </Tip>
     {/if}
   </div>
