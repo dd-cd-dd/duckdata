@@ -1,31 +1,18 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
   import { formatCompact, formatCount, formatShare } from "../format";
   import Tip from "../Tip.svelte";
-  import {
-    GEOGRAPHIES,
-    GEOGRAPHY_NAMES,
-    LEVELS,
-    LEVEL_NAMES,
-    type Geography,
-    type Latest,
-    type Level,
-  } from "./load";
+  import { AREAS, CELLS, JOBS, LEVELS, type Cells } from "./load";
 
-  // One panel per area type, one row per aggregation level. In each row the ring is the share of
-  // cells published and the dot the share of jobs those published cells hold; the line between
-  // them is how much bigger the published cells are than the withheld ones.
-  let {
-    latest,
-    selected,
-    onselect,
-  }: { latest: Latest; selected: Level; onselect: (level: Level) => void } = $props();
+  // One panel per kind of area, one row per aggregation level. The ring is the share of cells
+  // published, the dot the share of jobs they hold; the line between them is how much bigger the
+  // published cells are than the withheld ones.
+  let { latest, selected = $bindable() }: { latest: readonly Cells[]; selected: string } = $props();
 
-  const CELLS = palette.categorical[2];
-  const JOBS = palette.categorical[0];
   const ROW = 30;
   const [head, bottom] = [28, 26];
+  const height = head + ROW * LEVELS.length + bottom;
   let width = $state(0);
   const narrow = $derived(width < 640);
   const labelW = $derived(narrow ? 92 : 128);
@@ -33,22 +20,21 @@
   /** Room at a plot's ends: for its marks, and for the tick labels centred under them. */
   const ends = $derived(narrow ? 6 : 16);
   const panelW = $derived(Math.max(60, (width - labelW - gap * 2) / 3));
-  const height = head + ROW * LEVELS.length + bottom;
   const panels = $derived(
-    GEOGRAPHIES.map((geography, i) => {
+    AREAS.map((area, i) => {
       const x0 = labelW + i * (panelW + gap);
       return {
-        geography,
+        area,
         x0,
-        x: scaleLinear()
-          .domain([0, 1])
-          .range([x0 + ends, x0 + panelW - ends]),
+        x: scaleLinear([x0 + ends, x0 + panelW - ends]),
+        cells: latest.filter((c) => c.area === area),
       };
     }),
   );
-  const rowY = (i: number) => head + i * ROW + ROW / 2;
+  /** The top of a level's row. */
+  const rowY = (code: string) => head + ROW * LEVELS.findIndex((level) => level.code === code);
 
-  let at = $state<{ geography: Geography; level: Level } | undefined>(undefined);
+  let at = $state.raw<{ readonly c: Cells; readonly x0: number }>();
 </script>
 
 <div bind:clientWidth={width} class="font-chart relative">
@@ -60,90 +46,66 @@
       role="img"
       aria-label="Share of cells and of jobs published, by aggregation level, for the nation, states and counties"
     >
-      <!-- The selected level's band, across every panel. -->
-      <rect
-        x={0}
-        y={rowY(LEVELS.indexOf(selected)) - ROW / 2}
-        {width}
-        height={ROW}
-        fill={ink.wash}
-      />
-      {#each LEVELS as level, i (level)}
-        <text x={0} y={rowY(i) + 4} class={["tick fill-ink", level === selected && "font-semibold"]}
-          >{LEVEL_NAMES[level].name}</text
+      <rect y={rowY(selected)} {width} height={ROW} fill={ink.wash} />
+      {#each LEVELS as { code, name } (code)}
+        <text
+          y={rowY(code) + ROW / 2 + 4}
+          class={["tick fill-ink", code === selected && "font-semibold"]}>{name}</text
         >
       {/each}
-      {#each panels as p (p.geography)}
-        {@const levels = latest.geographies[p.geography]}
-        <text x={p.x(0)} y={14} class="axis-title">{GEOGRAPHY_NAMES[p.geography]}</text>
+      {#each panels as { area, x0, x, cells } (area)}
+        <text x={x(0)} y={14} class="axis-title">{area}</text>
         {#each narrow ? [0, 1] : [0, 0.5, 1] as t (t)}
           <line
-            x1={p.x(t)}
-            x2={p.x(t)}
+            x1={x(t)}
+            x2={x(t)}
             y1={head}
             y2={height - bottom}
             stroke={t === 0 ? ink.axis : ink.hairline}
           />
           <text
-            x={p.x(t)}
+            x={x(t)}
             y={height - 8}
             text-anchor={!narrow ? "middle" : t === 0 ? "start" : "end"}
             class="tick">{t * 100}%</text
           >
         {/each}
-        {#each LEVELS as level, i (level)}
-          {@const c = levels[level]}
-          {@const [xc, xj] = [p.x(c.published / c.cells), p.x(c.jobs / c.total)]}
-          {@const y = rowY(i)}
-          <line x1={xc} x2={xj} y1={y} y2={y} stroke={ink.axis} stroke-width={2} />
-          <circle cx={xc} cy={y} r={4.5} fill={ink.hollow} stroke={CELLS} stroke-width={2} />
-          <circle cx={xj} cy={y} r={4.5} fill={JOBS} />
-          <!-- The hit target: the whole row of the panel. -->
+        {#each cells as c (c.level.code)}
+          {@const [xc, xj] = [x(c.published / c.cells), x(c.jobs / c.total)]}
+          {@const y = rowY(c.level.code)}
+          <g transform="translate(0,{y + ROW / 2})">
+            <line x1={xc} x2={xj} stroke={ink.axis} stroke-width={2} />
+            <circle cx={xc} r={4.5} fill={ink.hollow} stroke={CELLS} stroke-width={2} />
+            <circle cx={xj} r={4.5} fill={JOBS} />
+          </g>
+          <!-- The hit target: the panel's whole row. The select below does the same by keyboard. -->
           <rect
-            role="button"
-            tabindex="-1"
-            aria-label="{GEOGRAPHY_NAMES[p.geography]}, {LEVEL_NAMES[level].name}"
-            x={p.x0}
-            y={y - ROW / 2}
+            role="presentation"
+            x={x0}
+            {y}
             width={panelW}
             height={ROW}
             fill="transparent"
+            stroke={at?.c === c ? ink.axis : "none"}
             class="cursor-pointer"
-            onpointerenter={() => (at = { geography: p.geography, level })}
-            onpointerleave={() => (at = undefined)}
-            onclick={() => {
-              onselect(level);
+            onpointerenter={() => (at = { c, x0 })}
+            onpointerleave={(e) => {
+              // A tap keeps its tooltip.
+              if (e.pointerType !== "touch") at = undefined;
             }}
-            onkeydown={(e) => {
-              if (e.key === "Enter" || e.key === " ") onselect(level);
-            }}
+            onclick={() => (selected = c.level.code)}
           />
         {/each}
       {/each}
-      {#if at !== undefined}
-        {@const p = panels[GEOGRAPHIES.indexOf(at.geography)]}
-        {#if p !== undefined}
-          <rect
-            x={p.x0}
-            y={rowY(LEVELS.indexOf(at.level)) - ROW / 2}
-            width={panelW}
-            height={ROW}
-            fill="none"
-            stroke={ink.axis}
-            pointer-events="none"
-          />
-        {/if}
-      {/if}
     </svg>
   {/if}
 
   {#if at !== undefined}
-    {@const c = latest.geographies[at.geography][at.level]}
-    {@const x0 = labelW + GEOGRAPHIES.indexOf(at.geography) * (panelW + gap)}
+    {@const { c, x0 } = at}
     {@const withheld = c.cells - c.published}
     <Tip
-      title="{GEOGRAPHY_NAMES[at.geography]} · {LEVEL_NAMES[at.level].name}, {latest.year}"
-      sub="One cell: {LEVEL_NAMES[at.level].example}"
+      title="{c.area} · {c.level.name}, {c.year}"
+      sub="One cell: {c.level.example}"
       facts={[
         { label: "Cells", value: formatCount(c.cells) },
         {
@@ -164,9 +126,9 @@
             ]
           : []),
       ]}
-      note="Click to follow this level through time below."
+      note="Click to see this level in the states, every year."
       left={x0 + panelW / 2 - 144}
-      top={rowY(LEVELS.indexOf(at.level)) + ROW / 2 + 4}
+      top={rowY(c.level.code) + ROW + 4}
       width={288}
     />
   {/if}
