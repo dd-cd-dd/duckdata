@@ -102,10 +102,8 @@
     );
   });
 
-  function tipLeft(x: number, w: number): number {
-    const right = x + col + 10;
-    return Math.max(0, Math.min(right + w <= width ? right : x - w - 10, width - w));
-  }
+  /** Right of the column at `x`, or left of it where the tooltip's 256px would not fit. */
+  const tipLeft = (x: number) => (x + col + 266 <= width ? x + col + 10 : x - 266);
   const cell = $derived.by(() => {
     if (active === undefined) return undefined;
     const sector: Sector | undefined = rows[active.row];
@@ -283,7 +281,7 @@
           { label: "Change", value: c === undefined ? "not drawn" : formatChange(c), strong: true },
         ]}
         note={cell.sector.artifact[cell.i]}
-        left={tipLeft(cell.x, 256)}
+        left={tipLeft(cell.x)}
         top={cell.y + ROW + 4}
       />
     {:else if bar !== undefined}
@@ -295,7 +293,7 @@
           title="{formatQuarter(q)}{flag(bar)}"
           sub="{b.shrank} of {b.of} sectors had fewer jobs than a year before"
           facts={t === undefined ? [] : [{ label: "All private jobs", value: formatChange(t) }]}
-          left={tipLeft(label + bar * col, 256)}
+          left={tipLeft(label + bar * col)}
           top={stripTop + STRIP + 6}
         />
       {/if}

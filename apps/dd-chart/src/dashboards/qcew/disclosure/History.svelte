@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatCount, formatShare } from "../format";
+  import { scrub } from "../scrub";
   import Tip from "../Tip.svelte";
   import { LEVEL_NAMES, type History, type Level } from "./load";
 
@@ -60,24 +61,6 @@
   const decade = $derived(width >= 560 ? 5 : 10);
 
   let at = $state<number | undefined>(undefined);
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const year = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
-    at = Math.max(first, Math.min(last, year));
-  }
-  function key(e: KeyboardEvent) {
-    const from = at ?? last;
-    const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: from - 1,
-      ArrowRight: from + 1,
-      Home: first,
-      End: last,
-    };
-    const to = steps[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.max(first, Math.min(last, to));
-  }
 </script>
 
 <div bind:clientWidth={width} class="font-chart relative">
@@ -91,18 +74,9 @@
     <svg
       {width}
       {height}
-      role="slider"
-      tabindex="0"
       aria-label="Year: states' share of {LEVEL_NAMES[level].name} cells and jobs published"
-      aria-valuemin={first}
-      aria-valuemax={last}
-      aria-valuenow={at ?? last}
-      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-      onpointermove={point}
-      onpointerleave={() => (at = undefined)}
-      onkeydown={key}
-      onfocus={() => (at ??= last)}
-      onblur={() => (at = undefined)}
+      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      {...scrub(x, [first, last], at, (year) => (at = year))}
     >
       {#each ticks as t (t)}
         <text x={left - 6} y={y(t) + 4} text-anchor="end" class="tick">{Math.round(t * 100)}%</text>

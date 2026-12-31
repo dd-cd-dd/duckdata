@@ -7,11 +7,6 @@
   import { loadSpread, type Row, type Spread } from "./load";
 
   const load = loadSpread();
-  let year = $state("the latest full year");
-  load.then(
-    (s) => (year = String(s.year)),
-    () => undefined,
-  );
 
   const fold = (r: Row): number => (r.cells.at(-1)?.ratio ?? 1) / (r.cells[0]?.ratio ?? 1);
   function rows(s: Spread) {
@@ -37,7 +32,8 @@
 
 <Section
   title="Where you work matters far more in some sectors than in others"
-  deck="Each tick is a state's private pay per job in {year} against the sector's national average; bands hold the middle 80% of states. The last rows split a state's gap into what its sectors pay and which sectors it has."
+  deck={(spread?: Spread) =>
+    `Each tick is a state's private pay per job in ${String(spread?.year ?? "the latest full year")} against the sector's national average; bands hold the middle 80% of states. The last rows split a state's gap into what its sectors pay and which sectors it has.`}
   {load}
   what="private pay by state and sector"
   height="678px"

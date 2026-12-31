@@ -305,8 +305,8 @@
         bottom={tipFlip && hoveredDot
           ? height - (mid + hoveredDot.dy - hoveredDot.r - 6)
           : undefined}
-        left={Math.min(Math.max(0, tipX - 144), Math.max(0, width - 288))}
-        width="w-72"
+        left={tipX - 144}
+        width={288}
       />
     {:else if bin !== undefined}
       <Tip
@@ -319,8 +319,8 @@
           .map((i) => `${i.short.toLowerCase()} ${formatCompact(i.jobs)}`)
           .join(', ')}"
         top={tipY}
-        left={Math.min(Math.max(0, tipX - 144), Math.max(0, width - 288))}
-        width="w-72"
+        left={tipX - 144}
+        width={288}
       />
     {/if}
   {/if}

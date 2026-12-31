@@ -4,6 +4,7 @@
   import { ink } from "../../../palette";
   import { formatDollars, formatPercent } from "../format";
   import { MARKED } from "../marked.svelte";
+  import { scrub } from "../scrub";
   import { textWidth } from "../text";
   import Tip from "../Tip.svelte";
   import { CAMPS, campOf, rate, share, taxablePerJob, type Insurance, type State } from "./load";
@@ -110,21 +111,6 @@
   );
   let year = $state<number | undefined>(undefined);
   const yearTax = $derived(data.nation.find((t) => t.year === year));
-  function pointRate(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const box = e.currentTarget.getBoundingClientRect();
-    year = Math.max(
-      first?.year ?? 0,
-      Math.min(last?.year ?? 0, Math.round(rx.invert(e.clientX - box.left))),
-    );
-  }
-  function keyRate(e: KeyboardEvent) {
-    const from = year ?? last?.year ?? 0;
-    const to = e.key === "ArrowLeft" ? from - 1 : e.key === "ArrowRight" ? from + 1 : undefined;
-    if (to === undefined) return;
-    e.preventDefault();
-    year = Math.max(first?.year ?? 0, Math.min(last?.year ?? 0, to));
-  }
   const ratePath = $derived(
     data.nation
       .map((t, i) => `${i === 0 ? "M" : "L"}${rx(t.year).toFixed(1)},${ry(rate(t)).toFixed(1)}`)
@@ -241,9 +227,9 @@
           {@const s = pickedState}
           <Tip
             title={s.name}
-            left={Math.max(0, (slopeLeft + slopeRight) / 2 - 144)}
+            left={(slopeLeft + slopeRight) / 2 - 144}
             top={sy((share(s.first) + share(s.last)) / 2) < SLOPE_H / 2 ? SLOPE_H - 128 : top + 4}
-            width="w-72"
+            width={288}
           >
             <div class="mt-1 grid grid-cols-[1fr_auto_auto] gap-x-3 tabular-nums">
               <span></span>
@@ -274,19 +260,10 @@
         <svg
           width={rateWidth}
           height={RATE_H}
-          role="slider"
           aria-label="Year: contributions per $100 of private wages"
-          aria-valuemin={first.year}
-          aria-valuemax={last.year}
-          aria-valuenow={year ?? last.year}
           aria-valuetext="{year ?? last.year}: {cents(rate(yearTax ?? last))}"
-          tabindex="0"
-          class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-          onpointermove={pointRate}
-          onpointerleave={() => (year = undefined)}
-          onkeydown={keyRate}
-          onfocus={() => (year ??= last.year)}
-          onblur={() => (year = undefined)}
+          class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+          {...scrub(rx, [first.year, last.year], year, (y) => (year = y))}
         >
           {#each spells as [from, to] (from)}
             <rect
@@ -345,7 +322,7 @@
             ]}
             left={cx > rateWidth / 2 ? cx - 236 : cx + 12}
             top={24}
-            width="w-56"
+            width={224}
           />
         {/if}
       {/if}

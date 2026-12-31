@@ -36,7 +36,7 @@
   title="Which sectors does each downturn hit?"
   deck="Private jobs in each sector against the same quarter a year before: blue is fewer, green more. The bars count the sectors shrinking. Struck-through cells are changes in how jobs were classified."
   {load}
-  what="quarterly jobs by sector (every quarterly file, about 25 MB)"
+  what="quarterly jobs by sector"
   height="466px"
 >
   {#snippet children(data: Fingerprints)}

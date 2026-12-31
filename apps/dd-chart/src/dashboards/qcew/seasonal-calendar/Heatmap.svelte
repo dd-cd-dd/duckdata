@@ -120,7 +120,7 @@
     active === undefined
       ? 0
       : labelWidth + (active.col + 1) * cell + 8 + TIP > width
-        ? Math.max(0, labelWidth + active.col * cell - TIP - 8)
+        ? labelWidth + active.col * cell - TIP - 8
         : labelWidth + (active.col + 1) * cell + 8,
   );
 </script>
@@ -209,7 +209,7 @@
     </svg>
     <div role="status">
       {#if active && picked}
-        <Tip title={picked.row.name} left={tipX} top={Math.max(0, picked.y - 8)} width="w-72">
+        <Tip title={picked.row.name} left={tipX} top={Math.max(0, picked.y - 8)} width={288}>
           {@render tip(picked.row, active.col)}
         </Tip>
       {/if}

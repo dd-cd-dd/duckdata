@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Inside a figure, a heading and, below it, what a read draws once it lands: a
-  // placeholder of the drawn height while it is pending, the error if it fails. Then
-  // the table. While a new `load` is pending the last data stays, faded.
+  // Inside a figure, a heading and, below it, what a read draws once it lands, then its table: a
+  // placeholder of the drawn height while it is pending, the error if it fails. While a new `load`
+  // is pending the last data stays, faded.
   let {
     load,
     what,
@@ -17,8 +17,8 @@
     what: string;
     /** The drawn height, held while it loads so nothing below jumps. */
     height: string;
-    /** The title and the controls, up whether or not the read has landed. */
-    head: Snippet;
+    /** The title and the controls, up before the read has landed; the data is for a title that names its year. */
+    head: Snippet<[data?: T]>;
     /** The chart, with its key. */
     children: Snippet<[T]>;
     /** Below the chart: the table view. */
@@ -41,7 +41,7 @@
   const stale = $derived(shown !== undefined && shown.load !== load);
 </script>
 
-{@render head()}
+{@render head(shown?.data)}
 {#if failed?.load === load}
   <p class="on-white rounded px-2 py-1 text-sm text-red-700">
     Could not read {what}: {failed.error}
@@ -53,10 +53,6 @@
 {:else}
   <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
     {@render children(shown.data)}
-  </div>
-{/if}
-{#if table && shown !== undefined && failed?.load !== load}
-  <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
-    {@render table(shown.data)}
+    {@render table?.(shown.data)}
   </div>
 {/if}

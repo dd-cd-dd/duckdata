@@ -1,19 +1,8 @@
 // The dashboard's one set of formatters. Fractions in, true minus signs out.
 
-export const MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-] as const;
+export const MONTHS = Array.from({ length: 12 }, (_, month) =>
+  new Date(2000, month).toLocaleString("en", { month: "long" }),
+);
 
 /** A month counted from January of year 0 (year × 12 + month − 1): "Apr 2020". */
 export const formatMonth = (month: number): string =>

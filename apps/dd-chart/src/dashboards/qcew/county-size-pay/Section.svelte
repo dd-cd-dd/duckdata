@@ -7,16 +7,12 @@
   import { COLOURS, NOTES, loadPlaces, type Places } from "./load";
 
   const load = loadPlaces();
-  let year = $state("the latest year");
-  load.then(
-    (p) => (year = String(p.year)),
-    () => undefined,
-  );
 </script>
 
 <Section
   title="Half of all jobs are in a few big counties, and they pay more"
-  deck="Each dot is a county in {year}, by its number of jobs and its average pay per job, both on log scales. Along each axis the bars count jobs and the stepped line counts counties."
+  deck={(p?: Places) =>
+    `Each dot is a county in ${String(p?.year ?? "the latest year")}, by its number of jobs and its average pay per job, both on log scales. Along each axis the bars count jobs and the stepped line counts counties.`}
   {load}
   what="a year of county totals"
   height="570px"

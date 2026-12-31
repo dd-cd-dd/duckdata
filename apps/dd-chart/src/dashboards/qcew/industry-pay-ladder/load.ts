@@ -87,7 +87,7 @@ const SHORT: ReadonlyMap<string, string> = new Map([
 
 export interface Ladder {
   readonly year: number;
-  /** Every private NAICS4 industry but 9999 Unclassified, lowest paid first. */
+  /** Every private NAICS4 industry, lowest paid first. */
   readonly industries: readonly Industry[];
   /** All private jobs and their pay, from the private ownership-total row itself. */
   readonly jobs: number;
@@ -102,7 +102,7 @@ export async function loadLadder(): Promise<Ladder> {
   if (total === undefined)
     throw new Error("national_annual has no private total for its latest year");
   const industries = here
-    .filter((r) => r.level === "naics4" && r.code !== "9999")
+    .filter((r) => r.level === "naics4")
     .map((r): Industry => {
       const family = FAMILIES.find((f) => f.sectors.some((s) => r.code.startsWith(s)));
       if (family === undefined) throw new Error(`No supersector family for NAICS ${r.code}`);

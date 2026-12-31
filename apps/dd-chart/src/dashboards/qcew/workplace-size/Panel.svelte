@@ -2,6 +2,7 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange, formatCompact } from "../format";
+  import { scrub } from "../scrub";
   import { BAND, JOBS, formatSize, type Pair } from "./load";
 
   // One pair of lines: establishments and jobs, each indexed to its first year, on a log scale, with
@@ -70,25 +71,6 @@
   const size = (i: number) => (pair.jobs[i] ?? 0) / (pair.establishments[i] ?? 1);
   const last = $derived(n - 1);
   const shown = $derived(at ?? last);
-
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const i = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
-    at = Math.max(0, Math.min(n - 1, i));
-  }
-  function key(e: KeyboardEvent) {
-    const from = at ?? n - 1;
-    const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: from - 1,
-      ArrowRight: from + 1,
-      Home: 0,
-      End: n - 1,
-    };
-    const to = steps[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.max(0, Math.min(n - 1, to));
-  }
 </script>
 
 <div class="font-chart" bind:clientWidth={width}>
@@ -96,24 +78,18 @@
     <svg
       {width}
       {height}
-      class="block touch-none overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-      role="slider"
-      tabindex={big ? 0 : -1}
+      class="block touch-pan-y overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       aria-label={big
         ? "Year: all establishments and jobs, indexed to the first year"
         : `Year: ${pair.full} establishments and jobs`}
-      aria-valuemin={0}
-      aria-valuemax={n - 1}
-      aria-valuenow={shown}
       aria-valuetext="{String(years[shown] ?? '')}: {formatCompact(
         pair.establishments[shown] ?? 0,
       )} establishments, {formatCompact(pair.jobs[shown] ?? 0)} jobs, {formatSize(
         size(shown),
       )} jobs per establishment"
-      onpointermove={point}
-      onpointerleave={() => (at = undefined)}
-      onkeydown={key}
-      onblur={() => (at = undefined)}
+      {...scrub(x, [0, n - 1], at, (i) => (at = i))}
+      role="slider"
+      tabindex={big ? 0 : -1}
     >
       <defs>
         {#each runs as r (r.from)}

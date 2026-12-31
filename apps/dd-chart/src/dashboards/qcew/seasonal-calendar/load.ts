@@ -133,7 +133,7 @@ export async function loadCalendar(): Promise<Calendar> {
   const whole = [...series.values()].filter(
     (qs) => qs.length === span && qs.every((q) => q.wages > 0 && q.jobs.every((jobs) => jobs > 0)),
   );
-  const sectorRows = whole.filter((qs) => qs[0]?.level === "sector" && qs[0].code !== "99");
+  const sectorRows = whole.filter((qs) => qs[0]?.level === "sector");
   const sectorCodes = sectorRows.map((qs) => qs[0]?.code ?? "");
   const pay = (qs: readonly QuarterRow[]) =>
     seasonal(
@@ -143,7 +143,7 @@ export async function loadCalendar(): Promise<Calendar> {
     );
 
   const industries: Industry[] = whole
-    .filter((qs) => qs[0]?.level === "naics4" && qs[0].code !== "9999")
+    .filter((qs) => qs[0]?.level === "naics4")
     .map((qs) => {
       const head = qs[0];
       const monthly = qs.flatMap((q) => [...q.jobs]);

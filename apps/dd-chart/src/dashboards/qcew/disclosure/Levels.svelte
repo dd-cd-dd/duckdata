@@ -165,9 +165,9 @@
           : []),
       ]}
       note="Click to follow this level through time below."
-      left={Math.min(Math.max(0, x0 + panelW / 2 - 144), width - 288)}
+      left={x0 + panelW / 2 - 144}
       top={rowY(LEVELS.indexOf(at.level)) + ROW / 2 + 4}
-      width="w-72"
+      width={288}
     />
   {/if}
 </div>

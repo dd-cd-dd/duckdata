@@ -24,23 +24,19 @@
   let level = $state<Level>("sector");
   const CELLS = palette.categorical[2];
   const JOBS = palette.categorical[0];
-  let year = $state("the latest year");
-  latest.then(
-    (l) => (year = String(l.year)),
-    () => undefined,
-  );
 </script>
 
 <section class="figure space-y-3">
   <Loaded load={latest} what="the cells published in the latest year" height="356px">
-    {#snippet head()}
+    {#snippet head(l?: Latest)}
       <header>
         <h2 class="text-lg font-semibold">
           In fine detail many figures are withheld, yet most jobs still show
         </h2>
         <p class="text-sm text-secondary">
-          Share of cells (one per area, ownership and industry) that BLS publishes in {year}, and
-          the share of all jobs in them. It withholds a cell that could reveal a single employer.
+          Share of cells (one per area, ownership and industry) that BLS publishes in {l?.year ??
+            "the latest year"}, and the share of all jobs in them. It withholds a cell that could
+          reveal a single employer.
         </p>
       </header>
     {/snippet}
@@ -91,7 +87,7 @@
     {/snippet}
   </Loaded>
 
-  <Loaded load={history} what="every year of state cells (about 26 MB)" height="234px">
+  <Loaded load={history} what="every year of state cells" height="234px">
     {#snippet head()}
       <div class="flex flex-wrap items-baseline gap-x-2">
         <h3 class="axis-title">Share published in the states, every year:</h3>

@@ -301,14 +301,12 @@
           { label: "Share of counties", value: formatPercent(b.counties, 1) },
           { label: "Counties", value: formatCount(b.n) },
         ]}
-        left={flip ? undefined : x(b.hi) + 8}
-        right={flip ? width - (jobs ? x(b.lo) : plot.right) + 8 : undefined}
+        left={flip ? (jobs ? x(b.lo) : plot.right) - 232 : x(b.hi) + 8}
         top={jobs ? pad.top + M + 4 : Math.max(0, y(b.hi) - 20)}
-        width="w-56"
+        width={224}
       />
     {/if}
     {#if at}
-      {@const left = at.cx > width - 260}
       <Tip
         title={at.c.name}
         sub={NOTES.get(at.c.code)}
@@ -322,10 +320,9 @@
           { label: "Pay vs US average", value: formatChange(at.c.pay / places.us.pay - 1, 0) },
           { label: "Pay vs the line", value: formatChange(at.c.vsFit - 1, 0) },
         ]}
-        left={left ? undefined : at.cx + 14}
-        right={left ? width - at.cx + 14 : undefined}
+        left={at.cx > width - 270 ? at.cx - 270 : at.cx + 14}
         top={Math.max(0, at.cy - 40)}
-        width="w-60"
+        width={240}
       />
     {/if}
   {/if}

@@ -208,8 +208,8 @@
           ? "Click to let go"
           : `Click to keep ${tip.cell.state.abbr} marked`}
         top={tip.y + 12}
-        left={Math.min(Math.max(0, tip.x - 144), Math.max(0, width - 288))}
-        width="w-72"
+        left={tip.x - 144}
+        width={288}
       >
         <p class="mt-1 tabular-nums">{tip.lead}</p>
         <p class="text-secondary tabular-nums">{tip.detail}</p>

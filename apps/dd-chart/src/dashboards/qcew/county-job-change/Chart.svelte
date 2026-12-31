@@ -137,7 +137,7 @@
           : []),
       ]}
       note={c.outcome.kind === "none" ? c.outcome.why : undefined}
-      left={Math.max(0, Math.min(pointed.x + 14, width - 264))}
+      left={pointed.x + 14}
       top={below ? undefined : pointed.y + 14}
       bottom={below ? tall - pointed.y + 14 : undefined}
     />
@@ -199,11 +199,7 @@
       >
     </svg>
     {#if bar !== undefined}
-      <Tip
-        title={describe(bar)}
-        left={Math.max(0, Math.min(xOfBar(bar), width - 264))}
-        bottom={H.top + H.plot + H.axis + 4}
-      />
+      <Tip title={describe(bar)} left={xOfBar(bar)} bottom={H.top + H.plot + H.axis + 4} />
     {/if}
   {/if}
 </div>

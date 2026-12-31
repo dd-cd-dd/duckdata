@@ -2,6 +2,7 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatChange, formatCompact, formatMonth } from "../format";
+  import { scrub } from "../scrub";
   import Tip from "../Tip.svelte";
   import { EMPLOYERS, HALF, NAMES, PANELS, type Employer, type Jobs } from "./load";
 
@@ -63,26 +64,6 @@
 
   /** The month index under the pointer or the keyboard. */
   let at = $state<number | undefined>(undefined);
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const i = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
-    at = Math.max(0, Math.min(n - 1, i));
-  }
-  function key(e: KeyboardEvent) {
-    const from = at ?? n - 1;
-    const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: from - 1,
-      ArrowRight: from + 1,
-      PageUp: from - 12,
-      PageDown: from + 12,
-      Home: 0,
-      End: n - 1,
-    };
-    const to = steps[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.max(0, Math.min(n - 1, to));
-  }
   const value = (employer: Employer, i: number) => jobs.series[employer].jobs[i] ?? 0;
   const readout = (i: number) =>
     EMPLOYERS.map((e) => `${NAMES[e]} ${formatCompact(value(e, i))}`).join(", ");
@@ -93,19 +74,10 @@
     <svg
       {width}
       {height}
-      role="slider"
       aria-label="Month: jobs at private employers and at local, state and federal government"
-      aria-valuemin={0}
-      aria-valuemax={n - 1}
-      aria-valuenow={at ?? n - 1}
       aria-valuetext="{month(at ?? n - 1)}: {readout(at ?? n - 1)}"
-      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-      tabindex="0"
-      onpointermove={point}
-      onpointerleave={() => (at = undefined)}
-      onkeydown={key}
-      onfocus={() => (at ??= n - 1)}
-      onblur={() => (at = undefined)}
+      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      {...scrub(x, [0, n - 1], at, (i) => (at = i), 12)}
     >
       {#each jobs.downturns as s (s.from)}
         <rect
@@ -185,7 +157,7 @@
       sub={at >= jobs.preliminary ? "Preliminary" : undefined}
       left={cx > width / 2 ? cx - 300 : cx + 12}
       top={0}
-      width="w-72"
+      width={288}
     >
       <div class="mt-1 grid grid-cols-[auto_1fr_auto] gap-x-2 tabular-nums">
         <span></span><span></span><span class="text-right text-secondary">on a year</span>
