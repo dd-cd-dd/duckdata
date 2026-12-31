@@ -8,7 +8,7 @@
   import { ink, labelInk } from "../../../palette";
   import { COLOUR } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCompact, formatCount, formatPercent, plural, textWidth } from "../format";
+  import { formatCompact, formatCount, plural, textWidth } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
@@ -24,26 +24,15 @@
     key: readonly KeyItem[];
   } = $props();
 
-  const INKS = {
-    entity: labelInk(COLOUR.entity),
-    fund: labelInk(COLOUR.fund),
-    parent: labelInk(COLOUR.parent),
-    foreign: labelInk(COLOUR.foreign),
-    // The grey is as light as the colours on either background.
-    context: labelInk(COLOUR.entity),
-  } as const satisfies Record<Tone, string>;
+  /** The ink on a tile. The grey, which labelInk cannot read, is as light as the colours on either background. */
+  const inkOn = (tone: Tone): string => labelInk(COLOUR[tone === "context" ? "entity" : tone]);
 
   /** The groups opened one inside the other, the root left out. */
   let opened = $state.raw<readonly Group[]>([]);
   const path = $derived([root, ...opened]);
   const open = $derived(opened.at(-1) ?? root);
 
-  /** What was asked about lies elsewhere in a new width, so a change of it puts that away. */
   let width = $state(0);
-  function resize(to: number): void {
-    width = to;
-    at = undefined;
-  }
   const HEIGHT = 480;
 
   interface Box {
@@ -60,26 +49,16 @@
    * squarify wants the largest first, and leaves slivers beside one that is large and last.
    */
   function layOut(group: Group, { x, y, w, h }: Box): Tile[] {
-    const rest = group.inside.find((g) => g.id === REMAINDER);
-    if (rest !== undefined) {
-      const share = rest.entities / group.entities;
-      const [across, down] = w > h ? [w * (1 - share), h] : [w, h * (1 - share)];
-      return [
-        ...layOut(
-          { ...group, inside: group.inside.filter((g) => g !== rest) },
-          { x, y, w: across, h: down },
-        ),
-        w > h
-          ? { group: rest, x: x + across, y, w: w - across, h }
-          : { group: rest, x, y: y + down, w, h: h - down },
-      ];
-    }
     if (group.inside.length === 0) return [];
-    const tree = hierarchy(group, (g) => (g === group ? g.inside : [])).sum((g) =>
+    const rest = group.inside.find((g) => g.id === REMAINDER);
+    const others = group.inside.filter((g) => g !== rest);
+    const kept = 1 - (rest?.entities ?? 0) / group.entities;
+    const [across, down] = w > h ? [w * kept, h] : [w, h * kept];
+    const tree = hierarchy(group, (g) => (g === group ? others : [])).sum((g) =>
       g === group ? 0 : g.entities,
     );
-    return treemap<Group>()
-      .size([w, h])(tree)
+    const tiles = treemap<Group>()
+      .size([across, down])(tree)
       .leaves()
       .map((d) => ({
         group: d.data,
@@ -88,6 +67,13 @@
         w: d.x1 - d.x0,
         h: d.y1 - d.y0,
       }));
+    if (rest === undefined) return tiles;
+    return [
+      ...tiles,
+      w > h
+        ? { group: rest, x: x + across, y, w: w - across, h }
+        : { group: rest, x, y: y + down, w, h: h - down },
+    ];
   }
 
   const LEADING = 15;
@@ -108,7 +94,7 @@
     // Bold is a little wider than the text measured.
     const room = (w - 2 * INSET) / (bold ? 1.05 : 1);
     const count = formatCount(group.entities);
-    const share = formatPercent(group.entities / open.entities);
+    const share = formatShare(group.entities / open.entities);
     const name = wrapped(group.label, room);
     return (
       [
@@ -162,7 +148,7 @@
   const scale = $derived.by(() => {
     const side = (n: number): number => Math.sqrt((n / open.entities) * width * HEIGHT);
     const n =
-      [5e5, 2e5, 1e5, 5e4, 2e4, 1e4, 5e3, 2e3, 1e3, 500, 200, 100, 50, 20, 10, 5, 2].find(
+      [1e5, 5e4, 2e4, 1e4, 5e3, 2e3, 1e3, 500, 200, 100, 50, 20, 10, 5, 2].find(
         (many) => side(many) <= 20,
       ) ?? 1;
     return { n, side: side(n) };
@@ -171,7 +157,7 @@
   /** The group asked about, and the part of it under the pointer, with the point if there is one. */
   let at = $state.raw<{
     readonly tile: Drawn;
-    readonly part?: Tile;
+    readonly part?: Tile | undefined;
     readonly by: "mouse" | "finger" | "keys" | "list";
     readonly x: number;
     readonly y: number;
@@ -186,19 +172,17 @@
   let box = $state<HTMLElement>();
   let finger = false;
   /** What is at the pointer: a tile too small to hit if one is within 4 px, else the one under it. */
-  function hit(e: MouseEvent): typeof at {
-    if (box === undefined) return undefined;
-    const bounds = box.getBoundingClientRect();
-    const [x, y] = [e.clientX - bounds.left, e.clientY - bounds.top];
-    const within = (t: Box, slack: number): boolean =>
+  function hit({ offsetX: x, offsetY: y }: MouseEvent, by: "mouse" | "finger"): typeof at {
+    const within = (t: Box, slack = 0): boolean =>
       x >= t.x - slack && x < t.x + t.w + slack && y >= t.y - slack && y < t.y + t.h + slack;
+    const small = tiles.filter((t) => Math.min(t.w, t.h) < 8);
     const tile =
-      tiles.find((t) => Math.min(t.w, t.h) < 8 && within(t, 0)) ??
-      tiles.find((t) => Math.min(t.w, t.h) < 8 && within(t, 4)) ??
-      tiles.find((t) => within(t, 0));
-    if (tile === undefined) return undefined;
-    const part = tile.parts.find((p) => within(p, 0));
-    return { tile, ...(part === undefined ? {} : { part }), by: finger ? "finger" : "mouse", x, y };
+      small.find((t) => within(t)) ??
+      small.find((t) => within(t, 4)) ??
+      tiles.find((t) => within(t));
+    // On its heading the group itself is asked about, not the part below that.
+    const part = tile?.parts.find((p) => within(p) && y >= p.y + p.top);
+    return tile && { tile, part, by, x, y };
   }
 
   /** Opens a group, or goes back to one of `path`; by keyboard, on to the tile that is next asked about. */
@@ -239,43 +223,28 @@
     e.preventDefault();
   }
 
-  const tip = $derived.by(
-    (): {
-      title: string;
-      sub?: string;
-      rows: readonly { readonly label: string; readonly value?: string }[];
-    } => {
-      if (at === undefined) return { title: "", rows: [] };
-      const { tile, part, by } = at;
-      const { label: title, entities, meaning } = part?.group ?? tile.group;
-      const holder = part === undefined ? open : tile.group;
-      const parts = tile.group.inside.length;
-      return {
-        title,
-        ...(part === undefined ? {} : { sub: `in “${tile.group.label}”` }),
-        rows: [
-          ...(meaning === undefined ? [] : [{ label: meaning }]),
-          { label: "Entities", value: formatCount(entities) },
-          ...(holder === root
-            ? []
-            : [
-                {
-                  label: `Share of “${holder.label}”`,
-                  value: formatShare(entities / holder.entities),
-                },
-              ]),
-          { label: "Share of all entities", value: formatShare(entities / root.entities) },
-          ...(parts === 0
-            ? []
-            : [
-                {
-                  label: `${{ mouse: "Click", finger: "Tap again", keys: "Press Enter", list: "Select" }[by]} to open ${part === undefined ? "its" : "all"} ${plural(parts, "part")}`,
-                },
-              ]),
-        ],
-      };
-    },
-  );
+  const tip = $derived.by(() => {
+    if (at === undefined) return { title: "", rows: [] };
+    const { tile, part, by } = at;
+    const { label: title, entities, meaning } = part?.group ?? tile.group;
+    const holder = part === undefined ? open : tile.group;
+    const parts = tile.group.inside.length;
+    const rows: { label: string; value?: string }[] =
+      meaning === undefined ? [] : [{ label: meaning }];
+    rows.push({ label: "Entities", value: formatCount(entities) });
+    if (holder !== root)
+      rows.push({
+        label: `Share of “${holder.label}”`,
+        value: formatShare(entities / holder.entities),
+      });
+    rows.push({ label: "Share of all entities", value: formatShare(entities / root.entities) });
+    if (parts > 0) {
+      const how = { mouse: "Click", finger: "Tap again", keys: "Press Enter", list: "Select" }[by];
+      const which = part === undefined ? "its" : "all";
+      rows.push({ label: `${how} to open ${which} ${plural(parts, "part")}` });
+    }
+    return { title, ...(part && { sub: `in “${tile.group.label}”` }), rows };
+  });
   const spoken = $derived(
     at?.by === "keys"
       ? `${tip.title}: ${tip.rows.map((r) => (r.value === undefined ? r.label : `${r.label} ${r.value}`)).join(", ")}`
@@ -284,7 +253,7 @@
 </script>
 
 {#snippet lines(text: readonly string[], x: number, y: number, tone: Tone, weight: number)}
-  <text class="mark-label tabular-nums" fill={INKS[tone]} font-weight={weight}>
+  <text class="mark-label tabular-nums" fill={inkOn(tone)} font-weight={weight}>
     {#each text as line, i (i)}
       <tspan x={x + INSET} y={y + 16 + i * LEADING}>{line}</tspan>
     {/each}
@@ -340,7 +309,14 @@
       style:cursor={at !== undefined && at.tile.group.inside.length > 0 ? "pointer" : "default"}
       bind:this={box}
       {@attach dismiss(() => (at = undefined))}
-      bind:clientWidth={() => width, resize}
+      bind:clientWidth={
+        () => width,
+        (to) => {
+          // What was asked about lies elsewhere in a new width.
+          width = to;
+          at = undefined;
+        }
+      }
       role="application"
       aria-roledescription="treemap"
       aria-label="{open.label}: {formatCount(open.entities)} entities in {plural(
@@ -352,18 +328,13 @@
         finger = e.pointerType !== "mouse";
       }}
       onpointermove={(e) => {
-        if (e.pointerType === "mouse") {
-          finger = false;
-          at = hit(e);
-        }
+        if (e.pointerType === "mouse") at = hit(e, "mouse");
       }}
       onclick={(e) => {
-        const next = hit(e);
+        const before = at?.tile;
+        at = hit(e, finger ? "finger" : "mouse");
         // A finger has no hover, so its first tap asks and its second opens.
-        if (next !== undefined && (!finger || at?.tile === next.tile)) {
-          at = next;
-          enter(next.tile, false);
-        } else at = next;
+        if (at !== undefined && (!finger || at.tile === before)) enter(at.tile, false);
       }}
       onpointerleave={(e) => {
         if (e.pointerType === "mouse") at = undefined;
@@ -372,7 +343,12 @@
       onblur={() => (at = undefined)}
     >
       {#if width > 0}
-        <svg {width} height={HEIGHT} class="block overflow-visible" aria-hidden="true">
+        <svg
+          {width}
+          height={HEIGHT}
+          class="pointer-events-none block overflow-visible"
+          aria-hidden="true"
+        >
           <!-- The smallest last, so that a neighbour's gap does not cover them. -->
           {#each tiles as { group, heading, parts, ...tile } (group.id)}
             {@const gap = Math.min(2.5, tile.w / 4, tile.h / 4)}
@@ -459,10 +435,8 @@
             onfocus={() => (at = middle(tile, "list"))}
             onblur={() => (at = undefined)}
             onclick={(e) => {
-              if (tile.group.inside.length === 0) {
-                at = middle(tile, "list");
-                return;
-              }
+              at = middle(tile, "list");
+              if (tile.group.inside.length === 0) return;
               box?.focus({ preventScroll: true });
               // A click with no pointer is a key's.
               enter(tile, e.detail === 0);

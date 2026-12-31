@@ -1,6 +1,6 @@
 <script lang="ts">
   // The whole register as one treemap, split four ways. The words of each split are in words.ts.
-  import { formatCount } from "../format";
+  import { formatCount, plural } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
@@ -15,6 +15,7 @@
   const read = async (id: SplitId) => ({ id, root: await LOAD[id]() });
   type Shown = Awaited<ReturnType<typeof read>>;
   const load = $derived(read(picked));
+  const groups = (g: Group): number => g.inside.reduce((n, part) => n + 1 + groups(part), 0);
 </script>
 
 {#snippet rows(group: Group, holder: Group, all: number, depth: number)}
@@ -35,7 +36,7 @@
     shown === undefined
       ? "Every entity in the register, split four ways"
       : WORDS[shown.id].title(shown.root)}
-  deck="Each tile is a group of entities that hold or held an LEI, its area their number; click one, or press Enter on it, to open the groups inside."
+  deck="Each tile's area is its number of entities, past or present holders of an LEI; one with parts opens on a click or Enter."
   {load}
   what="all entities by {picked}"
   height="566px"
@@ -55,7 +56,7 @@
   {/snippet}
   {#snippet table({ id, root }: Shown)}
     <TableView
-      summary={WORDS[id].summary(root)}
+      summary={plural(groups(root), "group")}
       caption={WORDS[id].caption(root)}
       detail={WORDS[id].detail}
     >
