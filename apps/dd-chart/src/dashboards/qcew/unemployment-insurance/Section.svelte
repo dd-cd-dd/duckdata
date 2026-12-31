@@ -1,35 +1,20 @@
 <script lang="ts">
-  import { formatDollars, formatPercent } from "../format";
+  import { formatPercent } from "../format";
   import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { loadInsurance, rate, share, taxablePerJob, type Insurance } from "./load";
+  import { kept, loadInsurance, MEASURES, share, type Insurance, type Tax } from "./load";
 
   const load = loadInsurance();
-
-  function rows(data: Insurance) {
-    const [first, last] = [data.nation[0], data.nation.at(-1)];
-    const us = first && last ? [{ code: "US", name: "United States", first, last }] : [];
-    return [...data.states, ...us].map((s) => ({
-      key: s.code,
-      strong: s.code === "US",
-      cells: [
-        s.name,
-        formatPercent(share(s.first), 1),
-        formatPercent(share(s.last), 1),
-        formatDollars(taxablePerJob(s.first)),
-        formatDollars(taxablePerJob(s.last)),
-        formatDollars(rate(s.first), 2),
-        formatDollars(rate(s.last), 2),
-      ],
-    }));
-  }
+  const covered = (t: Tax) => `${formatPercent(share(t), 1)} in ${String(t.year)}`;
+  const deck = (data?: Insurance) =>
+    `The tax applies only to each worker's pay up to a state's yearly limit${data ? `: ${covered(data.us.first)} and ${covered(data.us.last)} of all US private pay` : ""}.`;
 </script>
 
 <Section
   title="In many states the unemployment-insurance tax now covers far less of pay"
-  deck="Share of private wages under each state's taxable limit, and what US employers paid into the insurance funds per $100 of private wages."
+  {deck}
   {load}
   what="private wages and UI tax by state"
   height="381px"
@@ -37,20 +22,23 @@
   {#snippet children(data: Insurance)}
     <Chart {data} mark={marked.state} />
   {/snippet}
-  {#snippet table(data: Insurance)}
-    {@const [first, last] = [data.nation[0]?.year ?? 0, data.nation.at(-1)?.year ?? 0]}
+  {#snippet table({ us, states }: Insurance)}
     <TableView
-      summary="{data.states.length} states"
+      summary="{states.length} states"
       columns={[
         "State",
-        `Taxable share ${String(first)}`,
-        String(last),
-        `Taxable wages per job ${String(first)}`,
-        String(last),
-        `Paid per $100 of wages ${String(first)}`,
-        String(last),
+        ...MEASURES.flatMap((m) => [`${m.label} ${String(us.first.year)}`, String(us.last.year)]),
+        "Taxable share kept",
       ]}
-      rows={rows(data)}
+      rows={[us, ...states].map((a) => ({
+        key: a.code,
+        strong: a === us,
+        cells: [
+          a.name,
+          ...MEASURES.flatMap((m) => [m.show(a.first), m.show(a.last)]),
+          formatPercent(kept(a), 1),
+        ],
+      }))}
     />
   {/snippet}
 </Section>

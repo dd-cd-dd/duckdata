@@ -2,11 +2,13 @@ import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { palette } from "../../../palette";
 import { loadNational, type YearRow } from "../data";
+import { formatDollars, formatPercent } from "../format";
 
-/** One year of private wages and the unemployment-insurance tax on them, for a state or the US */
+/** One year of private wages and the unemployment-insurance tax on them, for a state or the US. */
 export type Tax = Pick<YearRow, "year" | "wages" | "taxable" | "contributions" | "jobs">;
 
-export interface State {
+/** A state, or the US, in the first and the latest year with UI figures. */
+export interface Area {
   readonly code: string;
   readonly name: string;
   readonly first: Tax;
@@ -18,48 +20,47 @@ export interface Insurance {
   readonly nation: readonly Tax[];
   /** Years in `nation` whose average private jobs were fewer than the year before. */
   readonly fell: readonly number[];
-  /** The 50 states and DC in the first and the latest year, highest latest taxable share first. */
-  readonly states: readonly State[];
+  readonly us: Area;
+  /** The 50 states and DC, highest latest taxable share first. */
+  readonly states: readonly Area[];
 }
 
 /** Taxable wages as a fraction of all wages. */
 export const share = (t: Tax): number => t.taxable / t.wages;
 /** Employer contributions per $100 of wages. */
 export const rate = (t: Tax): number => (100 * t.contributions) / t.wages;
-
 /** The latest taxable share as a fraction of the first: 1 held, 0.5 halved. */
-export const kept = (s: State): number => share(s.last) / share(s.first);
+export const kept = (a: Area): number => share(a.last) / share(a.first);
+
+/** What the tooltip and the table give for both years. */
+export const MEASURES: readonly { readonly label: string; readonly show: (t: Tax) => string }[] = [
+  { label: "Taxable share", show: (t) => formatPercent(share(t), 1) },
+  { label: "Taxable wages per job", show: (t) => formatDollars(t.taxable / t.jobs) },
+  { label: "Paid per $100 of wages", show: (t) => formatDollars(rate(t), 2) },
+];
+
 /**
- * The two camps and the states between them, by what they kept: at least nine tenths, or no more than
- * two thirds. Ordered by the share lost, so dark is the most lost; the scale starts well above 0, as
- * the lines are thin, and stops short of its near black, where the US line would be lost among them.
+ * States by the share they kept, dark the most lost. The scale starts well above 0, as the lines are
+ * thin, and stops short of its near black, where the US line would be lost among them.
  */
 export const CAMPS = [
   { label: "90% or more", from: 0.9, color: palette.sequential.continuous(0.45) },
-  { label: "between", from: 2 / 3 + 1e-9, color: palette.sequential.continuous(0.85) },
-  { label: "two thirds or less", from: 0, color: palette.sequential.continuous(1.25) },
+  { label: "67–90%", from: 0.67, color: palette.sequential.continuous(0.85) },
+  { label: "under 67%", from: 0, color: palette.sequential.continuous(1.25) },
 ] as const;
-export const campOf = (s: State): (typeof CAMPS)[number] =>
-  CAMPS.find((c) => kept(s) >= c.from) ?? CAMPS[2];
-/** Taxable wages per average job. */
-export const taxablePerJob = (t: Tax): number => t.taxable / t.jobs;
 
 /**
- * The private total of the shared national read every year, then of state_annual in just the
- * first and the latest year with UI figures (two files, four measure columns, about 3 MB). Both UI
- * columns are 0 on every row before 2001, so the first year is found, not assumed.
+ * The shared national read's private total, then every state's in its first and latest year. The UI
+ * columns are 0 before 2001, so the first year is found, not assumed. The states are not `fetched`:
+ * their totals are one small file of eleven, which DuckDB finds by its level.
  */
 export async function loadInsurance(): Promise<Insurance> {
   const national = (await loadNational()).rows.filter((r) => r.level === "ownership_total");
-  const start = national.findIndex((r) => r.taxable > 0 && r.contributions > 0);
-  const nation = national.slice(start);
-  const [head, tail] = [nation[0], nation.at(-1)];
-  if (start < 0 || head === undefined || tail === undefined)
+  const nation = national.filter((r) => r.taxable > 0);
+  const [first, last] = [nation[0], nation.at(-1)];
+  if (first === undefined || last === undefined)
     throw new Error("national_annual has no private unemployment-insurance figures");
-  const fell = nation.flatMap((t, i) =>
-    t.jobs < (national[start + i - 1]?.jobs ?? -Infinity) ? [t.year] : [],
-  );
-
+  const jobs = new Map(national.map((r) => [r.year, r.jobs]));
   const rows = await query<{
     code: Utf8;
     name: Utf8;
@@ -68,24 +69,22 @@ export async function loadInsurance(): Promise<Insurance> {
     taxable: Float64;
     contributions: Float64;
     jobs: Float64;
-  }>(
-    `select area_code as code, area_name as name, year::int as year, total_wages::double as wages,
+  }>(`select area_code as code, area_name as name, year::int as year, total_wages::double as wages,
   ui_taxable_wages::double as taxable, ui_contributions::double as contributions,
   avg_employment::double as jobs
 from lake.data.bls.qcew.state_annual
-where year in (${String(head.year)}, ${String(tail.year)}) and ownership = 'private'
-  and aggregation_level = 'ownership_total' and in_us_total and total_wages > 0
-  and ui_taxable_wages is not null and ui_contributions is not null and avg_employment is not null`,
-  );
-  const byCode = new Map<string, { name: string; first?: Tax; last?: Tax }>();
-  for (const { code, name, ...tax } of rows) {
-    const entry = byCode.get(code) ?? { name };
-    byCode.set(code, tax.year === head.year ? { ...entry, first: tax } : { ...entry, last: tax });
-  }
-  const states = [...byCode].flatMap(([code, { name, first, last }]) =>
-    first === undefined || last === undefined ? [] : [{ code, name, first, last }],
-  );
-  if (states.length < 50)
-    throw new Error(`state_annual has both years for only ${String(states.length)} states`);
-  return { nation, fell, states: states.sort((a, b) => share(b.last) - share(a.last)) };
+where year in (${String(first.year)}, ${String(last.year)}) and ownership = 'private'
+  and aggregation_level = 'ownership_total' and in_us_total
+order by ui_taxable_wages / total_wages desc`);
+  return {
+    nation,
+    fell: nation.filter((r) => r.jobs < (jobs.get(r.year - 1) ?? 0)).map((r) => r.year),
+    us: { code: "US", name: "United States", first, last },
+    states: rows
+      .filter((r) => r.year === last.year)
+      .flatMap((r) => {
+        const then = rows.find((o) => o.code === r.code && o.year === first.year);
+        return then === undefined ? [] : [{ code: r.code, name: r.name, first: then, last: r }];
+      }),
+  };
 }
