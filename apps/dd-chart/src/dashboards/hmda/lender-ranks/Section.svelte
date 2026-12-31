@@ -38,17 +38,18 @@
   height="h-[400px] sm:h-[470px]"
   summary={(ranks: Ranks) => `${String(ranks.lenders.length)} lenders`}
 >
-  {#snippet controls()}
+  {#snippet children(ranks: Ranks)}{@const end = ranks.years.at(-1)}
+    {@const leads = ranks.lenders
+      .filter((l) => l.lead)
+      .map((l) => LENDER_KINDS[l.latest.kind].fill)}
     <Key
       items={[
-        ...LENDER_KEY,
+        ...LENDER_KEY.filter((k) => leads.includes(k.colour)),
         { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
       ]}
       mark="line"
       label="Line colours"
     />
-  {/snippet}
-  {#snippet children(ranks: Ranks)}{@const end = ranks.years.at(-1)}
     <Chart {ranks} />
     {#if end}
       {@const parts = skew(end)}
