@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { formatChange, formatCount, formatDollars } from "../format";
-  import { marked } from "../marked.svelte";
+  import { formatChange, formatCount, formatDollars, formatDollarsShort } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -10,34 +9,40 @@
 </script>
 
 <Section
-  title="Half of all jobs are in a few big counties, and they pay more"
+  title="About half of all jobs are in a few big counties, and they pay more"
   deck={(p?: Places) =>
-    `Each dot is a county in ${String(p?.year ?? "the latest year")}, by its number of jobs and its average pay per job, both on log scales. Along each axis the bars count jobs and the stepped line counts counties.`}
+    `Each dot is a county in ${String(p?.year ?? "the latest year")}, on log scales. In the margins, bars show each range's share of jobs and the stepped line its share of counties.`}
   {load}
   what="a year of county totals"
   height="570px"
 >
   {#snippet children(p: Places)}
     <div class="font-chart flex flex-wrap gap-x-4 gap-y-1 mark-label">
-      <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full" style:background-color={COLOURS.big}></span>
-        The {formatCount(p.half)} counties with the most jobs, which hold half of all jobs
-      </span>
-      <span class="inline-flex items-center gap-1.5">
-        <span class="size-2 rounded-full" style:background-color={COLOURS.rest}></span>
-        The other {formatCount(p.counties.length - p.half)} counties
-      </span>
+      {#each [true, false] as big (big)}
+        {@const half = p.counties.filter((c) => c.big === big)}
+        {@const jobs = half.reduce((sum, c) => sum + c.jobs, 0)}
+        {@const pay = half.reduce((sum, c) => sum + c.pay * c.jobs, 0) / jobs}
+        <span class="inline-flex items-center gap-1.5">
+          <span
+            class="size-2 rounded-full"
+            style:background-color={big ? COLOURS.big : COLOURS.rest}
+          ></span>
+          {big
+            ? `The ${formatCount(half.length)} biggest counties, with half the jobs`
+            : `The other ${formatCount(half.length)}`}: average pay {formatDollarsShort(pay)}
+        </span>
+      {/each}
       <span class="inline-flex items-center gap-1.5">
         <span class="h-0.5 w-5 bg-ink"></span>
         Trend
       </span>
     </div>
-    <Chart places={p} mark={marked.state} />
+    <Chart places={p} />
   {/snippet}
   {#snippet table(p: Places)}
     <TableView
       summary="{formatCount(p.counties.length)} counties"
-      columns={["County", "Rank", "Jobs", "Pay per job", "vs the line"]}
+      columns={["County", "Rank", "Jobs", "Pay per job", "Pay vs trend"]}
       rows={p.counties.map((c) => ({
         key: c.code,
         cells: [
@@ -45,7 +50,7 @@
           formatCount(c.rank),
           formatCount(c.jobs),
           formatDollars(c.pay),
-          formatChange(c.vsFit - 1, 0),
+          formatChange(c.pay / p.trend(c.jobs) - 1, 0),
         ],
       }))}
     />
