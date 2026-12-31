@@ -562,7 +562,6 @@ DATASET: Final = Dataset(
         "ptr-pdfs/2024/20024612); the lists of filings are read whole, and land if changed",
         _token,
     ),
-    clean=False,
     resumes=True,
     stops=True,
 )
