@@ -373,9 +373,9 @@ function layout(footer: Uint8Array): Layout {
   for (const group of list(struct(value(12)).get(4)))
     for (const chunk of list(struct(group).get(1))) {
       const meta = struct(struct(chunk).get(3));
-      const column = list(meta.get(3))
-        .map((p) => (p instanceof Uint8Array ? new TextDecoder().decode(p) : ""))
-        .join(".");
+      // A nested column's chunks, such as a list's "reasons.list.element", go under its own name.
+      const [root] = list(meta.get(3));
+      const column = root instanceof Uint8Array ? new TextDecoder().decode(root) : "";
       // As DuckDB reads it: the dictionary page if there is one (an offset of 0 means none).
       const dictionary = int(meta.get(11));
       const from = dictionary !== undefined && dictionary >= 4 ? dictionary : int(meta.get(9));
