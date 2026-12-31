@@ -25,6 +25,7 @@ def _names(layer: LayerName, dataset: KnownDatasetName) -> list[str]:
         (["bls", "build", "ces"], ["bls.ces"], "bls.ces"),
         (["fred", "build"], ["fred.series", "fred.catalog"], "fred.series"),
         (["orcl", "build"], ["orcl.rcl"], "orcl.rcl"),
+        (["gleif", "build"], ["gleif.golden_copy"], "gleif.golden_copy"),
     ],
 )
 def test_rows_landed_again_change_nothing_but_the_lineage(
@@ -56,7 +57,9 @@ def test_rows_landed_again_change_nothing_but_the_lineage(
     for dataset in raw:
         for name in _names("raw", dataset):
             # a day later in all; the day itself is a period's in CES, ORCL and an observation
-            served: bool = dataset.startswith("fred") and not name.endswith(".observations")
+            served: bool = dataset.startswith(("fred", "gleif")) and not name.endswith(
+                ".observations"
+            )
             lake(
                 f"insert into {name} by name select * replace ("  # noqa: S608
                 f"{EFFECTIVE_DATE} + {served:d} as {EFFECTIVE_DATE}, "

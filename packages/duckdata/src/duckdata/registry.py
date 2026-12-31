@@ -14,7 +14,7 @@ from typing import Final, Literal, Self, get_args
 
 type LayerName = Literal["raw", "data"]
 """``raw`` holds each source file as published, ``data`` the friendly tables built from it."""
-type SourceName = Literal["bls", "fanniemae", "ffiec", "fred", "orcl", "ukec"]
+type SourceName = Literal["bls", "fanniemae", "ffiec", "fred", "gleif", "orcl", "ukec"]
 """Who publishes a dataset."""
 type KnownDatasetName = Literal[
     "bls.oews",
@@ -25,6 +25,7 @@ type KnownDatasetName = Literal[
     "ffiec.hmda",
     "fred.catalog",
     "fred.series",
+    "gleif.golden_copy",
     "orcl.rcl",
     "ukec.pef",
 ]

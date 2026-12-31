@@ -42,7 +42,13 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
     match loc.layer, loc.dataset, loc.table:
         case (
             "raw",
-            "bls.oews" | "bls.ces" | "bls.sae" | "fred.catalog" | "orcl.rcl" | "ukec.pef",
+            "bls.oews"
+            | "bls.ces"
+            | "bls.sae"
+            | "fred.catalog"
+            | "gleif.golden_copy"
+            | "orcl.rcl"
+            | "ukec.pef",
             str(),
         ):
             return ()

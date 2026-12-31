@@ -82,6 +82,7 @@ One directory per dataset:
 - `clean_tables.md`: for a dataset with `duckdata.data` tables, why they have their shape, the rules that derive them
   from raw, how to query them safely, what was deliberately left out and the figures a correct build reproduces.
   Measurements of the raw files that those rules rest on may have a details file of their own.
+- `<source>.ttl`: an R2RML mapping of the clean tables to RDF, where a dataset has one. The site serves it as it is.
 
 ## Conventions
 

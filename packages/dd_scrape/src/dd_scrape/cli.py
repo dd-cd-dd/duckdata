@@ -23,6 +23,7 @@ from dd_scrape.bls import ces, oews, qcew
 from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
+from dd_scrape.gleif import golden_copy
 from dd_scrape.orcl import rcl
 from dd_scrape.ukec import pef
 from duckdata import SOURCED_AT, open_lake, tables
@@ -38,6 +39,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "ffiec.hmda": hmda.DATASET,
     "fred.catalog": catalog.DATASET,
     "fred.series": series.DATASET,
+    "gleif.golden_copy": golden_copy.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }
@@ -111,6 +113,10 @@ def checked(
                 d.subset.check(token)
             except ValueError as e:
                 raise ValueError(f"{key} has no subset {token!r}: {d.subset.grammar}") from e
+        if d.subset is not None and d.subset.one and len(subset) > 1:
+            raise ValueError(
+                f"{key} takes one subset a run: scrape each of the {len(subset)} alone"
+            )
         if resume and not d.resumes:
             raise ValueError(f"{key} has no --resume: run it again without")
         if unset := [name for name in d.env if not os.environ.get(name)]:
@@ -296,9 +302,10 @@ def scrape(
 
 @app.command(usage="Usage: dd-scrape discover SOURCE [DATASET]")
 def discover(source: SourceName, dataset: Annotated[str, _ALL] = "", /) -> int:
-    """List what a source publishes: each file's name, size and Last-Modified, and what it is.
+    """List what a source publishes: each file's name, size and date, and what it is.
 
-    Lands nothing. A name listed is a subset token of scrape.
+    Lands nothing. A name listed is a subset token of scrape. The date is the file's Last-Modified;
+    GLEIF's lines are a publish each, dated by its cut-off.
 
     Parameters
     ----------

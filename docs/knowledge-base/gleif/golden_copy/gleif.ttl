@@ -1,0 +1,193 @@
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix gleif-base: <https://www.gleif.org/ontology/Base/> .
+@prefix gleif-L1: <https://www.gleif.org/ontology/L1/> .
+@prefix gleif-L2: <https://www.gleif.org/ontology/L2/> .
+@prefix gleif-repex: <https://www.gleif.org/ontology/ReportingException/> .
+@prefix lcc-cr: <https://www.omg.org/spec/LCC/Countries/CountryRepresentation/> .
+@prefix dd: <https://docs.mallard.fish/knowledge-base/gleif/golden_copy/rdf/#> .
+@prefix map: <urn:duckdata:gleif:> .
+
+# E: the entity
+map:entity rr:logicalTable [ rr:tableName "lei_entities" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ; rr:class gleif-L1:RegisteredEntity ] ;
+  rr:predicateObjectMap [ rr:predicate rdf:type ; rr:objectMap [ rr:column "entity_category_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate rdf:type ; rr:objectMap [ rr:column "entity_sub_category_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalName ; rr:objectMap [ rr:column "legal_name" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasLegalJurisdiction ; rr:objectMap [ rr:column "legal_jurisdiction_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalForm ; rr:objectMap [ rr:column "legal_form_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalFormText ; rr:objectMap [ rr:column "legal_form_text" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEntityStatus ; rr:objectMap [ rr:column "entity_status_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEntityCreationDate ; rr:objectMap [ rr:column "entity_creation_date" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LAL" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-HQL" ] ] .
+
+# N: the LEI and its registration record
+map:record rr:logicalTable [ rr:tableName "lei_entities" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LEI" ; rr:class gleif-L1:LegalEntityIdentifier , gleif-L1:LegalEntityIdentifierRegistryEntry ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:LEI ; rr:objectMap [ rr:column "lei" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:identifiesAndRecords ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasRegistrationStatus ; rr:objectMap [ rr:column "registration_status_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasManagingLOU ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{managing_lou_lei}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasValidationSources ; rr:objectMap [ rr:column "validation_sources_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate dd:conformityFlag ; rr:objectMap [ rr:column "conformity_flag" ] ] .
+map:record_dates rr:logicalTable [ rr:sqlQuery "select lei, strftime(initial_registration_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as initial_registration, strftime(last_update_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as last_update, strftime(next_renewal_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as next_renewal from lei_entities" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LEI" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasInitialRegistrationDate ; rr:objectMap [ rr:column "initial_registration" ; rr:datatype xsd:dateTime ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasLastUpdateDate ; rr:objectMap [ rr:column "last_update" ; rr:datatype xsd:dateTime ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasNextRenewalDate ; rr:objectMap [ rr:column "next_renewal" ; rr:datatype xsd:dateTime ] ] .
+
+# direct edges, for property paths
+map:direct_parent rr:logicalTable [ rr:sqlQuery "select child_lei, parent_lei from lei_relationships where relationship_type = 'IS_DIRECTLY_CONSOLIDATED_BY'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{child_lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate dd:hasDirectParent ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{parent_lei}" ] ] .
+map:ultimate_parent rr:logicalTable [ rr:sqlQuery "select child_lei, parent_lei from lei_relationships where relationship_type = 'IS_ULTIMATELY_CONSOLIDATED_BY'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{child_lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate dd:hasUltimateParent ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{parent_lei}" ] ] .
+
+map:relationship rr:logicalTable [ rr:tableName "lei_relationships" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate rdf:type ; rr:objectMap [ rr:column "relationship_type_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasChild ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{child_lei}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasParent ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{parent_lei}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasRelationshipStatus ; rr:objectMap [ rr:column "relationship_status_iri" ; rr:termType rr:IRI ] ] .
+
+map:exception rr:logicalTable [ rr:tableName "lei_reporting_exceptions" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/ReportingException/X-{lei}-{exception_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate rdf:type ; rr:objectMap [ rr:column "exception_category_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-repex:hasReportingEntity ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ] .
+map:exception_reason rr:logicalTable [ rr:sqlQuery "select lei, exception_suffix, unnest(list_distinct(exception_reason_iris)) as reason_iri from lei_reporting_exceptions" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/ReportingException/X-{lei}-{exception_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-repex:hasExceptionReason ; rr:objectMap [ rr:column "reason_iri" ; rr:termType rr:IRI ] ] .
+
+map:address rr:logicalTable [ rr:tableName "lei_addresses" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ; rr:class gleif-base:PhysicalAddress ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressLine1 ; rr:objectMap [ rr:column "address_line_1" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressLine2 ; rr:objectMap [ rr:column "address_line_2" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressLine3 ; rr:objectMap [ rr:column "address_line_3" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressLine4 ; rr:objectMap [ rr:column "address_line_4" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressNumber ; rr:objectMap [ rr:column "address_number" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasAddressNumberWithinBuilding ; rr:objectMap [ rr:column "address_number_within_building" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasMailRouting ; rr:objectMap [ rr:column "mail_routing" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasCity ; rr:objectMap [ rr:column "city" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasPostalCode ; rr:objectMap [ rr:column "postal_code" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasRegion ; rr:objectMap [ rr:template "https://www.omg.org/spec/LCC/Countries/ISO3166-2-SubdivisionCodes-Adjunct/{region_code}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasCountry ; rr:objectMap [ rr:template "https://www.omg.org/spec/LCC/Countries/ISO3166-1-CountryCodes-Adjunct/{country_code}" ] ] .
+# every region a jurisdiction or an address names
+map:region rr:logicalTable [ rr:sqlQuery "select distinct 'https://www.omg.org/spec/LCC/Countries/ISO3166-2-SubdivisionCodes-Adjunct/' || code as region_iri, left(code, 2) as country_code from (select legal_jurisdiction as code from lei_entities union all select region_code as code from lei_addresses) where contains(code, '-')" ] ;
+  rr:subjectMap [ rr:column "region_iri" ; rr:termType rr:IRI ] ;
+  rr:predicateObjectMap [ rr:predicate lcc-cr:isSubregionOf ; rr:objectMap [ rr:template "https://www.omg.org/spec/LCC/Countries/ISO3166-1-CountryCodes-Adjunct/{country_code}" ] ] .
+
+# other names: one map per type, as each type is a predicate
+map:previous_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_names where name_type = 'PREVIOUS_LEGAL_NAME'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasPreviousLegalName ; rr:objectMap [ rr:column "name" ] ] .
+map:trading_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_names where name_type = 'TRADING_OR_OPERATING_NAME'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasTradingOrOperatingName ; rr:objectMap [ rr:column "name" ] ] .
+map:alternative_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_names where name_type = 'ALTERNATIVE_LANGUAGE_LEGAL_NAME'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAlternativeLanguageLegalName ; rr:objectMap [ rr:column "name" ] ] .
+map:preferred_ascii_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_names where name_type = 'PREFERRED_ASCII_TRANSLITERATED_LEGAL_NAME'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasPreferredASCIITransliteratedLegalName ; rr:objectMap [ rr:column "name" ] ] .
+map:auto_ascii_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_names where name_type = 'AUTO_ASCII_TRANSLITERATED_LEGAL_NAME'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAutoASCIITransliteratedLegalName ; rr:objectMap [ rr:column "name" ] ] .
+
+# the addresses beside the legal and headquarters ones
+map:alternative_legal_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAlternativeLanguageLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:alternative_headquarters_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAlternativeLanguageHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:preferred_ascii_legal_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'PREFERRED_ASCII_TRANSLITERATED_LEGAL_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasPreferredASCIITransliteratedLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:auto_ascii_legal_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'AUTO_ASCII_TRANSLITERATED_LEGAL_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAutoASCIITransliteratedLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:preferred_ascii_headquarters_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'PREFERRED_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasPreferredASCIITransliteratedHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:auto_ascii_headquarters_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'AUTO_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasAutoASCIITransliteratedHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+
+map:successor rr:logicalTable [ rr:sqlQuery "select lei, successor_lei from lei_successors where successor_lei is not null" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasSuccessor ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{successor_lei}" ] ] .
+map:successor_name rr:logicalTable [ rr:sqlQuery "select lei, successor_name from lei_successors where successor_name is not null" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasSuccessorName ; rr:objectMap [ rr:column "successor_name" ] ] .
+
+map:event_of rr:logicalTable [ rr:sqlQuery "select lei, event_key from lei_events" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEvent ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L{lei}-E{event_key}" ] ] .
+map:event rr:logicalTable [ rr:tableName "lei_events" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L{lei}-E{event_key}" ; rr:class gleif-L1:LegalEntityEvent ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEventKind ; rr:objectMap [ rr:column "event_type_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEventStatus ; rr:objectMap [ rr:column "event_status_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEffectiveDate ; rr:objectMap [ rr:column "effective_date" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasValidationDocuments ; rr:objectMap [ rr:column "validation_documents_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasValidationReference ; rr:objectMap [ rr:column "validation_reference" ] ] .
+map:event_dates rr:logicalTable [ rr:sqlQuery "select lei, event_key, strftime(recorded_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as recorded from lei_events" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L{lei}-E{event_key}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasRecordedDate ; rr:objectMap [ rr:column "recorded" ; rr:datatype xsd:dateTime ] ] .
+
+map:event_group rr:logicalTable [ rr:sqlQuery "select distinct lei, group_id, group_type_iri from lei_events where group_id is not null and group_type_iri is not null" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-EG{group_id}" ; rr:class gleif-L1:LegalEntityEventGroup ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalEntityEventGroupKind ; rr:objectMap [ rr:column "group_type_iri" ; rr:termType rr:IRI ] ] .
+map:grouped_event rr:logicalTable [ rr:sqlQuery "select lei, group_id, event_key from lei_events where group_id is not null and group_type_iri is not null" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-EG{group_id}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasGroupedEvent ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L{lei}-E{event_key}" ] ] .
+
+# the registers an entity is in or was checked against: entities can share an id there, so the id has a map of its own
+map:registration_of rr:logicalTable [ rr:sqlQuery "select lei, registration_authority_code as ra, registration_authority_entity_id as id from lei_entities where registration_authority_entity_id is not null and registration_authority_code not in ('RA777777', 'RA888888', 'RA999999')" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasRegistrationIdentifier ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/BID-{ra}-{id}" ] ] .
+map:validation_of rr:logicalTable [ rr:sqlQuery "select lei, validation_authority_code as ra, validation_authority_entity_id as id from lei_entities where validation_authority_entity_id is not null and validation_authority_code not in ('RA777777', 'RA888888', 'RA999999')" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LEI" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasValidationIdentifier ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/BID-{ra}-{id}" ] ] .
+map:other_validation_of rr:logicalTable [ rr:sqlQuery "select lei, authority_code as ra, authority_entity_id as id from lei_other_validation_authorities where authority_entity_id is not null and authority_code not in ('RA777777', 'RA888888', 'RA999999')" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LEI" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasOtherValidationIdentifier ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/BID-{ra}-{id}" ] ] .
+map:business_registry_identifier rr:logicalTable [ rr:sqlQuery "select ra, id from (select registration_authority_code as ra, registration_authority_entity_id as id from lei_entities union select validation_authority_code as ra, validation_authority_entity_id as id from lei_entities union select authority_code as ra, authority_entity_id as id from lei_other_validation_authorities) where id is not null and ra not in ('RA777777', 'RA888888', 'RA999999')" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/BID-{ra}-{id}" ; rr:class gleif-L1:BusinessRegistryIdentifier ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasEntityID ; rr:objectMap [ rr:column "id" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasRegisteredAuthority ; rr:objectMap [ rr:template "https://rdf.gleif.org/RegistrationAuthority/{ra}" ] ] .
+
+map:relationship_record rr:logicalTable [ rr:tableName "lei_relationships" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-REC" ; rr:class gleif-L2:LegalEntityRelationshipRecord ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:records ; rr:objectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasRegistrationStatus ; rr:objectMap [ rr:column "registration_status_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasManagingLOU ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{managing_lou_lei}" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasValidationSources ; rr:objectMap [ rr:column "validation_sources_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasValidationDocuments ; rr:objectMap [ rr:column "validation_documents_iri" ; rr:termType rr:IRI ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasValidationReference ; rr:objectMap [ rr:column "validation_reference" ] ] .
+map:relationship_record_dates rr:logicalTable [ rr:sqlQuery "select child_lei, parent_lei, relationship_suffix, strftime(initial_registration_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as initial_registration, strftime(last_update_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as last_update, strftime(next_renewal_at at time zone 'UTC', '%Y-%m-%dT%H:%M:%S.%gZ') as next_renewal from lei_relationships" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-REC" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasInitialRegistrationDate ; rr:objectMap [ rr:column "initial_registration" ; rr:datatype xsd:dateTime ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasLastUpdateDate ; rr:objectMap [ rr:column "last_update" ; rr:datatype xsd:dateTime ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasNextRenewalDate ; rr:objectMap [ rr:column "next_renewal" ; rr:datatype xsd:dateTime ] ] .
+map:accounting_standard rr:logicalTable [ rr:sqlQuery "select child_lei, parent_lei, relationship_suffix, unnest(list_distinct(accounting_standard_iris)) as standard_iri from lei_relationships" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasAccountingStandard ; rr:objectMap [ rr:column "standard_iri" ; rr:termType rr:IRI ] ] .
+map:relationship_period_of rr:logicalTable [ rr:sqlQuery "select * from lei_relationship_periods where period_type = 'RELATIONSHIP_PERIOD'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasRelationshipPeriod ; rr:objectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-{period_type}-{period_no}" ] ] .
+map:accounting_period_of rr:logicalTable [ rr:sqlQuery "select * from lei_relationship_periods where period_type = 'ACCOUNTING_PERIOD'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-REC" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasAccountingPeriod ; rr:objectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-{period_type}-{period_no}" ] ] .
+map:document_filing_period_of rr:logicalTable [ rr:sqlQuery "select * from lei_relationship_periods where period_type = 'DOCUMENT_FILING_PERIOD'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-REC" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L2:hasDocumentFilingPeriod ; rr:objectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-{period_type}-{period_no}" ] ] .
+map:period rr:logicalTable [ rr:tableName "lei_relationship_periods" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L2/R-{child_lei}-{parent_lei}-{relationship_suffix}-{period_type}-{period_no}" ; rr:class gleif-base:Period ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasStart ; rr:objectMap [ rr:column "start_date" ] ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEnd ; rr:objectMap [ rr:column "end_date" ] ] .
+map:exception_reference rr:logicalTable [ rr:sqlQuery "select lei, exception_suffix, unnest(list_distinct(exception_references)) as reference from lei_reporting_exceptions" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/ReportingException/X-{lei}-{exception_suffix}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-repex:hasExceptionReference ; rr:objectMap [ rr:column "reference" ] ] .

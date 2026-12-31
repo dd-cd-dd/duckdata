@@ -8,10 +8,11 @@ const external = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 /**
  * Makes the relative links between docs work on the site. A link to a markdown file (or to a
- * directory with a README.md) in docs/ becomes that page's URL, keeping its #anchor; links with a
- * scheme and bare #anchors are left alone. Any other link, which points outside docs/ (at repo
- * source) or at nothing, is replaced by its text: the site has no such page, so a link would only
- * 404. Those inside docs/ are warned about, as they are broken in the source too.
+ * directory with a README.md) in docs/ becomes that page's URL, keeping its #anchor; one to a .ttl
+ * file there becomes that file's; links with a scheme and bare #anchors are left alone. Any other
+ * link, which points outside docs/ (at repo source) or at nothing, is replaced by its text: the
+ * site has no such page, so a link would only 404. Those inside docs/ are warned about, as they are
+ * broken in the source too.
  */
 export const docLinks = defineMdastPlugin({
   name: "dd-docs:links",
@@ -22,6 +23,10 @@ export const docLinks = defineMdastPlugin({
     const relative = path.relative(docsPath, absolute);
     if (relative.startsWith("..")) {
       ctx.replaceNode(node, node.children);
+      return;
+    }
+    if (relative.endsWith(".ttl") && existsSync(absolute)) {
+      ctx.setField(node, "url", `/${relative}`);
       return;
     }
     const source = absolute.endsWith(".md") ? relative : path.join(relative, "README.md");

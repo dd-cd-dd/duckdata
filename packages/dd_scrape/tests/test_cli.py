@@ -108,6 +108,10 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
             "scrape --from-scratch fanniemae sflp 2020Q1 2020",
             "fanniemae.sflp has no subset '2020': quarters, e.g. 2020Q1",
         ),
+        (
+            "scrape --from-scratch gleif golden_copy 20260601-0000 20260701-0000",
+            "gleif.golden_copy takes one subset a run: scrape each of the 2 alone",
+        ),
         ("scrape --from-scratch bls ces --resume", "bls.ces has no --resume: run it again without"),
         ("scrape --from-scratch fred series", "fred.series needs FRED_API_KEY (.env)"),
         (

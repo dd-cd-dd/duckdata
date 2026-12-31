@@ -30,7 +30,8 @@ schemas nested three deep.
 - `LayerName`, `SourceName` and `KnownDatasetName` are the literals, `LAYERS`, `SOURCES` and `DATASETS` their members in
   order. A dataset is `<source>.<dataset>` (`"bls.oews"`), so an invalid pair cannot be spelled.
 - `table(layer, dataset, name)` spells a path: `table("raw", "bls.oews", "series")` -> `lake.raw.bls.oews.series`. Always
-  fully qualify: `use lake.raw.bls.oews` is a parser error.
+  fully qualify. Only the `rdf` extension needs `use`, as its mapping names a table by one bare word
+  ([GLEIF](../../docs/knowledge-base/gleif/golden_copy/rdf.md)).
 - `DuckdataLocator(path)` reads a path back, or that of a schema above a table. It is a `str`, the path as given, with
   `layer`, `source`, `dataset` and `table`. Each is `UNSET` where the path stops above it, and `None` where the registry
   does not know the name (test with `is`: `UNSET` is truthy). Only what is no path of the lake is a `ValueError`.
