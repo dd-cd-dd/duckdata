@@ -1,5 +1,5 @@
 import type { Int32, Utf8 } from "apache-arrow";
-import { once, read, TABLE } from "../data";
+import { groupBy, once, read, TABLE } from "../data";
 
 /** How many countries the matrix has, on each side and at every width. */
 export const SHOWN = 24;
@@ -17,15 +17,13 @@ export interface Pair {
 
 export interface Country {
   readonly code: string;
-  /** Entities anywhere else whose ultimate parent is here, and in how many countries they are. */
+  /** Entities anywhere else whose ultimate parent is here. */
   readonly owned: number;
-  readonly ownedIn: number;
-  /** Entities here whose ultimate parent is anywhere else, and from how many countries. */
+  /** Entities here whose ultimate parent is anywhere else. */
   readonly hosted: number;
-  readonly ownersFrom: number;
-  /** The foreign countries with most entities here, the first of all owners first. */
+  /** Every foreign country that owns entities here, the one with most first. */
   readonly owners: readonly Pair[];
-  /** The foreign countries where its groups have most entities. */
+  /** Every foreign country where its groups own entities, the one with most first. */
   readonly hosts: readonly Pair[];
 }
 
@@ -43,19 +41,17 @@ export interface Ownership {
   /** Every current tie to an ultimate parent, and those that cross a border. */
   readonly ties: number;
   readonly crossing: number;
-  readonly pairs: number;
   /** The ties across a border with both ends in the shown countries. */
   readonly inside: number;
-  /** Who leads where, the owner that leads in most countries first: by entities, by groups, and without each pair's largest group. */
+  /** Who leads where, the owner that leads in most countries first: by entities, and by groups. */
   readonly leads: readonly Lead[];
   readonly leadsByGroups: readonly Lead[];
-  readonly leadsWithoutLargest: readonly Lead[];
 }
 
 /**
  * The current ultimate parent of every entity that names one, counted by the two countries. ACTIVE
  * and PUBLISHED together are the ties somebody has kept up: a lapsed record still says ACTIVE.
- * A child names one ultimate parent, so a tie is an entity. One that names itself would be no tie.
+ * A child names one ultimate parent, so a tie is an entity.
  */
 const SQL = `with ties as (
   select r.parent_lei, p.legal_jurisdiction_country as owner, c.legal_jurisdiction_country as host,
@@ -64,13 +60,13 @@ const SQL = `with ties as (
   inner join ${TABLE.entities} as c on c.lei = r.child_lei
   inner join ${TABLE.entities} as p on p.lei = r.parent_lei
   where r.relationship_suffix = 'U' and r.relationship_status = 'ACTIVE'
-    and r.registration_status = 'PUBLISHED' and r.child_lei <> r.parent_lei
+    and r.registration_status = 'PUBLISHED'
     and c.legal_jurisdiction_country is not null and p.legal_jurisdiction_country is not null
   group by all
 )
 select owner, host, sum(n)::int as entities, count(*)::int as groups, max(n)::int as largest
 from ties
-group by owner, host
+group by all
 order by entities desc, owner, host`;
 
 export const loadOwnership = once(async (): Promise<Ownership> => {
@@ -92,9 +88,7 @@ export const loadOwnership = once(async (): Promise<Ownership> => {
       return {
         code,
         owned: total(hosts),
-        ownedIn: hosts.length,
         hosted: total(owners),
-        ownersFrom: owners.length,
         owners,
         hosts,
       };
@@ -103,22 +97,16 @@ export const loadOwnership = once(async (): Promise<Ownership> => {
     .slice(0, SHOWN)
     .toSorted((a, b) => b.owned - a.owned || a.code.localeCompare(b.code));
 
-  /** The countries by their owner with most of `size`. */
-  const leads = (size: (p: Pair) => number): Lead[] => {
-    const led = countries
-      .toSorted((a, b) => b.hosted - a.hosted)
-      .map((country) => ({
-        country,
-        // ZZ is ISO's code for no country: one nobody abroad owns anything in.
-        owner: country.owners.toSorted((a, b) => size(b) - size(a))[0]?.owner ?? "ZZ",
-      }));
-    return [...new Set(led.map((l) => l.owner))]
-      .map((owner) => ({
-        owner,
-        hosts: led.filter((l) => l.owner === owner).map((l) => l.country),
-      }))
+  /** The countries by their owner with most of `size`; ZZ, ISO's code for no country, if none has any. */
+  const leads = (size: (p: Pair) => number): Lead[] =>
+    [
+      ...groupBy(
+        countries.toSorted((a, b) => b.hosted - a.hosted),
+        (country) => country.owners.toSorted((a, b) => size(b) - size(a))[0]?.owner ?? "ZZ",
+      ),
+    ]
+      .map(([owner, hosts]) => ({ owner, hosts }))
       .toSorted((a, b) => b.hosts.length - a.hosts.length || a.owner.localeCompare(b.owner));
-  };
   const byPair = new Map(all.map((p) => [`${p.owner}>${p.host}`, p]));
   const shown = new Set(countries.map((c) => c.code));
   return {
@@ -127,10 +115,8 @@ export const loadOwnership = once(async (): Promise<Ownership> => {
       byPair.get(`${owner}>${host}`) ?? { owner, host, entities: 0, groups: 0, largest: 0 },
     ties: total(all),
     crossing: total(abroad),
-    pairs: abroad.length,
     inside: total(abroad.filter((p) => shown.has(p.owner) && shown.has(p.host))),
     leads: leads((p) => p.entities),
     leadsByGroups: leads((p) => p.groups),
-    leadsWithoutLargest: leads((p) => p.entities - p.largest),
   };
 });
