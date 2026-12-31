@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { ink } from "../../../palette";
   import { formatMonth } from "../format";
   import Ramp from "../Ramp.svelte";
   import Section from "../Section.svelte";
@@ -11,41 +10,33 @@
 <Section
   title="How widespread is job growth?"
   deck={() =>
-    "The diffusion index: the share of the 50 states and DC, and of the 387 US metros, with more jobs than a year before, counting an unchanged one as half. Below 50, more are losing jobs than gaining."}
+    "The diffusion index: the share of states (with DC) and of metros with more jobs than a year earlier, an unchanged one counting half. Below 50, more are losing jobs than gaining."}
   load={loadSpells()}
   reading="the diffusion index"
   height="h-[390px] sm:h-[450px]"
   summary={(data: Diffusion) => `${String(data.spells.length)} spells under 50`}
 >
   {#snippet children(data: Diffusion)}
-    <div class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-      <span class="inline-flex items-center gap-1.5">
-        <span class="inline-block size-2.5" style:background-color={ink.axis}></span>
-        States index under 50
-      </span>
-      <Ramp low="Strips: 0" centre="50" high="100" />
-    </div>
+    <Ramp low="Strips: 0" centre="50" high="100" />
     <Chart {data} />
   {/snippet}
   {#snippet head()}
     <th class={TABLE.th}>States index under 50</th>
-    <th class={TABLE.thNum}>Months</th>
-    <th class={TABLE.thNum}>Low</th>
+    <th class={TABLE.thNum}>Months under 50</th>
+    <th class={TABLE.thNum}>States low</th>
     <th class={TABLE.thNum}>Metros low</th>
-    <th class={TABLE.thNum}>1-month over 50 from</th>
-    <th class={TABLE.thNum}>12-month over 50 from</th>
   {/snippet}
   {#snippet rows(data: Diffusion)}
-    {#each data.spells as s (s.from.t)}
+    {#each data.spells as { from, to, below, statesLow, metrosLow } (from.t)}
       <tr class={TABLE.row}>
-        <td class={TABLE.td}>{formatMonth(s.from)} to {formatMonth(s.to)}</td>
-        <td class={TABLE.num}>{s.below}</td>
-        <td class={TABLE.num}>{formatIndex(s.low.index.states[12])}, {formatMonth(s.low)}</td>
-        <td class={TABLE.num}
-          >{formatIndex(s.metroLow.index.msas[12])}, {formatMonth(s.metroLow)}</td
+        <td class={TABLE.td}
+          >{formatMonth(from)} to {to === data.latest ? "now" : formatMonth(to)}</td
         >
-        <td class={TABLE.num}>{s.turn ? formatMonth(s.turn) : "–"}</td>
-        <td class={TABLE.num}>{s.back ? formatMonth(s.back) : "not yet"}</td>
+        <td class={TABLE.num}>{below}</td>
+        <td class={TABLE.num}
+          >{formatIndex(statesLow.index.states[12])}, {formatMonth(statesLow)}</td
+        >
+        <td class={TABLE.num}>{formatIndex(metrosLow.index.msas[12])}, {formatMonth(metrosLow)}</td>
       </tr>
     {/each}
   {/snippet}
