@@ -8,8 +8,7 @@
 
 <Section
   title="Many metros still have fewer jobs than before the pandemic"
-  deck={() =>
-    "Each dot is a US metro, as large as its jobs in February 2020: its jobs now against then, by how far it fell that spring and by how fast it had grown before. Seasonally adjusted."}
+  deck={() => "Each dot is a US metro, sized by its jobs in February 2020. Seasonally adjusted."}
   load={loadShock()}
   reading="metro jobs"
   height="h-[460px]"
