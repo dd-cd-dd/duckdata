@@ -704,7 +704,7 @@ def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
 
 DATASET: Final = Dataset(
     "Members of Congress by Bioguide ID: the Clerk's current lists, the Congressional Directory "
-    "since 1997, rosters of House roll calls since 1990 (about 1,100 requests, 25 min)",
+    "since 1997, rosters of House roll calls since 1990 (about 1,600 requests, 35 min)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", named),
     clean=False,

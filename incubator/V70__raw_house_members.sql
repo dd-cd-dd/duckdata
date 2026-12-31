@@ -307,3 +307,7 @@ create table lake.raw.house.members.documents (
 call lake.set_option(
     'parquet_row_group_size_bytes', '4MB', schema => 'raw.house.members', table_name => 'documents'
 );
+-- 0.46 GB of documents, nearly all of it text: 113 MB at this level against 147 MB at the default.
+call lake.set_option(
+    'parquet_compression_level', '12', schema => 'raw.house.members', table_name => 'documents'
+);
