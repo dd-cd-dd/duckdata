@@ -8,7 +8,8 @@ import {
 import workerUrl from "@duckdb/duckdb-wasm/dist/duckdb-browser-base.worker.js?url";
 import type { Bool, Int64, TypeMap, Utf8 } from "apache-arrow";
 
-export const LAKE_URL = "https://lake.mallard.fish/";
+/** The published lake, or a local mirror of one (`dd-flock mirror`) that VITE_LAKE_URL names, ending in "/". */
+export const LAKE_URL = import.meta.env.VITE_LAKE_URL ?? "https://lake.mallard.fish/";
 
 export type Row<T extends TypeMap> = { [K in string & keyof T]: T[K]["TValue"] };
 
@@ -372,9 +373,9 @@ function layout(footer: Uint8Array): Layout {
   for (const group of list(struct(value(12)).get(4)))
     for (const chunk of list(struct(group).get(1))) {
       const meta = struct(struct(chunk).get(3));
-      const column = list(meta.get(3))
-        .map((p) => (p instanceof Uint8Array ? new TextDecoder().decode(p) : ""))
-        .join(".");
+      // A nested column's chunks, such as a list's "reasons.list.element", go under its own name.
+      const [root] = list(meta.get(3));
+      const column = root instanceof Uint8Array ? new TextDecoder().decode(root) : "";
       // As DuckDB reads it: the dictionary page if there is one (an offset of 0 means none).
       const dictionary = int(meta.get(11));
       const from = dictionary !== undefined && dictionary >= 4 ? dictionary : int(meta.get(9));

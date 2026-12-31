@@ -33,6 +33,7 @@
     "tailwindcss": "4.3.5",
     "topojson-client": "3.1.0",
     "us-atlas": "3.0.1",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "world-atlas": "2.0.2"
   }
 }
