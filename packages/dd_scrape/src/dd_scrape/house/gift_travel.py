@@ -15,6 +15,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+from collections import Counter
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -27,7 +28,13 @@ from typing import Final, Literal
 import niquests
 import polars as pl
 from loguru import logger
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
+from tenacity import (
+    retry,
+    retry_if_exception,
+    stop_after_attempt,
+    wait_exception,
+    wait_exponential_jitter,
+)
 
 from dd_flock.staging import transaction
 from dd_scrape._documents import Document, held_documents, land_documents
@@ -59,9 +66,9 @@ WORKERS: Final = 2
 """Threads that download PDFs, so that a slow one does not hold up the pace, which they share."""
 PASSES: Final = 3
 """At most this many rounds over the yearly files until none has moved."""
-OVERLAP: Final = 0.9
-"""Of the filings of the search and of the yearly files, the share of each that the other must have.
-On 2026-12-31 it was all, and 99.7%."""
+GAP: Final = 20
+"""At most this many filings of one year may be in the yearly files and not in the search, or the
+other way round (``land_index`` says of which years). On 2026-12-31 it was 1 in each of three."""
 
 FIELDS: Final[Mapping[str, str]] = {
     "DocID": "doc_id",
@@ -155,10 +162,21 @@ def _transient(e: BaseException) -> bool:
     )
 
 
+def _after(e: BaseException) -> float:
+    """The seconds a ``Retry-After`` asks for, 0 where there is none."""
+    if isinstance(e, niquests.exceptions.HTTPError) and e.response is not None:
+        after: str = e.response.headers.get("Retry-After") or ""
+        return float(after) if after.isdigit() else 0.0
+    return 0.0
+
+
 @retry(
     stop=stop_after_attempt(4),
-    wait=wait_exponential_jitter(multiplier=10, max=120),
+    wait=wait_exponential_jitter(multiplier=10, max=120) + wait_exception(_after),
     retry=retry_if_exception(_transient),
+    before_sleep=lambda state: logger.warning(
+        f"{state.outcome and state.outcome.exception()!r}; again in {state.upcoming_sleep:.0f} s"
+    ),
     reraise=True,
 )
 def ask(
@@ -335,23 +353,48 @@ def land_index(run: Run, mode: Mode, wanted: tuple[str, ...]) -> tuple[pl.DataFr
     """The search result, and the landings of it and of the yearly files, in one transaction.
 
     ``if-changed`` leaves out each file, and the search, whose rows are those the lake has as
-    current: most files are rebuilt every night with the same rows. Nothing states how many
-    filings there are, so the two are checked against each other. ``ValueError``, nothing landed,
-    where either lacks more than a few of the other's, or the search lacks one of ``wanted``.
+    current: most files are rebuilt every night with the same rows. PDFs may then land under a
+    ``dd_sourced_at`` that no search has: the search landed last is the one this run read.
+
+    Nothing states how many filings there are, so the two are checked against each other, a year at
+    a time, withdrawn filings aside. ``ValueError``, nothing landed, where a year's differ by more
+    than ``GAP``, or the search lacks one of ``wanted``. Two differences may be of any size, and
+    are only logged: the search may lack filings of its oldest year and before, which the Clerk is
+    taking down, and may be ahead of the files in the newest, since it is live.
     """
     files, result = fetched(run)
     index: dict[str, pl.DataFrame] = {name: read_index(name, file) for name, file in files.items()}
     search: pl.DataFrame = read_search(result)
-    listed: frozenset[str] = frozenset(search["doc_id"])
-    indexed: frozenset[str] = frozenset(i for rows in index.values() for i in rows["doc_id"])
+    listed: dict[str, str] = {
+        doc_id: path.split("/")[2]
+        for doc_id, path in search.select("doc_id", "pdf_path").iter_rows()
+    }
+    indexed: dict[str, str] = {}
+    withdrawn: set[str] = set()
+    for rows in index.values():
+        for doc_id, year, returned in rows.select("doc_id", "year", "return_date").iter_rows():
+            indexed[doc_id] = year
+            if not returned:
+                withdrawn.add(doc_id)
     logger.info(
-        f"{len(indexed):,} filings in {len(index)} yearly files, {len(listed):,} in the search; "
-        f"not in the search: {sorted(indexed - listed)}; not in the files: "
-        f"{sorted(listed - indexed)}"
+        f"{len(indexed):,} filings in {len(index)} yearly files, {len(withdrawn):,} of them "
+        f"withdrawn; {len(listed):,} in the search"
     )
-    if len(listed & indexed) < OVERLAP * max(len(listed), len(indexed)):
-        raise ValueError(f"only {len(listed & indexed):,} filings are in both: one is cut short")
-    if strays := {*wanted} - listed - {path.split("/")[2] for path in search["pdf_path"]}:
+    oldest, newest = min(listed.values()), max(indexed.values())
+    for what, lacks, before in (
+        ("search", {i: indexed[i] for i in indexed.keys() - listed.keys() - withdrawn}, "9999"),
+        ("yearly files", {i: listed[i] for i in listed.keys() - indexed.keys()}, newest),
+    ):
+        if not lacks:
+            continue
+        logger.warning(f"not in the {what}: {', '.join(sorted(lacks))}")
+        if wide := {
+            year: count
+            for year, count in sorted(Counter(lacks.values()).items())
+            if count > GAP and oldest < year < before
+        }:
+            raise ValueError(f"filings by year not in the {what}, {wide}: cut short, or cleared")
+    if strays := {*wanted} - listed.keys() - {*listed.values()}:
         raise ValueError(f"the search lists no filing of {', '.join(sorted(strays))}")
     if landed(SEARCH, run) or landed(INDEX, run):
         return search, []
@@ -367,6 +410,9 @@ def land_index(run: Run, mode: Mode, wanted: tuple[str, ...]) -> tuple[pl.DataFr
                     (SEARCH, f"{current(SEARCH)} order by doc_id"),
                 ]
             }
+            had = {name for (name,) in con.sql(f"select distinct filename from {INDEX}").fetchall()}  # noqa: S608
+        if dropped := had - files.keys():
+            logger.warning(f"no longer offered, and still current: {', '.join(sorted(dropped))}")
         index = {name: r for name, r in index.items() if not kept[name].equals(r.drop("due"))}
         same = kept[SEARCH].equals(search.drop("due"))
         if same and not index:
@@ -402,13 +448,26 @@ def scrape(wanted: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
 
     A PDF the lake lacks is downloaded. One it holds is left alone by ``if-changed``; else its
     ``Last-Modified`` is asked for, and it is downloaded where that is not the one held.
-    ``unchanged.txt`` keeps the answers that led to no download, for a resumed run.
+    ``unchanged.txt`` keeps the answers that led to no download, for a resumed run. ``run.txt``
+    keeps the arguments the run began with: resumed with others it would ask the Clerk for what it
+    had left out and land it under its old ``dd_sourced_at``, so that is a ``ValueError``.
     """
+    into: Path = run.dir("house.gift_travel")
+    began: Path = into / "run.txt"
+    asked: str = " ".join([f"--{mode}", "house", "gift_travel", *sorted({*wanted})])
+    part: Path = into / "run.part"
+    if not began.exists():
+        part.write_text(asked)
+        part.replace(began)
+    if (was := began.read_text()) != asked:
+        raise ValueError(f"{into} was begun, and is resumed only, by: just scrape {was} --resume")
     search, done = land_index(run, mode, wanted)
     held = held_documents("house.gift_travel")
-    into: Path = run.dir("house.gift_travel")
     unchanged: Path = into / "unchanged.txt"
     known: frozenset[str] = frozenset(unchanged.read_text().split() if unchanged.exists() else ())
+    # a file of its own to append to: a replay's cache is made of hard links to the run's
+    part.write_text("".join(f"{doc_id}\n" for doc_id in sorted(known)))
+    part.replace(unchanged)
     cached: frozenset[str] = frozenset(
         path.name.partition(".")[0] for path in (into / "documents").glob("*.gz")
     )

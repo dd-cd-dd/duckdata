@@ -209,3 +209,34 @@ def test_files_rebuilt_while_the_search_is_read_are_taken_again_with_it(
     files, _ = gift_travel.fetched(run)
     assert files["2020Travel.zip"].as_at == datetime(2027, 1, 1, 8, 19, 36, tzinfo=UTC)
     assert asked == ["GET", "GET", "POST"] * 2 + ["GET", "GET"]
+
+
+@pytest.mark.usefixtures("naps", "lake")
+def test_a_search_without_a_years_filings_is_refused_unless_they_are_the_oldest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    [task] = DATASET.tasks(())
+    monkeypatch.setattr(gift_travel, "GAP", 0)
+    middle = OLD | {"DocID": "500030000", "Year": "2023"}
+    files = {"2020": (NIGHT, [OLD]), "2023": (NIGHT, [middle]), "2026": (NIGHT, [NEW])}
+    for run, listed in zip(RUNS, ([OLD, NEW], [middle, NEW]), strict=True):
+        run.dir("house.gift_travel").mkdir(parents=True)
+        answers, _ = site(monkeypatch, files)
+        answers["GiftTravelFilings/ViewSearchResult"].body = page(listed)
+        if OLD in listed:
+            with pytest.raises(ValueError, match=r"not in the search, {'2023': 1}"):
+                task.scrape(run, "from-scratch")
+        else:
+            assert Landed(SEARCH, 2) in task.scrape(run, "from-scratch")
+
+
+@pytest.mark.usefixtures("naps", "lake")
+def test_a_run_is_resumed_only_as_it_was_begun(monkeypatch: pytest.MonkeyPatch) -> None:
+    [task] = DATASET.tasks(())
+    RUNS[0].dir("house.gift_travel").mkdir(parents=True)
+    _, sent = site(monkeypatch, {"2020": (NIGHT, [OLD])})
+    task.scrape(RUNS[0], "if-changed")
+    sent.clear()
+    with pytest.raises(ValueError, match="just scrape --if-changed house gift_travel --resume"):
+        task.scrape(RUNS[0], "from-scratch")
+    assert sent == []

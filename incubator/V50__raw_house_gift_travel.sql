@@ -66,6 +66,7 @@ One row per filing, but in the 2018 and 2019 files one per destination.
 A withdrawn filing keeps a row, most of it '''', and has no PDF.
 A landing is one file, landed again only when its rows have changed.
 A filing over six years old leaves the file: older landings still have it.
+A file the Clerk no longer offers stays current: search_results says what is.
 Every one kept: read the last dd_sourced_at of each filename';
 comment on table lake.raw.house.gift_travel.search_results is
 'Every gift travel filing the Clerk''s search page lists
@@ -82,4 +83,6 @@ One row per part: join the content of a document_id in the order of part_no.
 bytes and sha256 are of the whole PDF; dd_as_at_date is its Last-Modified.
 It lands once, and again only if the Clerk replaces it.
 A PDF the Clerk has since removed stays here.
+The run that landed it read the list in the last search_results by then: that
+has an earlier dd_sourced_at where the list was unchanged, so join on doc_id.
 Read the last dd_sourced_at of each document_id';
