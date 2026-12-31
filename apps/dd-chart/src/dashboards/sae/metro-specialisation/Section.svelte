@@ -9,10 +9,10 @@
 <Section
   title="Some metros lean heavily on one industry"
   deck={(data: Specialisation) =>
-    `Each dot is a metro, by the industry group's share of its jobs in ${String(data.year)}, on a log scale. The vertical line is the median metro and the grey band spans the 50 states.`}
+    `Each dot is a metro: the industry group's share of its jobs in ${String(data.year)}, on a log scale. The heavy line is the median metro; the grey band runs from the lowest to the highest state.`}
   load={loadSpecialisation()}
   reading="metro and state employment"
-  height="h-[1160px]"
+  height="h-[1090px]"
   summary={(data: Specialisation) => `${String(data.metros.length)} metros`}
 >
   {#snippet children(data: Specialisation)}
@@ -28,7 +28,7 @@
   {#snippet rows(data: Specialisation)}
     {#each data.metros as m (m.code)}
       <tr class={TABLE.row}>
-        <td class="{TABLE.td} whitespace-nowrap">{m.name}</td>
+        <td class={TABLE.td}>{m.name}</td>
         <td class={TABLE.num}>{formatCount(m.total)}</td>
         {#each data.strips as s (s.sector)}
           {@const share = m.shares.get(s.sector)}

@@ -1,151 +1,119 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
-  import { TEXT } from "../../../font";
   import { ink, palette } from "../../../palette";
-  import { formatCount, formatPercent } from "../format";
+  import { shortName } from "../areas";
+  import { formatCount, formatPercent, ordinal } from "../format";
   import { swarm } from "../stats";
   import Tip from "../Tip.svelte";
   import { pointing } from "../ui";
-  import type { Dot, Metro, Specialisation } from "./model";
+  import type { Area, Specialisation } from "./model";
 
   let { data }: { data: Specialisation } = $props();
 
   let width = $state(0);
   const id = $props.id();
   // The metro under the pointer or the keyboard's cursor, and the strip it was found in.
-  let active = $state.raw<{ readonly metro: Metro; readonly strip: number }>();
+  let active = $state.raw<{ readonly metro: Area; readonly strip: number }>();
 
-  const DOMAIN = [0.002, 0.5] as const;
   const TICKS = [0.005, 0.01, 0.02, 0.04, 0.08, 0.16, 0.32];
-  /** The axis title's line, over the top ticks. */
-  const TITLE = 22;
+  /** Down to the first strip: the axis title's line, then the top ticks'. */
+  const TOP = 40;
+  /** The bottom ticks' line. */
   const AXIS = 18;
+  /** A strip's name's line. */
   const HEAD = 20;
   const GAP = 10;
   const PAD = 10;
-  const wide = $derived(width >= 640);
-  const r = $derived(wide ? 2.5 : 2);
-  const x = $derived(
-    scaleLog()
-      .domain(DOMAIN)
-      .range([PAD, width - PAD])
-      .clamp(true),
-  );
-  const DOT = palette.categorical[0];
-  /** The readout's height with every line it can have, two of them wrapped. */
-  const READOUT = 160;
+  const r = $derived(width >= 640 ? 2.5 : 2);
+  const x = $derived.by(() => {
+    const shares = data.strips.flatMap((s) => s.dots.map((d) => d.share));
+    return scaleLog()
+      .domain([Math.min(...shares), Math.max(...shares)])
+      .range([PAD, width - PAD]);
+  });
 
-  /** Each strip laid out: its dots placed, its top, the centre line of its swarm, its top metro's name. */
+  /** Each strip laid out: its dots placed, its top, and the centre line and half height of its swarm. */
   const layout = $derived.by(() => {
-    let top = TITLE + AXIS;
-    return data.strips.map((strip, i) => {
+    let top = TOP;
+    return data.strips.map((strip) => {
       const xs = strip.dots.map((d) => x(d.share));
       const ys = swarm(xs, r * 1.6);
-      // The top strip is tall enough for the readout in the corner beside it.
-      const floor = i === 0 ? READOUT / 2 : TEXT.markLabel + r + 4;
-      const half = Math.max(floor, ...ys.map((y) => Math.abs(y) + r + 2));
+      const half = Math.max(...ys.map(Math.abs)) + r + 2;
       const head = top;
       const mid = top + HEAD + half;
       top = mid + half + GAP;
       const placed = strip.dots.map((dot, i) => ({ dot, x: xs[i] ?? 0, y: mid + (ys[i] ?? 0) }));
-      return { strip, head, mid, half, placed, label: outlier(placed) };
+      return { strip, head, mid, half, placed };
     });
   });
-  const height = $derived((layout.at(-1)?.mid ?? AXIS) + (layout.at(-1)?.half ?? 0) + AXIS);
+  const height = $derived((layout.at(-1)?.mid ?? 0) + (layout.at(-1)?.half ?? 0) + AXIS);
 
-  /**
-   * The name of a strip's highest share, at about 0.5 em a character: right of its dot, above it,
-   * left of it, higher above or below, the first place inside the chart that covers no dot, or none at all.
-   */
-  function outlier(placed: readonly { dot: Dot; x: number; y: number }[]) {
-    const p = placed.at(-1);
-    if (p === undefined) return undefined;
-    const text = p.dot.metro.short;
-    const w = text.length * TEXT.markLabel * 0.5;
-    const centred = Math.max(0, Math.min(width - w, p.x - w / 2));
-    return [
-      { text, x0: p.x + r + 4, y: p.y + 4 },
-      { text, x0: centred, y: p.y - r - 4 },
-      { text, x0: p.x - r - 4 - w, y: p.y + 4 },
-      { text, x0: centred, y: p.y - r - 12 },
-      { text, x0: centred, y: p.y + r + 12 },
-    ].find(
-      ({ x0, y }) =>
-        x0 >= 0 &&
-        x0 + w <= width &&
-        placed.every((d) => d.x + r < x0 || d.x - r > x0 + w || d.y + r < y - 9 || d.y - r > y + 2),
-    );
-  }
-
+  /** The nearest dot within 12px. */
   function point(px: number, py: number) {
-    let best: { metro: Metro; strip: number; d: number } | undefined;
-    for (const [s, l] of layout.entries()) {
-      if (py < l.head || py > l.mid + l.half + GAP) continue;
+    let best = 144;
+    active = undefined;
+    for (const [strip, l] of layout.entries())
       for (const p of l.placed) {
         const d = (p.x - px) ** 2 + (p.y - py) ** 2;
-        if (d < (best?.d ?? 144)) best = { metro: p.dot.metro, strip: s, d };
+        if (d < best) [best, active] = [d, { metro: p.dot.area, strip }];
       }
-    }
-    active = best && { metro: best.metro, strip: best.strip };
   }
 
   function key(e: KeyboardEvent) {
-    if (e.key === "Escape" && active !== undefined) {
+    const across = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    const down = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    if (across === 0 && down === 0 && (e.key !== "Escape" || active === undefined)) return;
+    e.preventDefault();
+    if (e.key === "Escape") {
       active = undefined;
-      e.preventDefault();
       return;
     }
-    const strip = active?.strip ?? 0;
+    // The first arrow starts at the top strip's highest metro.
+    const { metro, strip } = active ?? { metro: undefined, strip: 0 };
     const dots = data.strips[strip]?.dots ?? [];
-    const at = active === undefined ? -1 : dots.findIndex((d) => d.metro === active?.metro);
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const next = dots[at < 0 ? dots.length - 1 : at + (e.key === "ArrowLeft" ? -1 : 1)];
-      if (next !== undefined) active = { metro: next.metro, strip };
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const to = strip + (e.key === "ArrowUp" ? -1 : 1);
-      const there = data.strips[to];
-      if (there === undefined) {
-        e.preventDefault();
-        return;
-      }
-      // The same metro where it publishes the sector, else the one nearest its rank there.
-      const metro =
-        active !== undefined && there.dots.some((d) => d.metro === active?.metro)
-          ? active.metro
-          : there.dots[Math.round(((at < 0 ? 0 : at) / dots.length) * there.dots.length)]?.metro;
-      if (metro !== undefined) active = { metro, strip: to };
-    } else return;
-    e.preventDefault();
+    const at = dots.findIndex((d) => d.area === metro);
+    const to = data.strips[strip + down]?.dots ?? [];
+    const next =
+      metro === undefined
+        ? dots.at(-1)
+        : down === 0
+          ? dots[at + across]
+          : // The same metro where it publishes the sector, else the one about its rank there.
+            (to.find((d) => d.area === metro) ?? to[Math.floor((at / dots.length) * to.length)]);
+    if (next !== undefined)
+      active = { metro: next.area, strip: metro === undefined ? 0 : strip + down };
   }
 
-  const unpublished = $derived(
-    active === undefined ? 0 : data.strips.length - active.metro.shares.size,
-  );
-  /** The readout's widest, Tip's max-w-80. */
-  const TIP_WIDTH = 320;
+  /** The most height the readout needs, and its widest, Tip's max-w-80. */
+  const READOUT = { height: 160, width: 320 };
   /**
-   * The readout sits in the empty corner left of the top strip, where it never covers the profile
-   * it describes; where that corner is too narrow, below the hovered strip beside the dot.
+   * The readout sits beside the top strip, right of the strips' names, where it covers no dot; where
+   * that is too narrow, below the hovered strip, or above it where below would run off the foot.
    */
   const tip = $derived.by(() => {
-    if (active === undefined) return undefined;
-    const l = layout[active.strip];
-    const p = l?.placed.find((p) => p.dot.metro === active?.metro);
-    const first = layout[0];
-    if (l === undefined || p === undefined || first === undefined) return undefined;
-    const corner = (first.placed[0]?.x ?? 0) - PAD - 16 >= TIP_WIDTH;
+    const l = active && layout[active.strip];
+    const at = l?.placed.findIndex((p) => p.dot.area === active?.metro) ?? -1;
+    const p = l?.placed[at];
+    if (l === undefined || p === undefined) return undefined;
     const below = l.mid + l.half + 4;
+    const place =
+      (layout[0]?.placed[0]?.x ?? 0) >= 220 + READOUT.width + 16
+        ? { x: 220, gap: 0, top: TOP }
+        : { x: p.x, top: below + READOUT.height <= height ? below : l.head - READOUT.height - 4 };
+    const { area, share } = p.dot;
+    const { label, dots, median, low, high } = l.strip;
+    const [published, all] = [area.shares.size, data.strips.length];
     return {
-      dot: p.dot,
-      strip: l.strip,
-      place: corner
-        ? { x: PAD, gap: 0, top: first.head + HEAD + 4 }
-        : {
-            x: p.x,
-            gap: 14,
-            // Above the hovered strip where below would run off the chart's foot.
-            top: below + READOUT <= height ? below : Math.max(0, l.head - READOUT - 4),
-          },
+      ...place,
+      title: area.name,
+      sub: `${formatCount(area.total)} jobs${published === all ? "" : ` · publishes ${String(published)} of ${String(all)} industry groups`}`,
+      facts: [
+        { label, value: formatPercent(share), strong: true },
+        { label: "Rank", value: `${ordinal(dots.length - at)} of ${String(dots.length)} metros` },
+        { label: "Median metro", value: formatPercent(median) },
+        { label: "Lowest state", value: `${low.area.name} ${formatPercent(low.share)}` },
+        { label: "Highest state", value: `${high.area.name} ${formatPercent(high.share)}` },
+      ],
     };
   });
 </script>
@@ -156,7 +124,7 @@
       {width}
       {height}
       role="listbox"
-      aria-label="Each supersector's share of jobs in every metro, one strip per supersector: arrow keys move between metros and strips, Esc leaves"
+      aria-label="Each industry group's share of jobs in every metro, one strip per group: arrow keys move between metros and strips, Esc leaves"
       aria-activedescendant={active === undefined
         ? undefined
         : `${id}-${String(active.strip)}-${active.metro.code}`}
@@ -168,21 +136,16 @@
     >
       <text x="0" y="12" aria-hidden="true" class="axis-title">Share of the metro's jobs</text>
       {#each TICKS as t (t)}
-        <line
-          x1={x(t)}
-          x2={x(t)}
-          y1={TITLE + AXIS - 4}
-          y2={height - AXIS + 4}
-          stroke={ink.hairline}
-        />
-        {#each [TITLE + AXIS - 7, height - 4] as y (y)}
+        <line x1={x(t)} x2={x(t)} y1={TOP - 4} y2={height - AXIS + 4} stroke={ink.hairline} />
+        {#each [TOP - 7, height - 4] as y (y)}
           <text aria-hidden="true" x={x(t)} {y} text-anchor="middle" class="tick"
             >{formatPercent(t, t < 0.01 ? 1 : 0)}</text
           >
         {/each}
       {/each}
       {#each layout as l, s (l.strip.sector)}
-        {@const st = l.strip.states}
+        {@const { low, high } = l.strip}
+        {@const top = l.strip.dots.at(-1)}
         <text
           x="0"
           y={l.head + 14}
@@ -191,24 +154,37 @@
           stroke={ink.surface}
           stroke-width="3">{l.strip.label}</text
         >
+        {#if top !== undefined}
+          <text
+            aria-hidden="true"
+            x={width}
+            y={l.head + 14}
+            text-anchor="end"
+            class="mark-label"
+            fill={ink.primary}
+            paint-order="stroke"
+            stroke={ink.surface}
+            stroke-width="3">Highest: {shortName(top.area.name)}</text
+          >
+        {/if}
         <rect
-          x={x(st.low.share)}
+          x={x(low.share)}
           y={l.mid - l.half}
-          width={x(st.high.share) - x(st.low.share)}
+          width={x(high.share) - x(low.share)}
           height={l.half * 2}
           fill={ink.track}
         />
         <g role="group" aria-label={l.strip.label} opacity={active === undefined ? 1 : 0.3}>
-          {#each l.placed as p (p.dot.metro.code)}
+          {#each l.placed as p (p.dot.area.code)}
             <circle
               role="option"
-              id="{id}-{s}-{p.dot.metro.code}"
-              aria-selected={active?.metro === p.dot.metro && active.strip === s}
-              aria-label="{p.dot.metro.name}: {formatPercent(p.dot.share)}"
+              id="{id}-{s}-{p.dot.area.code}"
+              aria-selected={active?.metro === p.dot.area && active.strip === s}
+              aria-label="{p.dot.area.name}: {formatPercent(p.dot.share)}"
               cx={p.x}
               cy={p.y}
               {r}
-              fill={DOT}
+              fill={palette.categorical[0]}
               stroke={ink.surface}
               stroke-width="0.5"
             />
@@ -222,21 +198,8 @@
           stroke={ink.primary}
           stroke-width="1.5"
         />
-        {#if active === undefined}
-          {#if l.label !== undefined}
-            <text
-              aria-hidden="true"
-              x={l.label.x0}
-              y={l.label.y}
-              class="mark-label"
-              fill={ink.primary}
-              paint-order="stroke"
-              stroke={ink.surface}
-              stroke-width="3">{l.label.text}</text
-            >
-          {/if}
-        {:else}
-          {@const p = l.placed.find((p) => p.dot.metro === active?.metro)}
+        {#if active !== undefined}
+          {@const p = l.placed.find((p) => p.dot.area === active?.metro)}
           {#if p !== undefined}
             {@const right = p.x + 40 < width}
             <circle
@@ -264,22 +227,8 @@
         {/if}
       {/each}
     </svg>
-    {#if tip !== undefined && active !== undefined}
-      <Tip
-        {...tip.place}
-        title={active.metro.name}
-        sub="{formatCount(active.metro.total)} jobs{unpublished === 0
-          ? ''
-          : ` · publishes ${String(data.strips.length - unpublished)} of ${String(data.strips.length)} supersectors`}"
-        facts={[
-          { label: tip.strip.label, value: formatPercent(tip.dot.share), strong: true },
-          { label: "Median metro", value: formatPercent(tip.strip.median) },
-          {
-            label: "States",
-            value: `${tip.strip.states.low.name} ${formatPercent(tip.strip.states.low.share)} to ${tip.strip.states.high.name} ${formatPercent(tip.strip.states.high.share)}`,
-          },
-        ]}
-      />
+    {#if tip !== undefined}
+      <Tip {...tip} />
     {/if}
   {/if}
 </div>
