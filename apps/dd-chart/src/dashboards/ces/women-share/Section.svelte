@@ -10,52 +10,44 @@
 </script>
 
 <Frame
-  title="Since 1990, women's share of jobs has risen only because jobs moved between industries"
-  deck="Women's share of payroll jobs, and what it would be had each supersector kept its 1990 share of all jobs; then each supersector's path, year by year."
+  title="Since {BASE}, women's share of jobs has risen only because jobs moved between industries"
+  deck="Women's share of payroll jobs, and what it would be had each supersector kept its {BASE} share of all jobs; then each supersector's path, year by year."
   {load}
   what="women's employment by industry"
   height="420px"
 >
   {#snippet children(lines: Shares)}
-    <div class="grid gap-x-8 gap-y-4 lg:grid-cols-2">
+    <div class="grid grid-cols-1 items-start gap-x-8 gap-y-4 lg:grid-cols-2">
       <Lines {lines} />
       <Paths {lines} />
     </div>
   {/snippet}
-  {#snippet table(lines: Shares)}
-    {@const first = lines.years[0] ?? 0}
-    {@const end = lines.years.length - 1}
-    {@const latest = lines.years[end] ?? 0}
+  {#snippet table({ sectors, marks }: Shares)}
     <TableView
-      summary="{lines.sectors.length} supersectors"
+      summary="{sectors.length} supersectors"
       columns={[
         "Supersector",
-        ...[first, BASE, latest].map((y) => `Women ${String(y)}`),
-        ...[first, BASE, latest].map((y) => `Of all jobs ${String(y)}`),
+        ...marks.map(({ year }) => `Women ${String(year)}`),
+        ...marks.map(({ year }) => `Of all jobs ${String(year)}`),
       ]}
       rows={[
-        ...lines.sectors
-          .toSorted((a, b) => (b.shares[end] ?? 0) - (a.shares[end] ?? 0))
-          .map((s) => ({
-            key: s.code,
-            cells: [
-              s.name,
-              ...[s.shares, s.weights].flatMap((v) =>
-                [0, lines.base, end].map((i) => formatPercent(v[i] ?? 0)),
-              ),
-            ],
-          })),
-        {
-          key: "total",
+        ...sectors.toReversed().map((s) => ({
+          key: s.code,
+          cells: [
+            s.name,
+            ...s.marks.map((p) => formatPercent(p.women)),
+            ...s.marks.map((p) => formatPercent(p.jobs)),
+          ],
+        })),
+        ...(["total", "fixed"] as const).map((key) => ({
+          key,
           strong: true,
           cells: [
-            "All payroll jobs",
-            ...[0, lines.base, end].map((i) => formatPercent(lines.total[i] ?? 0)),
-            "",
-            "",
-            "",
+            key === "total" ? "All payroll jobs" : `With the ${String(BASE)} industry mix`,
+            ...marks.map((y) => formatPercent(y[key])),
+            ...marks.map(() => ""),
           ],
-        },
+        })),
       ]}
     />
   {/snippet}
