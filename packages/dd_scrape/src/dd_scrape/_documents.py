@@ -44,6 +44,7 @@ from duckdata import AS_AT_DATE, claim, current, open_lake
 from duckdata.registry import KnownDatasetName, table
 
 DDL: Final = """
+call lake.set_option('parquet_compression', 'zstd', schema => 'raw.{dataset}');
 create table lake.raw.{dataset}.documents (
     document_id varchar not null,
     url varchar not null,
@@ -61,9 +62,10 @@ call lake.set_option(
     'parquet_row_group_size_bytes', '4MB', schema => 'raw.{dataset}', table_name => 'documents'
 );
 """
-"""What a dataset's raw migration holds for its documents, ``{dataset}`` its ``<source>.<dataset>``.
+"""What a dataset's raw migration holds for its documents once it has created its schema,
+``{dataset}`` its ``<source>.<dataset>``.
 
-The option keeps a file under the 25 MiB that Pages publishes: DuckLake ends a file at the first
+The last option keeps a file under the 25 MiB that Pages publishes: DuckLake ends a file at the first
 row group past 15 MB, and without it a landing is one row group.
 """
 COLUMNS: Final = pl.Schema(

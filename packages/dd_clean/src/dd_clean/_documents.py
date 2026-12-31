@@ -13,7 +13,6 @@ import logging
 import signal
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
-from itertools import repeat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated, Final, Literal, NamedTuple, Never, TypedDict
@@ -31,6 +30,7 @@ from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
 DDL: Final = """
+call lake.set_option('parquet_compression', 'zstd', schema => 'data.{dataset}');
 create table lake.data.{dataset}.documents (
     document_id varchar not null,
     url varchar not null,
@@ -58,14 +58,12 @@ call lake.set_option(
 alter table lake.data.{dataset}.documents set sorted by (document_id);
 alter table lake.data.{dataset}.pages set sorted by (document_id, page_no);
 """
-"""What a dataset's clean migration holds for its documents, ``{dataset}`` its
-``<source>.<dataset>``. The option keeps a file of long pages under the 25 MiB that Pages publishes:
+"""What a dataset's clean migration holds for its documents once it has created its schema,
+``{dataset}`` its ``<source>.<dataset>``. The last option keeps a file of long pages under the 25 MiB that Pages publishes:
 a default row group is 122,880 rows."""
 type TextStatus = Literal["text", "partial", "none", "unreadable", "not_pdf"]
 """Every page has text; some have; none has (a scan); pypdf cannot read the file; an image, a web
 page or anything else that is no PDF."""
-type Layout = Literal["plain", "layout"]
-"""pypdf's extraction modes: the text in the file's order, or with the columns of the page kept."""
 WINDOW_BYTES: Final = 64 << 20
 """Of documents read from the lake at a time: what is in memory at once."""
 COMMIT_BYTES: Final = 1 << 30
@@ -132,11 +130,12 @@ def _slow(*_: object) -> Never:
     raise TimeoutError(f"a page took more than {PAGE_S} s")
 
 
-def _text(file: Path, sha256: str, layout: Layout) -> _Text:
+def _text(file: Path, sha256: str) -> _Text:
     """The text of each page of ``file``, a document put together again, in a process of its own.
 
     ``ValueError`` if it is not the bytes that were hashed. A page pypdf fails on, or takes over
     ``PAGE_S`` for, has no text; the file is ``unreadable`` if none of the others has any either.
+    Never pypdf's ``layout`` mode: it leaves out, without a word, text that is turned or in a form.
     """
     logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     signal.signal(signal.SIGALRM, _slow)
@@ -154,7 +153,8 @@ def _text(file: Path, sha256: str, layout: Layout) -> _Text:
             for page_no, page in enumerate(reader.pages, 1):
                 signal.setitimer(signal.ITIMER_REAL, PAGE_S, PAGE_S)
                 try:
-                    text: str = page.extract_text(extraction_mode=layout)
+                    # a font that names no letter for a glyph gives a NUL
+                    text: str = page.extract_text().replace("\0", "")
                 except Exception as e:  # noqa: BLE001 - a bad file can raise anything
                     failed.append(e)
                     text = ""
@@ -188,14 +188,13 @@ def write_documents(
     con: duckdb.DuckDBPyConnection,
     dataset: KnownDatasetName,
     *,
-    layout: Layout = "plain",
     workers: int = 4,
     afresh: bool = False,
 ) -> dict[str, int]:
     """Bring ``documents`` and ``pages`` of ``dataset`` up to raw; the rows each then has.
 
     Reads the current documents, at one snapshot, that the clean tables lack or hold of an earlier
-    landing, all of them where ``afresh`` (a new pypdf, another ``layout``). The two tables change
+    landing, all of them where ``afresh`` (a new pypdf). The two tables change
     together, a transaction per ``COMMIT_BYTES``, and a build killed goes on where it stopped. Each
     document is put together in a file under ``.tmp/`` and checked against its hash, then read in
     one of ``workers`` processes: so a script that calls this needs ``if __name__ == "__main__"``.
@@ -290,9 +289,7 @@ def write_documents(
                     f.write(content)
                 left[i] -= 1
             whole: list[str] = [i for i in window["document_id"].unique() if left[i] == 0]
-            read_now = pool.map(
-                _text, [files[i] for i in whole], [sha[i] for i in whole], repeat(layout)
-            )
+            read_now = pool.map(_text, [files[i] for i in whole], [sha[i] for i in whole])
             for i, text in zip(whole, read_now, strict=True):
                 texts[i] = text
                 files[i].unlink()

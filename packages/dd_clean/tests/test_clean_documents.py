@@ -21,7 +21,7 @@ FILES: Final[Mapping[str, bytes]] = {
     "all": pdf(["one"], ["two"]),
     "cut": pdf(["one"])[:200],
     "image": b"GIF89a",
-    "it's half": pdf(["one"], []),
+    "it's half": pdf(["o\0ne"], ["\0"]),  # a glyph its font names no letter for
     "scan": pdf([], []),
 }
 
