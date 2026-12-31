@@ -2,59 +2,50 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { MEASURES, loadSurvey, yearOf, type Measure, type Survey } from "./model";
+  import { loadSurvey, type Month } from "./model";
 
   const load = loadSurvey();
 
-  /** Each year's mean of every rate over the months that have one: the table view's rows. */
-  function years(s: Survey) {
-    const by = new Map<number, Record<Measure, number[]>>();
-    for (const m of s.months) {
-      const y = by.get(yearOf(m.index)) ?? { c1: [], c2: [], c3: [], rr: [] };
-      for (const k of MEASURES) {
-        const v = m.rates[k];
-        if (typeof v === "number") y[k].push(v);
-      }
-      by.set(yearOf(m.index), y);
-    }
-    const cell = (vs: readonly number[]) =>
-      vs.length === 0 ? "–" : (vs.reduce((a, b) => a + b, 0) / vs.length).toFixed(1);
-    return [...by]
-      .toSorted(([a], [b]) => b - a)
-      .map(([year, v]) => ({
-        year,
-        cells: MEASURES.map((k) => cell(v[k])),
-        months: v.c1.length,
-      }));
-  }
+  /** Each year's mean of every rate over the months that have one, newest first. */
+  const years = (months: readonly Month[]) =>
+    [...new Set(months.map((m) => Math.floor(m.month / 12)))].toReversed().map((year) => {
+      const ms = months.filter((m) => Math.floor(m.month / 12) === year);
+      return {
+        key: String(year),
+        cells: [
+          `${String(year)}${ms.at(-1)?.c3 === null ? " to date" : ""}`,
+          ...(["c1", "c2", "c3", "rr"] as const).map((k) => {
+            const rates = ms.flatMap((m) => m[k] ?? []);
+            return rates.length === 0
+              ? "–"
+              : (rates.reduce((a, b) => a + b, 0) / rates.length).toFixed(1);
+          }),
+        ],
+      };
+    });
 </script>
 
 <Frame
   title="The first jobs number rests on less of the sample than in 2015"
-  deck="Share of the survey's sample collected by the first print and by each revision, 12-month averages. The thin line is each month's first print."
+  deck="Share of the survey's sample in by the first print and by each revision, 12-month averages; the thin line is the monthly first print. Below, private employers' monthly response rate, which counts refusals as part of the sample."
   {load}
   what="the survey's collection rates"
-  height="430px"
+  height="520px"
 >
-  {#snippet children(survey: Survey)}
-    <Chart {survey} />
+  {#snippet children(months: readonly Month[])}
+    <Chart {months} />
   {/snippet}
-  {#snippet table(survey: Survey)}
-    {@const rows = years(survey)}
+  {#snippet table(months: readonly Month[])}
     <TableView
-      summary="{rows.length} years"
+      summary="by year"
       columns={[
         "Year",
         "First print, %",
         "First revision, %",
         "Second revision, %",
-        "Response rate, %",
-        "Months printed",
+        "Private response rate, %",
       ]}
-      rows={rows.map((r) => ({
-        key: String(r.year),
-        cells: [String(r.year), ...r.cells, String(r.months)],
-      }))}
+      rows={years(months)}
     />
   {/snippet}
 </Frame>
