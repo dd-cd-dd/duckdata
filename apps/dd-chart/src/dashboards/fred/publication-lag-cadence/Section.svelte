@@ -1,24 +1,24 @@
 <script lang="ts">
-  import { formatCount } from "../format";
+  import { formatCompact, formatCount, formatMonth } from "../format";
   import Frame from "../Frame.svelte";
   import Chart from "./Chart.svelte";
-  import { CADENCE_WORDS, loadTiming, type Timing } from "./load";
+  import { loadGroups, type Group } from "./load";
 
-  const load = loadTiming();
+  const load = loadGroups();
 </script>
 
 <Frame
   title="How late is each release, and how often does it come out?"
-  deck="Each bubble is a release's series of one frequency: the median days from a period's end to its first figure (across) and publications per period (up)."
+  deck="Each bubble is one release's series that share a frequency and a publishing rhythm, placed at its median timing. Series with too few publications to measure are left out."
   {load}
   what="the timing of every publication of every series"
   height="530px"
-  summary={(timing: Timing) => `${String(timing.groups.length)} groups`}
+  summary={(groups: readonly Group[]) => `${String(groups.length)} groups`}
 >
-  {#snippet children(timing: Timing)}
-    <Chart {timing} />
+  {#snippet children(groups: readonly Group[])}
+    <Chart {groups} />
   {/snippet}
-  {#snippet table(timing: Timing)}
+  {#snippet table(groups: readonly Group[])}
     <thead>
       <tr>
         <th>Release</th>
@@ -26,11 +26,13 @@
         <th class="text-left">Published</th>
         <th>Series</th>
         <th>Days after period end</th>
-        <th>Days between</th>
+        <th>Days between publications</th>
+        <th>Publications per period</th>
+        <th>Last published</th>
       </tr>
     </thead>
     <tbody>
-      {#each timing.groups as g (g.key)}
+      {#each groups as g (g)}
         <tr>
           <td>{g.release}</td>
           <td class="text-left whitespace-nowrap">
@@ -39,10 +41,12 @@
               style:background-color={g.frequency.color}
             ></span>{g.frequency.label}
           </td>
-          <td class="text-left">{CADENCE_WORDS[g.cadence]}</td>
+          <td class="text-left">{g.cadence}</td>
           <td>{formatCount(g.series)}</td>
-          <td>{formatCount(g.lag)}</td>
+          <td>{formatCount(g.lag).replace("-", "−")}</td>
           <td>{formatCount(g.gap)}</td>
+          <td>{formatCompact(g.perPeriod)}</td>
+          <td class="whitespace-nowrap">{formatMonth(g.last)}</td>
         </tr>
       {/each}
     </tbody>
