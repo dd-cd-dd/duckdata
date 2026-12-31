@@ -1,7 +1,7 @@
 [project]
 name = "dd-scrape"
 version = "0.1.0"
-description = "Scrape public data into the raw layer of the duckdata lake (lake.raw), and pull lake files already published: BLS (OEWS, CES, SAE, QCEW), Fannie Mae's SFLP, FFIEC's HMDA, FRED, GLEIF's Golden Copy, the UK Register of Consultant Lobbyists and the UK Electoral Commission"
+description = "Scrape public data into the raw layer of the duckdata lake (lake.raw), and pull lake files already published: BLS (OEWS, CES, SAE, QCEW), Fannie Mae's SFLP, FFIEC's HMDA, FRED, GLEIF's Golden Copy and code lists, the UK Register of Consultant Lobbyists and the UK Electoral Commission"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }

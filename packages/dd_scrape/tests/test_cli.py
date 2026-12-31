@@ -18,6 +18,7 @@ import dd_flock
 from dd_scrape import cli
 from dd_scrape._run import Dataset, Landed, Listed, Mode, RawFile, Run, Subset, Task
 from dd_scrape.bls import SM, sink_raw_table
+from dd_scrape.gleif import code_lists
 from duckdata import open_lake, registry, tables
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -111,6 +112,10 @@ def test_every_dataset_of_the_lake_is_listed(lake: Lake, capsys: Capture) -> Non
         (
             "scrape --from-scratch gleif golden_copy 20260601-0000 20260701-0000",
             "gleif.golden_copy takes one subset a run: scrape each of the 2 alone",
+        ),
+        (
+            "scrape --from-scratch gleif code_lists roles forms",
+            f"gleif.code_lists has no subset 'forms': lists ({', '.join(code_lists.LISTS)})",
         ),
         ("scrape --from-scratch bls ces --resume", "bls.ces has no --resume: run it again without"),
         ("scrape --from-scratch fred series", "fred.series needs FRED_API_KEY (.env)"),

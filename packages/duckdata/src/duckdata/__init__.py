@@ -47,6 +47,7 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
             | "bls.sae"
             | "fred.catalog"
             | "gleif.golden_copy"
+            | "gleif.code_lists"
             | "orcl.rcl"
             | "ukec.pef",
             str(),
@@ -78,8 +79,9 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
     That is the unit's landing with the latest ``dd_as_at_date``, then the latest
     ``dd_sourced_at``. Where a source is crawled (FRED, the Electoral Commission, ORCL), it is the
     one with the latest ``dd_sourced_at``: its pages are stamped one by one, and the latest stamp
-    of a crawl can be earlier than that of the crawl before it. ``<name> where true`` where every
-    row counts.
+    of a crawl can be earlier than that of the crawl before it. So it is for GLEIF's code lists:
+    the list last read is the one GLEIF publishes, even where it went back to an older file.
+    ``<name> where true`` where every row counts.
 
     It ends in a ``where``, so a query may go on with ``and ...``; put it in parentheses to join or
     alias it. ``version`` is the lake snapshot to read. ``unit`` narrows the rows and the scan to
@@ -96,11 +98,12 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
     if key is None:
         return f"{source} where true"
     keyed: str = "".join(f"{column}, " for column in key)
-    crawled: bool = DuckdataLocator(name).source in ("fred", "orcl", "ukec")
+    loc = DuckdataLocator(name)
+    last_read: bool = loc.source in ("fred", "orcl", "ukec") or loc.dataset == "gleif.code_lists"
     return (  # name is a table unit_key knows, the values quoted above
         f"{source} where ({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
         f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
-        f"max({SOURCED_AT if crawled else AS_AT_DATE}) as latest from {source} where {where} "
+        f"max({SOURCED_AT if last_read else AS_AT_DATE}) as latest from {source} where {where} "
         "group by all) group by all))"
     )
 

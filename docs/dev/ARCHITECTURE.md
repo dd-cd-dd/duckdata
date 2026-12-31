@@ -223,8 +223,8 @@ existing directory is an error (two runs of one dataset in the same second must 
 The cache is lineage only: nothing reads an earlier run, and its directories can be deleted freely.
 The exception is a [crawl](#landings), whose directory holds one file per response
 (`<endpoint>/<request>.json.gz` for FRED) so that `--resume` can continue the latest one, asking only
-for what it lacks. Keep a crawl's directory until it has landed. GLEIF's zips are kept as sent, so
-their names end in `.zip`.
+for what it lacks. Keep a crawl's directory until it has landed. The Golden Copy's zips are kept as
+sent, so their names end in `.zip`.
 
 ## Lineage
 
@@ -244,7 +244,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 - **`dd_as_at_date`**: according to the source, when the data was last modified: the server's
   `Last-Modified` of the file that delivered the row (for a zipped file, of the zip). It is a
   timestamp despite its name: [change detection](#change-detection) compares it for equality, to the
-  second, and a `date` would miss a same-day re-upload. Two exceptions. In
+  second, and a `date` would miss a same-day re-upload. Three exceptions. In
   `data.fred.series.observations`: the value's publication date, its ALFRED vintage at 00:00
   America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
   `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
@@ -252,8 +252,11 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   In `raw.gleif.golden_copy`: the publish stamp GLEIF's API states, the UTC cut-off the three files
   of a publish share, as their `Last-Modified` differs by up to half an hour
   ([sourcing](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md)).
+  In the CSV tables of `raw.gleif.code_lists`: when GLEIF put the file on its site, from the
+  address that serves it, as its `Last-Modified` is that of a cache ([sourcing](../sourcing/gleif/CODE_LISTS_names_behind_the_codes.md#lineage-columns)).
   The fallback, where a source sends no `Last-Modified` and states no modification time in the
-  data (`raw.ukec.pef`): the response's `Date`, the time of the download.
+  data (`raw.ukec.pef`, the API's lists in `raw.gleif.code_lists`): the response's `Date`, the time
+  of the download.
 - **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
   also the stamp of the run's [cache](#cache) directories. It is never a build's own clock.
 
@@ -311,8 +314,8 @@ What follows is the same for every dataset:
   a `--resume` of it, keeps its start as `dd_sourced_at` for responses fetched hours or days
   later, which carry a later `Last-Modified` or vintage;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
-  raw snapshot it read; in `raw.ukec.pef`, whose `dd_as_at_date` is the time of each download,
-  after the run's start; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
+  raw snapshot it read; in `raw.ukec.pef` and for the API's lists in `raw.gleif.code_lists` and
+  `data.gleif.code_lists`, whose `dd_as_at_date` is the time of each download, after the run's start; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
   each page on request and its other hosts send only `Date`, so a stamp falls near its download,
   mostly after the run's start
   ([lineage](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#lineage-columns)));
@@ -368,7 +371,8 @@ restamp files without changing them:
   not payroll values changed.
 
 Dates a source publishes outside the files we fetch (a release calendar, a snapshot's "published
-date") are not used, but for GLEIF's publish stamp, the cut-off its three files share.
+date") are not used, but for GLEIF's publish stamp, the cut-off its three files share, and the time it put a code
+list on its site.
 
 ## Landings
 
@@ -383,15 +387,16 @@ have one meaning here and in the other docs.
 
 | Raw tables | Unit | Current landing |
 |---|---|---|
-| `bls.oews`, `bls.ces`, `bls.sae`, `gleif.golden_copy` | The table: one source file each. GLEIF's three tables land together, in one transaction | The greatest `dd_as_at_date`, then `dd_sourced_at` |
+| `bls.oews`, `bls.ces`, `bls.sae`, `gleif.golden_copy` | The table: one source file each. The Golden Copy's three tables land together, in one transaction | The greatest `dd_as_at_date`, then `dd_sourced_at` |
 | `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | A `filename` | The same |
-| `fred.catalog`, `orcl.rcl`, `ukec.pef` | The table | The greatest `dd_sourced_at`, in each table on its own |
+| `fred.catalog`, `orcl.rcl`, `ukec.pef`, `gleif.code_lists` | The table; of `gleif.code_lists`, one list | The greatest `dd_sourced_at`, in each table on its own |
 | `fred.series`: `series`, `release`, `tags` | A series (`id` or `series_id`) | The greatest `dd_sourced_at` |
 | `fred.series.observations` | The row | None: readers take the last `dd_sourced_at` of each `series_id`, `date` and `realtime_start` |
 
 A file is dated by its upload, so an older upload that lands after a newer one is held but not current. A crawl's
 pages are stamped one by one, and a newer crawl's latest stamp can be the earlier one: only `dd_sourced_at` orders
-crawls.
+crawls. GLEIF's code lists are ordered so too: the list last read is the one GLEIF publishes, even where it went back to
+an older file.
 
 `duckdata.unit_key` and `duckdata.current` are these rules in code: `current(name)` is what a query reads `from`, the
 table and the predicate on it, and every clean build reads raw through it. In SQL by hand, for a table of files and a
@@ -434,11 +439,13 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 |---|---|---|
 | BLS, HMDA, SFLP | A file whose served `Last-Modified` equals the `dd_as_at_date` of any landing held. One request asks; a file the lake holds nothing of is downloaded without asking | Content changed under the same `Last-Modified`; an upload replaced by another between two runs |
 | `gleif.golden_copy` | A publish whose cut-off is the `dd_as_at_date` of a landing held. One request finds the latest; a publish named is not asked for | A file replaced under the same cut-off |
+| `gleif.code_lists` | A list whose rows, version and address equal the current landing's. It is downloaded to tell | An issuer's accreditation that changes while the others are read |
 | `fred.series` | A series whose `last_updated`, as its release lists it, equals the one held. Of a series it does crawl, the observations that equal the last sourced ones. A series not held, or that its release does not list, is crawled | An edit of a title, note, popularity or tag that leaves `last_updated` alone |
 
 The test on a file is equality with any landing held, not "newer": where a source goes back to an older upload the lake
-holds, nothing lands and the newer one stays current. Contents and checksums are not compared, and the cache is not
-consulted.
+holds, nothing lands and the newer one stays current. Contents and checksums are not compared, but for GLEIF's code
+lists, which are small and have no date to go by: there a list that goes back lands once more, and is current. The cache
+is not consulted.
 
 The FRED catalog, RCL and PEF have `--from-scratch` only.
 

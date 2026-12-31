@@ -5,7 +5,8 @@ the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>`
 stamp is the rows' ``dd_sourced_at`` and the file stamp their ``dd_as_at_date``. It is lineage
 only: nothing reads an earlier run, change detection compares against the lake. The exceptions
 are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl`` and ``dd_scrape.ukec.pef``, whose ``--resume``
-continues a run from the responses it holds. ``dd_scrape.gleif`` keeps the zips as sent, ``.zip``.
+continues a run from the responses it holds. ``dd_scrape.gleif.golden_copy`` keeps its zips
+as sent, ``.zip``.
 """
 
 import zipfile

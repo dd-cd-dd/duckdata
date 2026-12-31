@@ -26,6 +26,7 @@ type KnownDatasetName = Literal[
     "fred.catalog",
     "fred.series",
     "gleif.golden_copy",
+    "gleif.code_lists",
     "orcl.rcl",
     "ukec.pef",
 ]
