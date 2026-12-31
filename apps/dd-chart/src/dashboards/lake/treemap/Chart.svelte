@@ -1,89 +1,59 @@
 <script lang="ts">
-  import type { HierarchyNode, HierarchyRectangularNode } from "d3-hierarchy";
+  import type { HierarchyNode } from "d3-hierarchy";
+  import { untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade } from "svelte/transition";
   import { Chart, ChartClipPath, Group, Layer, Rect, Tooltip } from "layerchart";
   import { Treemap } from "layerchart/hierarchy";
+  import { focus } from "../focus.svelte";
   import { formatCount, formatShare } from "../format";
-  import { kindLine, within } from "../hierarchy";
+  import { kindLine, relative, within, type LakeNode } from "../hierarchy";
   import { HATCH, INK } from "../palette";
   import Tip from "../Tip.svelte";
   import { nodeFacts, TIP } from "../ui";
-  import { arrange, LABEL, marker } from "./layout";
-  import {
-    clickTarget,
-    METRICS,
-    valueOf,
-    viewLabel,
-    type Metric,
-    type Pointed,
-    type Tile,
-  } from "./model";
-  import Sync from "./Sync.svelte";
-
-  type Node = HierarchyRectangularNode<Tile>;
+  import { CHIP_HEIGHT, chipsOf, LABEL, marker, nameFits, type Node } from "./layout";
+  import { clickTarget, valueOf, viewLabel, walk, type Metric, type Pointer } from "./model";
 
   let {
     root,
     view,
-    metric,
+    spec,
     selected,
-    pointer,
-    settled,
-    duration,
-    onhover,
-    onopen,
+    pointer = $bindable(),
   }: {
-    /** The whole lake, summed by `metric`. */
-    root: HierarchyNode<Tile>;
+    /** The whole lake, summed by the metric. */
+    root: HierarchyNode<LakeNode>;
     /** The node zoomed into; the lake's root when not zoomed. */
-    view: HierarchyNode<Tile>;
-    metric: Metric;
-    /** Id of the focused table, ringed for good; "" when the focus is not a table. */
+    view: HierarchyNode<LakeNode>;
+    spec: Metric;
+    /** Id of the focused table, ringed for good; "" for none. */
     selected: string;
-    /** What the pointer or keyboard is on, on the map or in the list; id "" for nothing. */
-    pointer: { readonly from: "map" | "list"; readonly id: string };
-    /** False while tiles tween to a new layout; labels and highlights wait for it. */
-    settled: boolean;
-    duration: number;
-    onhover: (id: string) => void;
-    /** Open (or, for a table, select) the child of the view with this id. */
-    onopen: (id: string, viaKeyboard: boolean) => void;
+    pointer: Pointer;
   } = $props();
 
-  const spec = $derived(METRICS[metric]);
-  const label = $derived(viewLabel(view));
   /** The keyboard stop of the map: the target Tab lands on; arrow keys move it. */
   let rove = $state("");
 
-  /** What a click on `node` does, said for the tooltip. */
-  function hint(node: Node, keyboard: boolean): string {
-    const target = clickTarget(node, view.data);
-    if (!target) return "";
-    if (target.data.kind === "table") {
-      if (target.data.id === selected) return "";
-      return keyboard ? `Enter selects ${target.data.name}` : "Click to select this table";
-    }
-    return keyboard ? `Enter opens ${target.data.name}` : `Click to open ${target.data.id}`;
-  }
-
-  function step(e: KeyboardEvent, targets: readonly Node[], index: number) {
-    const moves: Readonly<Record<string, number>> = {
-      ArrowRight: index + 1,
-      ArrowDown: index + 1,
-      ArrowLeft: index - 1,
-      ArrowUp: index - 1,
-      Home: 0,
-      End: targets.length - 1,
+  const duration = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 450;
+  const motion = { type: "tween", duration, easing: cubicOut } as const;
+  // Labels and rings wait for the tiles to stop moving after every zoom or metric change.
+  let settledView: HierarchyNode<LakeNode> | undefined = $state.raw();
+  const settled = $derived(settledView === view);
+  $effect(() => {
+    const next = view;
+    const timer = setTimeout(() => (settledView = next), duration + 30);
+    return () => {
+      clearTimeout(timer);
     };
-    const to = moves[e.key];
-    const next = to === undefined ? undefined : targets[(to + targets.length) % targets.length];
-    if (!next || !(e.currentTarget instanceof SVGElement)) return;
-    e.preventDefault();
-    rove = next.data.id;
-    e.currentTarget.parentElement
-      ?.querySelector<SVGElement>(`[data-treemap-target="${CSS.escape(next.data.id)}"]`)
-      ?.focus();
+  });
+
+  /** What a click opens or selects: one level down on the map, a list row or keyboard stop itself. */
+  const opens = (node: Node) => (pointer.from === "map" ? clickTarget(node, view.data) : node);
+
+  function hint(node: Node): string {
+    const target = opens(node)?.data;
+    if (!target || target.id === selected) return "";
+    return `Click or press Enter to ${target.level === "table" ? "select this table" : `open ${target.id}`}`;
   }
 </script>
 
@@ -93,244 +63,209 @@
       <ChartClipPath>
         <Treemap hierarchy={root} tile="squarify" selected={view}>
           {#snippet children({ nodes }: { nodes: Node[] })}
-            {@const layout = arrange(nodes, view.data)}
             {@const [W, H] = [context.width, context.height]}
-            {@const pointed =
-              pointer.id === "" ? undefined : nodes.find((n) => n.data.id === pointer.id)}
-            {@const opens = pointed && clickTarget(pointed, view.data)}
-            {@const opened = opens && opens.data.kind !== "table" ? opens : undefined}
-            {@const hovered =
-              pointed && pointed !== opened && valueOf(pointed) > 0 ? pointed : undefined}
-            {@const chosen = layout.leaves.find((l) => l.node.data.id === selected)}
-            <!-- A list row washes out the map around what it names, unless that is too small to
-                 see (under 36 px², or under 1 px across), when the wash would leave the map blank. -->
+            {@const live = nodes.filter((n) => valueOf(n) > 0)}
+            {@const targets = live.filter((n) => n.parent?.data === view.data)}
+            {@const chips = chipsOf(live, view.data)}
+            {@const find = (id: string) => nodes.find((n) => id !== "" && n.data.id === id)}
+            {@const pointed = find(pointer.id)}
+            <!-- A list row washes out the map around what it names, unless that is too small to see. -->
             {@const wash =
               pointer.from === "list" &&
               pointed &&
-              (pointed.x1 - pointed.x0) * (pointed.y1 - pointed.y0) >= 36 &&
-              Math.min(pointed.x1 - pointed.x0, pointed.y1 - pointed.y0) >= 1
+              (pointed.x1 - pointed.x0) * (pointed.y1 - pointed.y0) >= 36
                 ? pointed.data.id
-                : ""}
-            {@const roving = layout.targets.some((t) => t.data.id === rove)
-              ? rove
-              : (layout.targets[0]?.data.id ?? "")}
+                : undefined}
+            {@const roving = (targets.find((t) => t.data.id === rove) ?? targets[0])?.data.id}
 
-            <!-- 1. Tables: fill, a hairline gap, hatch on raw, and their labels once settled. -->
-            {#each layout.leaves as leaf (leaf.node.data.id)}
-              {@const n = leaf.node}
-              {@const w = n.x1 - n.x0}
-              {@const h = n.y1 - n.y0}
-              {@const paint = leaf.tile.node.paint}
+            <!-- 1. Tables: fill, a hairline gap, hatch on raw, and their names once settled. -->
+            {#each live.filter((n) => n.data.level === "table") as n (n.data.id)}
+              {@const [width, height] = [n.x1 - n.x0, n.y1 - n.y0]}
+              {@const { fill, raw } = n.data.paint}
               <Group
                 x={n.x0}
                 y={n.y0}
-                motion={{ type: "tween", duration, easing: cubicOut }}
-                class={[leaf.target && "cursor-pointer"]}
+                {motion}
+                class="cursor-pointer"
                 onpointermove={(e) => {
-                  context.tooltip.show(e, { node: n, keyboard: false } satisfies Pointed);
-                  onhover(n.data.id);
+                  context.tooltip.show(e, n);
+                  pointer = { from: "map", id: n.data.id };
                 }}
-                onpointerleave={() => {
-                  // The chart hides its tooltip when the pointer leaves it; a second hide here
-                  // would outlive a list row's tooltip shown just after.
-                  onhover("");
-                }}
+                onpointerleave={() => (pointer = { from: "map", id: "" })}
                 onclick={() => {
-                  if (!leaf.target) return;
-                  if (leaf.target.data.kind !== "table") context.tooltip.hide();
-                  onopen(leaf.target.data.id, false);
+                  const target = clickTarget(n, view.data);
+                  if (!target) return;
+                  if (target.data.level !== "table") context.tooltip.hide();
+                  focus.set(target.data.id);
                 }}
               >
-                <Rect
-                  width={w}
-                  height={h}
-                  fill={paint.fill}
-                  stroke={INK.surface}
-                  strokeWidth={1}
-                  motion={{ type: "tween", duration, easing: cubicOut }}
-                />
-                {#if paint.raw}
-                  <Rect
-                    width={w}
-                    height={h}
-                    fill={HATCH.url}
-                    pointer-events="none"
-                    motion={{ type: "tween", duration, easing: cubicOut }}
-                  />
+                <Rect {width} {height} {fill} stroke={INK.surface} strokeWidth={1} {motion} />
+                {#if raw}
+                  <Rect {width} {height} fill={HATCH.url} pointer-events="none" {motion} />
                 {/if}
-                {#if settled && leaf.name}
+                {#if settled && nameFits(n, chips, view.data)}
                   <!-- On a hatched tile the name sits on a halo of the tile's own fill. -->
                   <text
                     x={LABEL.x}
-                    y={h - LABEL.up}
+                    y={height - LABEL.up}
                     in:fade={{ duration: 150 }}
                     fill={INK.primary}
-                    stroke={paint.raw ? paint.fill : "none"}
-                    stroke-width={paint.raw ? 3 : 0}
+                    stroke={raw ? fill : "none"}
+                    stroke-width="3"
                     stroke-linejoin="round"
                     paint-order="stroke"
                     pointer-events="none"
-                    class="on-fill mark-label select-none">{leaf.name}</text
+                    class="on-fill mark-label select-none">{n.data.name}</text
                   >
                 {/if}
                 <!-- A wash of the page, not transparency, so a washed-out tile never passes for another
                      source's colour. -->
                 <Rect
-                  width={w}
-                  height={h}
+                  {width}
+                  {height}
                   fill={INK.wash}
-                  opacity={wash !== "" && !within(n.data.id, wash) ? 0.85 : 0}
+                  opacity={wash !== undefined && !within(n.data.id, wash) ? 0.85 : 0}
                   class="pointer-events-none transition-opacity duration-150"
-                  motion={{ type: "tween", duration, easing: cubicOut }}
+                  {motion}
                 />
               </Group>
             {/each}
 
-            <!-- 2. Gaps round datasets and sources: thin for deeper levels, wide for what a click opens. -->
-            {#each layout.outlines as { node: n, target } (n.data.id)}
-              <Group
-                x={n.x0}
-                y={n.y0}
-                motion={{ type: "tween", duration, easing: cubicOut }}
-                class="pointer-events-none"
-              >
+            <!-- 2. Gaps round datasets and sources, deepest first: thin, but wide for what a click opens. -->
+            {#each live
+              .filter((n) => n.data.level !== "table" && !within(view.data.id, n.data.id))
+              .reverse() as n (n.data.id)}
+              <Group x={n.x0} y={n.y0} {motion} class="pointer-events-none">
                 <Rect
                   width={n.x1 - n.x0}
                   height={n.y1 - n.y0}
                   fill="none"
                   stroke={INK.surface}
-                  strokeWidth={target ? 4 : 2}
-                  motion={{ type: "tween", duration, easing: cubicOut }}
+                  strokeWidth={targets.includes(n) ? 4 : 2}
+                  {motion}
                 />
               </Group>
             {/each}
 
-            <!-- 3. Highlights, never under 6 × 6 px and kept inside the chart: what a click opens
-                 (heavy), the pointed-at node and the focused table. -->
             {#if settled}
-              {#if opened}
-                {@const b = marker(opened, 1.5, W, H)}
-                <rect
-                  x={b.x}
-                  y={b.y}
-                  width={b.width}
-                  height={b.height}
-                  fill="none"
-                  class="on-fill"
-                  stroke={INK.primary}
-                  stroke-width="3"
-                  pointer-events="none"
-                />
-              {/if}
-              {#each [chosen?.node, hovered] as n, i (i)}
-                {#if n}
-                  {@const b = marker(n, 1, W, H)}
+              <!-- 3. Rings: what a click opens (heavy), the pointed-at node and the focused table. -->
+              {#each [pointed && opens(pointed), pointed, find(selected)] as n, i (i)}
+                {#if n && valueOf(n) > 0}
+                  {@const strokeWidth = i === 0 && n.data.level !== "table" ? 3 : 2}
                   <rect
-                    x={b.x}
-                    y={b.y}
-                    width={b.width}
-                    height={b.height}
+                    {...marker(n, strokeWidth / 2, W, H)}
                     fill="none"
                     class="on-fill"
                     stroke={INK.primary}
-                    stroke-width="2"
+                    stroke-width={strokeWidth}
                     pointer-events="none"
                   />
                 {/if}
               {/each}
-            {/if}
 
-            <!-- 4. Name chips. -->
-            {#if settled}
-              {#each layout.chips as chip (chip.id)}
+              <!-- 4. Name chips. -->
+              {#each chips as { id, name, target, x, y, width } (id)}
                 <g
-                  transform="translate({chip.x},{chip.y})"
+                  transform="translate({x},{y})"
                   pointer-events="none"
                   class="on-fill select-none"
                   in:fade={{ duration: 150 }}
                 >
                   <rect
-                    width={chip.width}
-                    height={chip.height}
+                    {width}
+                    height={CHIP_HEIGHT}
                     rx="3"
                     fill={INK.light}
-                    fill-opacity={chip.kind === "target" ? 0.9 : 0.8}
+                    fill-opacity={target ? 0.9 : 0.8}
                   />
                   <text
                     x="6"
                     y="13"
                     class="mark-label"
-                    font-weight={chip.kind === "target" ? 600 : 500}
-                    fill={INK.primary}>{chip.name}</text
+                    font-weight={target ? 600 : 500}
+                    fill={INK.primary}>{name}</text
                   >
                 </g>
               {/each}
             {/if}
 
             <!-- 5. Keyboard stops, one per child of the view: one Tab stop, arrow keys move. -->
-            {#each layout.targets as t, index (t.data.id)}
-              {@const b = marker(t, 2, W, H)}
-              {@const value = valueOf(t)}
-              {@const verb = t.data.kind === "table" ? "Select" : "Open"}
+            {#each targets as t (t.data.id)}
+              {@const box = marker(t, 2, W, H)}
+              {@const { id, level } = t.data}
+              {@const isTable = level === "table"}
               <rect
-                x={b.x}
-                y={b.y}
-                width={b.width}
-                height={b.height}
+                {...box}
                 role="button"
-                tabindex={t.data.id === roving ? 0 : -1}
-                data-treemap-target={t.data.id}
-                aria-label="{verb} {t.data.name}: {spec.phrase(value)}, {formatShare(
-                  value,
+                tabindex={id === roving ? 0 : -1}
+                data-stop
+                aria-label="{isTable ? 'Select' : 'Open'} {relative(
+                  id,
+                  view.data.id,
+                )}: {spec.label} {spec.format(valueOf(t))}, {formatShare(
+                  valueOf(t),
                   valueOf(view),
-                )} of {label}"
-                aria-pressed={t.data.kind === "table" ? t.data.id === selected : undefined}
+                )} of {viewLabel(view)}"
+                aria-pressed={isTable ? id === selected : undefined}
                 fill="none"
                 stroke="transparent"
                 pointer-events="none"
                 class="on-fill outline-none focus-visible:stroke-ink focus-visible:[stroke-width:3px]"
                 onfocus={() => {
-                  rove = t.data.id;
-                  context.tooltip.show({
-                    data: { node: t, keyboard: true } satisfies Pointed,
-                    point: { x: b.x + b.width / 2, y: Math.min(b.y + 28, b.y + b.height / 2) },
-                  });
+                  rove = id;
+                  pointer = { from: "keys", id };
                 }}
-                onblur={() => {
-                  context.tooltip.hide();
-                }}
+                onblur={() => (pointer = { from: "keys", id: "" })}
                 onkeydown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onopen(t.data.id, true);
-                  } else step(e, layout.targets, index);
+                  walk(e, "[data-stop]");
+                  if (e.key !== "Enter" && e.key !== " ") return;
+                  e.preventDefault();
+                  focus.set(id);
                 }}
               />
             {/each}
 
-            <Sync node={pointer.from === "list" ? pointed : undefined} width={W} height={H} />
+            {#if pointed && pointer.from !== "map"}
+              <!-- A list row or keyboard stop shows its tooltip at the node's centre, so a table too small
+                   to see still shows its facts. -->
+              <g
+                {@attach () => {
+                  const { x, y, width, height } = marker(pointed, 0, W, H);
+                  const point = { x: x + width / 2, y: y + height / 2 };
+                  untrack(() => {
+                    context.tooltip.show({ data: pointed, point });
+                  });
+                  return () => {
+                    context.tooltip.hide();
+                  };
+                }}
+              ></g>
+            {/if}
           {/snippet}
         </Treemap>
       </ChartClipPath>
     </Layer>
 
     <Tooltip.Root contained="container" classes={TIP}>
-      {#snippet children({ data }: { data: Pointed })}
-        {@const node = data.node}
-        {@const tile = node.data}
-        {@const size = tile.size}
+      {#snippet children({ data: node }: { data: Node })}
+        {@const cells = node
+          .leaves()
+          .reduce((total, { data: { totals } }) => total + totals.rows * totals.columns, 0)}
         <Tip
-          title={tile.name}
-          paint={tile.node.paint}
-          sub={kindLine(tile.node)}
-          comment={tile.node.comment.headline}
+          title={relative(node.data.id, node.parent?.data.id ?? "")}
+          paint={node.data.paint}
+          sub={kindLine(node.data)}
+          comment={node.data.comment.headline}
           facts={[
-            ...nodeFacts(tile.node),
-            { label: "Rows × columns", value: formatCount(size.cells) },
-            { label: `Share of ${label}`, value: formatShare(valueOf(node), valueOf(view)) },
+            ...nodeFacts(node.data),
+            { label: "Rows × columns", value: formatCount(cells) },
+            {
+              label: `Share of ${viewLabel(view)}`,
+              value: formatShare(valueOf(node), valueOf(view)),
+            },
           ]}
-          strong={spec.fact}
-          hint={hint(node, data.keyboard)}
+          strong={spec.label}
+          hint={hint(node)}
         />
       {/snippet}
     </Tooltip.Root>
