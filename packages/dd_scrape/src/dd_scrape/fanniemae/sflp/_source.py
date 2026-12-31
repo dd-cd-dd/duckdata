@@ -37,6 +37,7 @@ from tenacity import (
     wait_exponential_jitter,
 )
 
+from dd_scrape._proxy import scrub, through
 from dd_scrape._run import FAILURES, RUN_STAMP, Listed, RawFile, refused
 
 AUTH_URL: Final = "https://auth.pingone.com/4c2b23f9-52b1-4f8f-aa1f-1d477590770c/as/token"
@@ -127,12 +128,6 @@ class Gate(AuthBase):
         return r
 
 
-def scrub(text: str) -> str:
-    """``text`` without the proxy's token (the path of ``FANNIE_MAE_PROXY``): for logs, messages."""
-    token: str = urlsplit(os.environ.get("FANNIE_MAE_PROXY", "")).path.strip("/")
-    return text.replace(token, "<proxy token>") if token else text
-
-
 def _log_bytes(req: PreparedRequest | niquests.Response) -> None:
     """``BYTES``'s ``pre_request`` hook: the polite delay, then the request minus its signature.
 
@@ -216,14 +211,12 @@ def _link(quarter: Quarter) -> str | None:
     shape, is a ``ValueError`` naming the count or the keys, never the body (a quarter with two
     files must not be half-loaded).
     """
-    url: str = (
-        f"https://api.fanniemae.com/v1/sf-loan-performance-data/years/{quarter.year}"
-        f"/quarters/Q{quarter.quarter}"
+    link: niquests.Response = API.get(
+        through(
+            f"https://api.fanniemae.com/v1/sf-loan-performance-data/years/{quarter.year}"
+            f"/quarters/Q{quarter.quarter}"
+        )
     )
-    if proxy := os.environ.get("FANNIE_MAE_PROXY", "").rstrip("/"):
-        # infra's us_proxy, https://<worker>/<token>/, fetches <host>/<path> from the US
-        url = f"{proxy}/{url.removeprefix('https://')}"
-    link: niquests.Response = API.get(url)
     if link.status_code == 404:
         return None
     if (
@@ -233,7 +226,7 @@ def _link(quarter: Quarter) -> str | None:
     ):
         raise PermissionError(
             "api.fanniemae.com's edge refused this network (HTTP 400, empty, x-cache: Error from "
-            "cloudfront): set FANNIE_MAE_PROXY (.env) or run from a US network; "
+            "cloudfront): set US_PROXY (.env) or run from a US network; "
             "docs/sourcing/fanniemae/SFLP_single_family_loan_performance.md"
         )
     link.raise_for_status()

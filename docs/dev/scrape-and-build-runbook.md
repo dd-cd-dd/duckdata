@@ -38,7 +38,7 @@ too, although a scrape after it reads `nothing new`.
    | `PGSERVICEFILE`, `PGSERVICE` | Everything: the catalog on Neon |
    | `FRED_API_KEY` | `fred` |
    | `FANNIE_MAE_CLIENT_ID`, `FANNIE_MAE_CLIENT_SECRET` | `fanniemae` |
-   | `FANNIE_MAE_PROXY` | `fanniemae`, outside the US only ([sourcing](../sourcing/fanniemae/README.md)) |
+   | `US_PROXY` | Outside the US only: `fanniemae` ([sourcing](../sourcing/fanniemae/README.md)) and what is scraped of most Senate hosts. Its first name, `FANNIE_MAE_PROXY`, is still read |
    | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | `just staged`, `just publish-lake` |
    | `DD_SCRAPE_CONTACT` | Optional: the contact in the User-Agent sent to BLS and FFIEC, whose edge 403s a generic agent. The code has a default |
 
