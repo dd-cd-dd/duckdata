@@ -1,12 +1,12 @@
 # Reading the PDFs
 
-What the PDF of a filing looks like, by kind and age, and what a program meets in it. From two samples read on 2026-12-20 and 2026-12-31: 1,477 PDFs with some of every folder year from 2008, all 539 PTRs of 2026 among them. `duckdata.data.house.financial_disclosures.pages` has the text, page by page ([how it is taken](clean_tables.md)).
+What the PDF of a filing looks like, by kind and age, and what a program meets in it. From a sample of 1,158 PDFs read on 2026-12-31: all 539 PTRs of 2026, 321 other filings of 2026, and 298 spread over the earlier folder years. `duckdata.data.house.financial_disclosures.pages` has the text, page by page ([how it is taken](clean_tables.md)).
 
 ## Scans and text
 
 | `doc_id` | Made by | Text |
 |---|---|---|
-| 8 digits | The [e-filing system](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm), from 2014 | Yes, in all 877 of the second sample |
+| 8 digits | The [e-filing system](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm), from 2014 | Yes, in all 877 of the sample |
 | 4 digits | The same system, for withdrawal notices | Yes, in all 22 |
 | 7 digits | A scanner, from paper | None, in all 259 |
 
@@ -56,7 +56,7 @@ By the rule 14,192 of 42,343 index rows are scans:
 6. **Three questions:** public offerings, trusts, exemption.
 7. **Certification** and "Digitally Signed: name, date".
 
-From 1 to over 100 pages. The [e-filing manual](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm) explains each field from the filer's side.
+E-filed ones run to 51 pages in the sample, scans to 253. The [e-filing manual](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm) explains each field from the filer's side.
 
 ## A trade report
 
