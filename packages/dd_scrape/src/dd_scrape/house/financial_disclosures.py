@@ -400,14 +400,20 @@ def _land(run: Run, mode: Mode, listing: Listing) -> list[Landed]:
                         f"select * exclude ({', '.join(LINEAGE)}) from {current(targets[name])}"  # noqa: S608
                     )
                 )
-                unit = pl.col("filename") if name == "yearly_index" else pl.lit(name)
-                new = [
-                    part
-                    for (key, *_), part in rows.group_by(unit, maintain_order=True)
-                    if not part.select(pl.exclude("row_no", *LINEAGE))  # whatever their order
-                    .sort(pl.all())
-                    .equals(held.filter(unit == key).drop("row_no").sort(pl.all()))
-                ]
+                new: list[pl.DataFrame] = []
+                for part in (
+                    rows.partition_by("filename", maintain_order=True)
+                    if name == "yearly_index"
+                    else [rows]
+                ):
+                    before = (
+                        held.filter(pl.col("filename") == part["filename"][0])
+                        if name == "yearly_index"
+                        else held
+                    )
+                    told = part.select(pl.exclude("row_no", *LINEAGE))
+                    if not told.sort(pl.all()).equals(before.drop("row_no").sort(pl.all())):
+                        new.append(part)  # else the same rows, whatever their order
                 if new:
                     todo[name] = pl.concat(new)
                 else:
@@ -468,12 +474,11 @@ def scrape(chosen: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     session: niquests.Session = _session(gone)
     listing: Listing = _list(run, session)
     done: list[Landed] = _land(run, mode, listing)
-    wanted: pl.DataFrame = listing.documents.filter(
-        pl.any_horizontal(
-            pl.lit(not chosen),
-            *(pl.format("{}/", "document_id").str.starts_with(f"{token}/") for token in chosen),
-        )
-    )
+    wanted: list[tuple[str, date]] = [
+        (document_id, effective)
+        for document_id, effective in listing.documents.iter_rows()
+        if not chosen or any(f"{document_id}/".startswith(f"{token}/") for token in chosen)
+    ]
 
     def noted() -> pl.DataFrame:
         """What this run has asked for and not found."""
@@ -505,7 +510,7 @@ def scrape(chosen: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
         leave |= held_documents(NAME).keys()
 
     def documents() -> Iterator[Document]:
-        for document_id, effective in wanted.iter_rows():
+        for document_id, effective in wanted:
             if document_id not in leave:
                 yield Document(document_id, f"{SITE}/public_disc/{document_id}.pdf", effective)
 

@@ -17,7 +17,7 @@ from niquests.models import PreparedRequest
 
 from dd_scrape._run import Mode, Run
 from dd_scrape.house import financial_disclosures
-from duckdata import current
+from duckdata import current, open_lake, tables
 
 type Lake = Callable[[str], pl.DataFrame]
 type Site = dict[str, tuple[int, bytes]]
@@ -193,6 +193,15 @@ def test_a_stopped_run_goes_on_from_the_listing_and_the_pdfs_it_has(
         f"https://disclosures-clerk.house.gov{PTR}/2009/20000001.pdf"
     ]
     assert lake(f"select count(distinct dd_sourced_at) from {RAW}.documents").item() == 1  # noqa: S608
+
+    # and lands in another lake without a request
+    with open_lake() as con:
+        names = tables(con, "raw", "house.financial_disclosures")
+    for name in names:
+        lake(f"delete from {RAW}.{name}")  # noqa: S608
+    sent.clear()
+    assert sorted(scraped(1, "if-changed")) == names
+    assert sent == []
 
 
 @pytest.mark.parametrize(
