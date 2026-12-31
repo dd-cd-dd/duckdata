@@ -57,11 +57,11 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | `managing_lou_lei` | varchar | Always. | `gleif-L1:hasManagingLOU` | LEI of the issuer that keeps the record (Local Operating Unit); 42 of them. Joins `lei`. |
 | `validation_sources` | varchar | Null on 201: not sent. |  | `FULLY_CORROBORATED` (by public sources), `PARTIALLY_CORROBORATED`, `ENTITY_SUPPLIED_ONLY` (rests on what the entity said): 3,126,603, 143,223 and 274,201. |
 | `validation_sources_iri` | varchar | Null on 201: `validation_sources` is. | `gleif-L1:hasValidationSources` | `validation_sources` as a term of the ontology. |
-| `validation_authority_code` | varchar | Always. | In the IRI of the register entry; `gleif-L1:hasRegisteredAuthority` | Register the record was checked against; `registration_authority_code` on 3,516,476. Also `RA777777`, 535: public legal documents, no register. |
+| `validation_authority_code` | varchar | Always. | In the IRI of the register entry; `gleif-L1:hasRegisteredAuthority` | Register the record was checked against; `registration_authority_code` on 3,516,476. Also `RA777777`, 535: public legal documents, no register. Neither it nor `RA888888`, 3,934, makes a register entry in RDF. |
 | `validation_authority_other` | varchar | Null on 3,539,650: not sent, mostly because the register is on the list. |  | That register in words. |
 | `validation_authority_entity_id` | varchar | Null on 303,806: none sent, or `n/a` in some spelling. | `gleif-L1:hasValidationIdentifier`, from the record to the entry; there `gleif-L1:hasEntityID` | Its number there, as typed. |
 | `conformity_flag` | varchar | Null on 1,684: not sent. | [`dd:conformityFlag`](rdf.md#conformityFlag) | GLEIF's [policy conformity flag](https://www.gleif.org/en/lei-data/access-and-use-lei-data/policy-conformity-flag): `CONFORMING` 1,916,800, `NON_CONFORMING` 1,350,316, `NOT_APPLICABLE` 275,428. Whether the registration is current and the parents are reported, not how good the data is. Can change without an update. |
-| `spanish_cif` | varchar | Null on 3,383,759: only the Spanish issuer sends it. |  | Spanish tax number of a company. |
+| `spanish_cif` | varchar | Null on 3,383,759: only the Spanish issuer sends it. |  | Spanish tax number. |
 | `french_siren` | varchar | Null on 3,404,549: only the French issuer sends it. |  | French company number (SIREN). Joins INSEE's Sirene register. |
 | `french_legal_category_code` | varchar | Null on 3,404,549: only the French issuer sends it. |  | INSEE's legal category. |
 | `nace_class_code` | varchar | Null on 3,403,397: only the French issuer sends it. |  | EU class of economic activity (NACE). |
@@ -152,7 +152,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 |---|---|---|---|---|
 | `lei` | varchar | Always. | In the IRI of the record | Joins `lei_entities`. 304,447 LEIs. |
 | `authority_no` | bigint | Always. |  | Counts an LEI's further registers by their content, from 1 to 5. No rank. |
-| `authority_code` | varchar | Always. | In the IRI of the register entry; `gleif-L1:hasRegisteredAuthority` | From [GLEIF's list](https://www.gleif.org/en/lei-data/code-lists/gleif-registration-authorities-list), named in [`registration_authorities`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsregistration_authorities). `RA888888` 1,837: not on it yet. `RA999999` 3: none. |
+| `authority_code` | varchar | Always. | In the IRI of the register entry; `gleif-L1:hasRegisteredAuthority` | From [GLEIF's list](https://www.gleif.org/en/lei-data/code-lists/gleif-registration-authorities-list), named in [`registration_authorities`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsregistration_authorities). `RA888888` 1,837: not on it yet. `RA999999` 3: none. Neither makes a register entry in RDF. |
 | `authority_other` | varchar | Null on 331,299: not sent, mostly because the register is on the list. |  | The register in words. |
 | `authority_entity_id` | varchar | Null on 378: none sent, or `n/a` in some spelling. | `gleif-L1:hasOtherValidationIdentifier`, from the record to the entry; there `gleif-L1:hasEntityID` | Its number there, as typed. |
 | `dd_effective_date` | date | Always. |  | UTC date of `dd_as_at_date`: a publish is a snapshot. |
@@ -170,7 +170,7 @@ Derivation rules, checks, decisions and safe querying: [clean_tables.md](clean_t
 | `relationship_type_iri` | varchar | Always. | `rdf:type` | `relationship_type` as a class of the ontology. |
 | `relationship_status` | varchar | Always. |  | `ACTIVE` 495,457, `NULL` 377, a word: does not apply, `INACTIVE` 59. An ended one mostly leaves the file. |
 | `relationship_status_iri` | varchar | Always. | `gleif-L2:hasRelationshipStatus` | `relationship_status` as a term of the ontology. |
-| `accounting_standards` | varchar[] | Always. |  | Standards of the accounts that consolidate the child: `IFRS`, `US_GAAP`, `OTHER_ACCOUNTING_STANDARD`, `GOVERNMENT_ACCOUNTING_STANDARD`. Empty on 352,022, two on 37. |
+| `accounting_standards` | varchar[] | Always. |  | Standards of the accounts that consolidate the child: `IFRS`, `US_GAAP`, `OTHER_ACCOUNTING_STANDARD`, `GOVERNMENT_ACCOUNTING_STANDARD`. Empty on 352,022, of which 10,597 were sent a qualifier that names no standard; two on 37. |
 | `accounting_standard_iris` | varchar[] | Always. | `gleif-L2:hasAccountingStandard`, one for each | `accounting_standards` as terms of the ontology. |
 | `measurement_method` | varchar | Null on 442,197: no quantifier sent. |  | What `quantifier_amount` measures: `ACCOUNTING_CONSOLIDATION`. |
 | `quantifier_amount` | double | Null on 442,197: no quantifier sent. |  | As sent, from 0 to 213,800; 100 on 43,504, over 100 on 16. No reliable share of ownership. |

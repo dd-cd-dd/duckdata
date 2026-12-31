@@ -62,7 +62,7 @@ Accounting periods agree. 47,587 of them are the calendar year 2025, and 13,359 
 
 - **An offset does not mean the day is right.** 166,158 of the 507,375 stamps moved carry an offset other than UTC. EQS Group, an issuer in Germany, wrote 23:00 with `+01:00` or `+02:00` on 155,319.
 - **Left on the day written:** `23:59` (13,062 stamps) and `01:00+02:00` (7,862), where the day written is the likelier one.
-- **Probably a day early, and left so:** about 3,600 stamps in small groups, `07:00+02:00`, 22:21 UTC and `20:30+01:00`.
+- **Probably a day early, and left so:** about 10,000 stamps. Most are creation dates at 05:00 UTC, written `05:00Z`, `06:00+01:00` or `07:00+02:00`. There are 13,922 of them, besides 5,317 on 2016-12-31, one date repeated. By their weekdays about two thirds are a day early, and the stamp does not tell which. The rest are small groups at 22:21 UTC and `20:30+01:00`.
 - **The stamp as sent** is in raw. To see it for one entity:
 
 ```sql
@@ -213,6 +213,7 @@ Three designs were written and compared: one led by RDF, one by fidelity to the 
 ## Deliberately left out
 
 - **Geocoded addresses.** GLEIF adds coordinates and a cleaned address to 2,890,730 records. They stay in `duckdata.raw.gleif.golden_copy.lei2.extension`.
+- **Members with one value on every row that has them:** `NodeIDType` (`LEI`), `QualifierDimension` (`ACCOUNTING_STANDARD`), the `@uri` of the French legal category, and `gleif:Deletion` (null).
 - **What a code stands for.** Names of legal forms, registers, places and issuers are in other lists of GLEIF's and tables of their own: [code_lists](../code_lists/README.md).
 - **Any matching or cleaning of names, cities and register numbers.**
 - **A tree of each group.** A [query with a `+`](rdf.md#children-and-theirs) gives it.

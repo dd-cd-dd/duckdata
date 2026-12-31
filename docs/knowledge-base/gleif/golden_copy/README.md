@@ -80,4 +80,4 @@ Some days are out of range: as written, 3,602 creations are before 1800 and 59 a
 | [Questions and answers on the formats, v2.4](https://www.gleif.org/lei-data/access-and-use-lei-data/2022-02-22_cdf_questions_and_answers_v2.4.pdf) (2022-02-22) | Structure of the LEI, exceptions |
 | [Policy on parents and opt-outs](https://www.leiroc.org/publications/gls/roc_20220107.pdf) (2022-01-07) | Why nine reasons became five |
 | [Policy on fund relationships](https://www.leiroc.org/publications/gls/roc_20190520-1.pdf) (2019-05-20) | Managers, umbrellas, feeders |
-| [Code lists](https://www.gleif.org/en/lei-data/code-lists) | Legal forms, registers, jurisdictions |
+| [Code lists](https://www.gleif.org/en/lei-data/code-lists) | Legal forms, registers, jurisdictions; in the lake as [code_lists](../code_lists/README.md) |

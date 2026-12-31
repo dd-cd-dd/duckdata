@@ -125,7 +125,7 @@ Two national numbers come in `extension`, outside the common format.
 | Path | Rows | Is |
 |---|---:|---|
 | `extension->>'/leifr:SIREN/$'` | 139,679 | The [SIREN](https://www.insee.fr/fr/metadonnees/definition/c2047): nine digits, the French number of a business. On 139,670 of 198,131 entities of French jurisdiction. The same as the number in the register `RA000189`, without its spaces |
-| `extension->>'/ext:CIF/$'` | 160,469 | The Spanish [tax number of a legal person](https://www.boe.es/buscar/act.php?id=BOE-A-2008-3580): a letter for the kind of entity, seven digits and a check character. On 160,440 of 197,959 entities of Spanish jurisdiction. One value is only `c` |
+| `extension->>'/ext:CIF/$'` | 160,469 | The Spanish [tax number of a legal person](https://www.boe.es/buscar/act.php?id=BOE-A-2008-3580): a letter for the kind of entity, seven digits and a check character. On 160,440 of 197,959 entities of Spanish jurisdiction. 14 are a person's number instead, eight digits and a letter, nearly all on sole proprietors; one value is only `c` |
 
 Both can be on more than one LEI (139,637 and 160,387 distinct values). The CIF is rarely the number in the register: 2,850 are.
 

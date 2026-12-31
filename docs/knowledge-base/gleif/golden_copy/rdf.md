@@ -1,6 +1,6 @@
 # GLEIF golden copy: querying it as RDF
 
-How to put SPARQL to the nine tables of `duckdata.data.gleif.golden_copy`, with DuckDB's community extension [`rdf`](https://duckdb.org/community_extensions/extensions/rdf) and the mapping [gleif.ttl](gleif.ttl). The mapping is [R2RML](https://www.w3.org/TR/r2rml/): it says which column is which predicate, and the extension turns a SPARQL query into SQL over the tables. No triples are stored. The terms are those of [GLEIF's ontology](https://github.com/GLEIF-IT/lei-rdf), version 1.1, and the IRIs are made as GLEIF makes them.
+How to put SPARQL to the nine tables of `duckdata.data.gleif.golden_copy`, with DuckDB's community extension [`rdf`](https://duckdb.org/community_extensions/extensions/rdf) and the mapping [gleif.ttl](gleif.ttl). The mapping is [R2RML](https://www.w3.org/TR/r2rml/): it says which column is which predicate, and the extension turns a SPARQL query into SQL over the tables. No triples are stored. The terms are those of [GLEIF's ontology](https://github.com/GLEIF-IT/lei-rdf), version 1.1.
 
 What the columns mean is in the [clean data dictionary](golden_copy_clean_data_dictionary.md), why the tables have this shape in [clean_tables.md](clean_tables.md). Answers are of the publish of 2026-12-30 16:00 UTC, with DuckDB 2.0.1 and `rdf` 2.9.0. Times are of a lake whose catalog is on the same disk: a second or less, unless one is given. Where the catalog is remote, [every query takes longer](#on-a-local-lake).
 
@@ -33,7 +33,7 @@ SELECT ?name ?status ?jurisdiction {
 $$, 'gleif.ttl');
 ```
 
-How long these queries take over https is unverified.
+Over https the first of these queries took 0.8 s and the `attach` 1.7 s, the 20 entities [under Apple](#children-and-theirs) 1 s, and each 0.1 s when asked again (2026-12-31, one machine).
 
 ### On a local lake
 
@@ -108,7 +108,7 @@ flowchart LR
 
 ### IRIs and classes
 
-`L1/` stands for `https://rdf.gleif.org/L1/` and `L2/` for `https://rdf.gleif.org/L2/`. These IRIs are names, not addresses: three entities' tried in 2026 answered 404. They follow the patterns GLEIF publishes; whether its own RDF files agree with them in every detail is unverified.
+`L1/` stands for `https://rdf.gleif.org/L1/` and `L2/` for `https://rdf.gleif.org/L2/`. These IRIs are names, not addresses: three entities' tried in 2026 answered 404. They follow the patterns of [GLEIF's converter](https://github.com/GLEIF-IT/lei-rdf/tree/master/code), but for four things. It writes the MD5 of a register id that is not a number (46% of them), where we keep the id, as [GLEIF's sample file](https://github.com/GLEIF-IT/lei-rdf/blob/master/ontology/sample/L1Data.ttl) does. It gives a headquarters whose first line is that of the legal address (82% of entities) the legal address, `-LAL`, and likewise in another language or in ASCII; we keep both, as the rest can differ. It gives a period no IRI. And it gives events of one type and time one IRI, where ours end in `-2` and so on.
 
 | Thing | IRI | Class |
 |---|---|---|
@@ -191,7 +191,7 @@ The first two are there because a property path (`dd:hasDirectParent+`) needs an
 
 ### Not in the graph
 
-Some columns have no predicate, and are for SQL: the quantifiers of a relationship, the fields an event changed and its place in a group, the language of a name or address, the registers given in words, the SIREN, CIF and industry codes, the French fund columns, and the `dd_*` lineage. The extension cannot give a text the language its row names.
+Some columns have no predicate, and are for SQL: the quantifiers of a relationship, the fields an event changed and its place in a group, the language of a name or address, the registers given in words and the numbers in them (`RA888888`, `RA777777`), the SIREN, CIF, French legal category and industry codes, the French fund columns, and the `dd_*` lineage. The extension cannot give a text the language its row names.
 
 `gleif-base:hasEntityCreationDate`, `hasEffectiveDate`, `hasStart` and `hasEnd` are `xsd:date`, where the ontology says `xsd:dateTime`. A day is [all that is meant](clean_tables.md#the-day-an-issuer-meant).
 
@@ -355,6 +355,7 @@ order by e.legal_name;
 - **A register entry can belong to several entities.** 3,605 are the registration of two or more; the most shared, with 57 and 48, stand for a fund and its parts. Some ids are no number at all: `unknown` or `-`, typed for want of one, joins entities that have nothing in common. `n/a` is left out.
 - **`country:US` is not all of the US**, nor `country:CA` all of Canada (22,894 of 60,080): [take the regions too](#a-country-with-its-regions).
 - **Never leave `?s ?p ?o` all unbound.** It reads every table once for each predicate.
+- **Keep one table of each name attached.** The extension looks up a column's `NOT NULL` by the table's bare name, in every schema. A `lei_entities` of your own elsewhere, with columns that are `NOT NULL`, can add rows that should not be there (seen with `rdf` 2.9.0).
 - **`CONSTRUCT` and `DESCRIBE` are refused.** To get triples, [export](#export).
 - **One snapshot.** The tables hold the latest publish built. Earlier ones are in `duckdata.raw.gleif.golden_copy`, for SQL only.
 

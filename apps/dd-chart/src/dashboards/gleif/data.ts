@@ -38,7 +38,8 @@ export const TABLE = {
 /**
  * Runs `sql` on the lake and gives its rows, typed by the Arrow types the caller states; `what` says
  * what was read, for the error when there is none. Only the columns `sql` names are fetched, whole,
- * and once for the page: `lei` of the entities is 31 MB and `legal_name` 44, most others 1 to 3.
+ * and once for the page: `legal_name` of the entities is 44 MB, `lei`
+ * 31, each `*_at` and register number about 20, `entity_creation_date` 7, every other under 3.
  *
  * The row types leave null out, though a SQL NULL does arrive as null: select none, by a coalesce in
  * SQL. An integer wider than 32 bits (count(*), sum, BIGINT) arrives as a bigint: cast it `::int` or
