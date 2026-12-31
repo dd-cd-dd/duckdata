@@ -10,8 +10,8 @@
 
   let width = $state(0);
   const narrow = $derived(width < 560);
-  const height = $derived(narrow ? 340 : 420);
-  const pad = { top: 8, right: 12, bottom: 26, left: 44 };
+  const height = $derived(narrow ? 360 : 440);
+  const pad = { top: 30, right: 12, bottom: 26, left: 44 };
 
   const x = $derived(
     scaleLinear()
@@ -84,6 +84,9 @@
       {onkeydown}
       {...pointing(point, () => (at = undefined))}
     >
+      <text x="0" y="14" class="axis-title">
+        {measure === "share" ? "Share of home mortgage debt" : "Home mortgage debt"}
+      </text>
       {#each y.ticks(5) as t (t)}
         {#if measure === "dollars"}
           <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />

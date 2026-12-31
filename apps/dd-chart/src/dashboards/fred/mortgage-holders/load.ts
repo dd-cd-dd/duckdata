@@ -7,7 +7,7 @@ import { OTHERS } from "../neutral";
 export type Measure = "share" | "dollars";
 
 /** A band of the stack: one big holder, or the small ones folded together. */
-export interface Band {
+interface Band {
   readonly label: string;
   /** What the band holds, shown on hovering the key and the table's header. */
   readonly gloss: string;

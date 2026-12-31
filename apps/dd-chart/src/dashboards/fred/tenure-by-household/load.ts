@@ -18,7 +18,7 @@ export const DIMENSIONS = {
 export type Dimension = keyof typeof DIMENSIONS;
 
 /** A year's split of one group's households: whole percents, as BLS publishes them. */
-export interface Tenure {
+interface Tenure {
   readonly year: number;
   readonly mortgage: number;
   readonly outright: number;

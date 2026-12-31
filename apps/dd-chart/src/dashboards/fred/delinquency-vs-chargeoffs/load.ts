@@ -14,7 +14,7 @@ export const GROUPS: readonly Group[] = [
 ];
 
 /** One group's two rates, percent of its single-family mortgage loans, averaged over a year. */
-export interface Rates {
+interface Rates {
   readonly delinquency: number;
   readonly chargeOff: number;
 }

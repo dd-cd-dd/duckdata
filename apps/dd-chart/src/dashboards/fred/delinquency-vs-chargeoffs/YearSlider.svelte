@@ -28,12 +28,12 @@
     children: Snippet;
   } = $props();
 
-  // The tooltip shows only on the chart in use, though both mark the year.
-  let here = $state(false);
+  // The tooltip shows only on the chart the year was picked in, though both mark it.
+  let picked = $state.raw<Year>();
   const current = $derived(active ?? years.at(-1));
 
   function pick(d: Year | undefined) {
-    here = d !== undefined;
+    picked = d;
     active = d;
   }
   function key(e: KeyboardEvent) {
@@ -69,7 +69,7 @@
   >
     {@render children()}
   </svg>
-  {#if here && active !== undefined}
+  {#if active !== undefined && active === picked}
     {@const [x, y] = tip(active)}
     <Tip {x} {y} {width} {height}>
       <p class="font-semibold">{yearLabel(active)}</p>

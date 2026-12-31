@@ -23,7 +23,7 @@
     : "US mortgage debt on one-to-four-family homes, by holder, quarterly (yearly before 1952), not adjusted for inflation."}
   {load}
   what="twelve holders' mortgages, 1945 to today"
-  height="460px"
+  height="480px"
   summary={(quarters: readonly Quarter[]) => `${String(yearEnds(quarters).length)} quarter-ends`}
 >
   {#snippet controls()}

@@ -6,7 +6,7 @@ import { ink, palette } from "../../../palette";
 const BENCHMARK = "OBMMIC30YFLVLE80FGE740";
 
 /** One of Optimal Blue's 30-year indices, by its FRED series id. */
-export interface Line {
+interface Line {
   readonly id: string;
   readonly label: string;
   readonly colour: string;

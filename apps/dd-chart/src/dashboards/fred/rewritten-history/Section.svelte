@@ -39,7 +39,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each [oldest, ...between] as { t, points, changes } (t)}
+      {#each [oldest, ...between].toReversed() as { t, points, changes } (t)}
         {@const sorted = changes.map((c) => c.value).sort((a, b) => a - b)}
         {@const [low = 0, high = 0] = [sorted.length - 1, sorted.length].map(
           (n) => sorted[Math.floor(n / 2)],

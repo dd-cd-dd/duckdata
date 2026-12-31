@@ -30,7 +30,7 @@
   {#snippet table(quarters: readonly Quarter[])}
     <thead>
       <tr>
-        <th rowspan="2">Basis points over the benchmark</th>
+        <th rowspan="2" class="whitespace-normal">Basis points over the benchmark</th>
         {#each PANELS as panel (panel.title)}
           <th colspan={panel.lines.length}>{panel.title}</th>
         {/each}
@@ -42,7 +42,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each quarters as quarter (quarter.label)}
+      {#each quarters.toReversed() as quarter (quarter.label)}
         <tr>
           <td>{quarter.label}</td>
           {#each PANELS.flatMap((p) => p.lines) as line (line.id)}
