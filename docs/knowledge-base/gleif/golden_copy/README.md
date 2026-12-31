@@ -8,7 +8,7 @@ An LEI is a 20-character code for one legal entity: a company, a fund, a sole tr
 |---|---|
 | Unit | `lei2`: an LEI. `rr`: a child, a parent and a type. `repex`: an LEI and a level, direct or ultimate |
 | Producer | The entity reports, its [issuer](codes_and_identifiers.md#issuers) checks and keeps the record, [GLEIF](https://www.gleif.org/en/about/this-is-gleif) joins and publishes |
-| Tables | Raw: `duckdata.raw.gleif.golden_copy.lei2`, `duckdata.raw.gleif.golden_copy.rr`, `duckdata.raw.gleif.golden_copy.repex` |
+| Tables | Clean: nine in `duckdata.data.gleif.golden_copy`; start with `lei_entities` and `lei_relationships`. Raw: `duckdata.raw.gleif.golden_copy.lei2`, `duckdata.raw.gleif.golden_copy.rr`, `duckdata.raw.gleif.golden_copy.repex` |
 | Time span | A snapshot. Parents have been collected [since May 2017](https://www.gleif.org/en/lei-data/access-and-use-lei-data/level-2-data-who-owns-whom) |
 | Size | 3,544,228 LEIs, 2,028,770 of them `ISSUED`; 495,893 relationships; 6,581,284 exceptions |
 | Frequency and lag | Three publishes a day, out 1 to 2 hours after their cut-off |
@@ -45,7 +45,7 @@ Fields that mean a day are sent as a date and time with an offset: the creation 
 | UTC date is the day before | 1,089,772 | `2020-06-01T00:00:00+02:00` is 31 May in UTC: cast to `timestamptz`, it loses its day |
 | At 15:00 or later | 274,022 | The day meant is often the next one |
 
-Infosys Limited is written `1981-07-01T18:30:00.001Z`: midnight of 2 July in India. That this is common shows in the days of the week: 17.1% of the rows at 15:00 or later fall on a Sunday, and 2.1% if moved to the day after, against 2.0% of all others. So the first ten characters are the day for most rows, and one day early for many of those late in the day.
+Infosys Limited is written `1981-07-01T18:30:00.001Z`: midnight of 2 July in India. That this is common shows in the days of the week: 17.1% of the rows at 15:00 or later fall on a Sunday, and 2.1% if moved to the day after, against 2.0% of all others. So the first ten characters are the day for most rows, and one day early for many of those late in the day. The clean tables hold [the day meant](clean_tables.md#the-day-an-issuer-meant), by a rule of ours.
 
 Some days are out of range: as written, 3,602 creations are before 1800 and 59 after the publish.
 
@@ -55,6 +55,10 @@ Some days are out of range: as written, 3,602 creations are before 1800 and 59 a
 |---|---|
 | [relationships_and_exceptions.md](relationships_and_exceptions.md) | The six types and who is the parent, reasons for naming none, periods, status, chains and cycles, with queries |
 | [codes_and_identifiers.md](codes_and_identifiers.md) | The LEI, statuses, categories, jurisdictions, legal forms, registers, issuers, SIREN and CIF |
+| [clean_tables.md](clean_tables.md) | How the clean tables are derived, checked and queried; what to do when a check refuses; decisions |
+| [golden_copy_clean_data_dictionary.md](golden_copy_clean_data_dictionary.md) | Every column of the nine clean tables, with its RDF predicate |
+| [rdf.md](rdf.md) | Querying the clean tables with SPARQL: set-up, classes and predicates, queries, traps, export |
+| [gleif.ttl](gleif.ttl) | The mapping from the clean tables to GLEIF's ontology, in R2RML |
 | [golden_copy_data_dictionary.md](golden_copy_data_dictionary.md) | Every column and JSON path of the three raw tables |
 
 ## References

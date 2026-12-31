@@ -767,14 +767,151 @@ RAW_RCL: Final[Mapping[str, pl.DataFrame]] = dict(
 """Made-up firms, one quirk of the real register each, agreeing as its pages do."""
 
 
+def _lei(lei: str, name: str, form: str, **more: object) -> tuple[str, str, str, str]:
+    """A record of ``raw.gleif.golden_copy.lei2`` of a US entity, ``more`` of its ``Entity``."""
+    address: dict[str, object] = {
+        "@xml:lang": "en", "FirstAddressLine": {"$": "1 High Street"}, "City": {"$": "Albany"},
+        "Region": {"$": "US-NY"}, "Country": {"$": "US"}, "PostalCode": {"$": "12201"},
+    }  # fmt: skip
+    entity: dict[str, object] = {
+        "LegalName": {"@xml:lang": "en", "$": name},
+        "LegalAddress": address,
+        "HeadquartersAddress": address,
+        "RegistrationAuthority": {
+            "RegistrationAuthorityID": {"$": "RA000602"},
+            "RegistrationAuthorityEntityID": {"$": "N/A" if form == "9999" else lei[-4:]},
+        },
+        "LegalJurisdiction": {"$": "US-DE"},
+        "EntityCategory": {"$": "GENERAL"},
+        "LegalForm": {"EntityLegalFormCode": {"$": form}},
+        "EntityStatus": {"$": "ACTIVE"},
+        "EntityCreationDate": {"$": "2001-02-03T23:00:00-05:00"},
+        **more,
+    }
+    registration: dict[str, object] = {
+        **_REGISTRATION,
+        "RegistrationStatus": {"$": "ISSUED"},
+        "ValidationAuthority": {"ValidationAuthorityID": {"$": "RA999999"}},
+        "OtherValidationAuthorities": {
+            "OtherValidationAuthority": {"ValidationAuthorityID": {"$": "RA000602"}}
+        },
+    }
+    conforms: dict[str, object] = {
+        "gleif:conformity": {"gleif:conformityflag": {"$": "CONFORMING"}}
+    }
+    return lei, json.dumps(entity), json.dumps(registration), json.dumps(conforms)
+
+
+def _parent(child: str, parent: str, kind: str) -> tuple[str, str]:
+    """A record of ``raw.gleif.golden_copy.rr``: ``parent`` is ``kind`` of ``child``."""
+    period: dict[str, object] = {
+        "StartDate": {"$": "2020-01-01T00:00:00Z"}, "PeriodType": {"$": "RELATIONSHIP_PERIOD"},
+    }  # fmt: skip
+    relationship: dict[str, object] = {
+        "StartNode": {"NodeID": {"$": child}},
+        "EndNode": {"NodeID": {"$": parent}},
+        "RelationshipType": {"$": f"IS_{kind}_CONSOLIDATED_BY"},
+        "RelationshipStatus": {"$": "ACTIVE"},
+        "RelationshipPeriods": {"RelationshipPeriod": period},
+        "RelationshipQualifiers": {"RelationshipQualifier": [{"QualifierCategory": {"$": "IFRS"}}]},
+    }
+    registration: dict[str, object] = {
+        **_REGISTRATION,
+        "RegistrationStatus": {"$": "PUBLISHED"},
+        "ValidationDocuments": {"$": "ACCOUNTS_FILING"},
+    }
+    return json.dumps(relationship), json.dumps(registration)
+
+
+_REGISTRATION: Final[Mapping[str, object]] = {
+    "InitialRegistrationDate": {"$": "2015-06-01T01:00:00+02:00"},
+    "LastUpdateDate": {"$": "2026-06-01T00:00:00.250Z"},
+    "NextRenewalDate": {"$": "2027-06-01T00:00:00Z"},
+    "ManagingLOU": {"$": "LOU"},
+    "ValidationSources": {"$": "FULLY_CORROBORATED"},
+}
+_RENAMED: Final[Mapping[str, object]] = {
+    "@event_status": "COMPLETED", "@group_type": "STANDALONE",
+    "LegalEntityEventType": {"$": "CHANGE_LEGAL_NAME"},
+    "LegalEntityEventEffectiveDate": {"$": "2024-01-01T00:00:00Z"},
+    "LegalEntityEventRecordedDate": {"$": "2024-01-02T00:00:00Z"},
+    "ValidationDocuments": {"$": "SUPPORTING_DOCUMENTS"},
+}  # fmt: skip
+RAW_GLEIF: Final[Mapping[str, pl.DataFrame]] = {
+    name: pl.DataFrame(rows, orient="row", schema=dict.fromkeys(columns, pl.String())).with_columns(
+        dd_effective_date=pl.lit(date(2026, 5, 15)),
+        dd_as_at_date=pl.lit(AS_AT),
+        dd_sourced_at=pl.lit(SOURCED),
+    )
+    for name, columns, rows in (
+        (
+            "lei2",
+            ("lei", "entity", "registration", "extension"),
+            [
+                _lei("TOP", "Top Corp", "XTIQ"),
+                # midnight in India
+                _lei(
+                    "MIDDLE",
+                    "Middle LLC",
+                    "HZEH",
+                    EntityCreationDate={"$": "1981-07-01T18:30:00.001Z"},
+                ),
+                # one alone is an object, two are a list; the event is sent twice
+                _lei(
+                    "BOTTOM",
+                    "Bottom LLC",
+                    "HZEH",
+                    OtherEntityNames={
+                        "OtherEntityName": [
+                            {"@type": "PREVIOUS_LEGAL_NAME", "$": "Bottom Inc"},
+                            {"@type": "PREVIOUS_LEGAL_NAME", "$": "Bottoms Up"},
+                        ]
+                    },
+                    LegalEntityEvents={"LegalEntityEvent": [_RENAMED, _RENAMED]},
+                    SuccessorEntity={"SuccessorEntityName": {"$": "Rock Bottom"}},
+                ),
+                # as an issuer in Germany sends 1 July
+                _lei(
+                    "ALONE", "Alone", "9999", EntityCreationDate={"$": "1998-06-30T23:00:00+02:00"}
+                ),
+            ],
+        ),
+        (
+            "rr",
+            ("relationship", "registration"),
+            [
+                _parent("BOTTOM", "MIDDLE", "DIRECTLY"),
+                _parent("MIDDLE", "TOP", "DIRECTLY"),
+                _parent("BOTTOM", "TOP", "ULTIMATELY"),
+            ],
+        ),
+        (
+            "repex",
+            ("lei", "exceptioncategory", "exceptionreason", "exceptionreference", "extension"),
+            [
+                (
+                    "ALONE",
+                    "DIRECT_ACCOUNTING_CONSOLIDATION_PARENT",
+                    '[{"$": "NATURAL_PERSONS"}, {"$": "NO_KNOWN_PERSON"}]',
+                    None,
+                    None,
+                )
+            ],
+        ),
+    )
+}
+"""A chain of three companies and one on its own, as GLEIF lays out a record."""
+
+
 @pytest.fixture(scope="session")
 def raw_lake(
     clone: Callable[[tuple[Path, str], Path], str],
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG`` and ``RAW_RCL`` written once a
-    session, as ``(root, database)``; never written to afterwards (``lake`` clones it)."""
+    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG``, ``RAW_RCL`` and ``RAW_GLEIF``
+    written once a session, as ``(root, database)``; never written to afterwards (``lake`` clones
+    it)."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
@@ -786,9 +923,11 @@ def raw_lake(
                 *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
                 *RAW_RCL.items(),
+                *((table("raw", "gleif.golden_copy", n), df) for n, df in RAW_GLEIF.items()),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                # V15, V16 and V28 declare FRED's and RCL's, a BLS sink creates its own
+                # FRED's, RCL's and GLEIF's are declared by V15, V16, V28 and V36; a BLS sink
+                # creates its own
                 con.execute(f"create table if not exists {target} as from src with no data")
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")

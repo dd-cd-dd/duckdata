@@ -298,6 +298,5 @@ DATASET: Final = Dataset(
         named,
         one=True,  # the tables tell landings apart by the run alone
     ),
-    clean=False,
     discover=discover,
 )

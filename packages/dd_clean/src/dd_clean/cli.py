@@ -10,7 +10,7 @@ import duckdb
 import polars as pl
 from loguru import logger
 
-from dd_clean import bls, fred
+from dd_clean import bls, fred, gleif
 from dd_clean.ffiec import hmda
 from dd_clean.orcl import rcl
 from dd_flock import lakes
@@ -45,6 +45,12 @@ orcl_app: Final = App(
     "dd-scrape), write lake.data.orcl.rcl.",
 )
 app.command(orcl_app)
+gleif_app: Final = App(
+    name="gleif",
+    help="GLEIF: read the Golden Copy in lake.raw.gleif.golden_copy (from dd-scrape), write "
+    "lake.data.gleif.golden_copy.",
+)
+app.command(gleif_app)
 
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
@@ -457,3 +463,32 @@ def orcl_build(*tables: rcl.RclTable | Literal["rcl"]) -> None:
             f"{len(done.failed)} of {len(done.rows) + len(done.failed) + len(done.held_back)} "
             f"tables failed: {', '.join(done.failed)}{held}"
         )
+
+
+@gleif_app.command(name="build")
+def gleif_build(*tables: Literal["golden_copy"]) -> None:
+    """Build the nine tables of lake.data.gleif.golden_copy from the latest publish landed.
+
+    Run from the repo root, on a migrated lake, with 8 GB of memory free. Every live file of the
+    dataset, raw and clean, must be on this machine, or nothing is built and the exit is 1, naming
+    the just pull to run. The nine are of one publish, so they are built from one lake snapshot,
+    checked, and replaced whole in one transaction; each then prints its rows. If a check fails or
+    GLEIF has a code this does not know, all nine keep their previous rows and the exit is 1:
+    docs/knowledge-base/gleif/golden_copy/clean_tables.md says what to do.
+
+    Every row ends with its raw row's lineage: dd_as_at_date (the publish), dd_effective_date (its
+    UTC day) and dd_sourced_at (the dd-scrape run that landed it).
+
+    Parameters
+    ----------
+    tables
+        The dataset, golden_copy, which is also the default: its tables are not built one by one.
+    """
+    del tables
+    with _lake("write", _needs("gleif", ["golden_copy"])) as con:
+        try:
+            done: Mapping[gleif.GoldenCopyTable, int] = gleif.write(con)
+        except (AssertionError, ValueError, OSError, duckdb.Error) as e:
+            sys.exit(f"nothing written: {type(e).__name__}: {e}")
+    for name, rows in done.items():
+        _wrote(f"lake.data.gleif.golden_copy.{name}", rows)

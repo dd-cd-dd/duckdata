@@ -188,7 +188,9 @@ flowchart LR
   column spell a file as its source does (`oe.series`, `sm.data_type`, `qcew.2024_qtrly_singlefile`).
   Raw mirrors the source, down to `datatype` (CES) beside `data_type` (SAE). Our own names are
   dataset names: `just build bls oews.state`.
-- **Always fully qualify.** `use duckdata.raw.bls.oews` at this depth is a parser error.
+- **Always fully qualify**, so that a table is spelled one way everywhere. The one case that needs `use` is
+  the `rdf` extension, whose mapping names a table by one bare word
+  ([GLEIF](../knowledge-base/gleif/golden_copy/rdf.md)).
 - **Comments live in the catalog.** `comment on column` says why each column exists and `comment on table`
   why to use the table (`incubator/V20`, `V21`): `duckdb_columns().comment` and `duckdb_tables().comment`.
 - **One catalog query.** `duckdb_schemas().parent_schema` names only the immediate parent and
@@ -351,8 +353,9 @@ is undocumented before about 2021, and would be a hand-kept table.
   with the no-period `dd_effective_date`; a `_sources` row states two fact rows (series to
   release, release to source) and takes the `max` of each column over the two.
 - `dd_sourced_at` therefore names a scrape's run, never the build's own clock.
-- Each table's checks include `effective_matches_period`, which asserts the dataset's rule against
-  the built row's own period columns.
+- The checks of a table whose rows state a period include `effective_matches_period`, which asserts
+  the dataset's rule against the built row's own period columns. The tables of RCL and GLEIF have no
+  such check and carry raw's date.
 
 ### What `dd_as_at_date` does and does not say
 

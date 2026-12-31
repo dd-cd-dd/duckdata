@@ -5,7 +5,8 @@
 The knowledge base, [`docs/knowledge-base`](../../docs/knowledge-base), is the canonical documentation of everything we
 collect: what each table and column means, how a build gets there and how to query the result. Start from a producer's
 README: [BLS](../../docs/knowledge-base/bls/README.md), [FFIEC](../../docs/knowledge-base/ffiec/README.md),
-[FRED](../../docs/knowledge-base/fred/README.md), [ORCL](../../docs/knowledge-base/orcl/README.md).
+[FRED](../../docs/knowledge-base/fred/README.md), [GLEIF](../../docs/knowledge-base/gleif/README.md),
+[ORCL](../../docs/knowledge-base/orcl/README.md).
 
 ## How the package works
 
@@ -24,10 +25,12 @@ builds as Arrow, never as Python objects.
   column-checked. The FRED metadata builds (`fred/_meta_*.py`) are narwhals expressions over those frames, compiled to
   SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations,
-  HMDA and lobbyist register builds are lazy polars expressions, and every check is polars too. `read` pushes a build's projection and
-  row filter, and the choice of each unit's current landing (`duckdata.current`), into DuckDB's scan of the lake and hands
-  the rows over as an Arrow stream; `replace` streams the built rows back as Arrow batches and swaps them for the
-  rows they supersede in one transaction; `replace_together` does so for several tables in one.
+  HMDA and lobbyist register builds are lazy polars expressions, and every check is polars too. GLEIF alone is
+  built and checked in DuckDB SQL, over temp tables: its nine tables are one snapshot, which takes 12 GB as frames.
+  `read` pushes a build's projection and row filter, and the choice of each unit's current landing
+  (`duckdata.current`), into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the
+  built rows back as Arrow batches and swaps them for the rows they supersede in one transaction; `replace_together`
+  does so for several tables in one.
 - **One submodule per source**, split into private modules by table:
   - `bls/`: `_oews.py`, `_oews_series.py`, `_ces.py`, `_sae.py`, `_qcew.py`.
   - `fred/`: `_raw.py` (the raw tables' schemas), `_series.py` (`series.observations`), `_meta_series.py`,
@@ -35,12 +38,14 @@ builds as Arrow, never as Python objects.
   - `ffiec/hmda/`: `_codes.py`, `_tables.py`, `_checks.py`, `_write.py`. A year of a loan-grain table does not fit in
     memory, so `_write.py` builds and checks it in bands of rowids and streams them, through a polars IO source, into
     one `insert` per table and year.
+  - `gleif/`: `_tables.py` (the tables' columns, GLEIF's codes with their IRIs, one SQL select per table), `_write.py`
+    (all nine from one snapshot, checked, then replaced together or not at all).
   - `orcl/rcl/`: `_raw.py` (the raw tables' schemas), `_shared.py` (the register's entries, returns and names, matched
     once for all), `_registrants.py`, `_returns.py`, `_clients.py`, `_files.py`, `_accounts.py` and
     `_accounts_figures.py` (the figures a person read in the statements of accounts), `_write.py` (all thirteen from one
     snapshot: the register's tables are replaced together or not at all, those of the statements on their own).
 - **[cyclopts](https://cyclopts.readthedocs.io/en/stable/) exposes it** (`dd_clean/cli.py`):
-  `dd-clean bls|fred|ffiec|orcl build`, of all of a source's tables or of the datasets
+  `dd-clean bls|fred|ffiec|gleif|orcl build`, of all of a source's tables or of the datasets
   (`ces`) and tables (`ces.monthly`) named, and `dd-clean bls describe`. A build first asks that every live file of the
   datasets it reads and writes is on this machine (`dd_flock.lakes.require`), and names the `just pull` to run if not.
 - **Quality checks are part of the pipeline.** Each table's `*_checks` (`ces_checks`, `sources_checks`, HMDA's

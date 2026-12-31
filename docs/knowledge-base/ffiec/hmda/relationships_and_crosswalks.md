@@ -35,11 +35,27 @@ join t
 
 | Need | Source | Key | Notes |
 |---|---|---|---|
-| Legal name, legal address, entity status, direct and ultimate parent | [GLEIF](https://www.gleif.org/en/lei-data/gleif-golden-copy/download-the-golden-copy) Golden Copy files or API | `lei` | Free. The names in the CFPB Reporter Panel come from GLEIF ([identifiers FAQ](https://ffiec.cfpb.gov/documentation/faq/identifiers-faq)); the TS `respondent_name` is typed by the filer, so GLEIF is the source for a legal name. GLEIF also records the successor of a merged or retired LEI. It publishes no LEI-to-RSSD mapping |
+| Legal name, legal address, entity status, direct and ultimate parent | GLEIF's Golden Copy, in this lake: [`duckdata.data.gleif.golden_copy`](../../gleif/golden_copy/clean_tables.md) | `lei`; `child_lei` in `lei_relationships` | `lei_entities`, `lei_addresses`, `lei_relationships` ([sample](#filers-in-gleif)). The names in the CFPB Reporter Panel come from GLEIF ([identifiers FAQ](https://ffiec.cfpb.gov/documentation/faq/identifiers-faq)); the TS `respondent_name` is typed by the filer, so GLEIF is the source for a legal name. The successor of a merged or retired LEI is in `lei_successors`. GLEIF publishes no LEI-to-RSSD mapping |
 | RSSD id, parent and top-holder RSSD, institution type, CRA entity, pre-2018 respondent id | [Philadelphia Fed HMDA Lender File](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/home-mortgage-disclosure-act-lender-file) ("Avery file"), 2018-2025 plus a legacy 1990-2017 file | `lei` + year | The practical successor to the CFPB Reporter Panel. Self-described as not official; nondepository matches are incomplete ([methodology](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-methodology), [variable definitions](https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/hmda-lender-variable-definitions)) |
 | Assets, parent and top holder for 2018-2023 | CFPB Reporter Panel files ([not loaded](../../../sourcing/ffiec/HMDA_home_mortgage_disclosure_act.md#not-collected)) | `lei` + year | Discontinued; none for 2024+ |
 
 An LEI identifies a legal entity, never a parent or affiliate, so following a lender through a merger or charter conversion needs the Lender File or GLEIF successor data; `respondent_name` and `tax_id` are not stable keys, and `tax_id` is not unique (two pairs of 2018 filers share one; observed). An LEI is not a company either: an industry count for 2024 finds 4,758 companies behind 4,908 filing LEIs ([MBA](https://newslink.mba.org/mba-newslinks/2025/august/mba-newslink-monday-august-4-2025/chart-of-the-week-2024-hmda-respondents/)). TS `agency_code` does not give the filer type: only the Lender File does.
+
+### Filers in GLEIF
+
+The largest filers of 2025 with their legal name and ultimate parent. 4,775 of the 4,782 filers of that year have a record in the publish of 2026-12-30 16:00 UTC, and 475 of them name an ultimate parent. The tables hold the state of that publish, not of the year filed.
+
+```sql
+select f.lei, f.respondent_name, e.legal_name, p.legal_name as ultimate_parent, f.lar_count
+from duckdata.data.ffiec.hmda.filers as f
+left join duckdata.data.gleif.golden_copy.lei_entities as e on f.lei = e.lei
+left join duckdata.data.gleif.golden_copy.lei_relationships as r
+    on f.lei = r.child_lei and r.relationship_type = 'IS_ULTIMATELY_CONSOLIDATED_BY'
+left join duckdata.data.gleif.golden_copy.lei_entities as p on r.parent_lei = p.lei
+where f.activity_year = 2025
+order by f.lar_count desc
+limit 5;
+```
 
 ## Property-side reference data
 
