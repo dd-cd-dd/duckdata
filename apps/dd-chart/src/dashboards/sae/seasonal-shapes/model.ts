@@ -3,7 +3,7 @@ import { query } from "../../../access";
 import { shortName } from "../areas";
 import { TOTAL } from "../data";
 import { MONTHS } from "../format";
-import { TAILS, diverging } from "../ui";
+import { diverging, type Ends } from "../ui";
 import { groupBy, ward } from "../stats";
 
 /** The run of ordinary years averaged: after the 2008-09 recession's tail, before 2020. */
@@ -47,6 +47,7 @@ const CLAMP = 0.03;
  * there: the ordinary metro moves about 1.5% either side of its adjusted level, so its months keep
  * distinct shades while Cape Cod's ±13% takes the end colours.
  */
+export const TAILS: Ends = [-1.5, 1.5];
 export const END = CLAMP * TAILS[1];
 export const fill = diverging(CLAMP, TAILS);
 /** The dendrogram is cut into this many shapes. */

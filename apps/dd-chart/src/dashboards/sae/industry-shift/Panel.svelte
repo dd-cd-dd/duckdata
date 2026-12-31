@@ -5,7 +5,7 @@
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { formatPoints, type Line, type Panel, type Point, type Pointer } from "./model";
 
   let {
@@ -84,13 +84,9 @@
         : panel.lines.find((l) => l.unit.fips === here.fips),
   );
 
-  function move(e: PointerEvent) {
-    const box = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null;
-    if (!box) return;
-    const year = Math.round(
-      xs.invert(Math.min(Math.max(e.clientX - box.left, pad.left), width - pad.right)),
-    );
-    const change = ys.invert(e.clientY - box.top);
+  function move(x: number, y: number) {
+    const year = Math.round(xs.invert(Math.min(Math.max(x, pad.left), width - pad.right)));
+    const change = ys.invert(y);
     let best: Line = panel.nation;
     let gap = Infinity;
     for (const l of [panel.nation, ...panel.lines]) {
@@ -108,12 +104,10 @@
   <div
     bind:clientWidth={width}
     role="presentation"
-    class="relative h-[170px] cursor-crosshair"
-    onpointermove={move}
-    onpointerdown={move}
-    onpointerleave={() => {
+    class="relative h-[170px] cursor-crosshair touch-pan-y"
+    {...pointing(move, () => {
       onpoint(undefined);
-    }}
+    })}
     onclick={() => {
       if (here) onpick(here.fips);
     }}
@@ -191,7 +185,7 @@
         lastYear,
       ]}
       <Tip
-        {...beside(xs(here.year), width)}
+        x={xs(here.year)}
         top={ys(p ? p.share - tipLine.first : 0) + 10}
         title={tipLine.unit.name}
         sub="{panel.name}, share of all jobs"

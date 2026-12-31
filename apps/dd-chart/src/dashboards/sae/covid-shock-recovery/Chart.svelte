@@ -3,7 +3,7 @@
   import { ink, palette } from "../../../palette";
   import { formatChange, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import type { Against, Metro, Shock } from "./model";
 
   let { data }: { data: Shock } = $props();
@@ -124,12 +124,7 @@
   };
 
   let hovered = $state<{ readonly metro: Metro; readonly panel: number }>();
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function move(px: number, py: number) {
     let best: { metro: Metro; panel: number; d: number } | undefined;
     layout.forEach(({ key, x0, y0, xs }, panel) => {
       for (const m of data.metros) {
@@ -160,9 +155,8 @@
       role="img"
       aria-label="Scatter of {data.metros
         .length} U.S. metros: change in jobs from February 2020 to {month} against the fall from February to April 2020, and against growth from 2015 to 2020"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (hovered = undefined)}
+      class="touch-pan-y select-none"
+      {...pointing(move, () => (hovered = undefined))}
     >
       {#each layout as { key, title, w, x0, y0, xs }, i (key)}
         <g transform="translate({x0},{y0})">
@@ -227,7 +221,8 @@
       {@const p = layout[hovered.panel]}
       {#if p}
         <Tip
-          {...beside(p.x0 + p.xs(xOf(m, p.key)), width, radius(m) + 12)}
+          x={p.x0 + p.xs(xOf(m, p.key))}
+          gap={radius(m) + 12}
           top={p.y0 + Math.max(0, ys(m.since) - 40)}
           title={m.name}
           sub="{formatCount(m.jobs)} jobs in February 2020"

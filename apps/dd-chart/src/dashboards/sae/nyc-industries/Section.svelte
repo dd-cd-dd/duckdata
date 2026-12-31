@@ -2,7 +2,6 @@
   import { formatCount, formatSignedCount } from "../format";
   import Key from "../Key.svelte";
   import Section from "../Section.svelte";
-  import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { formatGrowth, loadNycIndustries, type NycIndustries, type Part } from "./model";
@@ -17,10 +16,12 @@
 
 <Section
   title="New York City's care jobs boomed while its factories emptied"
-  deck="Each dot is an industry, by its jobs in 1990 (across) and now (up), on log scales. Above the solid diagonal it grew; above the dashed line it outgrew the city. A ring is the rest of a broader industry."
+  deck={() =>
+    "Each dot is an industry, by its jobs in 1990 (across) and now (up), on log scales. Above the solid diagonal it grew; above the dashed line it outgrew the city. A ring is the rest of a broader industry."}
   load={loadNycIndustries()}
   reading="New York City's industries"
   height="h-[700px] lg:h-[740px]"
+  summary={(data: NycIndustries) => `${String(data.parts.length)} industries`}
 >
   {#snippet children(data: NycIndustries)}
     <!-- Narrow: key, chart, history. Wide: the chart, with the key and the history beside it. -->
@@ -40,34 +41,28 @@
       </div>
     </div>
   {/snippet}
-  {#snippet table(data: NycIndustries)}
-    <TableView summary="{data.parts.length} industries">
-      <thead class={TABLE.head}>
-        <tr>
-          <th class={TABLE.th}>Industry</th>
-          <th class={TABLE.th}>Supersector</th>
-          <th class={TABLE.thNum}>{data.first}</th>
-          <th class={TABLE.thNum}>{data.last}</th>
-          <th class={TABLE.thNum}>Change</th>
-          <th class={TABLE.thNum}>Growth</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each data.parts.toSorted((a, b) => multiple(b) - multiple(a)) as p (p.key)}
-          <tr
-            class="{TABLE.row} {p.key === pointed ? 'bg-track' : ''}"
-            onpointerenter={() => (pointed = p.key)}
-            onpointerleave={() => (pointed = "")}
-          >
-            <td class={TABLE.td}>{p.name}</td>
-            <td class="{TABLE.td} whitespace-nowrap text-secondary">{p.supersector.name}</td>
-            <td class={TABLE.num}>{formatCount(p.before)}</td>
-            <td class={TABLE.num}>{formatCount(p.after)}</td>
-            <td class={TABLE.num}>{formatSignedCount(p.after - p.before)}</td>
-            <td class={TABLE.num}>{formatGrowth(multiple(p))}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+  {#snippet head(data: NycIndustries)}
+    <th class={TABLE.th}>Industry</th>
+    <th class={TABLE.th}>Supersector</th>
+    <th class={TABLE.thNum}>{data.first}</th>
+    <th class={TABLE.thNum}>{data.last}</th>
+    <th class={TABLE.thNum}>Change</th>
+    <th class={TABLE.thNum}>Growth</th>
+  {/snippet}
+  {#snippet rows(data: NycIndustries)}
+    {#each data.parts.toSorted((a, b) => multiple(b) - multiple(a)) as p (p.key)}
+      <tr
+        class="{TABLE.row} {p.key === pointed ? 'bg-track' : ''}"
+        onpointerenter={() => (pointed = p.key)}
+        onpointerleave={() => (pointed = "")}
+      >
+        <td class={TABLE.td}>{p.name}</td>
+        <td class="{TABLE.td} whitespace-nowrap text-secondary">{p.supersector.name}</td>
+        <td class={TABLE.num}>{formatCount(p.before)}</td>
+        <td class={TABLE.num}>{formatCount(p.after)}</td>
+        <td class={TABLE.num}>{formatSignedCount(p.after - p.before)}</td>
+        <td class={TABLE.num}>{formatGrowth(multiple(p))}</td>
+      </tr>
+    {/each}
   {/snippet}
 </Section>

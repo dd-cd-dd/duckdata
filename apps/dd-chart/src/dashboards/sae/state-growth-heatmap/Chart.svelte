@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatChange, formatCount, formatSignedCount, ordinal } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { fill, type Heatmap, type State } from "./model";
 
   let { heatmap }: { heatmap: Heatmap } = $props();
@@ -44,12 +44,7 @@
     return { state, year, cell: state.cells.get(year.year), ...active };
   });
 
-  function point(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : null
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number) {
     const c = Math.floor((px - left) / col);
     const r = tops.findIndex((t) => py >= t && py < t + ROW);
     active = c >= 0 && c < heatmap.years.length && r >= 0 ? { row: r, col: c } : undefined;
@@ -89,9 +84,8 @@
         ? undefined
         : `${id}-${String(at.row)}-${String(at.col)}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
-      onpointermove={point}
-      onpointerleave={() => (active = undefined)}
+      class="block touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(point, () => (active = undefined))}
       onkeydown={key}
       onblur={() => (active = undefined)}
     >
@@ -179,7 +173,8 @@
     {#if at !== undefined}
       {@const { cell, year } = at}
       <Tip
-        {...beside(x(at.col) + col / 2, width, col / 2 + 10)}
+        x={x(at.col) + col / 2}
+        gap={col / 2 + 10}
         top={Math.max(0, Math.min(height - 150, (tops[at.row] ?? 0) - 12))}
         title="{at.state.name} · {year.year}"
         sub={cell === undefined ? "No total nonfarm figure for this year or the one before." : ""}

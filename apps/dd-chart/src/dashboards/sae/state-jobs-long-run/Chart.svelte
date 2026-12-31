@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatMultiple, ordinal } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { growth, type StateJobs, type StateSeries } from "./model";
 
   // One line per statewide unit on a log scale. Hover (or a table-view row) brings one state
@@ -79,12 +79,8 @@
     );
   });
 
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const [x, y] = [e.clientX - box.left - M.left, e.clientY - box.top - M.top];
+  function move(px: number, py: number) {
+    const [x, y] = [px - M.left, py - M.top];
     pointer = { x, y };
     const year = Math.round(xs.invert(Math.max(0, Math.min(plotW, x))));
     let best: { fips: string; d: number } = { fips: "", d: 28 };
@@ -108,9 +104,8 @@
       {height}
       role="img"
       aria-label="Annual nonfarm jobs by state, {data.firstYear} to {data.lastYear}, log scale"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={leave}
+      class="touch-pan-y select-none"
+      {...pointing(move, leave)}
     >
       <text x="0" y="12" class="axis-title">Nonfarm jobs</text>
       <g transform="translate({M.left},{M.top})">
@@ -175,7 +170,8 @@
 
     {#if hovered && at}
       <Tip
-        {...beside(M.left + xs(at.year), width, 14)}
+        x={M.left + xs(at.year)}
+        gap={14}
         top={M.top + ys(at.jobs) + (ys(at.jobs) < 90 ? 14 : -78)}
         title={hovered.name}
         sub={hovered.region === "Territory" ? "territory" : hovered.region}

@@ -3,6 +3,7 @@
   import { ink } from "../../../palette";
   import { MONTHS, formatChange, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
+  import { pointing } from "../ui";
   import { fill, type Metro, type Seasons } from "./model";
 
   let { seasons }: { seasons: Seasons } = $props();
@@ -78,12 +79,7 @@
     if (y < 80 || y > innerHeight - 200) scrollBy({ top: y - innerHeight / 3, behavior: "smooth" });
   }
 
-  function point(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : null
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number) {
     if (px < heatLeft || px > stripLeft + stripWidth) {
       active = undefined;
       return;
@@ -200,9 +196,8 @@
         .shapes.length} shapes: arrow keys move between metros and months, Esc leaves"
       aria-activedescendant={at === undefined ? undefined : `${id}-${String(at.row)}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
-      onpointermove={point}
-      onpointerleave={() => (active = undefined)}
+      class="block touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(point, () => (active = undefined))}
       onkeydown={key}
       onblur={() => (active = undefined)}
     >
@@ -302,7 +297,8 @@
     {#if at !== undefined && tip !== undefined}
       {@const m = at.metro}
       <Tip
-        left={tip.left}
+        x={tip.left}
+        gap={0}
         top={tip.top}
         title={m.name}
         facts={[

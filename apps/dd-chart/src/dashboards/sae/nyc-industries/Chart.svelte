@@ -4,7 +4,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount, formatMultiple, formatSignedCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { formatGrowth, type NycIndustries, type Part } from "./model";
 
   let {
@@ -122,12 +122,8 @@
   });
 
   const hovered = $derived(dots.find((d) => d.p.key === pointed));
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const [x, y] = [e.clientX - box.left - M.left, e.clientY - box.top - M.top];
+  function move(px: number, py: number) {
+    const [x, y] = [px - M.left, py - M.top];
     let best = { key: "", d: 16 };
     for (const q of dots) {
       const d = Math.hypot(q.x - x, q.y - y);
@@ -144,9 +140,8 @@
       {height}
       role="img"
       aria-label="New York City jobs by industry, {data.first} against {data.last}, log scales"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (pointed = "")}
+      class="touch-pan-y select-none"
+      {...pointing(move, () => (pointed = ""))}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ticks as t (t)}
@@ -224,7 +219,7 @@
     {#if hovered}
       {@const { p } = hovered}
       <Tip
-        {...beside(M.left + hovered.x, width)}
+        x={M.left + hovered.x}
         top={M.top + hovered.y + (hovered.y < side / 2 ? 12 : -100)}
         title={p.name}
         sub={p.rest ? `${p.supersector.name}: the part BLS does not break out` : p.supersector.name}

@@ -4,7 +4,6 @@ import { change } from "../../palette";
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures. */
 export const TABLE = {
-  head: "sticky top-0 border-b border-axis bg-surface",
   row: "border-b border-hairline",
   th: "px-2 py-1.5 text-left font-medium whitespace-nowrap",
   thNum: "px-2 py-1.5 text-right font-medium whitespace-nowrap",
@@ -19,14 +18,27 @@ export interface Fact {
   readonly strong?: boolean;
 }
 
-/** A tooltip beside a point at `x` in a box `within` wide: right of it in the left half, else left. */
-export const beside = (x: number, within: number, gap = 12) =>
-  x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
+/**
+ * The handlers that read a chart under the pointer, whose place in the element goes to `at`. A mouse
+ * clears the reading as it leaves; a tap's stays, to be read. Give the element touch-pan-y, so a
+ * swipe over it still scrolls the page.
+ */
+export function pointing(at: (x: number, y: number) => void, clear: () => void) {
+  const read = (e: PointerEvent & { readonly currentTarget: Element }) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    at(e.clientX - box.left, e.clientY - box.top);
+  };
+  return {
+    onpointerdown: read,
+    onpointermove: read,
+    onpointerleave: (e: PointerEvent) => {
+      if (e.pointerType === "mouse") clear();
+    },
+  };
+}
 
 /** Where a diverging() scale and its key stop, in multiples of its `clear`: below 0, then above. */
 export type Ends = readonly [low: number, high: number];
-/** Past the clearest colours, to tell large values apart, but short of black. */
-export const TAILS: Ends = [-1.5, 1.5];
 
 /**
  * Near white at 0 to the clearest blue at −clear and the clearest green at +clear, for marks on a

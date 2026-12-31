@@ -4,7 +4,7 @@
   import type { Month, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { SPANS, UNIVERSES, colourOf, formatIndex, type Diffusion } from "./model";
 
   let { data }: { data: Diffusion } = $props();
@@ -44,12 +44,8 @@
   );
 
   let hovered = $state<Month>();
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const t = Math.round(xs.invert(e.clientX - box.left - M.left));
+  function move(x: number) {
+    const t = Math.round(xs.invert(x - M.left));
     hovered = data.months[Math.max(0, Math.min(n - 1, t))];
   }
 </script>
@@ -62,9 +58,8 @@
       role="img"
       aria-label="Diffusion index of nonfarm jobs across states and metros, {data.months[0]
         ?.year} to {data.latest.year}"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (hovered = undefined)}
+      class="touch-pan-y select-none"
+      {...pointing(move, () => (hovered = undefined))}
     >
       <defs>
         <clipPath id="sae-diffusion-below">
@@ -155,7 +150,8 @@
 
     {#if hovered}
       <Tip
-        {...beside(M.left + xs(hovered.t), width, 14)}
+        x={M.left + xs(hovered.t)}
+        gap={14}
         top={M.top + 4}
         title="{formatMonth(hovered, true)}{hovered.preliminary ? ' (preliminary)' : ''}"
       >

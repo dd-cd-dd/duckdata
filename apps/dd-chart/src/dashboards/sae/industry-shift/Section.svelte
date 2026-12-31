@@ -2,7 +2,6 @@
   import { follow } from "../follow.svelte";
   import { formatPercent } from "../format";
   import Section from "../Section.svelte";
-  import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import {
     formatPoints,
@@ -29,10 +28,12 @@
 
 <Section
   title="Nearly every state moved from factories to education and health"
-  deck="Change since 1990 in each industry group's share of a state's jobs, in percentage points. The heavy line is the 50 states and DC together."
+  deck={() =>
+    "Change since 1990 in each industry group's share of a state's jobs, in percentage points. The heavy line is the 50 states and DC together."}
   load={loadShift()}
   reading="state jobs by sector"
   height="h-[1150px] lg:h-[490px]"
+  summary={(shift: Shift) => `${String(shift.panels.length)} sectors`}
 >
   {#snippet children(shift: Shift)}
     <label class="flex items-center gap-2 text-sm">
@@ -69,35 +70,28 @@
       {/each}
     </div>
   {/snippet}
-  {#snippet table(shift: Shift)}
-    <TableView summary="{shift.panels.length} sectors">
-      <thead class={TABLE.head}>
-        <tr>
-          <th class={TABLE.th}>Sector</th>
-          <th class={TABLE.thNum}>{shift.firstYear}</th>
-          <th class={TABLE.thNum}>{shift.lastYear}</th>
-          <th class={TABLE.thNum}>Change</th>
-          <th class={TABLE.thNum}>Rose in</th>
-          <th class={TABLE.th}>Largest gain</th>
-          <th class={TABLE.th}>Largest loss</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each shift.panels as p (p.code)}
-          {@const up = extreme(p, (a, b) => a > b)}
-          {@const down = extreme(p, (a, b) => a < b)}
-          <tr class={TABLE.row}>
-            <td class={TABLE.td}>{p.name}</td>
-            <td class={TABLE.num}>{formatPercent(p.nation.first)}</td>
-            <td class={TABLE.num}>{formatPercent(p.nation.last)}</td>
-            <td class={TABLE.num}>{formatPoints(change(p.nation))}</td>
-            <td class={TABLE.num}>{p.rose} of {p.lines.length}</td>
-            <td class={TABLE.td}>{up ? `${up.unit.name} ${formatPoints(change(up))}` : ""}</td>
-            <td class={TABLE.td}>{down ? `${down.unit.name} ${formatPoints(change(down))}` : ""}</td
-            >
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+  {#snippet head(shift: Shift)}
+    <th class={TABLE.th}>Sector</th>
+    <th class={TABLE.thNum}>{shift.firstYear}</th>
+    <th class={TABLE.thNum}>{shift.lastYear}</th>
+    <th class={TABLE.thNum}>Change</th>
+    <th class={TABLE.thNum}>Rose in</th>
+    <th class={TABLE.th}>Largest gain</th>
+    <th class={TABLE.th}>Largest loss</th>
+  {/snippet}
+  {#snippet rows(shift: Shift)}
+    {#each shift.panels as p (p.code)}
+      {@const up = extreme(p, (a, b) => a > b)}
+      {@const down = extreme(p, (a, b) => a < b)}
+      <tr class={TABLE.row}>
+        <td class={TABLE.td}>{p.name}</td>
+        <td class={TABLE.num}>{formatPercent(p.nation.first)}</td>
+        <td class={TABLE.num}>{formatPercent(p.nation.last)}</td>
+        <td class={TABLE.num}>{formatPoints(change(p.nation))}</td>
+        <td class={TABLE.num}>{p.rose} of {p.lines.length}</td>
+        <td class={TABLE.td}>{up ? `${up.unit.name} ${formatPoints(change(up))}` : ""}</td>
+        <td class={TABLE.td}>{down ? `${down.unit.name} ${formatPoints(change(down))}` : ""}</td>
+      </tr>
+    {/each}
   {/snippet}
 </Section>

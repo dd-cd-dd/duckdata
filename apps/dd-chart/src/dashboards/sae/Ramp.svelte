@@ -30,7 +30,7 @@
   <span
     class="relative inline-block h-4 w-28 sm:w-40"
     style:background-image="linear-gradient(to right, {stops.join(', ')})"
-    ><span class="absolute -translate-x-1/2 mark-label leading-4 text-ink" style:left="{middle}%"
+    ><span class="on-fill absolute -translate-x-1/2 mark-label leading-4" style:left="{middle}%"
       >{centre}</span
     ></span
   >

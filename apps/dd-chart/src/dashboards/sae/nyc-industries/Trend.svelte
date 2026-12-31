@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import type { NycIndustries } from "./model";
 
   // The city's total nonfarm jobs since 1950.
@@ -23,12 +23,8 @@
       .join(""),
   );
   let hovered = $state<{ readonly year: number; readonly jobs: number }>();
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const year = Math.round(xs.invert(e.clientX - box.left - M.left));
+  function move(x: number) {
+    const year = Math.round(xs.invert(x - M.left));
     hovered = data.totals.find((t) => t.year === Math.max(start, Math.min(data.last, year)));
   }
 </script>
@@ -40,9 +36,8 @@
       height={M.top + H + M.bottom}
       role="img"
       aria-label="New York City total nonfarm jobs, {start} to {data.last}"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (hovered = undefined)}
+      class="touch-pan-y select-none"
+      {...pointing(move, () => (hovered = undefined))}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ys.ticks(3) as t (t)}
@@ -68,7 +63,8 @@
     </svg>
     {#if hovered}
       <Tip
-        {...beside(M.left + xs(hovered.year), width, 10)}
+        x={M.left + xs(hovered.year)}
+        gap={10}
         top={0}
         title="{hovered.year}: {formatCount(hovered.jobs)} jobs"
       />

@@ -17,48 +17,60 @@ export const POSTAL: Readonly<Record<string, string>> = {
 /** The four Census regions, and Puerto Rico and the Virgin Islands, which are in none. */
 export type Region = "Northeast" | "Midwest" | "South" | "West" | "Territory";
 
-const MEMBERS: Readonly<Record<Region, readonly string[]>> = {
-  Northeast: ["CT", "ME", "MA", "NH", "RI", "VT", "NJ", "NY", "PA"],
-  Midwest: ["IL", "IN", "IA", "KS", "MI", "MN", "MO", "NE", "ND", "OH", "SD", "WI"],
-  South: [
-    ...["AL", "AR", "DC", "DE", "FL", "GA", "KY", "LA", "MD", "MS", "NC", "OK", "SC", "TN"],
-    ...["TX", "VA", "WV"],
-  ],
-  West: ["AK", "AZ", "CA", "CO", "HI", "ID", "MT", "NM", "NV", "OR", "UT", "WA", "WY"],
-  Territory: ["PR", "VI"],
-};
-const REGION = new Map(
-  Object.entries(MEMBERS).flatMap(([region, codes]) =>
-    codes.map((code): [string, string] => [code, region]),
-  ),
-);
 /**
- * The regions' colours wherever colour means the region: the palette's first four, and grey for the
- * territories, which are in none. West and South, which metro-pay-vs-size sets against each other,
- * have the blue and the orange, the pair that stays apart for colour-blind readers.
+ * The regions, their states, and their colours wherever colour means the region: the palette's first
+ * four, and grey for the territories. West and South, which metro-pay-vs-size sets against each
+ * other, have the blue and the orange, the pair that stays apart for colour-blind readers.
  */
 export const REGIONS: readonly {
   readonly id: Region;
   readonly label: string;
   readonly colour: string;
+  readonly states: readonly string[];
 }[] = [
-  { id: "Northeast", label: "Northeast", colour: palette.categorical[2] },
-  { id: "Midwest", label: "Midwest", colour: palette.categorical[3] },
-  { id: "South", label: "South", colour: palette.categorical[1] },
-  { id: "West", label: "West", colour: palette.categorical[0] },
-  { id: "Territory", label: "Puerto Rico and Virgin Islands", colour: ink.mixed },
+  {
+    id: "Northeast",
+    label: "Northeast",
+    colour: palette.categorical[2],
+    states: ["CT", "ME", "MA", "NH", "RI", "VT", "NJ", "NY", "PA"],
+  },
+  {
+    id: "Midwest",
+    label: "Midwest",
+    colour: palette.categorical[3],
+    states: ["IL", "IN", "IA", "KS", "MI", "MN", "MO", "NE", "ND", "OH", "SD", "WI"],
+  },
+  {
+    id: "South",
+    label: "South",
+    colour: palette.categorical[1],
+    states: [
+      ...["AL", "AR", "DC", "DE", "FL", "GA", "KY", "LA", "MD", "MS", "NC", "OK", "SC", "TN"],
+      ...["TX", "VA", "WV"],
+    ],
+  },
+  {
+    id: "West",
+    label: "West",
+    colour: palette.categorical[0],
+    states: ["AK", "AZ", "CA", "CO", "HI", "ID", "MT", "NM", "NV", "OR", "UT", "WA", "WY"],
+  },
+  {
+    id: "Territory",
+    label: "Puerto Rico and Virgin Islands",
+    colour: ink.mixed,
+    states: ["PR", "VI"],
+  },
 ];
 /** A region's colour in REGIONS. */
 export const regionColour = (region: Region): string =>
   REGIONS.find((r) => r.id === region)?.colour ?? ink.mixed;
 
-const isRegion = (r: string | undefined): r is Region => r !== undefined && r in MEMBERS;
-
 /** The Census region of a USPS code. */
 export function regionOf(postal: string): Region {
-  const region = REGION.get(postal);
-  if (!isRegion(region)) throw new Error(`No Census region for '${postal}'`);
-  return region;
+  const region = REGIONS.find((r) => r.states.includes(postal));
+  if (region === undefined) throw new Error(`No Census region for '${postal}'`);
+  return region.id;
 }
 
 /**

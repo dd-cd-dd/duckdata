@@ -1,9 +1,9 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: one figure, with its title, a deck saying what data it shows, then a grey box
-  // the chart's height while `load` runs, the chart once it resolves, or what could not be read,
-  // and the table.
+  // Every section: one figure with its title, then a grey box the chart's height while `load` runs,
+  // and once it resolves a deck saying what data it shows, the chart and its data as a table, closed
+  // until asked for; or what could not be read.
   let {
     title,
     deck,
@@ -11,10 +11,12 @@
     reading,
     height,
     children,
-    table,
+    summary,
+    head,
+    rows,
   }: {
     title: string;
-    deck: string;
+    deck: (data: T) => string;
     load: Promise<T>;
     /** What is being read: "state jobs" makes "Reading state jobs…". */
     reading: string;
@@ -22,30 +24,37 @@
     height: string;
     /** The controls, the key and the chart. */
     children: Snippet<[T]>;
-    /** Below the chart: the table view. */
-    table: Snippet<[T]>;
+    /** What the table lists: "387 metros". */
+    summary: (data: T) => string;
+    /** The table's header cells, and its body's rows. */
+    head: Snippet<[T]>;
+    rows: Snippet<[T]>;
   } = $props();
 </script>
 
 <section class="figure space-y-3">
-  <header>
-    <h2 class="text-lg font-semibold">{title}</h2>
-    <p class="text-sm text-secondary">{deck}</p>
-  </header>
+  <h2 class="text-lg font-semibold">{title}</h2>
   {#await load}
     <div class="grid place-items-center rounded bg-wash {height}">
       <p class="text-sm text-secondary">Reading {reading}…</p>
     </div>
   {:then data}
+    <p class="-mt-3 text-sm text-secondary">{deck(data)}</p>
     {@render children(data)}
+    <details class="text-sm">
+      <summary class="cursor-pointer select-none">Table view ({summary(data)})</summary>
+      <div class="mt-2 max-h-96 overflow-auto">
+        <table class="w-full border-collapse text-[13px]">
+          <thead class="sticky top-0 border-b border-axis bg-surface"
+            ><tr>{@render head(data)}</tr></thead
+          >
+          <tbody>{@render rows(data)}</tbody>
+        </table>
+      </div>
+    </details>
   {:catch error}
     <p class="on-white rounded px-2 py-1 text-sm text-red-700">
       Could not read {reading}: {String(error)}
     </p>
-  {/await}
-  {#await load then data}
-    {@render table(data)}
-  {:catch}
-    <!-- The message above says what failed. -->
   {/await}
 </section>

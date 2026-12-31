@@ -8,7 +8,7 @@
   import { formatChange, formatCompact, formatCount, formatDollars, formatHours } from "../format";
   import { swarm as pack } from "../stats";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import { ROWS, paint, regionName, type Metro, type PayVsSize, type View } from "./model";
 
   let { data, view }: { data: PayVsSize; view: View } = $props();
@@ -199,10 +199,8 @@
   let active = $state.raw<Metro>();
   const hovered = $derived(points.find((p) => p.metro === active));
 
-  function move(e: PointerEvent) {
-    const box = e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : null;
-    if (box === null) return;
-    const [x, y] = [e.clientX - box.left - padding.left, e.clientY - box.top - padding.top];
+  function move(px: number, py: number) {
+    const [x, y] = [px - padding.left, py - padding.top];
     let best: { metro: Metro; d: number } | undefined;
     for (const p of points) {
       const d = Math.hypot(p.px - x, p.py - y);
@@ -238,9 +236,8 @@
       role="img"
       aria-label="Average hourly earnings against total nonfarm jobs for {data.metros
         .length} metros"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (active = undefined)}
+      class="touch-pan-y select-none"
+      {...pointing(move, () => (active = undefined))}
     >
       <g transform="translate({padding.left},{padding.top})">
         {#if view === "size"}
@@ -340,7 +337,7 @@
     {#if hovered}
       {@const m = hovered.metro}
       <Tip
-        {...beside(padding.left + hovered.px, width)}
+        x={padding.left + hovered.px}
         top={padding.top + hovered.py + 12}
         title={m.name}
         facts={[

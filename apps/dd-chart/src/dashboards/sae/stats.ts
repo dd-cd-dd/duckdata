@@ -34,11 +34,9 @@ export function ward(
   distance: (a: number, b: number) => number,
   groups: number,
 ): { readonly order: readonly number[]; readonly group: readonly number[] } {
-  const base = new Float64Array(n * n);
+  const d = new Float64Array(n * n);
   for (let i = 0; i < n; i++)
-    for (let j = i + 1; j < n; j++) base[i * n + j] = base[j * n + i] = distance(i, j);
-  const d = base.slice();
-  const apart = (a: number, b: number) => base[a * n + b] ?? 0;
+    for (let j = i + 1; j < n; j++) d[i * n + j] = d[j * n + i] = distance(i, j);
   const members: number[][] = Array.from({ length: n }, (_, i) => [i]);
   const alive = Array.from({ length: n }, () => true);
   const group: number[] = Array.from({ length: n }, () => 0);
@@ -69,7 +67,7 @@ export function ward(
       [a.toReversed(), b],
       [a.toReversed(), b.toReversed()],
     ] as const;
-    const seam = ([x, y]: (typeof turns)[number]) => apart(x.at(-1) ?? 0, y[0] ?? 0);
+    const seam = ([x, y]: (typeof turns)[number]) => distance(x.at(-1) ?? 0, y[0] ?? 0);
     const [x, y] = turns.reduce((kept, turn) => (seam(turn) < seam(kept) ? turn : kept));
     members[bi] = [...x, ...y];
     alive[bj] = false;

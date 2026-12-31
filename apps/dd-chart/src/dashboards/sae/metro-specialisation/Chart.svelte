@@ -5,7 +5,7 @@
   import { formatCount, formatPercent } from "../format";
   import { swarm } from "../stats";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import type { Dot, Metro, Specialisation } from "./model";
 
   let { data }: { data: Specialisation } = $props();
@@ -77,12 +77,7 @@
     );
   }
 
-  function point(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : null
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number) {
     let best: { metro: Metro; strip: number; d: number } | undefined;
     for (const [s, l] of layout.entries()) {
       if (py < l.head || py > l.mid + l.half + GAP) continue;
@@ -144,9 +139,10 @@
       dot: p.dot,
       strip: l.strip,
       place: corner
-        ? { left: PAD, top: first.head + HEAD + 4 }
+        ? { x: PAD, gap: 0, top: first.head + HEAD + 4 }
         : {
-            ...beside(p.x, width, 14),
+            x: p.x,
+            gap: 14,
             // Above the hovered strip where below would run off the chart's foot.
             top: below + READOUT <= height ? below : Math.max(0, l.head - READOUT - 4),
           },
@@ -165,9 +161,8 @@
         ? undefined
         : `${id}-${String(active.strip)}-${active.metro.code}`}
       tabindex="0"
-      class="block outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
-      onpointermove={point}
-      onpointerleave={() => (active = undefined)}
+      class="block touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(point, () => (active = undefined))}
       onkeydown={key}
       onblur={() => (active = undefined)}
     >

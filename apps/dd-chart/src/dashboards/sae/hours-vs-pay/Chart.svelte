@@ -3,7 +3,7 @@
   import { ink, palette } from "../../../palette";
   import { formatCount, formatDollars, formatHours, ordinal } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { pointing } from "../ui";
   import type { Point, Scatter } from "./model";
 
   let {
@@ -47,15 +47,10 @@
   const key = (p: Point) => `${p.code}/${p.fips}`;
   const ladder = (fips: string): Point[] => scatter.points.filter((p) => p.fips === fips);
 
-  function point(e: PointerEvent, code: string) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : null
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number, points: readonly Point[]) {
     let best: Point | undefined;
     let distance = 14;
-    for (const p of scatter.industries.find((i) => i.code === code)?.points ?? []) {
+    for (const p of points) {
       const d = Math.hypot(x(p.hours) - px, y(p.hourly) - py);
       if (d < distance) [best, distance] = [p, d];
     }
@@ -107,12 +102,14 @@
       <div role="row" aria-label={industry.label} class="relative">
         <p class="axis-title mb-0.5 leading-tight">{industry.label}</p>
         <div
-          class="relative"
+          class="relative touch-pan-y"
           role="presentation"
-          onpointermove={(e) => {
-            point(e, industry.code);
-          }}
-          onpointerleave={() => (active = undefined)}
+          {...pointing(
+            (px, py) => {
+              point(px, py, industry.points);
+            },
+            () => (active = undefined),
+          )}
         >
           <svg width={panel} {height} class="block">
             <g aria-hidden="true">
@@ -175,7 +172,7 @@
           </svg>
           {#if active?.code === industry.code}
             <Tip
-              {...beside(x(active.hours), panel)}
+              x={x(active.hours)}
               top={Math.max(0, y(active.hourly) - 24)}
               title={active.state}
               sub={industry.label}
