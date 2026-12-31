@@ -1,17 +1,13 @@
-import { TOTAL, loadStates } from "../data";
-import { diverging, type Ends } from "../ui";
+import { TOTAL, loadStates, type AreaRow } from "../data";
 import { groupBy, median, ward } from "../stats";
+import { diverging, type Ends } from "../ui";
 
-/** One state in one year. */
-export interface Cell {
-  readonly year: number;
-  /** Jobs this year over last year, less one: 0.021 is 2.1% growth. */
-  readonly growth: number;
-  readonly jobs: number;
+/** One state in one year that follows a published year. */
+export interface Cell extends AreaRow {
   /** Jobs added since the year before (negative for jobs lost). */
   readonly change: number;
-  /** 1 for the year's fastest-growing unit, up to `units` of its Year. */
-  readonly rank: number;
+  /** Jobs this year over last year, less one: 0.021 is 2.1% growth. */
+  readonly growth: number;
 }
 
 /** One state's row: its cells by year, absent where BLS publishes no year or no year before it. */
@@ -23,19 +19,18 @@ export interface State {
   readonly group: number;
 }
 
-/** What every unit did in one year. */
+/** What every state did in one year. */
 export interface Year {
   readonly year: number;
-  readonly units: number;
+  /** Its cells, fastest-growing first. */
+  readonly ranked: readonly Cell[];
   readonly median: number;
-  /** Units with fewer jobs than the year before. */
+  /** States with fewer jobs than the year before. */
   readonly falling: number;
-  readonly fastest: { readonly name: string; readonly growth: number };
-  readonly slowest: { readonly name: string; readonly growth: number };
 }
 
 export interface Heatmap {
-  /** Every year from the first with growth to the latest, in order, with no gaps. */
+  /** Every year with growth, in order. */
   readonly years: readonly Year[];
   /** Rows top to bottom: alike histories together, the faster-growing end at the top. */
   readonly states: readonly State[];
@@ -43,8 +38,10 @@ export interface Heatmap {
 
 /** Growth is clipped here to order the rows. */
 const CLAMP = 0.06;
+/** The dendrogram is cut into this many groups, each drawn as a block of rows. */
+const GROUPS = 6;
 /** Colour is clearest here. */
-const CLEAR = 0.08;
+export const CLEAR = 0.08;
 /**
  * Four cells in five are above zero and the rises run further than the falls, so green goes on
  * darkening to +12% where blue stops at −8%; a percentage point is the same step of colour on both
@@ -52,96 +49,60 @@ const CLEAR = 0.08;
  * to +4% keep visibly different shades.
  */
 export const ENDS: Ends = [-1, 1.5];
-export const [LOWEST, HIGHEST] = [CLEAR * ENDS[0], CLEAR * ENDS[1]];
 export const fill = diverging(CLEAR, ENDS);
-/** The dendrogram is cut into this many groups, each drawn as a block of rows. */
-const GROUPS = 6;
+
+const mean = (values: readonly number[]): number =>
+  values.reduce((sum, v) => sum + v, 0) / Math.max(1, values.length);
 
 /**
- * Every unit's growth in total nonfarm jobs each year that follows a published year, its rows
- * ordered by Ward clustering of its growth less the median unit's that year (so the national cycle
- * every state shares does not dominate), clipped to ±CLAMP so one hurricane or pipeline year does
- * not decide a unit's place; distances are mean squared differences over the years both units have.
+ * Every state's growth in total nonfarm jobs, its rows ordered by Ward clustering of its growth less
+ * the median state's that year (so the national cycle every state shares does not dominate), clipped
+ * to ±CLAMP so one hurricane or pipeline year does not decide a state's place; distances are mean
+ * squared differences over the years both states have.
  */
 export async function loadHeatmap(): Promise<Heatmap> {
   const totals = (await loadStates()).filter((r) => r.code === TOTAL);
   const jobsIn = new Map(totals.map((r) => [`${r.area}/${String(r.year)}`, r.jobs]));
-  const rows = totals.flatMap((r) => {
-    const prior = jobsIn.get(`${r.area}/${String(r.year - 1)}`) ?? 0;
-    return prior > 0 ? [{ ...r, prior, growth: r.jobs / prior - 1 }] : [];
+  const cells = totals.flatMap((r): Cell[] => {
+    const prior = jobsIn.get(`${r.area}/${String(r.year - 1)}`);
+    return prior === undefined
+      ? []
+      : [{ ...r, change: r.jobs - prior, growth: r.jobs / prior - 1 }];
   });
-  const byYear = groupBy(rows, (r) => r.year);
-  const first = Math.min(...byYear.keys());
-  const last = Math.max(...byYear.keys());
+  const years = [...groupBy(cells, (c) => c.year)].map(([year, all]): Year => ({
+    year,
+    ranked: all.toSorted((a, b) => b.growth - a.growth),
+    median: median(all.map((c) => c.growth)),
+    falling: all.filter((c) => c.change < 0).length,
+  }));
 
-  const years: Year[] = [];
-  const cells = new Map<string, Map<number, Cell>>();
-  const names = new Map<string, string>();
-  for (let year = first; year <= last; year++) {
-    const ranked = (byYear.get(year) ?? []).toSorted((a, b) => b.growth - a.growth);
-    const [top, bottom] = [ranked[0], ranked.at(-1)];
-    if (top === undefined || bottom === undefined) throw new Error(`No state has ${String(year)}`);
-    years.push({
-      year,
-      units: ranked.length,
-      median: median(ranked.map((r) => r.growth)),
-      falling: ranked.filter((r) => r.jobs < r.prior).length,
-      fastest: { name: top.name, growth: top.growth },
-      slowest: { name: bottom.name, growth: bottom.growth },
-    });
-    ranked.forEach((r, i) => {
-      names.set(r.area, r.name);
-      const own = cells.get(r.area) ?? new Map<number, Cell>();
-      own.set(year, {
-        year,
-        growth: r.growth,
-        jobs: r.jobs,
-        change: r.jobs - r.prior,
-        rank: i + 1,
-      });
-      cells.set(r.area, own);
-    });
-  }
-
-  const fips = [...cells.keys()].sort();
-  const profiles = fips.map((f) =>
-    years.map((y) => {
-      const cell = cells.get(f)?.get(y.year);
-      return cell === undefined
-        ? Number.NaN
-        : Math.max(-CLAMP, Math.min(CLAMP, cell.growth - y.median));
+  const units = [...groupBy(cells, (c) => c.area)].map(([fips, own]) => ({
+    fips,
+    name: own[0]?.name ?? fips,
+    cells: new Map(own.map((c) => [c.year, c])),
+  }));
+  const profiles = units.map((unit) =>
+    years.map(({ year, median }) => {
+      const growth = unit.cells.get(year)?.growth ?? Number.NaN;
+      return Math.max(-CLAMP, Math.min(CLAMP, growth - median));
     }),
   );
-  const apart = (a: number, b: number): number => {
-    let [sum, n] = [0, 0];
-    (profiles[a] ?? []).forEach((v, i) => {
-      const w = profiles[b]?.[i] ?? Number.NaN;
-      if (!Number.isNaN(v) && !Number.isNaN(w)) [sum, n] = [sum + (v - w) ** 2, n + 1];
-    });
-    return n === 0 ? 0 : sum / n;
-  };
-  const { order, group } = ward(fips.length, apart, GROUPS);
+  const known = (values: readonly number[]) => values.filter((v) => !Number.isNaN(v));
+  const apart = (a: number, b: number): number =>
+    mean(known((profiles[a] ?? []).map((v, i) => (v - (profiles[b]?.[i] ?? Number.NaN)) ** 2)));
+  const { order, group } = ward(units.length, apart, GROUPS);
 
-  // Faster-growing end at the top: compare each half's mean distance from the median.
-  const lean = (i: number) => {
-    const valid = (profiles[i] ?? []).filter((v) => !Number.isNaN(v));
-    return valid.reduce((s, v) => s + v, 0) / Math.max(1, valid.length);
-  };
-  const half = Math.floor(order.length / 2);
-  const upper = order.slice(0, half).reduce((s, i) => s + lean(i), 0);
-  const lower = order.slice(-half).reduce((s, i) => s + lean(i), 0);
-  // Groups renumbered in the order they appear, so a change of group is a change of number.
-  const seen = new Map<number, number>();
-  const states = (upper >= lower ? order : order.toReversed()).map((i): State => {
-    const f = fips[i] ?? "";
-    const raw = group[i] ?? 0;
-    if (!seen.has(raw)) seen.set(raw, seen.size);
-    return {
-      fips: f,
-      name: names.get(f) ?? f,
-      cells: cells.get(f) ?? new Map(),
-      group: seen.get(raw) ?? 0,
-    };
+  // Turned so the rows' growth against the median falls from top to bottom.
+  const rise = order.reduce(
+    (sum, i, at) => sum + mean(known(profiles[i] ?? [])) * (at - (order.length - 1) / 2),
+    0,
+  );
+  const rows = rise > 0 ? order.toReversed() : order;
+  // Groups renumbered in the order they appear.
+  const groups = [...new Set(rows.map((i) => group[i]))];
+  const states = rows.flatMap((i) => {
+    const unit = units[i];
+    return unit === undefined ? [] : [{ ...unit, group: groups.indexOf(group[i]) }];
   });
   return { years, states };
 }
