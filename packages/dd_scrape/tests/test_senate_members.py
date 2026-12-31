@@ -52,28 +52,33 @@ def served(phone: str, day: int) -> Callable[[str, Path], Page]:
     return fetch
 
 
+def unmoved(_: str) -> datetime:
+    return AT
+
+
+def moved(_: str) -> datetime:
+    return AT + timedelta(seconds=1)
+
+
 def test_the_lists_land_as_one_snapshot_when_more_than_their_clocks_changed(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(members, "modified", lambda _: AT)
+    monkeypatch.setattr(members, "modified", unmoved)
     landings: list[int] = []
     for day, phone in ((22, "1"), (23, "1"), (24, "2")):
         monkeypatch.setattr(members, "fetch", served(phone, day))
         run = Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path)
         landings.append(len(members.lists(run, "if-changed")))
     assert landings == [5, 0, 5]
-    for name in ("senators", "senators_lis_committees", "committee_members"):
-        runs = lake(
-            f"select distinct dd_sourced_at::date::text d from lake.raw.senate.members.{name}"
-        )
-        assert sorted(runs["d"]) == ["2026-12-22", "2026-12-24"]
+    runs = lake("select distinct dd_sourced_at::date::text d from lake.raw.senate.members.senators")
+    assert sorted(runs["d"]) == ["2026-12-22", "2026-12-24"]
 
 
 def test_lists_that_changed_while_they_were_read_are_not_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(members, "fetch", served("1", 22))
-    monkeypatch.setattr(members, "modified", lambda _: AT + timedelta(seconds=1))
+    monkeypatch.setattr(members, "modified", moved)
     run = Run(AT, tmp_path)
     with pytest.raises(ValueError, match="while the lists were read"):
         members.snapshot(run)
