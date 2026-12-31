@@ -15,7 +15,7 @@
 <Section
   title="Where you work matters far more in some sectors than in others"
   deck={(spread?: Spread) =>
-    `Each tick is a state's private pay per job against the sector's national average in ${spread ? `${String(spread.year)}, ` : ""}the latest year with few figures withheld; bands hold the middle 80% of states. The last rows split a state's gap into what its sectors pay and which sectors it has. A state is left out of a sector where it has under 1,000 jobs or BLS withholds its figures.`}
+    `Each tick is a state's private pay per job against the sector's national average in ${spread ? `${String(spread.year)}, ` : ""}the latest year with few figures withheld; bands hold the middle 80% of states. The last rows split a state's gap into what its sectors pay and which sectors it has. States with under 1,000 jobs in a sector, or withheld figures, are left out.`}
   {load}
   what="private pay by state and sector"
   height="678px"
