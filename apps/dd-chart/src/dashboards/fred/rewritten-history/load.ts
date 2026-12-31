@@ -3,9 +3,9 @@ import { query } from "../../../access";
 import { formatMonth, formatSigned } from "../format";
 
 /**
- * The series the picker offers, all seasonally adjusted and dated by publication: the three H.8 closed-end home-loan series
- * that split the banks by size, then three widely watched series revised in more ordinary ways. Most
- * other FRED series are hardly revised, and would draw one line.
+ * The series the picker offers, all seasonally adjusted and dated by publication: the three H.8
+ * closed-end home-loan series that split the banks by size, then three widely watched series revised
+ * in more ordinary ways. Most other FRED series are hardly revised, and would draw one line.
  */
 export const EXEMPLARS = [
   { value: "CRLLCBW027SBOG", label: "Large banks' home loans", axis: "Home loans, $ billions" },
