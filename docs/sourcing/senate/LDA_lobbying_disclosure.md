@@ -11,7 +11,7 @@ One record is a registration (LD-1), activity report (LD-2) or contribution repo
 - **Thresholds:** since 2025 a firm registers above $3,500 income per client per quarter, an organisation above $16,000 expenses ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf)). Before: [$3,000 and $14,000](https://www.insidepoliticallaw.com/2025/03/10/ldas-registration-thresholds-increase-for-lobbyist-employers-and-lobbying-firms/); reset every four years.
 - **Breaks:** LD-2 was semiannual until 2008, then quarterly ([2 USC 1604](https://uscode.house.gov/us/usc/t2/s1604/)). LD-203 starts with [mid-2008](https://lda.gov/api/). Filings posted before 2021-02-14 list agencies per filing, not per issue ([API docs](https://lda.gov/api/redoc/v1/)).
 - **Amounts:** rounded to $10,000, or only "less than $5,000". An organisation's expenses include fees it pays to firms that report them too, and amendments are separate filings, so plain sums double count ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), [lobbyR](https://cran.r-project.org/web/packages/lobbyR/readme/README.html)).
-- **Quality:** for 2024, GAO estimated that 21% of LD-2 reports missed a lobbyist's past government post and 5% of LD-203 reports omitted a contribution ([GAO-25-107523](https://files.gao.gov/reports/GAO-25-107523/index.html)).
+- **Quality:** for filings from the second half of 2024 and the first half of 2025, GAO estimated that 22% of LD-2 reports may have missed a lobbyist's past government post and 7% of LD-203 reports omitted a contribution ([GAO-26-108486](https://www.gao.gov/products/gao-26-108486)).
 - **Joins:** registrants have Senate and House IDs. A lobbyist ID covers one name at one registrant ([API docs](https://lda.gov/api/redoc/v1/)). Client names are free text with many variants ([LobbyView paper](https://arxiv.org/html/2503.11745v2)). Bills appear only in issue text.
 
 ## Links
@@ -35,7 +35,7 @@ One record is a registration (LD-1), activity report (LD-2) or contribution repo
 | [JACK Act notice](https://lobbyingdisclosure.house.gov/Notice_re_JACK_Act.pdf) | Lobbyist convictions disclosed since January 2019 |
 | [LD-203 FAQ](https://lobbyingdisclosure.house.gov/FAQ_CR.html) | Contribution reports and lobbyist accounts |
 | [GAO-25-107523](https://files.gao.gov/reports/GAO-25-107523/index.html) | Compliance audit of 2023-2024 filings, with estimates back to 2015 |
-| [GAO-26-108486](https://www.gao.gov/products/gao-26-108486) | Latest audit, June 2026; 403 to curl, so its figures are not used here |
+| [GAO-26-108486](https://www.gao.gov/products/gao-26-108486) | Latest audit, June 2026, of 101 LD-2 and 160 LD-203 reports. Documents backed income or expenses for an estimated 94% of LD-2 reports and every listed issue code for 87%. The [PDF](https://www.gao.gov/assets/gao-26-108486.pdf) has 10-year tables |
 | [Clemens, validity of LDA data](https://www.cambridge.org/core/journals/business-and-politics/article/abs/all-politics-is-local-but-lobbying-is-federal-and-local-the-validity-of-lda-data/D2D66F2C0F95856E55E37BCBE516AD72) | Why some organisations' totals include state lobbying (abstract free) |
 | [LobbyView datasets](https://www.lobbyview.org/data-download/datasets/) | Cleaned copy by report, client, bill and issue; the [paper](https://arxiv.org/html/2503.11745v2) describes links to Compustat and Orbis |
 
@@ -52,7 +52,7 @@ The LDA.gov REST API is the only route found to the full set from 1999, and it w
 | House ZIP samples | Opened | LD 2026 3rd quarter: 50 MB, 26,096 files, 335 MB unzipped. LD 2026 registrations: 5,720 files. LD 2008 1st quarter: 10 files. LC 2008 mid-year: 20,216 files |
 | [Filing search](https://lda.gov/filings/public/filing/search/) | 200, HTML | Plain GET: `?search=search&registrant={name}&report_year={yyyy}`. One test gave all 1,264 rows on one page, the API's count. No export button |
 | Filing documents | 200 | `https://lda.gov/filings/public/filing/{filing_uuid}/print/` and `.../contribution/{filing_uuid}/print/`. [2026 sample](https://lda.gov/filings/public/filing/a934e791-d564-4fd3-8b78-041f8cfcf115/print/): HTML. [1999 sample](https://lda.gov/filings/public/filing/455edc06-55d1-41ed-878e-70a4040f953c/print/): PDF of page images |
-| `lda.senate.gov`, `soprweb.senate.gov` (former API and bulk XML) | DNS: no such host | The [senate.gov download page](https://www.senate.gov/legislative/Public_Disclosure/database_download.htm) returned 403 |
+| `lda.senate.gov`, `soprweb.senate.gov` (former API and bulk XML) | DNS: no such host | The [senate.gov download page](https://www.senate.gov/legislative/Public_Disclosure/database_download.htm) (needs the [US proxy](../../../infra/README.md)) still lists the quarterly ZIPs, up to 2022 Q1, but every link is to the dead host |
 
 Check totals against `count` in any response. By filing year, filings: 31,498 (1999), 52,390 (2007), 94,010 (2008), 72,193 (2016), 109,253 (2025), 84,801 (2026 so far). Contributions: 39,442 (2008), 33,129 (2016), 40,637 (2025), 20,446 (2026 so far).
 
@@ -78,7 +78,7 @@ Nothing is required. One optional key:
 - **House gaps.** LD files total under 2 MB a year to 2010, and 3 from 2002 and 2003 are empty ZIPs. Quarterly files jump from 4 MB to 33 MB at the 4th quarter of 2012.
 - **House XML varies.** Some files start with a UTF-8 byte order mark, and many older ones declare no encoding. There is no `filing_uuid`; `senateID` and `houseID` repeat across filings.
 
-Observed 2026-12-20. The [LDA.gov home page](https://lda.gov/) returned a 403 firewall page to curl, while its API, search and document pages returned 200.
+Observed 2026-12-20. The API, search and document pages of LDA.gov answer directly; only its [home page](https://lda.gov/), which links to them, needs the [US proxy](../../../infra/README.md) (2026-12-31).
 
 ## Updates and revisions
 

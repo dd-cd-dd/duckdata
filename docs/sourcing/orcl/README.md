@@ -2,7 +2,7 @@
 
 The Registrar (<https://www.gov.uk/government/organisations/office-of-the-registrar-of-consultant-lobbyists>) keeps the United Kingdom's statutory register of consultant lobbyists. `just scrape --from-scratch orcl rcl` crawls the register and lands it in `duckdata.raw.orcl.rcl`.
 
-Access, observed 2026-12-20 and rechecked 2026-12-21: no account or key. The register on `orcl.my.site.com` returned 200 to curl; the main site, `registrarofconsultantlobbyists.org.uk`, returned 403 on every path tried.
+Access, observed 2026-12-20 and rechecked 2026-12-21: no account or key. The register on `orcl.my.site.com` returned 200 to curl; the main site, `registrarofconsultantlobbyists.org.uk`, returned 403 on every path tried, and did through the US proxy too on 2026-12-31.
 
 ## Datasets we source
 

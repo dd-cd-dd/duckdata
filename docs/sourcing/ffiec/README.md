@@ -5,7 +5,7 @@ The Federal Financial Institutions Examination Council (FFIEC) is the interagenc
 Access notes shared by the CFPB hosts, observed from our host on 2026-11-09 (details in the [HMDA sourcing file](HMDA_home_mortgage_disclosure_act.md#access)):
 
 - No User-Agent requirement is documented. `dd-scrape/<version> (<contact>)`, `python-requests` and curl's default all got 200 on `ffiec.cfpb.gov`, `files.ffiec.cfpb.gov` and `www.consumerfinance.gov`; a browser-imitating `Mozilla/5.0 ... Firefox` User-Agent got 403 on all three. The cause is unverified (bot filtering is the likely one); do not spoof a browser.
-- `www.ffiec.gov` returned 403 to every automated request we made, whatever the User-Agent, including `robots.txt`. Links to it below are therefore marked unverified: the URLs come from a web search index, not from a request.
+- `www.ffiec.gov` answers every automated request with a CAPTCHA page (403), `robots.txt` included, directly and through the US proxy (2026-12-31): browser only. Links to it below are therefore marked unverified: the URLs come from a web search index, not from a request.
 - Files are replaced in place at a stable URL; change detection is `HEAD` plus `Last-Modified`. Corrections are announced only in the site's change log.
 
 ## Datasets we source

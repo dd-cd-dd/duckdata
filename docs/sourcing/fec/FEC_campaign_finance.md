@@ -33,7 +33,7 @@ One row per itemized receipt, disbursement or independent expenditure, plus one-
 | [FEC forms](https://www.fec.gov/help-candidates-and-committees/forms/) | Forms and instructions behind the records (3, 3P, 3X, 5 and others) |
 | [52 U.S.C. 30111](https://www.law.cornell.edu/uscode/text/52/30111) | Publication within 48 hours |
 | [E-filing study, 2016](https://www.fec.gov/about/reports-about-fec/agency-operations/e-filing-study-2016/) | 18F study for the FEC: how filer confusion causes data errors |
-| [GAO-20-66R](https://www.gao.gov/products/gao-20-66r) | Campaign finance framework; notes FEC trouble getting complete, accurate filings. One of two requests returned 403 to curl |
+| [GAO-20-66R](https://www.gao.gov/products/gao-20-66r) | Campaign finance framework; notes FEC trouble getting complete, accurate filings |
 | [DIME v4.0](https://data.stanford.edu/dime) | Stanford: cleaned, geocoded federal, state and local gifts, 1979-2024, with donor IDs |
 | [fecfile](https://github.com/esonderegger/fecfile) | Python parser for raw `.fec` filings; notes bulk files omit street addresses |
 | [FastFEC](https://github.com/washingtonpost/FastFEC) | C parser from the Washington Post: `.fec` to one CSV per form type |
