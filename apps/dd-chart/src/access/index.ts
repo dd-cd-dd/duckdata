@@ -8,7 +8,8 @@ import {
 import workerUrl from "@duckdb/duckdb-wasm/dist/duckdb-browser-base.worker.js?url";
 import type { Bool, Int64, TypeMap, Utf8 } from "apache-arrow";
 
-export const LAKE_URL = "https://lake.mallard.fish/";
+/** The published lake, or a local mirror of one (`dd-flock mirror`) that VITE_LAKE_URL names, ending in "/". */
+export const LAKE_URL = import.meta.env.VITE_LAKE_URL ?? "https://lake.mallard.fish/";
 
 export type Row<T extends TypeMap> = { [K in string & keyof T]: T[K]["TValue"] };
 
