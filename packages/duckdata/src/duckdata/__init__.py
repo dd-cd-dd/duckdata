@@ -41,6 +41,11 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "fred.series.tags": ("series_id",),
     "gleif.golden_copy": (),
     "gleif.code_lists": (),
+    "house.members": ("filename",),
+    "house.members.directory_editions": ("package_id",),
+    "house.members.directory_granules": ("package_id",),
+    "house.members.directory_members": ("package_id",),
+    "senate.members": (),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
@@ -52,6 +57,8 @@ _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
         "fred.catalog",
         "fred.series",
         "gleif.code_lists",
+        "house.members",
+        "senate.members",
         "orcl.rcl",
         "ukec.pef",
     }
