@@ -7,9 +7,9 @@
   import Frame from "../Frame.svelte";
   import Key, { type KeyItem } from "../Key.svelte";
   import TableView from "../TableView.svelte";
-  import { PREFIXES, TIES, shorten } from "./branches";
+  import { PREFIXES, TIES, shorten, type Tie } from "./branches";
   import Entity from "./Entity.svelte";
-  import type { Ties } from "./load";
+  import type { Link } from "./load";
   import Search from "./Search.svelte";
   import { shownStatements } from "./shown";
   import { openRoot, plant } from "./tree.svelte";
@@ -36,38 +36,19 @@
     moved = true;
     load = openRoot(tree, lei);
   }
-  /** How many other entities it is tied to, and how many of them are under it. */
-  function count(lei: string, ties: Ties): { all: number; under: number } {
-    const others = (under: boolean): number =>
-      new Set(
-        [...ties.links]
-          .filter(([tie]) => !under || (!TIES[tie].up && tie !== "replaced"))
-          .flatMap(([, links]) => links.map((link) => link.lei))
-          .filter((other) => other !== lei),
-      ).size;
-    return { all: others(false), under: others(true) };
-  }
-  /** A title of 95 characters at most, of a name that may have 500, brackets and colons. */
-  function headline(name: string, { all, under }: { all: number; under: number }): string {
-    const share =
-      all === 0 || (all === 1 && under === 0)
-        ? ""
-        : all === 1
-          ? ", which is under it"
-          : `, ${under === 0 ? "none" : under === all ? "all" : formatCount(under)} of them under it`;
-    const rest = ` is tied to ${plural(all, "other entity", "other entities")}${share}`;
-    const plain = name.replaceAll(/\s*[([:;]\s*/g, ", ").replaceAll(/[)\]]|^[, ]+/g, "");
-    const room = 95 - rest.length;
-    return `${plain.length > room ? `${plain.slice(0, room - 1).trimEnd()}…` : plain}${rest}`;
-  }
   /** Of the entity shown, which is the last one until a new one is read. */
-  const title = (lei?: string): string => {
-    const name = lei === undefined ? undefined : tree.related.get(lei)?.name;
+  function title(lei?: string): string {
     const ties = lei === undefined ? undefined : tree.ties.get(lei);
-    return lei === undefined || ties === undefined
-      ? "What the register states of one entity"
-      : headline(name ?? lei, count(lei, ties));
-  };
+    if (lei === undefined || ties === undefined) return "What the register states of one entity";
+    const others = (links: readonly (readonly [Tie, readonly Link[]])[]): number =>
+      new Set(links.flatMap(([, to]) => to.map((link) => link.lei)).filter((to) => to !== lei))
+        .size;
+    const all = others([...ties.links]);
+    const under = others([...ties.links].filter(([tie]) => !TIES[tie].up && tie !== "replaced"));
+    // Its name is whole in the heading below, and may have 300 characters.
+    const name = (tree.related.get(lei)?.name ?? lei).replace(/^(.{59}).{2,}$/u, "$1…");
+    return `${name} is tied to ${all === 0 ? "no other entity with an LEI" : plural(all, "other entity", "other entities")}${under === 0 ? "" : `, ${formatCount(under)} under it`}`;
+  }
 
   const KEY = [
     {
@@ -122,11 +103,11 @@
 <Frame
   {position}
   {title}
-  deck="What the register states of one entity, as a tree: open a branch for its statements and the SPARQL that asks for them, or another entity for its own branches."
+  deck="One entity's statements: open a heading for them and their SPARQL, or a related entity to go further."
   {load}
   what="one entity and its ties"
   height="max(clamp(663px, calc((900px - 100vw) * 1000), 1049px), clamp(0px, calc((500px - 100vw) * 1000), 1462px))"
-  note="Children are the entities that name it as their parent, so one without an LEI is missing. A branch with nothing in it is left out, and only those of the top entity open by themselves: some entities are each other's parents."
+  note="Children are the entities naming it as parent, so any without an LEI are missing."
 >
   {#snippet controls()}
     <Search onpick={go} />
@@ -143,11 +124,11 @@
                   title={step.name}
                   onclick={() => {
                     go(step.lei, step.name);
-                  }}>{step.name === "" ? step.lei : step.name}</button
+                  }}>{step.name}</button
                 >
               {:else}
                 <span class="max-w-64 truncate" aria-current="page" title={step.name}
-                  >{step.name === "" ? step.lei : step.name}</span
+                  >{step.name}</span
                 >
               {/if}
             </li>
@@ -202,9 +183,9 @@
       <tbody>
         {#each statements as { s, p, o } (`${s} ${p} ${o}`)}
           <tr class="align-baseline">
-            <td class="pr-4 font-mono text-[11px]">{shorten(s)}</td>
-            <td class="pr-4 text-left font-mono text-[11px]">{p}</td>
-            <td class="min-w-48 text-left">{shorten(o)}</td>
+            <td class="font-mono text-[11px] wrap-anywhere sm:pr-4">{shorten(s)}</td>
+            <td class="text-left font-mono text-[11px] wrap-anywhere sm:pr-4">{p}</td>
+            <td class="min-w-32 text-left wrap-anywhere sm:min-w-48">{shorten(o)}</td>
           </tr>
         {/each}
       </tbody>

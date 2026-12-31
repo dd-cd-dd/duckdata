@@ -6,12 +6,13 @@
   import { formatCount } from "../format";
   import {
     ABOUT,
+    ABOUT_NAMES,
     TIES,
+    TIE_NAMES,
     aboutSparql,
     colourOf,
     iriOf,
     predicateOf,
-    shorten,
     tieSparql,
     type About,
     type Statement,
@@ -21,7 +22,7 @@
   import { FEW, haveNames } from "./load";
   import { linesOf, type Line } from "./shown";
   import Sparql from "./Sparql.svelte";
-  import { FIRST, MORE, entityReader, tieReader, toggle, type Tree } from "./tree.svelte";
+  import { FIRST, MORE, readEntity, readTie, toggle, type Tree } from "./tree.svelte";
   import { CURRENT, REASONS, objectOf, placeOf, say, standing } from "./words";
 
   let {
@@ -43,23 +44,18 @@
 
   const ties = $derived(tree.ties.get(lei));
   const says = $derived(tree.says.get(lei));
-  const isTie = (tie: string): tie is Tie => Object.hasOwn(TIES, tie);
-  const isAbout = (branch: string): branch is About => Object.hasOwn(ABOUT, branch);
   const tied = $derived(
-    Object.keys(TIES)
-      .filter(isTie)
-      .map((tie) => ({
-        tie,
-        links: ties?.links.get(tie) ?? [],
-        names: tie === "successor" ? (ties?.successorNames ?? []) : [],
-      }))
-      .filter(({ links, names }) => links.length + names.length > 0),
+    TIE_NAMES.map((tie) => ({
+      tie,
+      links: ties?.links.get(tie) ?? [],
+      names: tie === "successor" ? (ties?.successorNames ?? []) : [],
+    })).filter(({ links, names }) => links.length + names.length > 0),
   );
 
   /** An address, an event, a register entry or an exception, with what is stated of it. */
   interface Thing {
     readonly key: string;
-    /** The predicate that leads to it, or its class; "" where the branch has said it. */
+    /** The predicate that leads to it; "" where the branch or the summary has said it. */
     readonly tag: string;
     readonly summary: string;
     readonly facts: readonly Statement[];
@@ -69,16 +65,16 @@
     if (branch === "exceptions")
       return [...new Set(statements.map((s) => s.s))].map((iri) => {
         const facts = about(iri);
+        const reasons = facts
+          .filter((s) => s.p === "gleif-repex:hasExceptionReason")
+          .map((s) => {
+            const meaning = REASONS.get(s.o.replace(/.*ExceptionReasonKind/, ""));
+            return meaning === undefined ? say(s) : `${say(s)} (${meaning})`;
+          });
         return {
           key: iri,
-          tag: shorten(objectOf(facts, "rdf:type")),
-          summary: facts
-            .filter((s) => s.p === "gleif-repex:hasExceptionReason")
-            .map((s) => {
-              const meaning = REASONS.get(s.o.replace(/.*ExceptionReasonKind/, ""));
-              return meaning === undefined ? say(s) : `${say(s)}: ${meaning}`;
-            })
-            .join("; "),
+          tag: "",
+          summary: `${iri.endsWith("-D") ? "Direct" : "Ultimate"} parent: ${reasons.join("; ")}`,
           facts,
         };
       });
@@ -90,6 +86,7 @@
           const found = objectOf(facts, predicate);
           return found === "" ? "" : say({ p: predicate, o: found });
         };
+        const lines = facts.filter((s) => s.p.includes("AddressLine")).map((s) => s.o);
         const status = says("gleif-base:hasEventStatus");
         return {
           key: `${p} ${o}`,
@@ -98,9 +95,14 @@
             branch === "events"
               ? `${[says("gleif-base:hasEffectiveDate"), says("gleif-base:hasEventKind")].filter((t) => t !== "").join(": ")}${status === "Completed" ? "" : `, ${status.toLowerCase()}`}`
               : branch === "registers"
-                ? `${says("gleif-L1:hasEntityID")} in register ${says("gleif-L1:hasRegisteredAuthority")}`
+                ? `${says("gleif-L1:hasEntityID")} in ${says("gleif-L1:hasRegisteredAuthority")}`
                 : [
-                    ...facts.filter((s) => /Line|Number|Routing/.test(s.p)).map((s) => s.o),
+                    ...lines,
+                    // Most give the house number again by itself.
+                    ...facts
+                      .filter((s) => /Number|Routing/.test(s.p))
+                      .map((s) => s.o)
+                      .filter((part) => !lines.some((line) => line.includes(part))),
                     [says("gleif-base:hasPostalCode"), says("gleif-base:hasCity")]
                       .filter((t) => t !== "")
                       .join(" "),
@@ -149,8 +151,8 @@
     {@render predicate(statement.p)}
     {#if statement.p === "gleif-L1:hasManagingLOU"}
       {@const issuer = statement.o.slice(-20)}
-      {@const name = tree.related.get(issuer)?.name ?? ""}
-      <span>{name === "" ? issuer : name} {@render go(issuer, name)}</span>
+      {@const name = tree.related.get(issuer)?.name ?? issuer}
+      <span>{name} {@render go(issuer, name)}</span>
     {:else}
       <span class="break-words">{say(statement)}</span>
     {/if}
@@ -161,7 +163,7 @@
   <button
     type="button"
     class="cursor-pointer rounded px-1 py-0.5 text-xs text-secondary underline hover:text-ink"
-    aria-label="Open {name === '' ? to : name} as the root"
+    aria-label="Open {name} as the root"
     onclick={() => {
       onroot(to, name);
     }}>Open</button
@@ -180,7 +182,7 @@
         disabled={there.name === ""}
         class="inline-flex min-w-0 cursor-pointer items-baseline gap-1.5 py-0.5 text-left disabled:cursor-default"
         onclick={() => {
-          toggle(tree, at, entityReader(tree, at, there.lei));
+          toggle(tree, at, () => readEntity(tree, at, there.lei));
         }}
       >
         <!-- One that is not in the register has nothing to open, and keeps the place of its triangle. -->
@@ -225,15 +227,20 @@
   </li>
 {/snippet}
 
-{#snippet branch(name: About | Tie, label: string, term: string, count: number | undefined)}
-  {@const at = `${path}/${name}`}
+{#snippet branch(
+  at: string,
+  label: string,
+  term: string,
+  count?: number,
+  read?: () => Promise<void>,
+)}
   <button
     type="button"
     data-twisty
     aria-expanded={tree.open.has(at)}
     class="branch flex w-full cursor-pointer flex-wrap items-baseline gap-x-1.5 rounded py-0.5 text-left hover:bg-wash"
     onclick={() => {
-      toggle(tree, at, isTie(name) ? tieReader(tree, at, lei, name) : undefined);
+      toggle(tree, at, read);
     }}
   >
     {@render twisty(tree.open.has(at))}
@@ -263,15 +270,16 @@
         {#each tied as { tie, links, names } (tie)}
           {@const at = `${path}/${tie}`}
           {@const { label } = TIES[tie]}
+          {@const read = () => readTie(tree, at, lei, tie)}
           {@const lines = linesOf(tree, lei, tie)}
           {@const drawn = tree.drawn.get(at) ?? FIRST}
           <li>
-            {@render branch(tie, label, predicateOf(tie), links.length + names.length)}
+            {@render branch(at, label, predicateOf(tie), links.length + names.length, read)}
             {#if tree.open.has(at)}
               <div class="limb">
                 <Sparql query={tieSparql(tie, lei)} of={label} />
                 {#if tree.failed.has(at)}
-                  {@render failure(at, tieReader(tree, at, lei, tie))}
+                  {@render failure(at, read)}
                 {:else if lines === undefined}
                   <p class="py-0.5 text-xs text-secondary" role="status">
                     {links.length > FEW && !haveNames()
@@ -328,13 +336,14 @@
     {/if}
     {#if says === undefined}
       {#if tree.failed.has(path)}
-        {@render failure(path, entityReader(tree, path, lei))}
+        {@render failure(path, () => readEntity(tree, path, lei))}
       {:else}
         <p class="py-0.5 text-xs text-secondary" role="status">Reading what is recorded of it…</p>
       {/if}
     {:else}
       <ul>
-        {#each Object.keys(ABOUT).filter(isAbout) as name (name)}
+        {#each ABOUT_NAMES as name (name)}
+          {@const at = `${path}/${name}`}
           {@const statements = says.get(name) ?? []}
           {@const { label, predicate: term } = ABOUT[name]}
           {@const plain = name === "names" || name === "entity" || name === "record"}
@@ -342,12 +351,12 @@
           {#if statements.length > 0}
             <li>
               {@render branch(
-                name,
+                at,
                 label,
                 term,
                 name === "names" ? statements.length : plain ? undefined : things.length,
               )}
-              {#if tree.open.has(`${path}/${name}`)}
+              {#if tree.open.has(at)}
                 <div class="limb">
                   <Sparql query={aboutSparql(name, lei)} of={label} />
                   <ul>
@@ -357,18 +366,18 @@
                       {/each}
                     {/if}
                     {#each things as thing (thing.key)}
-                      {@const at = `${path}/${name}/${thing.key}`}
+                      {@const node = `${at}/${thing.key}`}
                       <li>
                         <button
                           type="button"
                           data-twisty
-                          aria-expanded={tree.open.has(at)}
+                          aria-expanded={tree.open.has(node)}
                           class="flex w-full cursor-pointer items-baseline gap-1.5 rounded py-0.5 text-left hover:bg-wash"
                           onclick={() => {
-                            toggle(tree, at);
+                            toggle(tree, node);
                           }}
                         >
-                          {@render twisty(tree.open.has(at))}
+                          {@render twisty(tree.open.has(node))}
                           <span class="min-w-0 break-words">
                             {thing.summary}
                             {#if thing.tag !== ""}<span class="ml-1"
@@ -376,7 +385,7 @@
                               >{/if}
                           </span>
                         </button>
-                        {#if tree.open.has(at)}
+                        {#if tree.open.has(node)}
                           <ul class="limb">
                             {#each thing.facts as fact (`${fact.p} ${fact.o}`)}
                               {@render leaf(fact)}

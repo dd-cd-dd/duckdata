@@ -48,8 +48,8 @@ async function relate(tree: Tree, leis: readonly string[]): Promise<void> {
   for (const related of await readRelated(wanted)) tree.related.set(related.lei, related);
 }
 
-/** Reads an entity's ties, then its own rows and the name of its issuer. */
-const readEntity = (tree: Tree, path: string, lei: string): Promise<void> =>
+/** Reads an entity's ties, and its own rows with the name of its issuer. */
+export const readEntity = (tree: Tree, path: string, lei: string): Promise<void> =>
   reading(tree, path, async () => {
     await Promise.all([
       (async () => {
@@ -63,6 +63,14 @@ const readEntity = (tree: Tree, path: string, lei: string): Promise<void> =>
       })(),
     ]);
   });
+/** Reads the entities at the other end of a tie. */
+export const readTie = (tree: Tree, path: string, lei: string, tie: Tie): Promise<void> =>
+  reading(tree, path, () =>
+    relate(
+      tree,
+      (tree.ties.get(lei)?.links.get(tie) ?? []).map((link) => link.lei),
+    ),
+  );
 /** The LEI of who issued its LEI, which a record gives as an entity. */
 export const issuers = (says: Says | undefined): string[] =>
   (says?.get("record") ?? [])
@@ -97,16 +105,3 @@ export function toggle(tree: Tree, path: string, read?: () => Promise<void>): vo
   // Why it failed is kept by then, and shown at the node.
   read?.().catch(() => undefined);
 }
-export const entityReader =
-  (tree: Tree, path: string, lei: string): (() => Promise<void>) =>
-  () =>
-    readEntity(tree, path, lei);
-export const tieReader =
-  (tree: Tree, path: string, lei: string, tie: Tie): (() => Promise<void>) =>
-  () =>
-    reading(tree, path, () =>
-      relate(
-        tree,
-        (tree.ties.get(lei)?.links.get(tie) ?? []).map((link) => link.lei),
-      ),
-    );

@@ -17,16 +17,23 @@ const DATES = new Set([
 const STEM =
   /^gleif-(?:base|L1|L2|repex):(?:EntityStatus|RegistrationStatus|RelationshipStatus|ValidationSourceKind|ValidationDocumentsKind|LegalEntityEventKind|LegalEntityEventStatus|ExceptionReasonKind)?/;
 
-/** "Germany", "United States (US-DE)", "Fully corroborated", "3 December 1920"; text as it is. */
+/** The names of regions, legal forms and registers, by shortened IRI: read with the first entity. */
+export const CODES = new Map<string, string>();
+
+/** "Germany", "Delaware, United States", "Société anonyme (QVPB)", "Fully corroborated", "3 December 1920"; text as it is. */
 export function say({ p, o }: Pick<Statement, "p" | "o">): string {
   if (DATES.has(p)) return formatDay(o);
   const term = shorten(o);
   if (term === o) return p === "dd:conformityFlag" ? sentence(o.toLowerCase()) : o;
   const code = term.slice(term.indexOf(":") + 1);
   if (term.startsWith("country:")) return countryName(code);
-  if (term.startsWith("region:")) return `${countryName(code.slice(0, 2))} (${code})`;
-  if (term.startsWith("elf:")) return `${code}, a code of ISO 20275`;
-  if (term.startsWith("authority:")) return code;
+  const known = CODES.get(term);
+  if (term.startsWith("region:")) {
+    const country = countryName(code.slice(0, 2));
+    // The list has "Delaware (United States of America)".
+    return known === undefined ? `${country} (${code})` : known.replace(/ \(.*/, `, ${country}`);
+  }
+  if (known !== undefined) return `${known} (${code})`;
   if (!STEM.test(term)) return code;
   const name = term.replace(STEM, "");
   if (name === "Null") return "Not applicable";
