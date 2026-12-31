@@ -1,10 +1,11 @@
 <script lang="ts">
+  import { flushSync } from "svelte";
   import { labelInk, palette } from "../../../palette";
   import { formatJobs, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import type { Cell, Industry, Matrix, Sector } from "./load";
+  import type { Industry, Matrix, Sector } from "./load";
 
-  let { matrix, open = $bindable() }: { matrix: Matrix; open: string } = $props();
+  let { matrix }: { matrix: Matrix } = $props();
 
   /** Sector names short enough for a phone's row labels, where the shared ones are not. */
   const PHONE: ReadonlyMap<string, string> = new Map([
@@ -25,7 +26,7 @@
   /** Shares at or above this are printed in their cell. */
   const PRINTED = 0.1;
   /**
-   * Between linear and square root: a linear ramp leaves everything but the 79% cell pale, while a
+   * Between linear and square root: a linear ramp leaves all but the fullest cells pale, while a
    * square root darkens the 1-4% cells nearly as much as the 10-20% ones.
    */
   const EXPONENT = 0.7;
@@ -33,86 +34,87 @@
   /** The key: the ramp against the share itself, so the exponent shows. */
   const RAMP = Array.from({ length: 21 }, (_, i) => fill(i / 20)).join(", ");
 
+  /** The code of the sector whose industries are shown under it, or "". */
+  let open = $state("");
   const rows = $derived(
-    matrix.sectors.flatMap((sector): { industry: Industry; sector: Sector; part: boolean }[] => [
-      { industry: sector, sector, part: false },
-      ...(open === sector.code
-        ? sector.parts.map((industry) => ({ industry, sector, part: true }))
-        : []),
+    matrix.sectors.flatMap((sector): { industry: Industry; sector: Sector }[] => [
+      { industry: sector, sector },
+      ...(open === sector.code ? sector.parts.map((industry) => ({ industry, sector })) : []),
     ]),
   );
+  /** The first of the groups found in every sector, set apart by a wider gap. */
+  const split = $derived(matrix.groups.findIndex((g) => g.everywhere));
 
-  let active = $state.raw<{ readonly row: number; readonly col: number }>();
-  let tip = $state.raw<{ readonly x: number; readonly top?: number; readonly bottom?: number }>();
   let box = $state<HTMLElement>();
   let width = $state(0);
   /** A phone: names upright over the columns, sectors in a word or two, and colour without numbers. */
   const narrow = $derived(width < 640);
-  const pointed = $derived(active && rows[active.row]);
-  const group = $derived(active && matrix.groups[active.col]);
-  const cell = $derived<Cell | undefined>(
-    active && pointed ? pointed.industry.cells[active.col] : undefined,
-  );
 
-  /** Point at a cell, and place the tooltip beside it, inside the chart. */
+  /** The cell pointed at, or a row's name (col -1), and where its tooltip goes. */
+  let active = $state.raw<{
+    readonly row: number;
+    readonly col: number;
+    readonly left: number;
+    readonly top?: number;
+    readonly bottom?: number;
+  }>();
+
+  /** Points at a cell by its place in the grid, whose first row and column hold the names. */
   function point(row: number, col: number) {
-    active = { row, col };
-    const el = box?.querySelector(`[data-cell="${String(row)}-${String(col)}"]`);
+    const el = box?.children[row + 1]?.children[col + 1];
     if (!box || !el) return;
     const b = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
-    const below = r.top - b.top < 150;
-    const x = r.left - b.left + r.width / 2 - 128;
-    tip = below ? { x, top: r.bottom - b.top + 6 } : { x, bottom: b.bottom - r.top + 6 };
+    const left = r.left - b.left + r.width / 2 - 128;
+    active =
+      r.top - b.top < 150
+        ? { row, col, left, top: r.bottom - b.top + 6 }
+        : { row, col, left, bottom: b.bottom - r.top + 6 };
   }
 
-  /** The first of the groups found in every sector, set apart by a wider gap. */
-  const split = $derived(matrix.groups.findIndex((g) => g.everywhere));
-  const columns = $derived(
-    `${narrow ? "5.75rem" : "minmax(0, clamp(8.5rem, 22%, 14rem))"} repeat(${String(matrix.groups.length)}, minmax(0, 1fr))`,
-  );
-  /** The value of `attribute` on the element under the event, or on its nearest holder of it. */
-  const under = (e: Event, attribute: string): string | undefined =>
-    (e.target instanceof Element ? e.target.closest(`[${attribute}]`) : null)?.getAttribute(
-      attribute,
-    ) ?? undefined;
+  function onpointerover({ target }: PointerEvent) {
+    const el =
+      target instanceof Element ? target.closest("[role=gridcell], [role=rowheader]") : undefined;
+    const row = el?.parentElement;
+    if (!box || !el || !row) active = undefined;
+    else point([...box.children].indexOf(row) - 1, [...row.children].indexOf(el) - 1);
+  }
 
-  function toggle(sector: Sector) {
-    if (sector.parts.length === 0) return;
+  /** Opens or closes the sector of the row pointed at, and points at the sector's own row. */
+  function toggle() {
+    const sector = active && rows[active.row]?.sector;
+    if (!active || !sector || sector.parts.length === 0) return;
     open = open === sector.code ? "" : sector.code;
-    active = undefined;
+    flushSync();
+    point(
+      rows.findIndex((r) => r.industry === sector),
+      active.col,
+    );
   }
 
+  const STEPS: Readonly<Record<string, readonly [number, number]>> = {
+    ArrowUp: [-1, 0],
+    ArrowDown: [1, 0],
+    ArrowLeft: [0, -1],
+    ArrowRight: [0, 1],
+  };
   function onkeydown(e: KeyboardEvent) {
-    const at = active ?? { row: 0, col: 0 };
-    const move: Readonly<Record<string, readonly [number, number]>> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    };
-    const step = move[e.key];
+    const step = STEPS[e.key];
     if (step) {
-      e.preventDefault();
-      const row = active ? Math.min(rows.length - 1, Math.max(0, at.row + step[0])) : 0;
-      const col = active ? Math.min(matrix.groups.length - 1, Math.max(0, at.col + step[1])) : 0;
-      point(row, col);
-    } else if (e.key === "Enter" || e.key === " ") {
-      const here = active && rows[active.row];
-      if (!here) return;
-      e.preventDefault();
-      const code = here.sector.code;
-      toggle(here.sector);
-      const back = rows.findIndex((r) => !r.part && r.sector.code === code);
-      if (back >= 0) point(back, at.col);
-    } else if (e.key === "Escape") {
-      active = undefined;
-    }
+      const { row, col } = active ?? { row: -step[0], col: -step[1] };
+      point(
+        Math.min(rows.length - 1, Math.max(0, row + step[0])),
+        Math.min(matrix.groups.length - 1, Math.max(0, col + step[1])),
+      );
+    } else if (active && (e.key === "Enter" || e.key === " ")) toggle();
+    else if (e.key === "Escape") active = undefined;
+    else return;
+    e.preventDefault();
   }
 </script>
 
 {#snippet key()}
-  <p class="axis-title mb-1 leading-tight">Share of the sector's jobs</p>
+  <p class="axis-title mb-1 leading-tight">Share of jobs</p>
   <div
     class="h-3 w-full max-w-40"
     style:background="linear-gradient(to right, {RAMP})"
@@ -130,23 +132,23 @@
   bind:this={box}
   bind:clientWidth={width}
   class={["font-chart relative grid gap-[2px] outline-offset-4", narrow ? "" : "pr-20"]}
-  style:grid-template-columns={columns}
+  style:grid-template-columns={`${narrow ? "5.75rem" : "minmax(0, clamp(8.5rem, 22%, 14rem))"} repeat(${String(matrix.groups.length)}, minmax(0, 1fr))`}
   role="grid"
   tabindex="0"
   aria-label="Share of each industry's jobs by occupation group; arrow keys move between cells, Enter opens a sector"
   aria-rowcount={rows.length + 1}
   {onkeydown}
+  {onpointerover}
+  onpointerleave={(e) => {
+    if (e.pointerType === "mouse") active = undefined;
+  }}
   onclick={(e) => {
-    // A click anywhere in a sector's row, its label included, opens or closes it.
-    const here = rows[Number(under(e, "data-row") ?? -1)];
-    if (here && !here.part) toggle(here.sector);
+    // A tap on a cell shows its share, so on a touch screen only the row's name opens the sector.
+    const tapped = e instanceof PointerEvent && e.pointerType === "touch";
+    if (!active || (tapped && active.col >= 0)) return;
+    const here = rows[active.row];
+    if (here?.industry === here?.sector) toggle();
   }}
-  onpointermove={(e) => {
-    const [row, col] = (under(e, "data-cell") ?? "").split("-").map(Number);
-    if (row === undefined || col === undefined || Number.isNaN(col)) active = undefined;
-    else if (row !== active?.row || col !== active.col) point(row, col);
-  }}
-  onpointerleave={() => (active = undefined)}
   onblur={() => (active = undefined)}
 >
   <div role="row" class="contents">
@@ -156,11 +158,7 @@
       {/if}
     </div>
     {#each matrix.groups as g, col (g.code)}
-      <div
-        role="columnheader"
-        class={["relative h-30", !narrow && col === split && "ml-1.5"]}
-        title={g.name}
-      >
+      <div role="columnheader" class={["relative h-30", !narrow && col === split && "ml-1.5"]}>
         <span
           class={[
             "tick absolute bottom-1 left-1/2 whitespace-nowrap",
@@ -173,9 +171,11 @@
       </div>
     {/each}
   </div>
-  {#each rows as { industry, sector, part }, row (industry.code)}
+  {#each rows as { industry, sector }, row (industry.code)}
     {@const here = active?.row === row}
-    <div role="row" class="contents" data-row={row}>
+    {@const part = industry !== sector}
+    {@const opens = !part && sector.parts.length > 0}
+    <div role="row" class="contents">
       <div
         role="rowheader"
         class={[
@@ -184,69 +184,71 @@
           // Its name runs to a few words, so on a phone it takes a line of its own above the cells.
           part && narrow && "col-span-full",
           here && "font-semibold",
-          !part && sector.parts.length > 0 ? "cursor-pointer" : "",
+          opens && "cursor-pointer",
         ]}
         title={industry.name}
       >
         {#if !part}
-          <span class="w-3 shrink-0"
-            >{sector.parts.length === 0 ? "" : open === sector.code ? "▾" : "▸"}</span
-          >
+          <span class="w-3 shrink-0">{opens ? (open === sector.code ? "▾" : "▸") : ""}</span>
         {/if}
         <span class="truncate"
           >{narrow && !part ? (PHONE.get(sector.code) ?? industry.short) : industry.short}</span
         >
       </div>
-      {#each industry.cells as c, col (matrix.groups[col]?.code ?? col)}
+      {#each matrix.groups as g, col (g.code)}
+        {@const cell = industry.cells.get(g.code)}
         <div
           role="gridcell"
-          data-cell="{row}-{col}"
           class={[
             "mark-label grid place-items-center rounded-[2px] tabular-nums",
             part ? "h-5" : "h-6",
             narrow ? part && col === 0 && "col-start-2" : col === split && "ml-1.5",
-            here && active?.col === col ? "outline-2 outline-ink" : "",
-            !part && sector.parts.length > 0 ? "cursor-pointer" : "",
+            opens && "cursor-pointer",
           ]}
-          style:background={c.kind === "share" ? fill(c.share) : undefined}
-          style:color={c.kind === "share" ? labelInk(fill(c.share)) : undefined}
+          style:background={cell && fill(cell.share)}
+          style:color={cell && labelInk(fill(cell.share))}
+          style:outline={here && active?.col === col
+            ? `2px solid ${palette.marker_color}`
+            : undefined}
         >
-          {#if c.kind === "share"}
-            {!narrow && c.share >= PRINTED ? Math.round(c.share * 100) : ""}
-          {:else}
+          {#if !cell}
             <span class="block h-px w-full max-w-2 bg-axis"></span>
+          {:else if !narrow && cell.share >= PRINTED}
+            {Math.round(cell.share * 100)}
           {/if}
         </div>
       {/each}
     </div>
   {/each}
 
-  {#if pointed && group && cell && tip}
-    <Tip left={tip.x} top={tip.top} bottom={tip.bottom}>
-      <p class="font-semibold">{group.name}</p>
-      <p class="text-secondary">in {pointed.industry.name}</p>
-      {#if cell.kind === "share"}
-        <p class="mt-1.5">
-          <span class="font-semibold tabular-nums">{formatPercent(cell.share)}</span> of the
-          industry's
-          {formatJobs(pointed.industry.jobs)} jobs: {formatJobs(cell.jobs)}
-        </p>
-        {#if cell.top}
-          <p class="mt-1 text-tinted">
-            Largest occupation: {cell.top.name}, {formatJobs(cell.top.jobs)}
+  {#if active}
+    {@const pointed = rows[active.row]}
+    {@const group = matrix.groups[active.col]}
+    {#if pointed && group}
+      {@const { industry, sector } = pointed}
+      {@const cell = industry.cells.get(group.code)}
+      <Tip left={active.left} top={active.top} bottom={active.bottom}>
+        <p class="font-semibold">{group.short}</p>
+        <p class="text-secondary">in {industry.name}</p>
+        {#if cell}
+          <p class="mt-1.5">
+            <span class="font-semibold tabular-nums">{formatPercent(cell.share)}</span> of the
+            industry's {formatJobs(industry.jobs)} jobs: {formatJobs(cell.jobs)}
+          </p>
+          {#if cell.top}
+            <p class="mt-1 text-tinted">
+              Largest occupation: {cell.top}, {formatJobs(cell.top_jobs)}
+            </p>
+          {/if}
+        {:else}
+          <p class="mt-1.5">BLS withheld this estimate or published none.</p>
+        {/if}
+        {#if industry === sector && sector.parts.length > 0}
+          <p class="mt-1 text-secondary">
+            Click its name to {open === sector.code ? "close" : "open"} its {sector.parts.length} industries.
           </p>
         {/if}
-      {:else if cell.kind === "withheld"}
-        <p class="mt-1.5">BLS withheld this share: the estimate did not meet its standards.</p>
-      {:else}
-        <p class="mt-1.5">No estimate: BLS published no jobs in this group for this industry.</p>
-      {/if}
-      {#if !pointed.part && pointed.sector.parts.length > 0}
-        <p class="mt-1 text-secondary">
-          Click to {open === pointed.sector.code ? "close" : "open"} its {pointed.sector.parts
-            .length} industries.
-        </p>
-      {/if}
-    </Tip>
+      </Tip>
+    {/if}
   {/if}
 </div>
