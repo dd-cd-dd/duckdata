@@ -58,6 +58,9 @@
     }`;
 </script>
 
+<!-- A tap keeps its tooltip until the next press anywhere. -->
+<svelte:window onpointerdowncapture={() => (pointed = undefined)} />
+
 <div bind:clientWidth={width} class="space-y-2 font-chart">
   <div class="relative">
     <svg
@@ -68,7 +71,6 @@
       onpointerdown={point}
       onpointermove={point}
       onpointerleave={(e) => {
-        // A tap keeps its county once the finger lifts.
         if (e.pointerType !== "touch") pointed = undefined;
       }}
     >

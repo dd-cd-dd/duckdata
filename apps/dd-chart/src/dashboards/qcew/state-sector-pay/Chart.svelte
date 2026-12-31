@@ -84,6 +84,9 @@
     })[kind];
 </script>
 
+<!-- A tap keeps its tooltip until the next press anywhere. -->
+<svelte:window onpointerdowncapture={() => (at = undefined)} />
+
 <div class="font-chart relative" style:height="{height}px" bind:clientWidth={width}>
   {#if width > 0}
     <!-- A tap has no move before it, so the click finds its own tick. -->

@@ -37,6 +37,9 @@
   let at = $state.raw<{ readonly c: Cells; readonly x0: number }>();
 </script>
 
+<!-- A tap keeps its tooltip until the next press anywhere. -->
+<svelte:window onpointerdowncapture={() => (at = undefined)} />
+
 <div bind:clientWidth={width} class="font-chart relative">
   {#if width > 0}
     <svg
@@ -89,11 +92,11 @@
             stroke={at?.c === c ? ink.axis : "none"}
             class="cursor-pointer"
             onpointerenter={() => (at = { c, x0 })}
-            onpointerleave={(e) => {
-              // A tap keeps its tooltip.
-              if (e.pointerType !== "touch") at = undefined;
+            onpointerleave={() => (at = undefined)}
+            onclick={() => {
+              selected = c.level.code;
+              at = { c, x0 };
             }}
-            onclick={() => (selected = c.level.code)}
           />
         {/each}
       {/each}
