@@ -16,6 +16,7 @@
     formatQuarterMonths,
     plural,
   } from "../format";
+  import Annotation from "../Annotation.svelte";
   import Key, { type KeyItem } from "../Key.svelte";
   import MissingQuarter from "../MissingQuarter.svelte";
   import Tip from "../Tip.svelte";
@@ -305,16 +306,7 @@
               {/each}
             {:else}
               <!-- Over the band, knocked out of the hatch it may meet. -->
-              <text
-                x="0"
-                y={top - 4}
-                class="mark-label"
-                fill={ink.primary}
-                stroke={ink.surface}
-                stroke-width="3"
-                stroke-linejoin="round"
-                paint-order="stroke">{firms}: {band.rule}, {share}</text
-              >
+              <Annotation x={0} y={top - 4} text="{firms}: {band.rule}, {share}" />
             {/if}
           {/each}
 

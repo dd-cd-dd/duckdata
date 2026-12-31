@@ -162,8 +162,8 @@
         const [before, after] = [d.cx - R - 6, d.cx + R + 6];
         const fitting = [text, d.p.short].find((t) => textWidth(t) <= before - LEFT - 2);
         return fitting === undefined
-          ? { d, lines: wrap(text, right - after), x: after, anchor: "start" }
-          : { d, lines: [fitting], x: before, anchor: "end" };
+          ? { d, text: wrap(text, right - after), x: after, anchor: "start" as const }
+          : { d, text: fitting, x: before, anchor: "end" as const };
       }),
   );
   /** The first dot of the usual sum, which "ten at £150" points at. */
@@ -393,21 +393,7 @@
             />
           {/each}
           {#each labels as l (l.d)}
-            <text
-              x={l.x}
-              y={l.d.cy + 4}
-              text-anchor={l.anchor}
-              class="mark-label pointer-events-none"
-              fill={ink.primary}
-              stroke={ink.surface}
-              stroke-width="3"
-              stroke-linejoin="round"
-              paint-order="stroke"
-            >
-              {#each l.lines as line, i (i)}
-                <tspan x={l.x} dy={i === 0 ? 0 : LINE}>{line}</tspan>
-              {/each}
-            </text>
+            <Annotation x={l.x} y={l.d.cy + 4} text={l.text} anchor={l.anchor} />
           {/each}
           {#if onDot !== undefined}
             <circle

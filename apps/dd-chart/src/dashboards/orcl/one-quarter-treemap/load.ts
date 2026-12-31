@@ -49,10 +49,9 @@ export interface Quarter {
 
 /** How many of `tiles` fall in each step of `TENURE`. */
 export const splitOf = (tiles: readonly Tile[]) =>
-  TENURE.map(({ label, colour }, i) => ({
-    label,
-    colour,
-    count: tiles.filter((t) => tenureOf(t.quarters) === TENURE[i]).length,
+  TENURE.map((bin) => ({
+    ...bin,
+    count: tiles.filter((t) => tenureOf(t.quarters) === bin).length,
   }));
 
 /** The newest quarter: each firm that filed, and each client name on its return with its past there. */

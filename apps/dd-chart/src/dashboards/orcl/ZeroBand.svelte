@@ -1,12 +1,6 @@
-<script module lang="ts">
-  /** The side in px of a nil square, and the step from one to the next. */
-  export const SQUARE = 6;
-  export const SQUARE_STEP = 8;
-</script>
-
 <script lang="ts">
   import { ink } from "../../palette";
-  import { COLOUR } from "./data";
+  import { COLOUR, SQUARE } from "./data";
 
   // Zero has no place on a log axis: the firms at zero sit in this shaded band under a log y axis or
   // left of a log x one. An SVG group for inside a chart's <Svg>.

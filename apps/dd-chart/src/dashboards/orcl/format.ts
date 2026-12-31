@@ -67,7 +67,7 @@ export function formatDay(day: number): string {
   return `${String(d.getUTCDate())} ${MONTHS[d.getUTCMonth()] ?? ""} ${String(d.getUTCFullYear())}`;
 }
 
-/** How the page marks a fact typed in by hand (a `TypedIn` of data.ts): "typed in, 30 Dec 2026". */
+/** How the page marks a fact typed in by hand: "typed in, 30 Dec 2026". */
 export const typedIn = (fact: { readonly typedOn: number }): string =>
   `typed in, ${formatDay(fact.typedOn)}`;
 

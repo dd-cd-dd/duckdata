@@ -34,8 +34,9 @@ export const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
 export const groupBy = <T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> => {
   const groups = new Map<K, T[]>();
   for (const item of items) {
-    const group = groups.get(key(item));
-    if (group === undefined) groups.set(key(item), [item]);
+    const k = key(item);
+    const group = groups.get(k);
+    if (group === undefined) groups.set(k, [item]);
     else group.push(item);
   }
   return groups;
@@ -60,8 +61,6 @@ export const quarterSql = (column = "quarter_start"): string =>
   `(year(${column}) * 4 + quarter(${column}) - 1)::int`;
 const quarterOf = (year: number, quarter: 1 | 2 | 3 | 4): number => year * 4 + quarter - 1;
 export const quarterYear = (quarter: number): number => Math.floor(quarter / 4);
-/** Which of its year's four a quarter is, 1 to 4. */
-export const quarterNumber = (quarter: number): number => (quarter % 4) + 1;
 /** The first day of a quarter. */
 export const quarterStart = (quarter: number): number =>
   dayOf(quarterYear(quarter), (quarter % 4) * 3 + 1, 1);
@@ -133,31 +132,26 @@ export const tenureOf = (quarters: number): (typeof TENURE)[number] =>
 /** The ticks of every log axis of counts, up to `max`; zero goes in a ZeroBand beside it. */
 export const logTicks = (max: number): readonly number[] =>
   [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((t) => t <= max);
+/** The side in px of a nil square in that band, and the step from one to the next. */
+export const SQUARE = 6;
+export const SQUARE_STEP = 8;
 
-/** A fact typed in by hand: the day it was typed and where it is from. `typedIn` of format.ts says so. */
-export interface TypedIn {
-  readonly typedOn: number;
-  readonly from: string;
-}
-/** The UK general elections since the register began, each with the quarter most of its campaign fell in. */
+/** The UK general elections since the register began, each with the quarter most of its campaign fell in: typed in by hand. */
 export const ELECTIONS = {
   typedOn: dayOf(2026, 12, 30),
-  from: "the polling days of the UK general elections of 2015, 2017, 2019 and 2024",
   days: [
     { day: dayOf(2015, 5, 7), campaign: quarterOf(2015, 2) },
     { day: dayOf(2017, 6, 8), campaign: quarterOf(2017, 2) },
     { day: dayOf(2019, 12, 12), campaign: quarterOf(2019, 4) },
     { day: dayOf(2024, 7, 4), campaign: quarterOf(2024, 2) },
   ],
-} as const satisfies TypedIn & {
-  readonly days: readonly { readonly day: number; readonly campaign: number }[];
-};
-/** The most a civil penalty can be. */
+} as const;
+/** The most a civil penalty can be, typed in by hand. */
 export const MAX_PENALTY_GBP = {
   typedOn: dayOf(2026, 12, 30),
   from: "section 16 of the Transparency of Lobbying, Non-Party Campaigning and Trade Union Administration Act 2014",
   pounds: 7_500,
-} as const satisfies TypedIn & { readonly pounds: number };
+} as const;
 
 /**
  * SQL for a client name with its spelling folded: lower case, no accents or apostrophes, '&' as
@@ -205,7 +199,7 @@ export const loadFirms = once(async (): Promise<ReadonlyMap<string, Firm>> => {
   coalesce(${daySql("ceased_on")}, ${String(NO_DAY)}) as ceased,
   ${daySql("dd_as_at_date::date")} as "readOn"
 from ${RCL}.registrants
-order by name, id`,
+order by lower(name), id`,
     "firms",
   );
   return new Map(

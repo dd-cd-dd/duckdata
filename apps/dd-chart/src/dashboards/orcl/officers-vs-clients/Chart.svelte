@@ -9,19 +9,16 @@
   import { Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
-  import { COLOUR, POLICY_CONNECT, groupBy, logTicks } from "../data";
+  import { COLOUR, POLICY_CONNECT, SQUARE, SQUARE_STEP, groupBy, logTicks } from "../data";
   import { firmShort, formatCount, formatDay, textWidth } from "../format";
   import Key from "../Key.svelte";
   import { ROOT } from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
-  import ZeroBand, { SQUARE as ZERO_SQUARE, SQUARE_STEP as ZERO_STEP } from "../ZeroBand.svelte";
+  import ZeroBand from "../ZeroBand.svelte";
   import { FEW, MANY, type Firm, type OfficersVsClients } from "./load";
 
   let { data }: { data: OfficersVsClients } = $props();
 
-  // The lint's types do not reach a component's module exports: Number() gives it the two as numbers.
-  const SQUARE = Number(ZERO_SQUARE);
-  const SQUARE_STEP = Number(ZERO_STEP);
   const HEIGHT = 452;
   const padding = { left: 34, right: 14, top: 30, bottom: 46 };
   /** The breaks between a band at zero and its scale. */

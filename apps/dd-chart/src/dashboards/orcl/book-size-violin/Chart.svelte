@@ -4,12 +4,12 @@
   // band beneath. The shapes share one scale, so a shape's area follows its number of firms.
   import { scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
-  import { COLOUR, POLICY_CONNECT, groupBy, logTicks, tint } from "../data";
+  import { COLOUR, POLICY_CONNECT, SQUARE, SQUARE_STEP, groupBy, logTicks, tint } from "../data";
   import { formatCount, formatDay, formatQuarter, plural } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
-  import ZeroBand, { SQUARE as ZERO_SQUARE, SQUARE_STEP as ZERO_STEP } from "../ZeroBand.svelte";
+  import ZeroBand from "../ZeroBand.svelte";
   import type { Books, Filer, Group } from "./load";
 
   let { books }: { books: Books } = $props();
@@ -37,9 +37,6 @@
     { label: "Nil return", colour: COLOUR.nil, gloss: "A firm that filed a nil return" },
   ];
 
-  /** Through Number, as the linter reads no type from a component's module. */
-  const SQUARE = Number(ZERO_SQUARE);
-  const SQUARE_STEP = Number(ZERO_STEP);
   const pad = { left: 30, right: 4, top: 30 } as const;
   /** From one line of a caption to the next. */
   const LINE = 15;

@@ -4,12 +4,13 @@
   import { textWidth } from "./format";
 
   // A phrase that points at a mark: text and a hairline leader to it, or a bracket where it speaks
-  // of a span. An SVG group for inside a chart's <Svg>.
+  // of a span; with neither, a label kept legible over marks. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y,
     text,
     anchor = "start",
+    fill = ink.primary,
     to,
     span,
   }: {
@@ -19,6 +20,7 @@
     /** The phrase; each string of a list is a line. */
     text: string | readonly string[];
     anchor?: "start" | "middle" | "end";
+    fill?: string;
     /** The mark it points at: a leader runs to it from the nearest edge of the text. */
     to?: { readonly x: number; readonly y: number };
     /**
@@ -90,7 +92,7 @@
     {y}
     text-anchor={anchor}
     class="mark-label"
-    fill={ink.primary}
+    {fill}
     stroke={ink.surface}
     stroke-width="3"
     stroke-linejoin="round"
