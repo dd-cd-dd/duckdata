@@ -37,7 +37,7 @@ The site refuses networks outside the US with a 403, so its requests go through 
 
 ### Policy
 
-No `robots.txt` on either host (404). [5 U.S.C. 13107(c)](https://www.law.cornell.edu/uscode/text/5/13107): no commercial (news media excepted), credit-rating or fundraising use.
+No `robots.txt` on the site or the image host (404); the attachments' host answers 403 to anything without a signature. [5 U.S.C. 13107(c)](https://www.law.cornell.edu/uscode/text/5/13107): no commercial (news media excepted), credit-rating or fundraising use.
 
 ### Agreement
 
@@ -92,7 +92,7 @@ where r.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.fina
 
 A run reads the list whole, then once by each value of each filter, then whole again. It lands only if every search holds as many distinct reports as the site states, the filer types and the report types each make up the list, and the two readings of the list agree; otherwise it reads all of it again, three times at most. `reports` and `searches` land in one transaction.
 
-Pages follow, 500 to a transaction, candidates' and former Senators' first as theirs are taken down soonest; then files. What the lake holds is not asked for again. A run that is stopped goes on with `--resume`, from its cache and what it has landed.
+Pages follow, 500 to a transaction, candidates' and former Senators' first as theirs are taken down soonest; then images, then attachments. A page whose files are laid out in a way not known is named in an error at the end, once the files of all others have landed. What the lake holds is not asked for again. A run that is stopped goes on with `--resume`, from its cache and what it has landed.
 
 `--if-changed` lands nothing where the list equals the one held and no page or file is missing. It leaves out reports known not to open; `--from-scratch` tries them again.
 

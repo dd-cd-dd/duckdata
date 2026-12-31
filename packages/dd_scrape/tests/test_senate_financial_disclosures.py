@@ -113,7 +113,7 @@ def test_what_is_not_laid_out_as_known_is_refused() -> None:
     with pytest.raises(ValueError, match=r"other fields: \['office_id'\]"):
         efd.searches_of(FORM.replace("</form>", '<select name="office_id"></select></form>'))
     with pytest.raises(ValueError, match="files not laid out as known"):
-        efd.files_of(PAPER, SCAN.replace("filingImage", "scan"), date(2014, 5, 15))
+        efd.files_of(f"/search/view/paper/{PAPER}/", "<h1>Filing</h1>", date(2014, 5, 15))
     with pytest.raises(ValueError, match="not a page of the list"):
         efd.rows_of(b'{"draw": 1, "result": "error", "data": []}')
 

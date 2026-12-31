@@ -460,8 +460,13 @@ def _listing(run: Run) -> tuple[pl.DataFrame, pl.DataFrame]:
     raise ValueError(f"the list changed in each of {ROUNDS} readings: start again, not --resume")
 
 
-def files_of(report_id: str, page: str, effective_date: date) -> tuple[list[Document], list[str]]:
-    """The files a report's page shows, and the signed address of each attachment among them."""
+def files_of(path: str, page: str, effective_date: date) -> tuple[list[Document], list[str]]:
+    """The files the ``page`` at ``path`` shows, and the signed address of each attachment of them.
+
+    A ``ValueError`` where it is laid out otherwise than known, as files could be missed: every
+    paper report has images, every annual one attachments or the words that it has none.
+    """
+    *_, kind, report_id, _ = path.split("/")
     images: list[str] = re.findall(
         r'<img\b(?=[^>]*\bclass="filingImage")[^>]*?\bsrc="([^"]+)"', page
     )
@@ -473,10 +478,15 @@ def files_of(report_id: str, page: str, effective_date: date) -> tuple[list[Docu
         or not all(image.startswith(IMAGES) for image in images)
         or not all(link.startswith(ATTACHMENTS) and "?" in link for link in links)
         or len(links) != len(re.findall(r"<tr\b", listed.partition("<tbody>")[2]))
-        or page.count(IMAGES) != len(images)
-        or page.count(ATTACHMENTS) != len(links)
+        or page.count("efd-media") != len(images)
+        or page.count("amazonaws.com") != len(links)
+        or (kind == "paper") != bool(images)
+        or (kind == "annual") != (bool(links) or "No attachments added." in page)
     ):
-        raise ValueError(f"{report_id}: files not laid out as known: {images} {captions} {links}")
+        raise ValueError(
+            f"{path}: files not laid out as known: {len(images)} images, {len(captions)} "
+            f"captions, {len(links)} attachments"
+        )
     unsigned: list[str] = [link.partition("?")[0] for link in links]
     return [
         *(
@@ -490,27 +500,37 @@ def files_of(report_id: str, page: str, effective_date: date) -> tuple[list[Docu
     ], links
 
 
-def _files(reports: pl.DataFrame) -> list[tuple[Document, str]]:
-    """The files of ``reports`` that the lake lacks, by the pages it holds, each with its page."""
+def _files(reports: pl.DataFrame) -> tuple[list[tuple[Document, str]], list[str]]:
+    """The files of ``reports`` that the lake lacks, by the pages it holds, each with its page.
+
+    Images come first, as an attachment of a type unknown would end the run. Also the address of
+    each page that ``files_of`` refuses: the files of the others land regardless.
+    """
     held = held_documents(NAME)
+    listed: dict[str, tuple[date, str]] = {
+        report_id: (filed, path)
+        for report_id, filed, path in reports.select("report_id", "date_filed", "path").iter_rows()
+    }
+    files: list[tuple[Document, str]] = []
+    odd: list[str] = []
     with open_lake() as con:
-        pages = pl.DataFrame(
-            con.sql(
-                f"select report_id, html from {current(PAGES)} and (contains(html, '{IMAGES}') "  # noqa: S608
-                "or contains(html, 'List of supporting documents'))"
-            )
-        )
-    rows: pl.DataFrame = (
-        reports.join(pages, on="report_id", validate="1:1")
-        .sort("date_filed", "report_id")
-        .select("report_id", "date_filed", "path", "html")
+        pages = con.execute(f"select report_id, html from {current(PAGES)}")  # noqa: S608
+        while rows := pages.fetchmany(200):
+            for report_id, page in rows:
+                if report_id not in listed:
+                    continue
+                filed, path = listed[report_id]
+                try:
+                    shown, _ = files_of(path, page, filed)
+                except ValueError as e:
+                    logger.error(f"{e}")
+                    odd.append(path)
+                    continue
+                files += [(document, path) for document in shown if document.id not in held]
+    files.sort(  # stable: the images of a report stay in order
+        key=lambda file: (file[0].url.startswith(ATTACHMENTS), file[0].effective_date, file[1])
     )
-    return [
-        (document, path)
-        for report_id, filed, path, page in rows.iter_rows()
-        for document in files_of(report_id, page, filed)[0]
-        if document.id not in held
-    ]
+    return files, odd
 
 
 def _open(into: Path, report_id: str, path: str) -> Path:
@@ -624,9 +644,9 @@ def _scrape(subset: frozenset[str], run: Run, mode: Mode) -> list[Landed]:
         ~pl.col("report_id").is_in([*opened, *(known if mode == "if-changed" else ())])
     ).sort(pl.col("filer_type_code") == "1", "date_filed", "report_id")  # soonest taken down first
     done: list[Landed] = []
-    if not landed(REPORTS, run):
-        if mode == "if-changed" and same and wanted.is_empty() and not _files(chosen):
-            return []
+    if not landed(REPORTS, run) and (
+        mode == "from-scratch" or not same or not wanted.is_empty() or _files(chosen)[0]
+    ):
         with open_lake("write") as con, transaction(con):
             for name, rows, effective in (
                 (REPORTS, reports, pl.col("date_filed")),
@@ -641,29 +661,31 @@ def _scrape(subset: frozenset[str], run: Run, mode: Mode) -> list[Landed]:
                 ).drop("as_at")
                 done.append(insert(con, name, landing, len(rows)))
     done += _land_pages(run, wanted, known)
-    files: list[tuple[Document, str]] = _files(chosen)
+    files, odd = _files(chosen)
     logger.info(f"{len(files):,} files to land")
     into: Path = run.dir(NAME) / "documents"
 
     def documents() -> Iterator[Document]:
-        signed: str = ""
+        read: str = ""
+        links: list[str] = []
         for document, path in files:
-            name: str = document.url.rpartition("/")[2]
-            if (
-                document.url.startswith(ATTACHMENTS)
-                and path != signed
-                and not any(into.glob(f"{quote(document.id, safe='')}.*.gz"))
-            ):  # its page again, for a signature of now
-                page: str = ask(f"{HOST}{path}").text or ""
-                _, links = files_of(document.id, page, document.effective_date)
-                SIGNED.update({link.partition("?")[0].rpartition("/")[2]: link for link in links})
-                signed = path
-                if name not in SIGNED:
+            if document.url.startswith(ATTACHMENTS) and not any(
+                into.glob(f"{quote(document.id, safe='')}.*.gz")
+            ):
+                if path != read:  # its page again, for a signature of now
+                    page: str = ask(f"{HOST}{path}").text or ""
+                    links = re.findall(rf'href="({re.escape(ATTACHMENTS)}[^"]+)"', page)
+                    links = [html.unescape(link) for link in links]
+                    SIGNED.update(
+                        {link.partition("?")[0].rpartition("/")[2]: link for link in links}
+                    )
+                    read = path
+                if not any(link.startswith(f"{document.url}?") for link in links):
                     logger.warning(f"{document.url}: its report's page no longer links it")
                     continue
             yield document
 
-    return done + land_documents(
+    done += land_documents(
         run,
         NAME,
         documents(),
@@ -678,6 +700,9 @@ def _scrape(subset: frozenset[str], run: Run, mode: Mode) -> list[Landed]:
         ),
         workers=2,
     )
+    if odd:
+        raise ValueError(f"all has landed but the files of {len(odd)} pages: {odd}")
+    return done
 
 
 def _named(name: str) -> None:
