@@ -2,7 +2,6 @@
   import { formatShare } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { BANDS, formatDollars, loadHoldings, type Holdings, type Measure } from "./load";
 
@@ -12,6 +11,9 @@
     { value: "share", label: "Share of the total" },
     { value: "dollars", label: "Dollars" },
   ];
+  /** The table's rows: each year's last quarter, and the latest. */
+  const yearEnds = ({ quarters }: Holdings) =>
+    quarters.filter((q, i) => q.label.startsWith("Q4") || i === quarters.length - 1);
 </script>
 
 <Frame
@@ -22,6 +24,7 @@
   {load}
   what="twelve holders' mortgages, 1945 to today"
   height="460px"
+  summary={(holdings: Holdings) => `${String(yearEnds(holdings).length)} quarter-ends`}
 >
   {#snippet controls()}
     <RadioGroup label="Show" options={MEASURES} bind:value={measure} />
@@ -42,32 +45,27 @@
     <Chart {holdings} {measure} />
   {/snippet}
   {#snippet table(holdings: Holdings)}
-    {@const rows = holdings.quarters.filter(
-      (q, i) => q.label.startsWith("Q4") || i === holdings.quarters.length - 1,
-    )}
-    <TableView summary="{rows.length} quarter-ends">
-      <thead>
+    <thead>
+      <tr>
+        <th>Quarter</th>
+        <th>Total</th>
+        {#each BANDS as band (band.key)}
+          <th class="align-bottom whitespace-normal" title={band.gloss}>{band.label}</th>
+        {/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each yearEnds(holdings) as q (q.label)}
         <tr>
-          <th>Quarter</th>
-          <th>Total</th>
-          {#each BANDS as band (band.key)}
-            <th class="align-bottom whitespace-normal" title={band.gloss}>{band.label}</th>
+          <td class="whitespace-nowrap">{q.label}</td>
+          <td>{formatDollars(q.total)}</td>
+          {#each q.bands as value, b (b)}
+            <td>
+              {measure === "share" ? formatShare(value, q.total) : formatDollars(value)}
+            </td>
           {/each}
         </tr>
-      </thead>
-      <tbody>
-        {#each rows as q (q.label)}
-          <tr>
-            <td class="whitespace-nowrap">{q.label}</td>
-            <td>{formatDollars(q.total)}</td>
-            {#each q.bands as value, b (b)}
-              <td>
-                {measure === "share" ? formatShare(value, q.total) : formatDollars(value)}
-              </td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

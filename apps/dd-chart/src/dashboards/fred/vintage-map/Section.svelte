@@ -2,7 +2,6 @@
   import { formatCount, formatShare } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadCells } from "./load";
   import { buildGrid, formatQuarter, oldest, sum, type Grid, type Show } from "./model";
@@ -23,6 +22,7 @@
   {load}
   what="when every row of the table was published"
   height="707px"
+  summary={(grid: Grid) => `${String(grid.years.length)} publication years`}
 >
   {#snippet controls()}
     <RadioGroup label="Show" options={OPTIONS} bind:value={show} />
@@ -31,27 +31,25 @@
     <Chart {grid} {show} />
   {/snippet}
   {#snippet table(grid: Grid)}
-    <TableView summary="{grid.years.length} publication years">
-      <thead>
-        <tr>
-          {#each ["Published", "Dated rows", "Over 5 years late", "Oldest quarter restated", "First-vintage rows"] as h (h)}
-            <th>{h}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each grid.years as y (y.year)}
-          {@const dated = sum(y.dated, show)}
-          {@const first = oldest(y, show)}
-          <tr>
-            <td>{y.year}</td>
-            <td>{formatCount(dated)}</td>
-            <td>{formatShare(sum(y.late, show), dated)}</td>
-            <td>{first === undefined ? "–" : formatQuarter(first)}</td>
-            <td>{formatCount(sum(y.walls, show))}</td>
-          </tr>
+    <thead>
+      <tr>
+        {#each ["Published", "Dated rows", "Over 5 years late", "Oldest quarter restated", "First-vintage rows"] as h (h)}
+          <th>{h}</th>
         {/each}
-      </tbody>
-    </TableView>
+      </tr>
+    </thead>
+    <tbody>
+      {#each grid.years as y (y.year)}
+        {@const dated = sum(y.dated, show)}
+        {@const first = oldest(y, show)}
+        <tr>
+          <td>{y.year}</td>
+          <td>{formatCount(dated)}</td>
+          <td>{formatShare(sum(y.late, show), dated)}</td>
+          <td>{first === undefined ? "–" : formatQuarter(first)}</td>
+          <td>{formatCount(sum(y.walls, show))}</td>
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

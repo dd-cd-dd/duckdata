@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatPercent } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadRates, type Month } from "./load";
   import { formatGap, gap, year } from "./model";
@@ -32,31 +31,29 @@
   {load}
   what="the mortgage and federal funds rates"
   height="607px"
+  summary={(months: readonly Month[]) => `${String(years(months).length)} years`}
 >
   {#snippet children(months: readonly [Month, ...Month[]])}
     <Chart {months} />
   {/snippet}
   {#snippet table(months: readonly [Month, ...Month[]])}
-    {@const rows = years(months)}
-    <TableView summary="{rows.length} years">
-      <thead>
-        <tr>
-          {#each ["Year", "30-year mortgage", "Federal funds", "Gap", "Months inverted"] as h (h)}
-            <th>{h}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.y)}
-          <tr>
-            <td>{r.y}</td>
-            <td>{formatPercent(r.mortgage)}</td>
-            <td>{formatPercent(r.funds)}</td>
-            <td>{formatGap(r.gap)}</td>
-            <td>{r.inverted}</td>
-          </tr>
+    <thead>
+      <tr>
+        {#each ["Year", "30-year mortgage", "Federal funds", "Gap", "Months inverted"] as h (h)}
+          <th>{h}</th>
         {/each}
-      </tbody>
-    </TableView>
+      </tr>
+    </thead>
+    <tbody>
+      {#each years(months) as r (r.y)}
+        <tr>
+          <td>{r.y}</td>
+          <td>{formatPercent(r.mortgage)}</td>
+          <td>{formatPercent(r.funds)}</td>
+          <td>{formatGap(r.gap)}</td>
+          <td>{r.inverted}</td>
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

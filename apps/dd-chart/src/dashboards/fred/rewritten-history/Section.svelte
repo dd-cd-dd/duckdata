@@ -2,7 +2,6 @@
   import { formatCount } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { EXEMPLARS, loadHistory, type History, type SeriesId } from "./load";
   import { formatChange, formatDay, shifts, type Shift } from "./model";
@@ -18,6 +17,7 @@
   {load}
   what="every published version of the series"
   height="536px"
+  summary={({ moves }: { moves: readonly Shift[] }) => `${String(moves.length)} vintages`}
 >
   {#snippet controls()}
     <RadioGroup label="Series" options={OPTIONS} bind:value={id} />
@@ -26,25 +26,23 @@
     <Chart {history} {moves} />
   {/snippet}
   {#snippet table({ moves }: { history: History; moves: readonly Shift[] })}
-    <TableView summary="{moves.length} vintages">
-      <thead>
-        <tr>
-          {#each ["As published", "Dates held", "Median vs today", "Widest gap", "On"] as h (h)}
-            <th>{h}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each moves as m (m.rung.day)}
-          <tr>
-            <td class="whitespace-nowrap">{formatDay(m.rung.day)}</td>
-            <td>{formatCount(m.shared)}</td>
-            <td>{formatChange(m.median)}</td>
-            <td>{formatChange(m.widest.change)}</td>
-            <td class="whitespace-nowrap">{formatDay(m.widest.day)}</td>
-          </tr>
+    <thead>
+      <tr>
+        {#each ["As published", "Dates held", "Median vs today", "Widest gap", "On"] as h (h)}
+          <th>{h}</th>
         {/each}
-      </tbody>
-    </TableView>
+      </tr>
+    </thead>
+    <tbody>
+      {#each moves as m (m.rung.day)}
+        <tr>
+          <td class="whitespace-nowrap">{formatDay(m.rung.day)}</td>
+          <td>{formatCount(m.shared)}</td>
+          <td>{formatChange(m.median)}</td>
+          <td>{formatChange(m.widest.change)}</td>
+          <td class="whitespace-nowrap">{formatDay(m.widest.day)}</td>
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

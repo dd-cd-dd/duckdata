@@ -1,4 +1,4 @@
-import { MONTHS, formatCompact, formatCount, formatSigned } from "../format";
+import { formatCompact, formatCount, formatMonth, formatSigned } from "../format";
 import type { History, Point, Rung } from "./load";
 
 const DAY = 86_400_000;
@@ -52,10 +52,8 @@ export const year = (day: number): number => toDate(day).getUTCFullYear();
 export const month = (day: number): number => year(day) * 12 + toDate(day).getUTCMonth();
 
 /** "28 Dec 2012". */
-export function formatDay(day: number): string {
-  const d = toDate(day);
-  return `${String(d.getUTCDate())} ${MONTHS[d.getUTCMonth()] ?? ""} ${String(d.getUTCFullYear())}`;
-}
+export const formatDay = (day: number): string =>
+  `${String(toDate(day).getUTCDate())} ${formatMonth(month(day))}`;
 /** "+24%", "−19%", "−0.4%", "0%": two significant figures under 10%. */
 export function formatChange(change: number): string {
   const pct = Math.abs(change * 100);

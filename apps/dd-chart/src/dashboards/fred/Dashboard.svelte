@@ -11,12 +11,9 @@
 </script>
 
 <main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
-  <header class="space-y-1.5">
-    <h1 class="text-2xl font-semibold">FRED mortgage series, with every revision</h1>
-    <p class="max-w-4xl text-sm">
-      Mortgage series from the St. Louis Fed, with every published version of every value.
-    </p>
-  </header>
+  <h1 class="text-2xl font-semibold">
+    Mortgage series from the St. Louis Fed's FRED, with their revisions
+  </h1>
   <!-- What is here, by release. -->
   <WhatsInside />
   <!-- Today's values: the price, the borrowers, the holders, the losses at the banks. -->

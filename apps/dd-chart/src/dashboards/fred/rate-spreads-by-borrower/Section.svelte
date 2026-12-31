@@ -1,7 +1,6 @@
 <script lang="ts">
   import { formatSigned } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import { loadSpreads } from "./load";
   import { buildSpreads, type Spreads } from "./model";
   import Panel from "./Panel.svelte";
@@ -17,6 +16,8 @@
   {load}
   what="Optimal Blue's daily mortgage rates"
   height="604px"
+  summary={({ panels }: Spreads) =>
+    `${String(panels.reduce((n, p) => n + p.lines.length, 0))} indices, yearly means`}
 >
   {#snippet children(spreads: Spreads)}
     <!-- One top for every panel, each its own bottom: the credit panels never go below 0. -->
@@ -36,33 +37,29 @@
     </div>
   {/snippet}
   {#snippet table(spreads: Spreads)}
-    <TableView
-      summary="{spreads.panels.reduce((n, p) => n + p.lines.length, 0)} indices, yearly means"
-    >
-      <thead>
+    <thead>
+      <tr>
+        <th>Basis points over the best-priced</th>
+        {#each spreads.years as year (year)}
+          <th>{year}</th>
+        {/each}
+      </tr>
+    </thead>
+    {#each spreads.panels as panel (panel.title)}
+      <tbody>
         <tr>
-          <th>Basis points over the best-priced</th>
-          {#each spreads.years as year (year)}
-            <th>{year}</th>
-          {/each}
+          <th colspan={spreads.years.length + 1} class="text-secondary">{panel.title}</th>
         </tr>
-      </thead>
-      {#each spreads.panels as panel (panel.title)}
-        <tbody>
+        {#each panel.lines as line (line.id)}
           <tr>
-            <th colspan={spreads.years.length + 1} class="text-secondary">{panel.title}</th>
+            <td title={line.id}>{line.label}</td>
+            {#each spreads.years as year (year)}
+              {@const bp = line.years.get(year)}
+              <td>{bp === undefined ? "" : formatSigned(bp)}</td>
+            {/each}
           </tr>
-          {#each panel.lines as line (line.id)}
-            <tr>
-              <td title={line.id}>{line.label}</td>
-              {#each spreads.years as year (year)}
-                {@const bp = line.years.get(year)}
-                <td>{bp === undefined ? "" : formatSigned(bp)}</td>
-              {/each}
-            </tr>
-          {/each}
-        </tbody>
-      {/each}
-    </TableView>
+        {/each}
+      </tbody>
+    {/each}
   {/snippet}
 </Frame>

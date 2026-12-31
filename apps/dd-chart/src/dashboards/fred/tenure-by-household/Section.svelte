@@ -2,7 +2,6 @@
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { DIMENSIONS, loadHouseholds, type Households } from "./load";
 
@@ -17,6 +16,7 @@
   {load}
   what="mortgage and ownership shares for every household group"
   height="608px"
+  summary={(households: Households) => `${String(households.groups.length)} groups`}
 >
   {#snippet children(households: Households)}
     {@const year = picked ?? households.last}
@@ -69,36 +69,34 @@
     <Chart {households} {year} />
   {/snippet}
   {#snippet table(households: Households)}
-    <TableView summary="{households.groups.length} groups">
-      <thead>
-        <tr>
-          <th>Group</th>
-          <th class="text-left">Split by</th>
-          <th>Years</th>
-          <th>With a mortgage</th>
-          <th>Own outright</th>
-          <th>Rent</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each households.groups as g (g.code)}
-          {@const ys = [...g.years.keys()]}
-          {@const from = Math.min(...ys)}
-          {@const to = Math.max(...ys)}
-          {@const a = g.years.get(from)}
-          {@const b = g.years.get(to)}
-          {#if a && b}
-            <tr>
-              <td>{g.label}</td>
-              <td class="text-left text-secondary">{DIMENSIONS[g.dimension]}</td>
-              <td>{from}–{to}</td>
-              <td>{formatPercent(a.mortgage, 0)} → {formatPercent(b.mortgage, 0)}</td>
-              <td>{formatPercent(a.outright, 0)} → {formatPercent(b.outright, 0)}</td>
-              <td>{formatPercent(a.renting, 0)} → {formatPercent(b.renting, 0)}</td>
-            </tr>
-          {/if}
-        {/each}
-      </tbody>
-    </TableView>
+    <thead>
+      <tr>
+        <th>Group</th>
+        <th class="text-left">Split by</th>
+        <th>Years</th>
+        <th>With a mortgage</th>
+        <th>Own outright</th>
+        <th>Rent</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each households.groups as g (g.code)}
+        {@const ys = [...g.years.keys()]}
+        {@const from = Math.min(...ys)}
+        {@const to = Math.max(...ys)}
+        {@const a = g.years.get(from)}
+        {@const b = g.years.get(to)}
+        {#if a && b}
+          <tr>
+            <td>{g.label}</td>
+            <td class="text-left text-secondary">{DIMENSIONS[g.dimension]}</td>
+            <td>{from}–{to}</td>
+            <td>{formatPercent(a.mortgage, 0)} → {formatPercent(b.mortgage, 0)}</td>
+            <td>{formatPercent(a.outright, 0)} → {formatPercent(b.outright, 0)}</td>
+            <td>{formatPercent(a.renting, 0)} → {formatPercent(b.renting, 0)}</td>
+          </tr>
+        {/if}
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>
