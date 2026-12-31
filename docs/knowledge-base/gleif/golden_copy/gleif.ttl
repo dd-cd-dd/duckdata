@@ -19,9 +19,7 @@ map:entity rr:logicalTable [ rr:tableName "lei_entities" ] ;
   rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalForm ; rr:objectMap [ rr:column "legal_form_iri" ; rr:termType rr:IRI ] ] ;
   rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalFormText ; rr:objectMap [ rr:column "legal_form_text" ] ] ;
   rr:predicateObjectMap [ rr:predicate gleif-base:hasEntityStatus ; rr:objectMap [ rr:column "entity_status_iri" ; rr:termType rr:IRI ] ] ;
-  rr:predicateObjectMap [ rr:predicate gleif-base:hasEntityCreationDate ; rr:objectMap [ rr:column "entity_creation_date" ] ] ;
-  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-LAL" ] ] ;
-  rr:predicateObjectMap [ rr:predicate gleif-L1:hasHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-HQL" ] ] .
+  rr:predicateObjectMap [ rr:predicate gleif-base:hasEntityCreationDate ; rr:objectMap [ rr:column "entity_creation_date" ] ] .
 
 # N: the LEI and its registration record
 map:record rr:logicalTable [ rr:tableName "lei_entities" ] ;
@@ -96,7 +94,13 @@ map:auto_ascii_name rr:logicalTable [ rr:sqlQuery "select lei, name from lei_nam
   rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
   rr:predicateObjectMap [ rr:predicate gleif-L1:hasAutoASCIITransliteratedLegalName ; rr:objectMap [ rr:column "name" ] ] .
 
-# the addresses beside the legal and headquarters ones
+# one map per type; the template is map:address's own, so a join to it is on the columns
+map:legal_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'LEGAL_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
+map:headquarters_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'HEADQUARTERS_ADDRESS'" ] ;
+  rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
+  rr:predicateObjectMap [ rr:predicate gleif-L1:hasHeadquartersAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
 map:alternative_legal_address rr:logicalTable [ rr:sqlQuery "select lei, address_suffix from lei_addresses where address_type = 'ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS'" ] ;
   rr:subjectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}" ] ;
   rr:predicateObjectMap [ rr:predicate gleif-L1:hasAlternativeLanguageLegalAddress ; rr:objectMap [ rr:template "https://rdf.gleif.org/L1/L-{lei}-{address_suffix}" ] ] .
