@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { TEXT } from "../../../font";
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import {
     formatCount,
     formatDollars,
@@ -178,7 +178,7 @@
               x={b.x0 + 3}
               y={r.top + BAR / 2}
               dy="0.34em"
-              fill={b.o.family.text}
+              fill={palette.marker_color}
               class="mark-label pointer-events-none">{b.o.short}</text
             >
           {/if}
@@ -214,10 +214,7 @@
         width={288}
         top={tipFlip ? undefined : tipTop}
         bottom={tipFlip ? height - rowTop(at.band) + 4 : undefined}
-        left={Math.min(
-          Math.max(pad.left, (hoveredBlock?.x0 ?? pad.left) - 20),
-          Math.max(0, width - 288),
-        )}
+        left={Math.max(pad.left, (hoveredBlock?.x0 ?? pad.left) - 20)}
       >
         {#if hovered}
           <p class="font-semibold">{hovered.name}</p>

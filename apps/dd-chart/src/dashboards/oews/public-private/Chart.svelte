@@ -260,11 +260,9 @@
       {/if}
     </svg>
     {#if tip}
-      {@const left = tip.cx > width / 2}
       {@const below = tip.cy < height / 2}
       <Tip
-        left={left ? undefined : tip.cx + tip.r + 10}
-        right={left ? width - tip.cx + tip.r + 10 : undefined}
+        left={tip.cx > width / 2 ? tip.cx - tip.r - 266 : tip.cx + tip.r + 10}
         top={below ? tip.cy : undefined}
         bottom={below ? undefined : height - tip.cy}
       >

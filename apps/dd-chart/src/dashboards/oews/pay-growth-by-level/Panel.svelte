@@ -293,8 +293,7 @@
         <Tip
           width={288}
           top={Math.min(padding.top + own.y + 12, height - 120)}
-          left={left > width / 2 ? undefined : left + 12}
-          right={left > width / 2 ? width - left + 12 : undefined}
+          left={left > width / 2 ? left - 300 : left + 12}
         >
           <p class="font-semibold">{o.name}</p>
           <table class="mt-1 w-full tabular-nums">

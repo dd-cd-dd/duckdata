@@ -157,8 +157,8 @@
         top={tipFlip ? undefined : rowY(at) + ROW / 2 + 4}
         bottom={tipFlip ? height - rowY(at) + ROW / 2 + 4 : undefined}
         left={x(Math.max(hovered.mix, hovered.paid)) > (pad.left + width) / 2
-          ? Math.min(pad.left + 8, Math.max(0, width - 256))
-          : Math.max(0, width - pad.right - 256)}
+          ? pad.left + 8
+          : width - pad.right - 256}
       >
         <p class="font-semibold">{hovered.name}</p>
         <p class="text-secondary">

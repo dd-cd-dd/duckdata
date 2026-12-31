@@ -3,7 +3,6 @@
   import FamilyKey from "../FamilyKey.svelte";
   import { formatChange, formatJobs } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import {
     MOVED_IN,
@@ -56,6 +55,7 @@
   {load}
   reading="fifteen years of national occupation totals"
   height="h-[1690px] md:h-[673px]"
+  summary={(data: Groups) => `${String(data.groups.length)} groups`}
 >
   {#snippet children(data: Groups)}
     <FamilyKey />
@@ -90,24 +90,22 @@
     <Chart {data} bind:year={() => (year === 0 ? data.total.last.year : year), (v) => (year = v)} />
   {/snippet}
   {#snippet table(data: Groups)}
-    <TableView count={data.groups.length} noun="groups">
-      <thead>
-        <tr>
-          {#each ["Group", ...columns(data).map((c) => c.label)] as h, i (i)}
-            <th>{h}</th>
+    <thead>
+      <tr>
+        {#each ["Group", ...columns(data).map((c) => c.label)] as h, i (i)}
+          <th>{h}</th>
+        {/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each [...data.groups, data.total] as g (g.code)}
+        <tr class={g === data.total ? "font-medium" : ""}>
+          <td class="whitespace-nowrap">{g.name}</td>
+          {#each columns(data) as c (c.label)}
+            <td class="whitespace-nowrap">{c.value(g)}</td>
           {/each}
         </tr>
-      </thead>
-      <tbody>
-        {#each [...data.groups, data.total] as g (g.code)}
-          <tr class={g === data.total ? "font-medium" : ""}>
-            <td class="whitespace-nowrap">{g.name}</td>
-            {#each columns(data) as c (c.label)}
-              <td class="whitespace-nowrap">{c.value(g)}</td>
-            {/each}
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

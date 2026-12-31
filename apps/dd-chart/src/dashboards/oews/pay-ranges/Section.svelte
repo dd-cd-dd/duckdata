@@ -1,6 +1,6 @@
 <script lang="ts">
   import Choice from "../Choice.svelte";
-  import { YEAR, loadOccupations, type Occupations } from "../data";
+  import { loadOccupations, type Occupations } from "../data";
   import FamilyKey from "../FamilyKey.svelte";
   import Frame from "../Frame.svelte";
   import Chart from "./Chart.svelte";
@@ -17,14 +17,15 @@
 
 <Frame
   title="How much does pay vary inside an occupation?"
-  deck="Annual pay of each occupation's jobs in May {YEAR}, highest median first, on a log scale."
+  deck={(may: string) =>
+    `Annual pay of each occupation's jobs in ${may}, highest median first, on a log scale.`}
   {load}
-  reading="May {YEAR} wages by occupation"
+  reading="wages by occupation"
   height="h-[690px] md:h-[592px]"
 >
   {#snippet children(ranges: Occupations)}
     <Choice label="Show" options={SELECTIONS} bind:value={selection} />
     <FamilyKey />
-    <Chart rows={select(ranges, selection)} all={ranges.all} groups={ranges.majors} />
+    <Chart rows={select(ranges, selection)} all={ranges.all} />
   {/snippet}
 </Frame>

@@ -45,7 +45,7 @@
     const b = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const below = b.bottom - r.bottom > 160;
-    const x = Math.min(r.right - b.left + 4, b.width - 272);
+    const x = r.right - b.left + 4;
     tip = below ? { x, top: r.bottom - b.top + 4 } : { x, bottom: b.bottom - r.top + 4 };
   }
 

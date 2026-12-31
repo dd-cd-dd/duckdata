@@ -1,7 +1,7 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { palette } from "../../../palette";
-import { YEAR } from "../data";
+import { loadYear } from "../data";
 
 export type Level = "p10" | "median" | "p90";
 /**
@@ -63,14 +63,14 @@ function fit(level: Level, metros: readonly Area[]): Fit {
 }
 
 /**
- * The all-occupations row of every metro and non-metro area in May YEAR (2024-vintage areas): six columns of two
- * single-year files (about 3 MB over HTTP), 530 rows. The fits run over the metros outside the
- * territories.
+ * The all-occupations row of every metro and non-metro area in the latest May. The fits run over the
+ * metros outside the territories.
  */
 export async function loadSize(): Promise<Size> {
+  const year = String(await loadYear());
   const cols = `employment::double as jobs, annual_p10_wage as p10, annual_median_wage as median,
   annual_p90_wage as p90`;
-  const where = `year = ${String(YEAR)} and occupation_code = '00-0000' and employment is not null
+  const where = `year = ${year} and occupation_code = '00-0000' and employment is not null
   and annual_p10_wage is not null and annual_median_wage is not null and annual_p90_wage is not null`;
   const rows = await query<{
     code: Utf8;
@@ -93,7 +93,7 @@ from lake.data.bls.oews.nonmetro where ${where}`);
     })
     .toSorted((a, b) => b.jobs - a.jobs);
   const metros = areas.filter((a) => a.kind === "metro");
-  if (metros.length < 2) throw new Error(`Too few metros for May ${String(YEAR)}`);
+  if (metros.length < 2) throw new Error(`Too few metros for May ${year}`);
   const jobs = metros.map((a) => a.jobs);
   return {
     areas,

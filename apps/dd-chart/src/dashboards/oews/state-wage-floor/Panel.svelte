@@ -184,8 +184,7 @@
         <Tip
           width={240}
           top={Math.min(padding.top + ys(tipPoint[measure]) + 14, height - 110)}
-          left={left > width / 2 ? undefined : left + 12}
-          right={left > width / 2 ? width - left + 12 : undefined}
+          left={left > width / 2 ? left - 252 : left + 12}
         >
           <p class="font-semibold">{picked.name}, May {pointed.year}</p>
           <table class="mt-1 w-full tabular-nums">

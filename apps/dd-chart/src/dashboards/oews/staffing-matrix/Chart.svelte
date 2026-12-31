@@ -20,6 +20,7 @@
     ["62", "Health"],
     ["71", "Arts"],
     ["72", "Hotels, food"],
+    ["99", "Government"],
   ]);
   /** Shares at or above this are printed in their cell. */
   const PRINTED = 0.1;
@@ -61,7 +62,7 @@
     const b = box.getBoundingClientRect();
     const r = el.getBoundingClientRect();
     const below = r.top - b.top < 150;
-    const x = Math.min(Math.max(0, r.left - b.left + r.width / 2 - 128), b.width - 256);
+    const x = r.left - b.left + r.width / 2 - 128;
     tip = below ? { x, top: r.bottom - b.top + 6 } : { x, bottom: b.bottom - r.top + 6 };
   }
 

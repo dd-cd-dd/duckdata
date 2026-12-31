@@ -1,6 +1,6 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { YEAR, median } from "../data";
+import { loadYear, median } from "../data";
 
 /**
  * The base year. May 2011 is a hybrid of two classifications (819 codes, no minor or broad rows),
@@ -57,13 +57,13 @@ export interface Period {
 }
 
 /**
- * Three periods, base to YEAR first, then base to split and split to YEAR: the three years' files
- * of national_occupation (0.1 MB each), named as constants so that only they are read. Detailed
+ * Three periods, base to latest first, then base to split and split to latest: the three years'
+ * files of national_occupation, named as constants so that only they are read. Detailed
  * occupations and the all-occupations row, each pair joined on code and name in SQL. The
  * employment placeholder 99999 (2011-13) is no count and is left out with its rows.
  */
 export async function loadPeriods(): Promise<readonly Period[]> {
-  const [base, split, last] = [String(BASE_YEAR), String(SPLIT_YEAR), String(YEAR)];
+  const [base, split, last] = [String(BASE_YEAR), String(SPLIT_YEAR), String(await loadYear())];
   // A pair missing an annual median in either year (above the top code, or an occupation paid by
   // the hour, such as actors) is left out.
   const rows = await query<{

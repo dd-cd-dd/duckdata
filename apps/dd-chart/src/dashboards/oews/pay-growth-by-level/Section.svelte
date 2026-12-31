@@ -3,7 +3,6 @@
   import FamilyKey from "../FamilyKey.svelte";
   import { formatChange, formatDollars, formatJobs } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Panel from "./Panel.svelte";
   import { loadPeriods, type Period, type Pointed } from "./model";
 
@@ -19,6 +18,8 @@
   {load}
   reading="occupations' pay and jobs"
   height="h-[911px] md:h-[520px]"
+  summary={(periods: readonly Period[]) =>
+    `${String((periods[chosen] ?? periods[0])?.occupations.length ?? 0)} occupations`}
 >
   {#snippet children(periods: readonly Period[])}
     {@const period = periods[chosen] ?? periods[0]}
@@ -77,31 +78,29 @@
   {#snippet table(periods: readonly Period[])}
     {@const period = periods[chosen] ?? periods[0]}
     {#if period !== undefined}
-      <TableView count={period.occupations.length} noun="occupations">
-        <thead>
-          <tr>
-            {#each ["Occupation", `Pay ${String(period.from)}`, `Pay ${String(period.to)}`, "Change", `Jobs ${String(period.from)}`, `Jobs ${String(period.to)}`, "Change"] as h, i (i)}
-              <th>{h}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each period.occupations as o (o.code)}
-            <tr
-              onpointerenter={() => (pointed = { code: o.code, measure: "pay" })}
-              onpointerleave={() => (pointed = undefined)}
-            >
-              <td>{o.name}</td>
-              <td>{formatDollars(o.pay0)}</td>
-              <td>{formatDollars(o.pay1)}</td>
-              <td>{formatChange(o.payRatio)}</td>
-              <td>{formatJobs(o.jobs0)}</td>
-              <td>{formatJobs(o.jobs1)}</td>
-              <td>{formatChange(o.jobsRatio)}</td>
-            </tr>
+      <thead>
+        <tr>
+          {#each ["Occupation", `Pay ${String(period.from)}`, `Pay ${String(period.to)}`, "Change", `Jobs ${String(period.from)}`, `Jobs ${String(period.to)}`, "Change"] as h, i (i)}
+            <th>{h}</th>
           {/each}
-        </tbody>
-      </TableView>
+        </tr>
+      </thead>
+      <tbody>
+        {#each period.occupations as o (o.code)}
+          <tr
+            onpointerenter={() => (pointed = { code: o.code, measure: "pay" })}
+            onpointerleave={() => (pointed = undefined)}
+          >
+            <td>{o.name}</td>
+            <td>{formatDollars(o.pay0)}</td>
+            <td>{formatDollars(o.pay1)}</td>
+            <td>{formatChange(o.payRatio)}</td>
+            <td>{formatJobs(o.jobs0)}</td>
+            <td>{formatJobs(o.jobs1)}</td>
+            <td>{formatChange(o.jobsRatio)}</td>
+          </tr>
+        {/each}
+      </tbody>
     {/if}
   {/snippet}
 </Frame>

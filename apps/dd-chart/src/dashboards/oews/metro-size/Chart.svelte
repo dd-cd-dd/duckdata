@@ -221,11 +221,7 @@
     {#if active !== undefined}
       {@const cx = x(active.jobs)}
       {@const left = cx + 14 + TIP_WIDTH > width ? cx - 14 - TIP_WIDTH : cx + 14}
-      <Tip
-        width={TIP_WIDTH}
-        left={Math.max(0, left)}
-        top={Math.min(height - 150, Math.max(0, y(active.p90) - 8))}
-      >
+      <Tip width={TIP_WIDTH} {left} top={Math.min(height - 150, Math.max(0, y(active.p90) - 8))}>
         <p class="font-semibold">{active.name}</p>
         <p class="text-secondary">{kindNote(active)}</p>
         <dl class="mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5">

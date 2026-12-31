@@ -1,6 +1,6 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { SECTORS, YEAR } from "../data";
+import { SECTORS, loadYear } from "../data";
 
 /**
  * One NAICS sector, summed over its detailed occupations that have a published annual median both
@@ -57,20 +57,21 @@ export const JOBS: readonly { readonly code: string; readonly name: string }[] =
 // sector. Two measure columns of one national_industry file (~0.9 MB) and the 0.1 MB
 // national_occupation file; the five hourly-only occupations (actors, musicians) have no annual
 // median and drop out.
-const PAIRS = `with nation as (
+const pairs = (year: string) => `with nation as (
   select occupation_code, annual_median_wage as national
   from lake.data.bls.oews.national_occupation
-  where year = ${String(YEAR)} and occupation_group = 'detailed'
+  where year = ${year} and occupation_group = 'detailed'
     and annual_median_wage is not null
 ), pairs as (
   select i.sector_code as code, i.occupation_code as occupation,
     i.employment::double as jobs, i.annual_median_wage as median, n.national
   from lake.data.bls.oews.national_industry i join nation n using (occupation_code)
-  where i.year = ${String(YEAR)} and i.industry_level = 'sector' and i.occupation_group = 'detailed'
+  where i.year = ${year} and i.industry_level = 'sector' and i.occupation_group = 'detailed'
     and i.employment is not null and i.annual_median_wage is not null
 )`;
 
 export async function loadPremium(): Promise<Premium> {
+  const year = String(await loadYear());
   const [sectorRows, jobRows] = await Promise.all([
     query<{
       code: Utf8;
@@ -80,7 +81,7 @@ export async function loadPremium(): Promise<Premium> {
       paid: Float64;
       premium: Float64;
       above: Float64;
-    }>(`${PAIRS}
+    }>(`${pairs(year)}
 select code, sum(jobs) as jobs, count(*)::int as occupations,
   round(exp(sum(jobs * ln(national)) / sum(jobs)), -2) as mix,
   round(exp(sum(jobs * ln(median)) / sum(jobs)), -2) as paid,
@@ -88,12 +89,12 @@ select code, sum(jobs) as jobs, count(*)::int as occupations,
   sum(case when median > national then jobs else 0 end) / sum(jobs) as above
 from pairs group by code`),
     query<{ occupation: Utf8; code: Utf8; median: Float64; national: Float64 }>(
-      `${PAIRS}
+      `${pairs(year)}
 select occupation, code, median, national from pairs
 where occupation in (${JOBS.map((j) => `'${j.code}'`).join(", ")})`,
     ),
   ]);
-  if (sectorRows.length === 0) throw new Error(`No sector rows for May ${String(YEAR)}`);
+  if (sectorRows.length === 0) throw new Error(`No sector rows for May ${year}`);
   const sectors = sectorRows
     .map((r): Sector => ({ ...r, name: SECTORS.get(r.code) ?? r.code }))
     .toSorted((a, b) => b.paid - a.paid);

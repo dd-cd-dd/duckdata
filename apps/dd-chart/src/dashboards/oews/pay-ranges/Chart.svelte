@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
-  import { familyOf, type Occupation } from "../data";
+  import { GROUPS, familyOf, type Occupation } from "../data";
   import { formatDollars, formatJobs, formatK } from "../format";
   import Tip from "../Tip.svelte";
   import { shorten, spread } from "./model";
@@ -9,12 +9,10 @@
   let {
     rows,
     all,
-    groups,
   }: {
     /** The selection's occupations; `all` is placed among them by its median. */
     rows: readonly Occupation[];
     all: Occupation;
-    groups: ReadonlyMap<string, string>;
   } = $props();
 
   const ROW = 20;
@@ -66,7 +64,6 @@
           y: AXIS + (listed.indexOf(o) + 1) * ROW,
         };
   }
-  const TIP_WIDTH = 256;
 </script>
 
 <div class="font-chart space-y-2">
@@ -205,16 +202,12 @@
     {/each}
     {#if active !== undefined && at !== undefined}
       {@const a = active}
-      <Tip
-        width={TIP_WIDTH}
-        left={Math.max(0, Math.min(at.x + 16, (box?.clientWidth ?? 0) - TIP_WIDTH))}
-        top={at.y + 16}
-      >
+      <Tip left={at.x + 16} top={at.y + 16}>
         <p class="font-semibold">{a.name}</p>
         <p class="text-secondary">
           {a === all
             ? "Every wage-and-salary job in the US"
-            : `${groups.get(a.code.slice(0, 2)) ?? ""} · ${formatJobs(a.jobs)} jobs`}
+            : `${GROUPS.get(a.code.slice(0, 2)) ?? ""} · ${formatJobs(a.jobs)} jobs`}
         </p>
         <dl class="mt-1.5 grid grid-cols-[1fr_auto] gap-x-3 tabular-nums">
           <dt>90th percentile</dt>

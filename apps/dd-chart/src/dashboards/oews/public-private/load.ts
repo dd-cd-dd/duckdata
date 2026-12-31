@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { YEAR, median } from "../data";
+import { loadYear, median } from "../data";
 /** Fewer jobs than this on either side makes a ratio of two noisy medians. */
 const MIN_JOBS = 1_000;
 
@@ -66,11 +66,12 @@ const STEPS = 80;
 const MIN_IN_WINDOW = 12;
 
 /**
- * Every detailed occupation's 2025 median annual pay in each public sector, paired with its private
+ * Every detailed occupation's latest median annual pay in each public sector, paired with its private
  * median, from the all-industries rows. One read of one ~1 MB file, five columns; occupations with
  * no annual median on either side (hourly-only ones such as actors) are not paired.
  */
 export async function loadSectors(): Promise<Readonly<Record<Side, Sector>>> {
+  const year = String(await loadYear());
   const rows = await query<{
     side: Utf8;
     code: Utf8;
@@ -82,7 +83,7 @@ export async function loadSectors(): Promise<Readonly<Record<Side, Sector>>> {
   }>(`with o as (
   select ownership, occupation_code, occupation_name, employment, annual_median_wage
   from lake.data.bls.oews.national_ownership
-  where year = ${String(YEAR)} and naics_code = '000000' and occupation_group = 'detailed'
+  where year = ${year} and naics_code = '000000' and occupation_group = 'detailed'
     and employment is not null and annual_median_wage is not null
 )
 select pub.ownership as side, occupation_code as code, pub.occupation_name as name,

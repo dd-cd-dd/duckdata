@@ -2,7 +2,6 @@
   import { LESS, MORE } from "../data";
   import { formatChange } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Panel from "./Panel.svelte";
   import { at, formatHourly, loadFloor, type Floor, type Measure, type Pointed } from "./load";
 
@@ -40,6 +39,7 @@
   {load}
   reading="every state's wages for every May"
   height="h-[736px] md:h-[448px]"
+  summary={(f: Floor) => `${String(f.states.length)} states`}
 >
   {#snippet children(f: Floor)}
     {@const edges = edgesOf(f)}
@@ -74,32 +74,30 @@
     </div>
   {/snippet}
   {#snippet table(f: Floor)}
-    <TableView count={f.states.length} noun="states">
-      <thead>
-        <tr>
-          <th>State</th>
-          <th>10th pct {f.from}</th>
-          <th>10th pct {f.to}</th>
-          <th>Change</th>
-          <th>Median {f.from}</th>
-          <th>Median {f.to}</th>
-          <th>Change</th>
+    <thead>
+      <tr>
+        <th>State</th>
+        <th>10th pct {f.from}</th>
+        <th>10th pct {f.to}</th>
+        <th>Change</th>
+        <th>Median {f.from}</th>
+        <th>Median {f.to}</th>
+        <th>Change</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each [f.nation, ...f.ranked.toReversed()] as s (s.fips)}
+        {@const [p, q] = [at(s, f.from), at(s, f.to)]}
+        <tr class={s === f.nation ? "font-semibold" : ""}>
+          <td>{s.name}</td>
+          <td>{p ? formatHourly(p.p10) : "–"}</td>
+          <td>{q ? formatHourly(q.p10) : "–"}</td>
+          <td>{p && q ? formatChange(q.p10 / p.p10) : "–"}</td>
+          <td>{p ? formatHourly(p.median) : "–"}</td>
+          <td>{q ? formatHourly(q.median) : "–"}</td>
+          <td>{p && q ? formatChange(q.median / p.median) : "–"}</td>
         </tr>
-      </thead>
-      <tbody>
-        {#each [f.nation, ...f.ranked.toReversed()] as s (s.fips)}
-          {@const [p, q] = [at(s, f.from), at(s, f.to)]}
-          <tr class={s === f.nation ? "font-semibold" : ""}>
-            <td>{s.name}</td>
-            <td>{p ? formatHourly(p.p10) : "–"}</td>
-            <td>{q ? formatHourly(q.p10) : "–"}</td>
-            <td>{p && q ? formatChange(q.p10 / p.p10) : "–"}</td>
-            <td>{p ? formatHourly(p.median) : "–"}</td>
-            <td>{q ? formatHourly(q.median) : "–"}</td>
-            <td>{p && q ? formatChange(q.median / p.median) : "–"}</td>
-          </tr>
-        {/each}
-      </tbody>
-    </TableView>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

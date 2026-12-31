@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { GROUPS, YEAR } from "../data";
+import { GROUPS, loadYear } from "../data";
 import { sentenceCase } from "../format";
 
 /** A detailed occupation needs this many jobs in a state to be its signature: small ones are noise. */
@@ -133,11 +133,11 @@ function cluster(
 }
 
 /**
- * May 2025's location quotients for the 22 major groups in the 50 states and DC, and each state's
+ * The latest May's location quotients for the 22 major groups in the 50 states and DC, and each state's
  * most concentrated detailed occupation per group: about 0.4 MB of the year's 2 MB state file.
  */
 export async function loadGrid(): Promise<Grid> {
-  const where = `year = ${String(YEAR)} and state_fips < '60'`;
+  const where = `year = ${String(await loadYear())} and state_fips < '60'`;
   const [majors, details] = await Promise.all([
     // Nulls (BLS published no number) are dropped here; a group missing from a state then fails
     // below, since a hole in the grid is not a zero.

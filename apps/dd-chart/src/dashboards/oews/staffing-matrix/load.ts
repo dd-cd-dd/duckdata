@@ -1,6 +1,6 @@
 import type { Bool, Float64, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
-import { GROUPS, SECTORS, YEAR } from "../data";
+import { GROUPS, SECTORS, loadYear } from "../data";
 
 /**
  * What one industry's row shows in one major group's column: its share of the industry's jobs, a
@@ -120,12 +120,13 @@ const placed = (cells: readonly Cell[], scores: readonly number[]): number =>
   (cells.reduce((a, c) => a + shareOf(c), 0) || 1);
 
 /**
- * May YEAR's staffing pattern of every sector and of the industries that make it up: each major
+ * The latest May's staffing pattern of every sector and of the industries that make it up: each major
  * occupation group's share of the industry's jobs, and the group's largest detailed occupation
  * there. One year's file of national_industry, nine of its columns; the detailed rows are reduced
  * to one per cell in SQL.
  */
 export async function loadMatrix(): Promise<Matrix> {
+  const year = String(await loadYear());
   const rows = await query<{
     sector: Utf8;
     code: Utf8;
@@ -143,7 +144,7 @@ export async function loadMatrix(): Promise<Matrix> {
   select sector_code, naics_code, industry_name, industry_level, occupation_code, occupation_name,
     occupation_group, employment, pct_of_industry_employment
   from lake.data.bls.oews.national_industry
-  where year = ${String(YEAR)} and industry_level in ('sector', 'naics3', 'naics4')
+  where year = ${year} and industry_level in ('sector', 'naics3', 'naics4')
     and occupation_group in ('total', 'major', 'detailed')
 ), top as (
   select naics_code, left(occupation_code, 2) as grp, arg_max(occupation_name, employment) as top_name,
@@ -197,7 +198,7 @@ where r.occupation_group = 'major' or (r.occupation_group = 'total' and r.occupa
   const entries = [...byCode.entries()];
   const sectorEntries = entries.filter(([, e]) => e.level === "sector");
   if (sectorEntries.length === 0)
-    throw new Error(`national_industry has no May ${String(YEAR)} sector rows`);
+    throw new Error(`national_industry has no May ${year} sector rows`);
 
   const scores = seriate(
     sectorEntries.map(([, e]) => cellsOf(e.cells).map(shareOf)),

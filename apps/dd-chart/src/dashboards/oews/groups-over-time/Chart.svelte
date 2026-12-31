@@ -219,12 +219,10 @@
     </svg>
 
     {#if tip && pointer}
-      {@const left = pointer.x > width / 2}
       <Tip
         width={288}
         top={pointer.y + 16}
-        left={left ? undefined : pointer.x + 14}
-        right={left ? width - pointer.x + 14 : undefined}
+        left={pointer.x > width / 2 ? pointer.x - 302 : pointer.x + 14}
       >
         <p class="font-semibold">{tip.g.name}</p>
         <p class="mt-1 tabular-nums">
