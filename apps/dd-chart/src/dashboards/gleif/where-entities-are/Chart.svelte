@@ -14,6 +14,7 @@
     formatCount,
     formatPercent,
     formatPercentWhole,
+    listed,
     textWidth,
   } from "../format";
   import Key from "../Key.svelte";
@@ -25,7 +26,6 @@
   let { world }: { world: World } = $props();
 
   let width = $state(0);
-  let box = $state<HTMLElement>();
 
   // The strip beside the map, from the width at which both can be read.
   const beside = $derived(width >= 900);
@@ -59,24 +59,21 @@
   const CODE = 24;
   /** The right-hand columns: the total, and the share that is current. */
   const TOTAL = 44;
-  const SHARE = 50;
+  const SHARE = 60;
   const barX = $derived(CODE + Math.ceil(Math.max(...rows.map((p) => textWidth(p.name)))) + 8);
   const bar = $derived(
     scaleLinear()
-      .domain([0, world.places[0].total])
+      .domain([0, Math.max(...rows.map((p) => p.total))])
       .range([0, Math.max(1, stripWidth - barX - TOTAL - SHARE)]),
   );
   /** Whole percent, but for a share so small that rounding would change it: China's 2.5%. */
   const shareText = (p: Place): string =>
     formatPercent(p.current / p.total, p.current / p.total < 0.1 ? 1 : 0);
-  const topShare = $derived(
-    world.places.slice(0, TOP).reduce((sum, p) => sum + p.current, 0) / world.current,
-  );
 
   /** The circles in px of the figure. */
   const spots = $derived(
     layout.spots.map((s) => ({
-      place: s.place,
+      ...s,
       x: s.x * scale,
       y: mapY + s.y * scale,
       outer: s.outer * scale,
@@ -91,11 +88,8 @@
    */
   const europe = $derived.by(() => {
     const inside = spots.filter((s) => inEurope(s.place.code));
-    if (inside.length === 0) return undefined;
-    const [x1, x2] = [
-      Math.min(...inside.map((s) => s.x - s.outer)),
-      Math.max(...inside.map((s) => s.x + s.outer)),
-    ];
+    const x1 = Math.min(...inside.map((s) => s.x - s.outer));
+    const x2 = Math.max(...inside.map((s) => s.x + s.outer));
     const y = Math.min(...inside.map((s) => s.y - s.outer)) - 8;
     const count = world.places.slice(0, TOP).filter((p) => inEurope(p.code)).length;
     return {
@@ -147,9 +141,8 @@
 
   /** How near, in px, a pointer must come to the edge of a circle: most are too small to hit. */
   const NEAR = 10;
-  function point(e: MouseEvent) {
-    if (box === undefined) return;
-    const bounds = box.getBoundingClientRect();
+  function point(e: MouseEvent & { currentTarget: HTMLElement }) {
+    const bounds = e.currentTarget.getBoundingClientRect();
     const [px, py] = [e.clientX - bounds.left, e.clientY - bounds.top];
     if (beside ? px > mapWidth + GAP / 2 : py > stripY - GAP / 2) {
       const place = rows.find((_, i) => {
@@ -166,7 +159,6 @@
     at = near === undefined ? undefined : { place: near.place, from: "map" };
   }
   function onkeydown(e: KeyboardEvent) {
-    const last = world.places.length - 1;
     const now = at === undefined ? -1 : world.places.indexOf(at.place);
     const steps: Partial<Record<string, number>> = {
       ArrowDown: now + 1,
@@ -176,21 +168,18 @@
       PageDown: now + 10,
       PageUp: now - 10,
       Home: 0,
-      End: last,
+      End: world.places.length - 1,
     };
-    if (e.key === "Escape" && at !== undefined) {
-      at = undefined;
-      e.preventDefault();
-      return;
-    }
+    if (e.key === "Escape") at = undefined;
     const to = steps[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    const place = world.places[Math.max(0, Math.min(last, to))];
+    const place = world.places[Math.max(0, Math.min(world.places.length - 1, to))];
     if (place !== undefined) at = { place, from: "keys" };
   }
 
   const facts = (p: Place): { label: string; value: string; colour?: string }[] => [
+    { label: "LEIs", value: formatCount(p.total) },
     { label: "Current", value: formatCount(p.current), colour: COLOUR.entity },
     { label: "Lapsed", value: formatCount(p.lapsed), colour: COLOUR.context },
     { label: "Share current", value: formatPercent(p.current / p.total) },
@@ -200,14 +189,6 @@
       value: `${formatCount(world.places.indexOf(p) + 1)} of ${formatCount(world.places.length)}`,
     },
   ];
-  /** What the arrow keys have come to, for a screen reader. */
-  const spoken = $derived(
-    at?.from === "keys"
-      ? `${at.place.name}: ${facts(at.place)
-          .map((f) => `${f.label} ${f.value}`)
-          .join(", ")}`
-      : "",
-  );
 </script>
 
 <div class="font-chart space-y-3">
@@ -232,7 +213,6 @@
   <div
     class="relative outline-offset-4 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
-    bind:this={box}
     {@attach dismiss(() => (at = undefined))}
     bind:clientWidth={width}
     role="application"
@@ -302,59 +282,36 @@
             stroke-width="2"
           />
         {/if}
-        {#if europe !== undefined}
-          <Annotation
-            x={europe.x}
-            y={europe.y}
-            anchor="middle"
-            text={europe.text}
-            span={europe.span}
-          />
-        {/if}
-        {#if china !== undefined}
-          <Annotation x={china.x} y={china.y} anchor="middle" text={china.text} to={china.to} />
-        {/if}
-        {#if cayman !== undefined}
-          <Annotation x={cayman.x} y={cayman.y} anchor="end" text={cayman.text} to={cayman.to} />
-        {/if}
+        <Annotation {...europe} anchor="middle" />
+        {#if china !== undefined}<Annotation {...china} anchor="middle" />{/if}
+        {#if cayman !== undefined}<Annotation {...cayman} anchor="end" />{/if}
 
         <g transform="translate({stripX} {stripY})">
           <text x="0" y="13" class="axis-title">The {rows.length} with most LEIs</text>
           <text x={stripWidth - SHARE} y="13" text-anchor="end" class="tick">LEIs</text>
-          <text x={stripWidth} y="13" text-anchor="end" class="tick">Current</text>
+          <text x={stripWidth} y="13" text-anchor="end" class="tick">% current</text>
           {#each rows as p, i (p.code)}
-            {@const y = rowY(i)}
-            {#if i === row}
-              <rect x="-4" {y} width={stripWidth + 8} height={ROW} fill={ink.track} />
-            {/if}
-            <text x="0" y={y + ROW / 2} dy="0.35em" class="tick">{p.code}</text>
-            <text x={CODE} y={y + ROW / 2} dy="0.35em" class="mark-label" fill={ink.primary}
-              >{p.name}</text
-            >
-            <rect x={barX} y={y + 3} width={bar(p.current)} height={ROW - 6} fill={COLOUR.entity} />
-            <rect
-              x={barX + bar(p.current)}
-              y={y + 3}
-              width={bar(p.lapsed)}
-              height={ROW - 6}
-              fill={COLOUR.context}
-            />
-            <text
-              x={stripWidth - SHARE}
-              y={y + ROW / 2}
-              dy="0.35em"
-              text-anchor="end"
-              class="mark-label tabular-nums"
-              fill={ink.primary}>{formatCompact(p.total)}</text
-            >
-            <text
-              x={stripWidth}
-              y={y + ROW / 2}
-              dy="0.35em"
-              text-anchor="end"
-              class="mark-label tabular-nums"
-              fill={ink.primary}>{shareText(p)}</text
-            >
+            <!-- Its origin is the middle of the row, at the left. -->
+            <g transform="translate(0 {rowY(i) + ROW / 2})" class="mark-label" fill={ink.primary}>
+              {#if i === row}
+                <rect x="-4" y={-ROW / 2} width={stripWidth + 8} height={ROW} fill={ink.track} />
+              {/if}
+              <text dy="0.35em" class="tick">{p.code}</text>
+              <text x={CODE} dy="0.35em">{p.name}</text>
+              <g transform="translate({barX} {3 - ROW / 2})">
+                <rect width={bar(p.current)} height={ROW - 6} fill={COLOUR.entity} />
+                <rect
+                  x={bar(p.current)}
+                  width={bar(p.lapsed)}
+                  height={ROW - 6}
+                  fill={COLOUR.context}
+                />
+              </g>
+              <g text-anchor="end" class="tabular-nums">
+                <text x={stripWidth - SHARE} dy="0.35em">{formatCompact(p.total)}</text>
+                <text x={stripWidth} dy="0.35em">{shareText(p)}</text>
+              </g>
+            </g>
           {/each}
           <!-- The title's ten, marked off, with what they hold. -->
           <line
@@ -369,7 +326,8 @@
             y={rowY(TOP) - BREAK + 17}
             text-anchor="end"
             class="mark-label"
-            fill={ink.primary}>These ten: {formatPercentWhole(topShare)} of all current LEIs</text
+            fill={ink.primary}
+            >These ten: {formatPercentWhole(world.topShare)} of all current LEIs</text
           >
         </g>
       </svg>
@@ -393,8 +351,11 @@
           </div>
         {/if}
       {/if}
+      <!-- What the arrow keys have come to, for a screen reader. -->
       <p class="sr-only" aria-live="polite">
-        {spoken}
+        {#if at?.from === "keys"}
+          {at.place.name}: {listed(facts(at.place).map((f) => `${f.label} ${f.value}`))}
+        {/if}
       </p>
     {/if}
   </div>
