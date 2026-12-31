@@ -95,6 +95,9 @@ def test_what_is_not_the_document_does_not_land(lake: Lake) -> None:
     page.mount("https://", Canned(200, {"Content-Type": "text/html"}, b"<p>Sorry", []))
     with pytest.raises(ValueError, match="'text/html', not one of application/pdf"):
         land_documents(RUNS[0], "orcl.rcl", [A], page)
+    page.mount(A.url, Canned(302, {"Location": "/home/"}, b"", []))
+    with pytest.raises(ValueError, match="sent on to another page"):
+        land_documents(RUNS[0], "orcl.rcl", [A], page, media_types=["text/html"])
     session, _ = serving({A: (200, NEW, b"%PDF-1.4 a")})
     with pytest.raises(ValueError, match="2026/a is listed twice"):
         land_documents(RUNS[0], "orcl.rcl", [A, A], session)

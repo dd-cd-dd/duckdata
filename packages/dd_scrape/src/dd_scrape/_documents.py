@@ -184,8 +184,9 @@ def _download(
 ) -> Path | None:
     """``document`` as a gzip in ``into``, streamed there; ``None`` on a 404 or a 410.
 
-    A body of another type than ``media_types``, or empty, is a ``ValueError``: an error page
-    answered with a 200 must not land as the document.
+    A body of another type than ``media_types``, or empty, or a web page reached by a redirect, is
+    a ``ValueError``: neither an error page answered with a 200 nor the home page of a session that
+    has ended must land as the document.
     """
     with session.get(
         document.url, headers={"Accept-Encoding": "identity"}, stream=True
@@ -199,6 +200,8 @@ def _download(
                 f"{document.url}: HTTP {resp.status_code}, {media_type!r}, not one of "
                 f"{', '.join(media_types)}"
             )
+        if resp.history and media_type == "text/html":
+            raise ValueError(f"{document.url}: sent on to another page, {resp.url}")
         stamped: str = resp.headers.get("Last-Modified") or resp.headers.get("Date") or ""
         as_at: datetime = parsedate_to_datetime(stamped).astimezone(UTC)
         dest: Path = into / (
@@ -286,8 +289,9 @@ def land_documents(
 
     Documents land in batches of ``BATCH_BYTES``, one transaction each. A document that is not there
     (404, 410) is logged and left out, so the index lists one the table lacks. Anything else that
-    fails ends the run: what has landed stays, what was downloaded is in the cache, and ``--resume``
-    goes on from both. An id given twice is a ``ValueError``.
+    fails, a web page reached by a redirect included, ends the run: what has landed stays, what was
+    downloaded is in the cache, and ``--resume`` goes on from both. An id given twice is a
+    ``ValueError``.
     """
     name: str = table("raw", dataset, "documents")
     into: Path = run.dir(dataset) / "documents"
