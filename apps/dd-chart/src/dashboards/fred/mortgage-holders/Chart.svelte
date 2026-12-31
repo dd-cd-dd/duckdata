@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatShare } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { BANDS, formatDollars, type Holdings, type Measure } from "./load";
 
@@ -101,11 +102,12 @@
       aria-valuemax={quarters.length - 1}
       aria-valuenow={at ?? quarters.length - 1}
       aria-valuetext={valueText}
-      class="block touch-pan-y outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-      onpointermove={(e) => (at = nearest(e.offsetX))}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      class="block touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
       {onkeydown}
+      {...pointing(
+        (px) => (at = nearest(px)),
+        () => (at = undefined),
+      )}
     >
       {#each yTicks as t (t)}
         {#if measure === "dollars"}

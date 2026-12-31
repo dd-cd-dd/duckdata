@@ -1,6 +1,7 @@
 <script lang="ts">
   import { palette } from "../../../palette";
   import { formatCount, formatShare, textWidth } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { MEASURES, type Band, type Inside } from "./load";
 
@@ -59,16 +60,9 @@
   let lit = $state<number>();
   const on = $derived(at?.band ?? lit);
 
-  function point(e: PointerEvent) {
-    const target = e.target;
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    const i = target instanceof SVGElement ? Number(target.dataset["band"] ?? "NaN") : NaN;
-    if (box === undefined || Number.isNaN(i)) {
-      at = undefined;
-      return;
-    }
-    at = { band: i, x: e.clientX - box.left, y: e.clientY - box.top };
+  function point(x: number, y: number, target: EventTarget | null) {
+    const band = target instanceof SVGElement ? target.dataset["band"] : undefined;
+    at = band === undefined ? undefined : { band: Number(band), x, y };
   }
 
   function key(e: KeyboardEvent) {
@@ -106,7 +100,7 @@
 </ul>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+  class="font-chart relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -117,9 +111,7 @@
   aria-valuenow={at?.band ?? 0}
   aria-valuetext={valueText}
   onkeydown={key}
-  onblur={() => (at = undefined)}
-  onpointermove={point}
-  onpointerleave={() => (at = undefined)}
+  {...pointing(point, () => (at = undefined))}
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">

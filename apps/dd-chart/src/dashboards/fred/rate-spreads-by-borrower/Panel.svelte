@@ -3,6 +3,7 @@
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatPercent, formatSigned } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { formatBp, formatQuarter, type Panel, type Quarter, type Role } from "./model";
 
@@ -97,14 +98,13 @@
     return { i, quarter, rows };
   });
 
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const x = e.clientX - box.left - M.left;
+  function point(px: number) {
     here = true;
-    active = Math.round(xs.invert(Math.max(0, Math.min(plotW, x))));
+    active = Math.round(xs.invert(Math.max(0, Math.min(plotW, px - M.left))));
+  }
+  function leave() {
+    here = false;
+    active = undefined;
   }
 
   function key(e: KeyboardEvent) {
@@ -143,17 +143,9 @@
           ? undefined
           : `${formatQuarter(at.quarter)}: ${at.rows.map((r) => `${r.line.label} ${formatBp(r.spread)}`).join(", ")}`}
         tabindex="0"
-        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        onpointermove={move}
-        onpointerleave={() => {
-          here = false;
-          active = undefined;
-        }}
+        class="block touch-pan-y select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         onkeydown={key}
-        onblur={() => {
-          here = false;
-          active = undefined;
-        }}
+        {...pointing(point, leave)}
       >
         <g transform="translate({M.left},{M.top})">
           <text x={-M.left} y="-14" class="axis-title">Basis points</text>

@@ -3,6 +3,7 @@
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatCount, textWidth } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import {
     CADENCE_WORDS,
@@ -162,12 +163,7 @@
   );
   const onKeys = $derived(new Set(stack.map((d) => d.g.key)));
 
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const px = e.clientX - box.left;
-    const py = e.clientY - box.top;
+  function point(px: number, py: number) {
     // The smallest bubble under the pointer, else the nearest edge within 6px.
     let best: Dot | undefined;
     let bestScore = Infinity;
@@ -215,7 +211,7 @@
 </ul>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+  class="font-chart relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -226,9 +222,7 @@
   aria-valuenow={at === undefined ? 0 : order.findIndex((d) => d.g.key === at?.g.key)}
   aria-valuetext={valueText}
   onkeydown={key}
-  onblur={() => (at = undefined)}
-  onpointermove={point}
-  onpointerleave={() => (at = undefined)}
+  {...pointing(point, () => (at = undefined))}
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">

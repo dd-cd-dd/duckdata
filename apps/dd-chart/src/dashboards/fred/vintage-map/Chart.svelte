@@ -8,6 +8,7 @@
   import { ink, palette } from "../../../palette";
   import { dark } from "../../../scheme";
   import { formatCompact, formatCount, formatMonth } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { FIRST_MONTH, FIRST_QUARTER, type Release } from "./load";
   import { RELEASES, formatQuarter, sum, type Counts, type Grid, type Show } from "./model";
@@ -189,28 +190,21 @@
 
 <div
   bind:clientWidth={width}
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+  class="font-chart relative focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
   role="grid"
   aria-roledescription="heatmap"
   aria-label="Rows of FRED observations by publication month and the quarter they describe. Arrow keys move between squares, with Shift a year at a time."
   tabindex="0"
   {onkeydown}
-  onblur={() => (cursor = undefined)}
+  {...pointing(
+    (px, py) => (cursor = locate(px - pad.left, py - pad.top)),
+    () => (cursor = undefined),
+  )}
 >
   {#if width > 0}
     <canvas bind:this={canvas} style:width="{width}px" style:height="{height}px" class="block"
     ></canvas>
-    <svg
-      class="absolute inset-0"
-      {width}
-      {height}
-      aria-hidden="true"
-      onpointermove={(e) => {
-        const r = e.currentTarget.getBoundingClientRect();
-        cursor = locate(e.clientX - r.left - pad.left, e.clientY - r.top - pad.top);
-      }}
-      onpointerleave={() => (cursor = undefined)}
-    >
+    <svg class="absolute inset-0" {width} {height} aria-hidden="true">
       <g transform="translate({pad.left},{pad.top})">
         <line x1="0" x2={plotW} y1={plotH + 0.5} y2={plotH + 0.5} stroke={ink.axis} />
         <line x1="0" x2={plotW} y1="-3.5" y2="-3.5" stroke={ink.axis} />

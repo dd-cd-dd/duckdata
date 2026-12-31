@@ -5,6 +5,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatMonth, formatPercent } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import type { Month } from "./load";
   import { formatGap, gap, year } from "./model";
@@ -94,6 +95,10 @@
   let pointer = $state<{ x: number; y: number; panel: "scatter" | "line" }>();
   const shown = $derived(months[active]);
 
+  function leave() {
+    active = -1;
+    pointer = undefined;
+  }
   function nearestScatter(x: number, y: number): number {
     let [best, dist] = [-1, 24 ** 2];
     months.forEach((m, i) => {
@@ -141,16 +146,11 @@
         aria-label="30-year mortgage rate against the federal funds rate, month by month since {formatMonth(
           first,
         )}"
-        onpointermove={(ev) => {
-          const r = ev.currentTarget.getBoundingClientRect();
-          const [x, y] = [ev.clientX - r.left, ev.clientY - r.top];
+        tabindex="-1"
+        {...pointing((x, y) => {
           active = nearestScatter(x - pad.left, y - pad.top);
           pointer = { x, y, panel: "scatter" };
-        }}
-        onpointerleave={() => {
-          active = -1;
-          pointer = undefined;
-        }}
+        }, leave)}
       >
         <g transform="translate({pad.left},{pad.top})">
           {#each ticks as v (v)}
@@ -207,16 +207,11 @@
         height={lineH + linePad.top + linePad.bottom}
         role="img"
         aria-label="30-year mortgage rate and federal funds rate over time"
-        onpointermove={(ev) => {
-          const r = ev.currentTarget.getBoundingClientRect();
-          const [x, y] = [ev.clientX - r.left, ev.clientY - r.top];
+        tabindex="-1"
+        {...pointing((x, y) => {
           active = nearestTime(x - pad.left);
           pointer = { x, y, panel: "line" };
-        }}
-        onpointerleave={() => {
-          active = -1;
-          pointer = undefined;
-        }}
+        }, leave)}
       >
         <g transform="translate({pad.left},{linePad.top})">
           {#each ticks as v (v)}

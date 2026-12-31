@@ -3,6 +3,7 @@
   import { ink, palette } from "../../../palette";
   import { formatPercent } from "../format";
   import { OTHERS } from "../neutral";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { DIMENSIONS, type Group, type Households, type Tenure } from "./load";
 
@@ -108,12 +109,7 @@
   // Hover: the nearest group in the year shown, within reach.
   let hover = $state.raw<Group>();
   const REACH = 22;
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const px = e.clientX - box.left;
-    const py = e.clientY - box.top;
+  function point(px: number, py: number) {
     let best: Group | undefined;
     let dist = REACH * REACH;
     for (const g of households.groups) {
@@ -160,7 +156,7 @@
 </script>
 
 <div
-  class="font-chart relative outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
+  class="font-chart relative focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -171,9 +167,7 @@
   aria-valuenow={hover === undefined ? 0 : shown.indexOf(hover)}
   aria-valuetext={valueText}
   onkeydown={key}
-  onblur={() => (hover = undefined)}
-  onpointermove={point}
-  onpointerleave={() => (hover = undefined)}
+  {...pointing(point, () => (hover = undefined))}
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">

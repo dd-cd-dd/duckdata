@@ -8,6 +8,7 @@
   import { scaleLinear, scaleUtc } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatSigned } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import type { History, Point } from "./load";
   import {
@@ -105,6 +106,10 @@
       .toReversed();
   });
 
+  function leave() {
+    active = -1;
+    pointer = undefined;
+  }
   function nearest(px: number): number {
     const t = x.invert(px).getTime() / 86_400_000;
     let [lo, hi] = [0, days.length - 1];
@@ -160,16 +165,12 @@
         aria-label="{history.title}, as published at the end of each year since {year(
           rungs[0].day,
         )}, and each year's difference from today's values"
-        onpointermove={(ev) => {
-          const r = ev.currentTarget.getBoundingClientRect();
-          const px = ev.clientX - r.left - pad.left;
+        tabindex="-1"
+        {...pointing((x, y) => {
+          const px = x - pad.left;
           active = px < 0 || px > inner ? -1 : nearest(px);
-          pointer = { x: ev.clientX - r.left, y: ev.clientY - r.top };
-        }}
-        onpointerleave={() => {
-          active = -1;
-          pointer = undefined;
-        }}
+          pointer = { x, y };
+        }, leave)}
       >
         <g transform="translate({pad.left},{pad.top})">
           <text x={-pad.left} y="-16" class="axis-title">{history.units}</text>

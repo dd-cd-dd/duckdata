@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { COLORS, GROUPS, type Group, type Year } from "./load";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import Readout from "./Readout.svelte";
 
@@ -79,10 +80,7 @@
     });
   });
 
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const box = e.currentTarget.getBoundingClientRect();
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number) {
     let best: { i: number; d: number } | undefined;
     years.forEach((d, i) => {
       for (const g of GROUPS) {
@@ -119,12 +117,10 @@
     aria-valuenow={active ?? years.length - 1}
     aria-valuetext={String(years[active ?? years.length - 1]?.year ?? "")}
     aria-label="Delinquency rate against charge-off rate, year by year; left and right arrow keys step through the years"
-    class="block touch-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+    class="block touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
     tabindex="0"
-    onpointermove={point}
-    onpointerleave={leave}
     onkeydown={key}
-    onblur={leave}
+    {...pointing(point, leave)}
   >
     {#each y.ticks(3) as t (t)}
       <line x1={left} x2={xEnd} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />

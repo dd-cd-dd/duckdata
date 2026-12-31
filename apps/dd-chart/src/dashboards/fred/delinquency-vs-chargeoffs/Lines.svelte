@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { COLORS, GROUPS, type Rates, type Year } from "./load";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import Readout from "./Readout.svelte";
 
@@ -38,9 +39,8 @@
     }),
   );
 
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const t = x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left);
+  function point(px: number) {
+    const t = x.invert(px);
     here = true;
     active = years.reduce(
       (best, d, i) => (Math.abs(d.year - t) < Math.abs((years[best]?.year ?? 0) - t) ? i : best),
@@ -71,12 +71,10 @@
     aria-valuenow={active ?? years.length - 1}
     aria-valuetext={String(years[active ?? years.length - 1]?.year ?? "")}
     aria-label="Delinquency and charge-off rates by year for both groups; left and right arrow keys step through the years"
-    class="block touch-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+    class="block touch-pan-y focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
     tabindex="0"
-    onpointermove={point}
-    onpointerleave={leave}
     onkeydown={key}
-    onblur={leave}
+    {...pointing(point, leave)}
   >
     {#each PANELS as p, k (p.rate)}
       {@const y = ys[k]}
