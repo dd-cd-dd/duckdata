@@ -1,230 +1,179 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { ink, palette } from "../../../palette";
-import { SECTORS, TOTAL, isSector, type Sector } from "../data";
+import { SECTORS, isSector, type Sector } from "../data";
 import { formatChange, formatMultiple } from "../format";
+import { groupBy } from "../stats";
 
-/** BLS's levels of industry detail, coarsest first; a row nests only inside coarser ones. */
-const DEPTH: Readonly<Record<string, number>> = {
-  supersector: 0,
-  supersector_part: 1,
-  government_ownership: 1,
-  sector: 2,
-  naics3: 3,
-  naics4: 4,
-  government_detail: 4,
-  naics5_6: 5,
-};
-
-/**
- * Where a code's children start, if not with its own digits less trailing zeros: CES codes
- * Transportation and Warehousing 43-400089, for NAICS 48-49, so its subsectors are 43-48xxxx and
- * 43-49xxxx.
- */
-const STEMS: Readonly<Record<string, readonly string[]>> = { "43400089": ["4348", "4349"] };
+export interface Group {
+  readonly name: string;
+  readonly colour: string;
+  /** Jobs in the latest year over jobs in the first, as for a Part. */
+  readonly growth: number;
+}
 
 /**
  * The ten supersectors in five groups, each of sectors that fared alike or do a similar kind of
  * work. Four take the palette's first four colours; the last, which as a whole ended near the jobs
  * it began with, is grey behind them.
  */
-const GROUP_COLOUR = {
-  "Education and health": palette.categorical[3],
-  "Leisure and other services": palette.categorical[0],
-  "Professional, financial and information": palette.categorical[1],
-  Manufacturing: palette.categorical[2],
-  "Government, trade, transportation, utilities and construction": ink.axis,
-} as const;
-export type GroupName = keyof typeof GROUP_COLOUR;
-const GROUP_OF: Readonly<Record<Sector, GroupName>> = {
-  "15000000": "Government, trade, transportation, utilities and construction",
-  "30000000": "Manufacturing",
-  "40000000": "Government, trade, transportation, utilities and construction",
-  "50000000": "Professional, financial and information",
-  "55000000": "Professional, financial and information",
-  "60000000": "Professional, financial and information",
-  "65000000": "Education and health",
-  "70000000": "Leisure and other services",
-  "80000000": "Leisure and other services",
-  "90000000": "Government, trade, transportation, utilities and construction",
-};
+const GROUPS: readonly (Omit<Group, "growth"> & { readonly sectors: readonly Sector[] })[] = [
+  {
+    name: "Education and health",
+    colour: palette.categorical[3],
+    sectors: ["65000000"],
+  },
+  {
+    name: "Leisure and other services",
+    colour: palette.categorical[0],
+    sectors: ["70000000", "80000000"],
+  },
+  {
+    name: "Professional, financial and information",
+    colour: palette.categorical[1],
+    sectors: ["50000000", "55000000", "60000000"],
+  },
+  {
+    name: "Manufacturing",
+    colour: palette.categorical[2],
+    sectors: ["30000000"],
+  },
+  {
+    name: "Government, trade, transportation, utilities and construction",
+    colour: ink.axis,
+    sectors: ["15000000", "40000000", "90000000"],
+  },
+];
 
 /** One piece of the city's jobs: a published industry with no published detail under it, or what
  * its published detail leaves of a broader one. Together the pieces add up to total nonfarm. */
 export interface Part {
-  /** The industry_code; a remainder takes its parent's code with an "r" in front. */
-  readonly key: string;
+  /** The industry_code; no industry has both its own piece and a remainder. */
+  readonly code: string;
   /** BLS's title, or "Rest of …" for a remainder. */
   readonly name: string;
   /** A title short enough to label a dot with. */
   readonly short: string;
-  readonly supersector: Supersector;
+  readonly supersector: string;
+  readonly group: Group;
   readonly rest: boolean;
   /** Annual average jobs in the first and the latest year. */
   readonly before: number;
   readonly after: number;
-}
-
-export interface Supersector {
-  readonly code: string;
-  readonly name: string;
-  readonly group: Group;
-}
-
-export interface Group {
-  readonly name: GroupName;
-  readonly colour: string;
+  readonly growth: number;
 }
 
 export interface NycIndustries {
   readonly first: number;
   readonly last: number;
-  /** Largest now first. */
+  /** The largest growth first, as are the groups. */
   readonly parts: readonly Part[];
-  /** The group whose jobs grew by the largest multiple first. */
   readonly groups: readonly Group[];
   /** Total nonfarm for every year from the first published, 1950. */
   readonly totals: readonly { readonly year: number; readonly jobs: number }[];
 }
 
-/** Short titles for the industries the chart is likely to label; any other is cut generically. */
+/** Short titles where BLS's, cut at " including", a parenthesis or a late comma, will not do. */
 const SHORT: Readonly<Record<string, string>> = {
   "31000000": "Durable goods manufacturing",
-  "32315000": "Apparel manufacturing",
   "65611300": "Private colleges",
   "65621600": "Home health care",
-  "65624100": "Individual and family services",
   "65624200": "Food, housing and relief services",
   "65623200": "Residential disability and mental health care",
 };
-/** The SHORT title, else BLS's cut at " including", a parenthesis or a comma past 24 characters. */
-function shorten(code: string, name: string): string {
-  const cut = name
-    .replace(/ including .*$/, "")
-    .replace(/ \(.*\)/, "")
-    .replace(/^(.{24,}?), .*$/, "$1");
-  return SHORT[code] ?? `${cut.slice(0, 1)}${cut.slice(1).toLowerCase()}`;
-}
 
-/** The 1990 and latest rows for every industry, and total nonfarm for every year: one 30 KB file. */
+/** Every industry in the first year with detail, 1990, and the latest, and every year's total. */
 export async function loadNycIndustries(): Promise<NycIndustries> {
-  const rows = await query<{
-    year: Int32;
-    code: Utf8;
-    name: Utf8;
-    level: Utf8;
-    ss: Utf8;
-    jobs: Int32;
-  }>(`with t as (from lake.data.bls.sae.new_york_city_annual)
-select year::int as year, industry_code as code, industry_name as name, industry_level as level,
-  supersector_code as ss, employment_not_seasonally_adjusted::int as jobs
+  const [rows, totals] = await Promise.all([
+    // Only industries published in both years, so the two years cut the city the same way.
+    query<{
+      code: Utf8;
+      name: Utf8;
+      sector: Utf8;
+      first: Int32;
+      last: Int32;
+      before: Int32;
+      after: Int32;
+    }>(`with t as (
+  from lake.data.bls.sae.new_york_city_annual where industry_level not in ('total', 'aggregate')
+)
+select industry_code as code, industry_name as name, supersector_code || '000000' as sector,
+  min(year)::int as first, max(year)::int as last,
+  arg_min(employment_not_seasonally_adjusted, year)::int as before,
+  arg_max(employment_not_seasonally_adjusted, year)::int as after
 from t
-where industry_code = '${TOTAL}'
-  or year = (select min(year) from t where industry_level <> 'total')
-  or year = (select max(year) from t)
-order by year, industry_code`);
-
-  const totals = rows.filter((r) => r.code === TOTAL).map(({ year, jobs }) => ({ year, jobs }));
-  const detail = rows.filter((r) => r.level in DEPTH);
-  const first = detail[0]?.year;
-  const last = totals.at(-1)?.year;
-  if (first === undefined || last === undefined || first === last)
+where year in (select unnest([min(year), max(year)]) from t)
+group by all
+having count(*) = 2`),
+    query<{ year: Int32; jobs: Int32 }>(`select year::int as year,
+  employment_not_seasonally_adjusted::int as jobs
+from lake.data.bls.sae.new_york_city_annual
+where industry_level = 'total'
+order by year`),
+  ]);
+  const [years] = rows;
+  if (years === undefined)
     throw new Error("new_york_city_annual has no industry detail in two years");
 
-  // Only industries published in both years, so the two years cut the city the same way.
-  const byCode = new Map<string, { before?: number; after?: number }>();
-  for (const r of detail) {
-    const seen = byCode.get(r.code) ?? {};
-    byCode.set(r.code, r.year === first ? { ...seen, before: r.jobs } : { ...seen, after: r.jobs });
-  }
-  const industries = detail
-    .filter((r) => r.year === last)
-    .flatMap((r) => {
-      const { before, after } = byCode.get(r.code) ?? {};
-      return before === undefined || after === undefined
-        ? []
-        : [{ ...r, depth: DEPTH[r.level] ?? 0, before, after }];
-    });
-  type Industry = (typeof industries)[number];
-
-  const supersectors = industries
-    .filter((r) => r.level === "supersector")
-    .map((r): Supersector => {
-      if (!isSector(r.code)) throw new Error(`${r.name} is not one of the ten supersectors`);
-      const name = GROUP_OF[r.code];
-      return { code: r.ss, name: SECTORS[r.code], group: { name, colour: GROUP_COLOUR[name] } };
-    });
-  const supersectorOf = (ss: string): Supersector => {
-    const found = supersectors.find((s) => s.code === ss);
-    if (found === undefined) throw new Error(`supersector ${ss} has no row of its own`);
-    return found;
-  };
-
-  // Each industry's parent: the deepest coarser industry in its supersector whose stem starts its
-  // code (a supersector holds everything in it: Manufacturing 30 holds Durable Goods 31).
-  const holds = (a: Industry, r: Industry): boolean =>
-    a.ss === r.ss &&
-    a.depth < r.depth &&
-    (a.level === "supersector" ||
-      (STEMS[a.code] ?? [a.code.replace(/0+$/, "").padEnd(2, "0")]).some((s) =>
-        r.code.startsWith(s),
-      ));
-  const children = new Map<string, Industry[]>();
-  for (const r of industries) {
-    const parent = industries
-      .filter((a) => holds(a, r))
-      .reduce<Industry | undefined>(
-        (p, a) => (p === undefined || a.depth > p.depth ? a : p),
-        undefined,
-      );
-    if (parent !== undefined) children.set(parent.code, [...(children.get(parent.code) ?? []), r]);
-  }
-
-  const parts = industries
-    .flatMap((r): Part[] => {
-      const supersector = supersectorOf(r.ss);
-      const kids = children.get(r.code) ?? [];
-      if (kids.length === 0)
-        return [
-          {
-            key: r.code,
-            name: r.name,
-            short: shorten(r.code, r.name),
-            supersector,
-            rest: false,
-            before: r.before,
-            after: r.after,
-          },
-        ];
-      const before = r.before - kids.reduce((s, k) => s + k.before, 0);
-      const after = r.after - kids.reduce((s, k) => s + k.after, 0);
-      // Every figure is rounded to 100 jobs, so a remainder this small is rounding, not jobs.
-      const slack = 50 * (kids.length + 1);
-      if (Math.abs(before) <= slack && Math.abs(after) <= slack) return [];
-      if (before <= 0 || after <= 0)
-        throw new Error(`${r.name}'s published detail adds up to more than it`);
-      const name = `Rest of ${r.name}`;
-      return [
-        {
-          key: `r${r.code}`,
-          name,
-          short: `Rest of ${shorten(r.code, r.name).toLowerCase()}`,
-          supersector,
-          rest: true,
-          before,
-          after,
-        },
-      ];
-    })
-    .toSorted((a, b) => b.after - a.after);
-  const growth = (group: GroupName): number => {
-    const own = parts.filter((p) => p.supersector.group.name === group);
-    return own.reduce((s, p) => s + p.after, 0) / own.reduce((s, p) => s + p.before, 0);
-  };
-  const groups = [...new Map(supersectors.map((s) => [s.group.name, s.group])).values()].toSorted(
-    (a, b) => growth(b.name) - growth(a.name),
+  // What the codes inside an industry start with: its own digits less trailing zeros, or for a
+  // supersector anything (Manufacturing 30 holds Durable Goods 31). Transportation and Warehousing
+  // is 43-400089, for NAICS 48-49, so what it holds starts 43-4.
+  const industries = rows.map((r) => {
+    if (!isSector(r.sector)) throw new Error(`${r.name} is in none of the ten supersectors`);
+    const stem = r.code === r.sector ? "" : r.code.replace(/0+(89)?$/, "");
+    return { ...r, sector: r.sector, stem };
+  });
+  // By the code of the narrowest industry each is inside.
+  const children = groupBy(
+    industries,
+    (r) =>
+      industries
+        .filter((a) => a !== r && a.sector === r.sector && r.code.startsWith(a.stem))
+        .toSorted((a, b) => b.stem.length - a.stem.length)[0]?.code,
   );
-  return { first, last, parts, groups, totals };
+  const sum = (of: readonly { before: number; after: number }[]) => ({
+    before: of.reduce((s, r) => s + r.before, 0),
+    after: of.reduce((s, r) => s + r.after, 0),
+  });
+
+  const groups = GROUPS.map((group) => {
+    const { before, after } = sum(
+      industries.filter((r) => r.code === r.sector && group.sectors.includes(r.sector)),
+    );
+    return { ...group, growth: after / before };
+  }).toSorted((a, b) => b.growth - a.growth);
+  const parts = groups
+    .flatMap((group) =>
+      industries
+        .filter((r) => group.sectors.includes(r.sector))
+        .flatMap((r): Part[] => {
+          const kids = children.get(r.code) ?? [];
+          const rest = kids.length > 0;
+          const inside = sum(kids);
+          const [before, after] = [r.before - inside.before, r.after - inside.after];
+          // Figures are rounded to 100 jobs, so a piece this small is rounding; a log scale has no 0.
+          if (Math.min(before, after) <= 50 * (kids.length + 1)) return [];
+          const cut = r.name
+            .replace(/ including .*$| \(.*\)/g, "")
+            .replace(/^(.{24,}?), .*$/, "$1");
+          return [
+            {
+              code: r.code,
+              name: rest ? `Rest of ${r.name}` : r.name,
+              // Lower case after the first word, but for initials: "U.S. postal service".
+              short: SHORT[r.code] ?? cut.replace(/(?<=\W)[A-Z](?=[a-z])/g, (c) => c.toLowerCase()),
+              supersector: SECTORS[r.sector],
+              group,
+              rest,
+              before,
+              after,
+              growth: after / before,
+            },
+          ];
+        }),
+    )
+    .toSorted((a, b) => b.growth - a.growth);
+  return { first: years.first, last: years.last, parts, groups, totals };
 }
 
 /** Growth by `m`: a percentage near no change ("+4%", "−26%"), a multiple beyond ("17×", "0.065×"). */

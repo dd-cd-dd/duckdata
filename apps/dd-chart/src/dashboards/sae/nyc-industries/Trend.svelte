@@ -51,7 +51,7 @@
           <text x={-5} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
         {/each}
-        {#each [1950, 1970, 1990, 2010].filter((y) => y >= start) as y (y)}
+        {#each xs.ticks(4) as y (y)}
           <text x={xs(y)} y={H + 18} text-anchor="middle" class="tick">{y}</text>
         {/each}
         <path d={path} fill="none" stroke={ink.primary} stroke-width={2} stroke-linejoin="round" />
