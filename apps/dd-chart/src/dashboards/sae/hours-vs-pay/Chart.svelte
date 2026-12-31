@@ -1,19 +1,13 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import { follow } from "../follow.svelte";
   import { formatCount, formatDollars, formatHours, ordinal } from "../format";
   import Tip from "../Tip.svelte";
   import { pointing } from "../ui";
   import type { Point, Scatter } from "./model";
 
-  let {
-    scatter,
-    followed = "",
-  }: {
-    scatter: Scatter;
-    /** The chosen state's fips, or "": its dot is ringed in every panel. */
-    followed?: string;
-  } = $props();
+  let { scatter }: { scatter: Scatter } = $props();
 
   let width = $state(0);
   const id = $props.id();
@@ -43,42 +37,31 @@
       .range([height - M.bottom, M.top]),
   );
 
-  const shown = $derived(active?.fips ?? followed);
   const key = (p: Point) => `${p.code}/${p.fips}`;
-  const ladder = (fips: string): Point[] => scatter.points.filter((p) => p.fips === fips);
 
-  function point(px: number, py: number, points: readonly Point[]) {
-    let best: Point | undefined;
-    let distance = 14;
-    for (const p of points) {
-      const d = Math.hypot(x(p.hours) - px, y(p.hourly) - py);
-      if (d < distance) [best, distance] = [p, d];
-    }
-    active = best;
+  // The followed state is ringed in every panel, here and in the job share chart.
+  function pick() {
+    if (active !== undefined) follow.fips = follow.fips === active.fips ? "" : active.fips;
   }
 
   // Up and down move to the next better or worse paid state in the panel; left and right keep the
   // state and move to the panel before or after that publishes it.
   function step(e: KeyboardEvent) {
-    if (e.key === "Escape" && active !== undefined) {
-      active = undefined;
-      e.preventDefault();
-      return;
-    }
-    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
-    e.preventDefault();
     const now = active;
-    if (now === undefined) {
-      active = scatter.points.find((p) => p.fips === followed) ?? scatter.points[0];
-      return;
+    // Even stays in the panel, odd with the state; the first two step back.
+    const arrow = ["ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].indexOf(e.key);
+    if (now !== undefined && e.key === "Escape") active = undefined;
+    else if (now !== undefined && e.key === "Enter") pick();
+    else if (arrow === -1) return;
+    else if (now === undefined)
+      active = scatter.points.find((p) => p.fips === follow.fips) ?? scatter.points[0];
+    else {
+      const line = scatter.points.filter((p) =>
+        arrow % 2 === 0 ? p.code === now.code : p.fips === now.fips,
+      );
+      active = line[line.indexOf(now) + (arrow < 2 ? -1 : 1)] ?? now;
     }
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const own = scatter.industries.find((i) => i.code === now.code);
-      active = own?.points[now.rank - 1 + (e.key === "ArrowUp" ? -1 : 1)] ?? now;
-      return;
-    }
-    const steps = ladder(now.fips);
-    active = steps[steps.indexOf(now) + (e.key === "ArrowLeft" ? -1 : 1)] ?? now;
+    e.preventDefault();
   }
 </script>
 
@@ -87,7 +70,7 @@
   bind:clientWidth={width}
   role="grid"
   tabindex="0"
-  aria-label="Average weekly hours against average hourly earnings, one panel per industry and one dot per state: up and down move between states in a panel, left and right between panels for one state; Esc leaves"
+  aria-label="Average weekly hours against average hourly earnings, one panel per industry and one dot per state: up and down move between states in a panel, left and right between panels for one state; Enter follows the state, Esc leaves"
   aria-activedescendant={active === undefined ? undefined : `${id}-${key(active)}`}
   class="font-chart relative grid items-end outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
   style:grid-template-columns="repeat({cols}, minmax(0, 1fr))"
@@ -98,15 +81,19 @@
 >
   {#if width > 0}
     {#each scatter.industries as industry (industry.code)}
-      {@const ringed = industry.points.find((p) => p.fips === shown)}
       <div role="row" aria-label={industry.label} class="relative">
         <p class="axis-title mb-0.5 leading-tight">{industry.label}</p>
         <div
           class="relative touch-pan-y"
+          class:cursor-pointer={active !== undefined}
           role="presentation"
+          onclick={pick}
           {...pointing(
             (px, py) => {
-              point(px, py, industry.points);
+              const away = (p: Point) => Math.hypot(x(p.hours) - px, y(p.hourly) - py);
+              active = industry.points
+                .filter((p) => away(p) < 14)
+                .toSorted((a, b) => away(a) - away(b))[0];
             },
             () => (active = undefined),
           )}
@@ -128,18 +115,10 @@
                 stroke={ink.axis}
               />
             </g>
-            <!-- Every other industry's dots, grey: the shape this panel's cloud sits in. -->
+            <!-- Every industry's dots, grey: the shape this panel's cloud sits in. -->
             <g aria-hidden="true">
               {#each scatter.points as p (key(p))}
-                {#if p.code !== industry.code}
-                  <circle
-                    cx={x(p.hours)}
-                    cy={y(p.hourly)}
-                    r="2"
-                    fill={ink.axis}
-                    fill-opacity="0.6"
-                  />
-                {/if}
+                <circle cx={x(p.hours)} cy={y(p.hourly)} r="2" fill={ink.axis} fill-opacity="0.6" />
               {/each}
             </g>
             {#each industry.points as p (p.fips)}
@@ -157,23 +136,24 @@
                 stroke-width="0.75"
               />
             {/each}
-            {#if ringed !== undefined}
-              <circle
-                aria-hidden="true"
-                pointer-events="none"
-                cx={x(ringed.hours)}
-                cy={y(ringed.hourly)}
-                r="6.5"
-                fill="none"
-                stroke={ink.primary}
-                stroke-width={ringed === active ? 2 : 1}
-              />
-            {/if}
+            {#each industry.points as p (p.fips)}
+              {#if p.fips === active?.fips || p.fips === follow.fips}
+                <circle
+                  aria-hidden="true"
+                  cx={x(p.hours)}
+                  cy={y(p.hourly)}
+                  r="6.5"
+                  fill="none"
+                  stroke={ink.primary}
+                  stroke-width={p.fips === active?.fips ? 2 : 1}
+                />
+              {/if}
+            {/each}
           </svg>
           {#if active?.code === industry.code}
             <Tip
               x={x(active.hours)}
-              top={Math.max(0, y(active.hourly) - 24)}
+              top={y(active.hourly) - 24}
               title={active.state}
               sub={industry.label}
               facts={[
@@ -189,7 +169,7 @@
                 { label: "Per week", value: `$${formatCount(active.weekly)}` },
                 {
                   label: "Rank",
-                  value: `${ordinal(active.rank)} of ${String(active.of)} by hourly pay`,
+                  value: `${ordinal(industry.points.indexOf(active) + 1)} of ${String(industry.points.length)} by hourly pay`,
                 },
               ]}
             />
