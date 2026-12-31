@@ -15,7 +15,7 @@ export const quarterYear = (quarter: number): number => FIRST_YEAR + Math.floor(
 export const formatQuarter = (quarter: number): string =>
   `Q${String((quarter % 4) + 1)} ${String(quarterYear(quarter))}`;
 /** Where a day falls on the axis of quarters, to a day or two: "2018-01-03" is 24.02. */
-export function quarterAt(day: string): number {
+function quarterAt(day: string): number {
   const date = new Date(day);
   const months = date.getUTCMonth() + (date.getUTCDate() - 1) / 31;
   return (date.getUTCFullYear() - FIRST_YEAR) * 4 + months / 3;

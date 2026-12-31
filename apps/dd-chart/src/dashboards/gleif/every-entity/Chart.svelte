@@ -8,7 +8,7 @@
   import { ink, labelInk } from "../../../palette";
   import { COLOUR } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCompact, formatCount, plural, textWidth } from "../format";
+  import { formatCompact, formatCount, plural, spoken, textWidth } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
@@ -245,11 +245,6 @@
     }
     return { title, ...(part && { sub: `in “${tile.group.label}”` }), rows };
   });
-  const spoken = $derived(
-    at?.by === "keys"
-      ? `${tip.title}: ${tip.rows.map((r) => (r.value === undefined ? r.label : `${r.label} ${r.value}`)).join(", ")}`
-      : "",
-  );
 </script>
 
 {#snippet lines(text: readonly string[], x: number, y: number, tone: Tone, weight: number)}
@@ -402,7 +397,7 @@
           {/if}
         </svg>
       {/if}
-      <p class="sr-only" role="status">{spoken}</p>
+      <p class="sr-only" role="status">{at?.by === "keys" ? spoken(tip.title, tip.rows) : ""}</p>
       {#if at !== undefined}
         <Tip
           x={at.x}

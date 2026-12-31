@@ -13,6 +13,7 @@
     formatCount,
     formatPercent,
     formatPercentWhole,
+    spoken,
     textWidth,
   } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
@@ -329,11 +330,7 @@
     {/if}
 
     <p class="sr-only" role="status">
-      {#if shown !== undefined}
-        {shown.group.label}, {formatCount(shown.group.counts.total)}: {tip
-          .map(({ label, value }) => `${label} ${value}`)
-          .join(", ")}
-      {/if}
+      {shown ? spoken(`${shown.group.label}, ${formatCount(shown.group.counts.total)}`, tip) : ""}
     </p>
     {#if shown !== undefined}
       {@const { id, label, counts } = shown.group}

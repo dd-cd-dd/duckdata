@@ -15,6 +15,7 @@
     formatDay,
     formatPercent,
     formatPercentWhole,
+    spoken,
   } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -373,11 +374,7 @@
       {/if}
 
       <p class="sr-only" role="status">
-        {#if picked !== undefined}
-          {picked.row.name}, {picked.sub}: {picked.tip
-            .map((r) => `${r.label} ${r.value ?? ""}`)
-            .join(", ")}
-        {/if}
+        {picked ? spoken(`${picked.row.name}, ${picked.sub}`, picked.tip) : ""}
       </p>
       {#if picked !== undefined}
         <Tip x={xs(picked.q.quarter + 0.5)} y={picked.middle} gap={step / 2 + 8} {width} {height}>

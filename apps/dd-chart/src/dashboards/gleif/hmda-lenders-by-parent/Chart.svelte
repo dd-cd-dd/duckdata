@@ -9,10 +9,10 @@
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCompact, formatCount, textWidth } from "../format";
+  import { formatCompact, formatCount, spoken, textWidth, type TipRow } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows from "../TipRows.svelte";
   import type { Group, Lender, Lenders } from "./load";
 
   let { drawn: groups, filers, year }: Lenders = $props();
@@ -88,7 +88,15 @@
   const lit = $derived.by(() => {
     const row = rows[at?.row ?? -1];
     const mark = row?.marks[at?.mark ?? -1];
-    return row && mark && { row, ...mark };
+    if (row === undefined || mark === undefined) return undefined;
+    const { group } = row;
+    const { lender } = mark;
+    return {
+      ...mark,
+      row,
+      title: lender?.name ?? group.name,
+      rows: lender ? lenderRows(group, lender) : groupRows(group),
+    };
   });
 
   /** The mark under the pointer, or else the sum of the row it is in. */
@@ -300,18 +308,16 @@
         </Svg>
       </Chart>
 
+      <p class="sr-only" role="status">{lit ? spoken(lit.title, lit.rows) : ""}</p>
       {#if lit !== undefined}
-        {@const { row, lender } = lit}
+        {@const { row } = lit}
         <!-- On a phone there is no room beside a mark: under its row, or over it in the lower half. -->
         {@const below = row.cy <= height / 2}
         {@const from = stacked && below ? row.top + ROW + 2 : 0}
         {@const to = stacked && !below ? row.top - 2 : height}
         <div class="absolute inset-x-0" style:top="{from}px">
           <Tip x={lit.cx} y={lit.cy - from} gap={SUM_R + 9} {width} height={to - from}>
-            <TipRows
-              title={lender?.name ?? row.group.name}
-              rows={lender ? lenderRows(row.group, lender) : groupRows(row.group)}
-            />
+            <TipRows title={lit.title} rows={lit.rows} />
           </Tip>
         </div>
       {/if}

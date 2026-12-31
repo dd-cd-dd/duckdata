@@ -14,7 +14,7 @@
     formatCount,
     formatPercent,
     formatPercentWhole,
-    listed,
+    spoken,
     textWidth,
   } from "../format";
   import Key from "../Key.svelte";
@@ -353,9 +353,7 @@
       {/if}
       <!-- What the arrow keys have come to, for a screen reader. -->
       <p class="sr-only" aria-live="polite">
-        {#if at?.from === "keys"}
-          {at.place.name}: {listed(facts(at.place).map((f) => `${f.label} ${f.value}`))}
-        {/if}
+        {at?.from === "keys" ? spoken(at.place.name, facts(at.place)) : ""}
       </p>
     {/if}
   </div>

@@ -5,7 +5,7 @@
   import { ink } from "../../../palette";
   import { COLOUR } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCompact, formatCount, textWidth } from "../format";
+  import { formatCompact, formatCount, spoken, textWidth } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
@@ -202,13 +202,7 @@
       </svg>
     {/if}
 
-    <p class="sr-only" role="status">
-      {#if shown !== undefined}
-        {shown.name}: {shown.facts
-          .map((fact) => ("value" in fact ? `${fact.label} ${fact.value}` : fact.label))
-          .join(", ")}
-      {/if}
-    </p>
+    <p class="sr-only" role="status">{shown ? spoken(shown.name, shown.facts) : ""}</p>
     {#if shown !== undefined}
       <!-- Right of its bar; where that has no room, under the row or over it, clear of a finger. -->
       {@const room = shown.right + 14 + TIP.width <= width}

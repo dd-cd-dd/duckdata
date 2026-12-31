@@ -29,6 +29,19 @@ export const listed = (parts: readonly string[]): string => conjunction.format(p
 export const plural = (n: number, one: string, many = `${one}s`): string =>
   `${formatCount(n)} ${n === 1 ? one : many}`;
 
+/** A row of a tooltip under its heading. */
+export interface TipRow {
+  /** What the value is; alone, a sentence across the box. */
+  readonly label: string;
+  /** The value, right-aligned in tabular figures. */
+  readonly value?: string;
+  /** A swatch before the label, in the colour of the mark the row is about. */
+  readonly colour?: string;
+}
+/** A tooltip in one line, for a screen reader. */
+export const spoken = (title: string, rows: readonly TipRow[]): string =>
+  `${title}: ${rows.map((r) => `${r.label} ${r.value ?? ""}`.trim()).join(", ")}`;
+
 const context = document.createElement("canvas").getContext("2d");
 
 /** The width in px of `text` as a mark label in the chart font. */

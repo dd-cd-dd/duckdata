@@ -5,7 +5,7 @@ import { groupBy, once, read, TABLE } from "../data";
 export const SHOWN = 24;
 
 /** The entities of one country whose ultimate parent is in another, or in the same. */
-export interface Pair {
+interface Pair {
   readonly owner: string;
   readonly host: string;
   readonly entities: number;

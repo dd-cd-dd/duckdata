@@ -7,10 +7,18 @@
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCompact, formatCount, formatDay, formatPercent, textWidth } from "../format";
+  import {
+    formatCompact,
+    formatCount,
+    formatDay,
+    formatPercent,
+    spoken,
+    textWidth,
+    type TipRow,
+  } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows from "../TipRows.svelte";
   import { BINS, STEP, TAX_DAY, formatShare, type Kind, type Kinds } from "./load";
 
   let { data }: { data: Kinds } = $props();
@@ -383,6 +391,7 @@
           <Annotation x={taxDay.x} y={taxDay.y} text={taxDay.text} anchor="end" to={taxDay.to} />
         {/if}
       </svg>
+      <p class="sr-only" role="status">{tip ? spoken(tip.title, tip.rows) : ""}</p>
       {#if tip}
         <Tip x={tip.x} y={tip.y} gap={plotW / BINS / 2 + 10} {width} height={layout.height}>
           <TipRows title={tip.title} rows={tip.rows} />

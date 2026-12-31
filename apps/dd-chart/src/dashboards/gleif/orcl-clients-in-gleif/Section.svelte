@@ -51,7 +51,7 @@
         `The ultimate parent is the highest one whose accounts consolidate the entity, as it reports it on ${formatDay(clients.asOf)}, not at the time of lobbying. The ${formatCount(clients.lapsed)} that name one only in a lapsed record have no dot. The law a parent is under is not always that of the country it is run from. Clients are those named on returns from ${formatQuarter(clients.first)} to ${formatQuarter(clients.last)}.`,
       ]}
       detail={[
-        "Some clients with a parent abroad are missing, mostly short names of large groups. Confidence is high where the entity's legal name today is the client's, legal form included or in two words or more, else medium.",
+        "Some clients with a parent abroad are missing, mostly short names of large groups. A parent can be out of date: in December 2026 TSB still named Banco de Sabadell, which had sold it in April. Confidence is high where the entity's legal name today is the client's, legal form included or in two words or more, else medium.",
       ]}
     >
       <thead>

@@ -9,7 +9,7 @@
   import { ink, labelInk, palette } from "../../../palette";
   import { COLOUR, countryName } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCount, formatPercent, textWidth } from "../format";
+  import { formatCount, formatPercent, spoken, textWidth, type TipRow } from "../format";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
   import type { Ownership } from "./load";
@@ -145,12 +145,6 @@
     ),
   );
 
-  /** A TipRow, spelled out as the linter cannot read the parts of a type from a .svelte file. */
-  interface Row {
-    readonly label: string;
-    readonly value?: string;
-    readonly colour?: string;
-  }
   /**
    * What is pointed at: a cell, a whole row (c is -1) or a whole column (r is -1), and whether at the
    * far end of that, on its total and not its name.
@@ -158,10 +152,10 @@
   let active = $state.raw<{ readonly r: number; readonly c: number; readonly far: boolean }>();
   const owner = $derived(countries[active?.r ?? -1]);
   const host = $derived(columns[active?.c ?? -1]);
-  const tip = $derived.by((): { title: string; rows: readonly Row[] } | undefined => {
+  const tip = $derived.by((): { title: string; rows: readonly TipRow[] } | undefined => {
     if (owner !== undefined && host !== undefined) {
       const pair = ownership.pair(owner.code, host.code);
-      const rows: Row[] =
+      const rows: TipRow[] =
         pair.entities === 0
           ? [{ label: "The register has no such tie" }]
           : [
@@ -210,13 +204,6 @@
       };
     return undefined;
   });
-
-  /** The tooltip for a screen reader, in one line. */
-  const said = $derived(
-    tip === undefined
-      ? ""
-      : `${tip.title}: ${tip.rows.map((r) => `${r.label} ${r.value ?? ""}`.trim()).join(", ")}`,
-  );
 
   let box = $state<HTMLElement>();
   /** What was chosen before a touch began, to give back if the touch turns out to be a scroll. */
@@ -507,7 +494,7 @@
       </Chart>
     {/if}
 
-    <p class="sr-only" role="status">{said}</p>
+    <p class="sr-only" role="status">{tip ? spoken(tip.title, tip.rows) : ""}</p>
     {#if tip !== undefined}
       <Tip x={spot.x} y={spot.y} gap={unit / 2 + 10} {width} {height}>
         <TipRows title={tip.title} rows={tip.rows} />

@@ -67,7 +67,7 @@ with tied as (
   group by lei
 ), said as (
   select
-    e.legal_jurisdiction_country as country,
+    coalesce(e.legal_jurisdiction_country, 'ZZ') as country,
     e.entity_category as kind,
     x.reason,
     case

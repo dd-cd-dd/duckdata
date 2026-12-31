@@ -140,7 +140,7 @@ where lei in (${leis.map((lei) => `'${checked(lei)}'`).join(", ")})`);
 }
 
 /** An entity that a search found. */
-export interface Hit extends Related {
+interface Hit extends Related {
   /** The other name that matched better than the legal one, and its kind: "" where none did. */
   readonly other: string;
   readonly kind: string;

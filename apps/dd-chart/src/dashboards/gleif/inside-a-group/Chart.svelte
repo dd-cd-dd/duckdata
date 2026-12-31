@@ -8,10 +8,10 @@
   import Annotation from "../Annotation.svelte";
   import { countryName } from "../data";
   import { dismiss } from "../dismiss";
-  import { formatCount } from "../format";
+  import { formatCount, type TipRow } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows from "../TipRows.svelte";
   import type { GroupId } from "./groups";
   import { place, type Wanted } from "./labels";
   import { layout, type Dot, type Point } from "./layout";

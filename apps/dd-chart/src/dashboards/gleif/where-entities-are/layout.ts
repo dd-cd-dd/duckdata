@@ -9,7 +9,7 @@ import { ANCHORS } from "./places";
 // resized.
 
 /** A place's circle: the outer one is every LEI, the inner one the current ones. */
-export interface Spot {
+interface Spot {
   readonly place: Place;
   readonly x: number;
   readonly y: number;
@@ -49,7 +49,7 @@ const FORM = {
   wide: { largest: 38, floor: 2.2, gap: 1 },
   narrow: { largest: 48, floor: 3, gap: 1.2 },
 } as const;
-export type Form = keyof typeof FORM;
+type Form = keyof typeof FORM;
 
 /** Steps in which the circles grow to size, and then settle with nothing pulling them back. */
 const GROW = 300;
