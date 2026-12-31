@@ -1,0 +1,109 @@
+# Gift Rule / Outside Paid Travel filings
+
+Found through the Senate's [Gift Rule / Travel page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) (needs the [US proxy](../../../infra/README.md)), under "Download the Database".
+
+Raw lake tables: `filings`, the index, and `documents`, the PDFs, in `duckdata.raw.senate.gift_travel`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V54__raw_senate_gift_travel.sql`).
+
+**Modes:** `--from-scratch` and `--if-changed`, both with `--resume`: `just scrape --if-changed senate gift_travel [DOCUMENT_ID...]` ([what each does here](#landing)).
+
+One record is one filing by a Senator or a Senate employee, for a trip that a private source paid for under [Senate Rule 35](https://www.govinfo.gov/content/pkg/CDOC-113sdoc18/pdf/CDOC-113sdoc18.pdf). It is due within 30 days of the trip. [Public Law 110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/pdf/PLAW-110publ81.pdf), section 546, has the Secretary of the Senate publish them, and keep each online for no more than four years after receipt. The index says who travelled, for which office and when. Sponsor, destination, purpose and cost are in the PDFs only, which are scans. The House's counterpart is [Gift Travel Filings](../house/GTF_gift_travel_filings.md).
+
+Measured 2026-12-31.
+
+| Received in | Filings | PDFs, GB | Pages |
+|---|---:|---:|---:|
+| 2023, from 2023-01-02 | 578 | 30.7 | 10,555 |
+| 2024 | 479 | 25.4 | 10,082 |
+| 2025 | 324 | 10.3 | 7,882 |
+| 2026, to 2026-12-23 | 611 | 24.4 | 15,181 |
+| All | 1,992 | 90.8 | 43,700 |
+
+1,885 are `Employee Reimbursed Travel` and 107 `Member Reimbursed Travel`; the index has no other kind.
+
+## Access
+
+| What | Address | Result |
+|---|---|---|
+| Index | [giftruledata.zip](https://giftrule-disclosure.senate.gov/media/giftruledownloads/giftruledata.zip) | 200, 95 KB: a ZIP of one file, `giftrule.xml` (822 KB). `Last-Modified` and `ETag` |
+| PDF | `https://giftrule-disclosure.senate.gov/media/{year}/{token}.pdf`, from the index | 200 for all 1,992, by `HEAD`, each with its length and `Last-Modified` |
+| [Search page](https://giftrule-disclosure.senate.gov/) | The host's root | 403 from its firewall, directly and through the proxy. Not used |
+| [Landing page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | `www.senate.gov` | 403 directly, 200 through the proxy. Links the search and the ZIP, and states the ZIP's date, nothing else. Not read by the scraper |
+
+The host of the ZIP and the PDFs answers without the proxy.
+
+- **Nothing older:** no other file, year or report type is linked from the landing page or the [Office of Public Records' page](https://www.senate.gov/legislative/opr.htm). What was received before 2023 is gone from the site. What the search page shows beyond the ZIP, if anything, is unverified.
+- **Large files:** the mean PDF is 45.6 MB and the median 37.1. 1,338 pass 25 MiB, 112 pass 100 MB, and one of 24 pages has 1,224 MB (`2026/IQ39ktA6cE2tH7OMaJNbQg`), its pages scanned at 1,200 dots per inch where the others looked at have 400.
+- **Pace:** one request a second and two downloads at a time. No limit was met. Seven PDFs of 294 MB came in under 20 seconds.
+
+### Policy
+
+The host has no `robots.txt` (404), nor has `www.senate.gov`. The [senate.gov privacy policy](https://www.senate.gov/general/privacy.htm): "Information presented on this site is considered public information and may be distributed or copied unless otherwise specified", with credit requested.
+
+### Keys and accounts
+
+None needed.
+
+## Format
+
+UTF-8 with a byte order mark. Everything is an attribute, and there is no text between the elements:
+
+```xml
+<GiftRule>
+  <dbo.filer LastName="ABBOTT" FirstName="STEVEN">
+    <dbo.Office OfficeName="COLLINS, SUSAN">
+      <dbo.Document ReportingYear="2023" BeginTravelDate="04/27/2023" EndTravelDate="04/29/2023" DateReceived="05/16/2023" TransactionDate="05/16/2023" Pages="21">
+        <dbo.Reports ReportTitle="Employee Reimbursed Travel" DocURL="https://giftrule-disclosure.senate.gov/media/2023/Gu8ctTadEEawDvmk4PqQUQ.pdf" />
+```
+
+- **No id but the address.** The token of a PDF, 17 to 22 characters, is the only key of a filing. Neither filers nor offices have one.
+- **A filer is a name:** no name has two `dbo.filer` elements, so two people of one name would be one filer. 50 filers have more than one office.
+- **Every value is always there,** and dates are always `MM/DD/YYYY`.
+- **Amendments are not marked.** They are filings of their own, with a cover sheet as first page ([one](https://giftrule-disclosure.senate.gov/media/2023/c47K9ikWrUeuqPlRpr8Dnw.pdf)). 84 trips, taken as one traveller, office and pair of dates, have more than one filing.
+- **`ReportingYear`** is the year of `TransactionDate`, and the year in the PDF's address. Two filings of 2024 were received in 2023.
+- **`TransactionDate`** is the day of receipt for 1,283 filings and up to 392 days later for the others. The PDF is put up on that day: its `Last-Modified` is of that date or, by UTC, the next for 1,991 of them, and three weeks later for one (`2023/KgTaIVKRp06skdkXdFxaew`).
+- **The PDFs have no text.** All eight looked at, from 2023 to 2026, are images alone, so reading them takes OCR, of handwriting too. Each has as many pages as the index says.
+
+## Raw tables
+
+- **`filings`:** a row per PDF, with the attributes of the four elements around it in snake case, dates as `date` and `pages` and `reporting_year` as `integer`. `document_id` is `{year}/{token}` out of `doc_url`.
+- **`documents`:** the PDFs as served, a row per part of at most 4 MiB ([shape](../../dev/extraction-patterns.md#documents)).
+- **Another shape is refused:** a ZIP of other files, an element or attribute not above or one missing, a value that is no such date or number, a PDF on another host, an address listed twice, or no filing at all. Nothing lands then.
+
+```sql
+select f.last_name, f.first_name, f.office_name, f.begin_travel_date, d.bytes, d.sha256
+from duckdata.raw.senate.gift_travel.filings as f
+join duckdata.raw.senate.gift_travel.documents as d on d.document_id = f.document_id and d.part_no = 1
+where f.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.gift_travel.filings)
+order by f.date_received;
+```
+
+### Landing
+
+- **The index first, whole,** in one transaction. A landing is the Senate's index as it was at one time: a filing that an earlier landing lists and a later one does not has been dropped by the Senate, so the landings together are the only history there is.
+- **Then the PDFs,** oldest receipt first, as those are the next to go. Each lands once, and stays when its filing is dropped.
+- **`--if-changed`** downloads the index and compares its rows with the current landing. It lands only if they differ or a PDF is missing in the lake. It then reads the PDFs not held, and those with a `TransactionDate` after the file held.
+- **`--from-scratch`** lands the index in any case. It also asks for the date of every PDF held, a request each, and reads again those that were changed: about 35 minutes for all.
+- **`--resume`** goes on with the index and the PDFs that the run has in its cache.
+- **Ids limit a run to those PDFs.** The index lands whole all the same.
+- **The index is rebuilt while a long run reads its PDFs.** The run stays with the one it began with. It asks for the date of the index again at the end, and warns if there is a later one: `--if-changed` lands that. A PDF gone meanwhile (404) is logged, and its row in `filings` has no document.
+
+The source states no totals to check against.
+
+### Lineage columns
+
+| Column | `filings` | `documents` |
+|---|---|---|
+| `dd_effective_date` | `date_received`: [Rule 35](https://www.govinfo.gov/content/pkg/CDOC-113sdoc18/pdf/CDOC-113sdoc18.pdf), paragraph 2(g), makes filings public "as soon as possible after they are received" | The same |
+| `dd_as_at_date` | `Last-Modified` of the ZIP | `Last-Modified` of the PDF |
+| `dd_sourced_at` | The run's start, whole UTC seconds | The same |
+
+## Updates and revisions
+
+| Aspect | Detail |
+|---|---|
+| Update frequency | Nightly (inferred from one day): the ZIP was stamped 2026-12-31 00:01:06 GMT, 19:01 the evening before in Washington, and the landing page said "Updated: 12/30/2026" |
+| Lag | Half of the filings are received within 26 days of the end of the trip, 576 more than 30 days after it. On the site mostly the same day or the next |
+| Revised in place | Not seen to happen, but one PDF was put up three weeks after its `TransactionDate`. `--from-scratch` finds such a change, `--if-changed` does not |
+| Removed | Yes, four years after receipt at the latest. The oldest filing was received on 2023-01-02, which fits removal by the day and by the year alike |
+| Change detection | The rows of the index; `TransactionDate` and `Last-Modified` for a PDF |
+| Vintages | None at the source. The lake keeps every index landed |
