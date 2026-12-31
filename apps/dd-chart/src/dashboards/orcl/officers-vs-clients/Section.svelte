@@ -1,30 +1,29 @@
 <script lang="ts">
   // The officers table against the clients a firm names: a list that looks like a measure of a
-  // firm's size. Among most firms a longer list goes with slightly more clients; the firms with the
-  // longest lists of all name almost none.
-  import { formatCount, formatPercent, plural } from "../format";
+  // firm's size, yet most of the firms with the longest lists name no client.
+  import { formatCount, formatDay, formatPercentWhole, plural } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { FEW, MANY, loadOfficersVsClients, type OfficersVsClients } from "./load";
+  import { MANY, loadOfficersVsClients, type Firm, type OfficersVsClients } from "./load";
 
   const load = loadOfficersVsClients();
-  const finding = ({ boxed, notable }: OfficersVsClients): string =>
-    `Firms with ${String(MANY)} or more ${boxed.partners ? "partners" : "officers"} barely name clients${notable === undefined ? "" : `: ${notable.short} lists ${formatCount(notable.officers)} and has never named one`}`;
+  const silent = (firms: readonly Firm[]): number => firms.filter((f) => f.names === 0).length;
+  const finding = ({ boxed, partners, notable }: OfficersVsClients): string =>
+    `${formatCount(silent(boxed))} of the ${plural(boxed.length, "firm")} with ${String(MANY)} or more ${partners ? "partners" : "officers"} named no client in the last four quarters${notable === undefined ? "" : `: ${notable.short} lists ${formatCount(notable.officers)} and has never named one`}`;
 
-  /** A number to one decimal place at most: "3.3", "4.5", "8". */
-  const oneDecimal = (v: number): string => formatCount(Math.round(v * 10) / 10);
-  /**
-   * Above the table: who is drawn, and what the dashed box holds (a phone has no room to say it on
-   * the chart). Under it: the line's medians, the correlations and the box's returns of all years.
-   */
-  const words = (d: OfficersVsClients): string[] => [
-    `The ${plural(d.firms.length, "firm")} are those with a return for ${d.period}; ${formatCount(d.allFour)} have all four, and ${formatCount(d.noOfficer)} list no officer. A client name is counted once for a firm, as typed. The ${formatCount(d.none.firms)} firms drawn as squares named no client: every return they filed for those quarters is nil, and ${formatCount(d.none.allFour)} of them filed all four.`,
-    `The dashed box holds the ${formatCount(d.boxed.firms.length)} firms listing ${String(MANY)} or more officers${d.boxed.partners ? ", whose officers are all entered as partners" : ""}: ${formatCount(d.boxed.officers)} of the ${formatCount(d.officers)} officers (${formatPercent(d.boxed.officers / d.officers)}) and ${plural(d.boxed.names, "client name")}${d.boxed.top === undefined || d.boxed.top.names === 0 ? "" : `, ${formatCount(d.boxed.top.names)} of them ${d.boxed.top.short}'s`}; ${formatCount(d.boxed.none)} of the ${formatCount(d.boxed.firms.length)} named no client.`,
-    `The line is the median number of client names in each band of officers: ${d.bands.map((b) => `${oneDecimal(b.median)} for the ${plural(b.firms, "firm")} listing ${b.label}`).join(", ")}. It is dashed where a band has under ${String(FEW)} firms.`,
-    `The rank correlation of the two counts is ${d.correlation.all.toFixed(2)} over all ${formatCount(d.firms.length)} firms and ${d.correlation.under.toFixed(2)} for the ${formatCount(d.correlation.firms)} listing under ${String(MANY)} officers. The median firm listing one officer registered ${oneDecimal(d.years.one)} years before the register was read; the median firm listing four or more, ${oneDecimal(d.years.fourOrMore)} years.`,
-    `Over all years the firms in the box filed ${plural(d.filed.boxed.returns, "return")}, ${formatCount(d.filed.boxed.nil)} of them nil (${formatPercent(d.filed.boxed.nil / d.filed.boxed.returns)}), against ${formatCount(d.filed.rest.nil)} of ${formatCount(d.filed.rest.returns)} (${formatPercent(d.filed.rest.nil / d.filed.rest.returns)}) for every other firm in the data.`,
-  ];
+  /** Who is drawn, and what the dashed box holds. */
+  const caption = ({ firms, boxed, officers, period }: OfficersVsClients): string[] => {
+    const inside = boxed.reduce((sum, f) => sum + f.officers, 0);
+    const top = boxed.toSorted((a, b) => b.names - a.names)[0];
+    return [
+      `The ${plural(firms.length, "firm")} are those with a return for ${period}: ${formatCount(firms.filter((f) => f.quarters === 4).length)} have one for all four quarters, ${formatCount(silent(firms))} filed only nil returns, and ${formatCount(firms.filter((f) => f.left).length)} have left the register. A client name is counted once for a firm, as typed.`,
+      `The ${plural(boxed.length, "firm")} in the dashed box list ${formatCount(inside)} of the register's ${formatCount(officers)} officers (${formatPercentWhole(inside / officers)}) and named ${plural(
+        boxed.reduce((sum, f) => sum + f.names, 0),
+        "client",
+      )}${top === undefined || top.names === 0 ? "" : `, ${formatCount(top.names)} of them on ${top.short}'s returns`}.`,
+    ];
+  };
 </script>
 
 <Frame
@@ -32,11 +31,11 @@
   title="The officers a firm lists against the clients it names"
   {finding}
   deck={({ period }: OfficersVsClients) =>
-    `Each mark is a firm: the directors or partners it lists today against the client names on its last four returns, ${period}, with the median for each band of officers.`}
+    `Each mark is a firm: the directors or partners it lists against the client names on its returns for ${period}, with the median for each band of officers.`}
   {load}
   what="officers and client names by firm"
   height="480px"
-  note="An officer is a director or partner the firm lists today, not a lobbyist: a long list usually means a partnership."
+  note="An officer is a director or partner, not a lobbyist: a long list usually means a partnership."
 >
   {#snippet children(data: OfficersVsClients)}
     <Chart {data} />
@@ -44,16 +43,18 @@
   {#snippet table(data: OfficersVsClients)}
     <TableView
       summary="{formatCount(data.firms.length)} firms, most officers first"
-      caption={words(data)}
+      caption={caption(data)}
     >
       <thead>
         <tr>
           <th>Firm</th>
-          <th>Officers listed today</th>
-          <th>Client names, last four returns</th>
+          <th>Officers listed</th>
+          <th>Client names, last four quarters</th>
+          <th>Quarters with a return, of four</th>
           <th>Returns, all years</th>
           <th>Of them nil</th>
           <th class="text-left">Type as declared</th>
+          <th>Left the register</th>
         </tr>
       </thead>
       <tbody>
@@ -62,9 +63,11 @@
             <td>{f.name}</td>
             <td>{formatCount(f.officers)}</td>
             <td>{formatCount(f.names)}</td>
+            <td>{f.quarters}</td>
             <td>{formatCount(f.returns)}</td>
             <td>{formatCount(f.nil)}</td>
             <td class="text-left">{f.type}</td>
+            <td>{f.left && f.ceased !== undefined ? formatDay(f.ceased) : ""}</td>
           </tr>
         {/each}
       </tbody>
