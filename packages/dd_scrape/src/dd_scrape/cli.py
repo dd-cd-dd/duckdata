@@ -24,9 +24,10 @@ from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from dd_scrape.gleif import code_lists, golden_copy
+from dd_scrape.house import lobbying_disclosures as house_lobbying_disclosures
 from dd_scrape.orcl import rcl
 from dd_scrape.ukec import pef
-from duckdata import SOURCED_AT, open_lake, tables
+from duckdata import SOURCED_AT, open_lake, tables, unit_key
 from duckdata.registry import KnownDatasetName, SourceName, table
 from duckify import App, Parameter
 
@@ -41,6 +42,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "fred.series": series.DATASET,
     "gleif.golden_copy": golden_copy.DATASET,
     "gleif.code_lists": code_lists.DATASET,
+    "house.lobbying_disclosures": house_lobbying_disclosures.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }
@@ -135,6 +137,8 @@ def checked(
                 if resume and "documents" in names:
                     continue  # lands in several transactions: tasks leave out those committed
                 target = table("raw", key, name)
+                if resume and unit_key(target) == ("filename",):
+                    continue  # lands file by file: its tasks leave out those committed
                 clash, problem = (
                     (
                         f"from {target} where {SOURCED_AT} = ? limit 1",
