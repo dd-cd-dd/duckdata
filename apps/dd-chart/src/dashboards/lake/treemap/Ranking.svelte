@@ -2,9 +2,9 @@
   import type { HierarchyNode } from "d3-hierarchy";
   import { focus } from "../focus.svelte";
   import { formatShare } from "../format";
-  import { relative, within, type LakeNode } from "../hierarchy";
+  import { isDataset, relative, within, type LakeNode } from "../hierarchy";
   import Swatch from "../Swatch.svelte";
-  import { isDataset, valueOf, viewLabel, walk, type Metric, type Pointer } from "./model";
+  import { valueOf, viewLabel, walk, type Metric, type Pointer } from "./model";
 
   type Node = HierarchyNode<LakeNode>;
 

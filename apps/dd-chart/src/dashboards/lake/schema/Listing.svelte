@@ -115,7 +115,7 @@
     </span>
   </h3>
 
-  <!-- Phones keep the name, nulls and size; below lg a note goes under its row's name. -->
+  <!-- Phones put all but the nulls and the size under the name; below lg so goes a row's note. -->
   <table class={[TABLE.table, "table-fixed"]}>
     <thead class={TABLE.head}>
       <tr>
@@ -190,6 +190,12 @@
                 >
               {/if}
             </span>
+            <span
+              class="line-clamp-3 text-[12px] font-normal wrap-anywhere whitespace-normal text-secondary sm:hidden"
+              >{t.kind === "column"
+                ? `${t.column.type} · ${[...new Set([t.column.min, t.column.max])].join(" to ")}`
+                : `${plural(n.totals.columns, "column")} · ${plural(n.totals.rows, "row")} · ${plural(n.totals.files, "file")}`}</span
+            >
             <span class="block text-[12.5px] leading-snug font-normal whitespace-normal lg:hidden"
               >{noteOf(t)}</span
             >

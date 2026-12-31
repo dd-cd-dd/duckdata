@@ -1,8 +1,8 @@
 import type { HierarchyRectangularNode } from "d3-hierarchy";
 import { TEXT } from "../../../font";
-import { relative, within, type LakeNode } from "../hierarchy";
+import { isDataset, relative, within, type LakeNode } from "../hierarchy";
 import { textWidth } from "../text";
-import { clickTarget, isDataset } from "./model";
+import { clickTarget } from "./model";
 
 export type Node = HierarchyRectangularNode<LakeNode>;
 

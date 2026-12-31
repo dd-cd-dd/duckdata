@@ -54,10 +54,6 @@ export interface Pointer {
 /** A summed node's value: d3 types it optional, but every node here is summed. */
 export const valueOf = (n: HierarchyNode<LakeNode>): number => n.value ?? 0;
 
-/** True for a dataset: a schema with nothing but tables in it. */
-export const isDataset = ({ level, children }: LakeNode): boolean =>
-  level !== "table" && children.every((c) => c.level === "table");
-
 /** The label a view goes by in shares and headings: "the lake" or its dotted id. */
 export const viewLabel = ({ data: { id } }: HierarchyNode<LakeNode>): string =>
   id === "" ? "the lake" : id;

@@ -116,6 +116,10 @@ export function resolve(lake: Lake, id: string): LakeNode {
   return lake.root;
 }
 
+/** True for a dataset: a schema with nothing but tables in it. */
+export const isDataset = ({ level, children }: LakeNode): boolean =>
+  level !== "table" && children.every((c) => c.level === "table");
+
 /** The schema a node is shown in: the node itself, or a table's dataset. */
 export const scopeOf = (node: LakeNode): SchemaNode =>
   node.level === "table" ? node.parent : node;

@@ -2,7 +2,7 @@ import { hierarchy, partition, type HierarchyRectangularNode } from "d3-hierarch
 import { TEXT } from "../../../font";
 import type { ColumnInfo } from "../catalog";
 import { formatBytes, formatPercent, formatShare } from "../format";
-import { above, type Lake, type LakeNode, type TableNode } from "../hierarchy";
+import { above, isDataset, type Lake, type LakeNode, type TableNode } from "../hierarchy";
 import { textWidth } from "../text";
 import { nodeLine } from "../ui";
 
@@ -57,9 +57,6 @@ export const nodeTarget = (node: Node): Target => ({ kind: "node", key: node.dat
  */
 export const LABEL_MIN = 13;
 
-/** A schema that holds tables and nothing else: a dataset such as data.bls.qcew. */
-const isDataset = (n: Node): boolean => n.children?.every((c) => c.data.level === "table") ?? false;
-
 /**
  * Whether the focus is too shallow for its tables to be read: when fewer than half of them would
  * get a band tall enough for a label, datasets take the width and tables shrink to a strip.
@@ -69,7 +66,7 @@ export function isCompact(focus: Node, height: number): boolean {
   const labelled = tables.filter(
     (t) => ((t.x1 - t.x0) / (focus.x1 - focus.x0)) * height >= LABEL_MIN,
   );
-  return !isDataset(focus) && labelled.length * 2 < tables.length;
+  return !isDataset(focus.data) && labelled.length * 2 < tables.length;
 }
 
 /**
@@ -86,7 +83,9 @@ export function lastLane(focus: Node, compact: boolean): Target[] {
       table,
       column,
     }));
-  return (compact ? focus.descendants().filter(isDataset) : focus.leaves()).map(nodeTarget);
+  return (compact ? focus.descendants().filter((n) => isDataset(n.data)) : focus.leaves()).map(
+    nodeTarget,
+  );
 }
 
 /** A table's schema path below the focus, with a trailing dot: "bls.qcew." at the `data` focus. */
@@ -124,7 +123,7 @@ export function layout(
     const h = (n.x1 - n.x0) * scale;
     const under = n.depth > focus.depth;
     const isTable = n.data.level === "table";
-    const summary = compact && under && isDataset(n);
+    const summary = compact && under && isDataset(n.data);
     const x = !under
       ? left - focusW * (focus.depth - n.depth + 1)
       : compact && isTable
@@ -168,7 +167,7 @@ export function layout(
 }
 
 /** A label naming one of an open table's largest columns at the end of its storage line. */
-export interface ColumnLabel {
+interface ColumnLabel {
   readonly key: string;
   readonly name: string;
   /** Top-left corner and width in chart pixels */
