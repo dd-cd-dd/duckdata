@@ -71,7 +71,7 @@ export interface Neighbourhoods {
  * The latest year's decided applications (originated, approved but not accepted, denied: the CFPB's
  * denominator for a denial rate) by the income level and minority-share bin of the property's
  * census tract. Reads loans (loan_id, action_taken, derived_race), subject_properties (loan_id,
- * census_tract) and census_tracts for that year: about 190 MB, the two loan_id columns most of it.
+ * census_tract) and census_tracts for that year.
  * Counted per tract before the tracts' figures are joined on, so that join is of one row a tract,
  * not one an application. Records with no tract, or whose tract lacks either figure, are left out.
  */

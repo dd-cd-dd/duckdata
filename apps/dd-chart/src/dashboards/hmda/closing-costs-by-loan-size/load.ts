@@ -79,7 +79,7 @@ export interface Costs {
 /**
  * The latest year's first-lien originations with a Closing Disclosure total: loans joined to
  * origination_fees on (activity_year, loan_id), the year on both sides, as only that year's files
- * of each table are read (≈ 130 MiB, the two loan_id columns most of it). Quartiles per band of loan amount, per type and
+ * of each table are read. Quartiles per band of loan amount, per type and
  * over all types in one pass. A total of the loan amount or more is a filing error (one 2025 total
  * is $110 billion), and loans under FLOOR are too coarse; both are left out.
  */

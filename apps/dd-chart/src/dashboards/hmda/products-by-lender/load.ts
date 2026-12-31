@@ -17,7 +17,7 @@ function pick<D extends Dim>(dim: D, raw: string): Cell[D] {
  * loan_type, loan_purpose, lien_status, reverse_mortgage, open_end_line_of_credit,
  * business_or_commercial_purpose and loan_id from loans, intro_rate_period_status and
  * loan_term_months from repayment_terms (its row groups are nearly free) and the filers' agency and
- * name: about 19 MB in about 290 requests, a few seconds cold.
+ * name.
  *
  * A null product flag means the lender used its partial exemption: the loan is 'unknown', never
  * closed-end or personal, and an exempt intro rate period (which comes with an exempt term) is

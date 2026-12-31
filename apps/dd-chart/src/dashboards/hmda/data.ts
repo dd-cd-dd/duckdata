@@ -4,8 +4,7 @@ import { palette } from "../../palette";
 import { formatPercent } from "./format";
 
 // What more than one chart shares: the years the lake holds, read once per page from the filers
-// table (2 MB), and the words every chart uses for lenders and decisions. Every chart reads with
-// `fetched`, which downloads the columns a query names in parallel: a query must spell them out.
+// table, and the words every chart uses for lenders and decisions.
 
 /** One activity year of the filers table, one row per lender. */
 export interface Year {
@@ -23,7 +22,7 @@ export interface Year {
 
 let years: Promise<readonly Year[]> | undefined;
 
-/** Every year HMDA holds, oldest first: a few seconds, most of it starting the engine. */
+/** Every year HMDA holds, oldest first. */
 export const loadYears = (): Promise<readonly Year[]> =>
   (years ??= (async () => {
     const rows = await fetched<{
@@ -47,10 +46,31 @@ from f group by all order by year`);
   })());
 
 /** The newest year HMDA holds: what every one-year chart reads. */
-export async function loadLatestYear(): Promise<number> {
-  const latest = (await loadYears()).at(-1);
-  if (latest === undefined) throw new Error("lake.data.ffiec.hmda.filers holds no years");
-  return latest.year;
+export const loadLatestYear = async (): Promise<number> =>
+  Math.max(...(await loadYears()).map((y) => y.year));
+
+/** A year of the filers table, and what a chart reads for it, undefined until it has. */
+export interface YearOf<T> extends Year {
+  readonly data: T | undefined;
+}
+
+/**
+ * Reads every year with one `read` each, all at once, so each can be drawn as it lands: `show` gets
+ * every year, oldest first, each time one does. The newest is asked for first.
+ */
+export async function loadEachYear<T>(
+  read: (year: number) => Promise<T>,
+  show: (years: readonly YearOf<T>[]) => void,
+): Promise<readonly YearOf<T>[]> {
+  let all: readonly YearOf<T>[] = (await loadYears()).map((y) => ({ ...y, data: undefined }));
+  await Promise.all(
+    all.toReversed().map(async ({ year }) => {
+      const data = await read(year);
+      all = all.map((y) => (y.year === year ? { ...y, data } : y));
+      show(all);
+    }),
+  );
+  return all;
 }
 
 /** filers.agency: the lender's federal supervisor, which is not its type. */
@@ -67,22 +87,12 @@ export const isAgency = (value: string): value is Agency => value in AGENCIES;
 
 /**
  * What a lender is, as far as the filing can tell: filers carry no bank or non-bank flag, so it is
- * derived from the supervisor and the name (kindSql). One colour each in every chart that names
- * them: green for the non-banks, orange for banks, blue for credit unions. In LENDER_KINDS order
- * everywhere: the order the two context charts stack them in.
+ * derived from the supervisor and the name (kindSql). One colour each in every chart that names them.
  */
 export type LenderKind = "nonbank" | "bank" | "credit_union";
 
 export const LENDER_KINDS: Readonly<
-  Record<
-    LenderKind,
-    {
-      readonly label: string;
-      readonly plural: string;
-      readonly gloss: string;
-      readonly fill: string;
-    }
-  >
+  Record<LenderKind, Readonly<Record<"label" | "plural" | "gloss" | "fill", string>>>
 > = {
   nonbank: {
     label: "Non-bank lender",
@@ -104,17 +114,22 @@ export const LENDER_KINDS: Readonly<
     fill: palette.categorical[0],
   },
 };
+/** The order every chart stacks and lists them in. */
 export const LENDER_KIND_ORDER: readonly LenderKind[] = ["nonbank", "bank", "credit_union"];
+/** The colour key of the lender types. */
+export const LENDER_KEY = LENDER_KIND_ORDER.map((k) => ({
+  label: LENDER_KINDS[k].plural,
+  colour: LENDER_KINDS[k].fill,
+  gloss: LENDER_KINDS[k].gloss,
+}));
 export const isLenderKind = (value: string): value is LenderKind => value in LENDER_KINDS;
 
 /**
- * The SQL for a filer's LenderKind from its agency and respondent_name columns (pass them as the
- * query names them, "f.agency"). A credit union by its supervisor (the NCUA) or its name, first:
- * HUD files for a few dozen small ones, Puerto Rico's cooperativas among them, but not for the
- * credit-union mortgage companies. Then HUD's are non-banks; under a bank regulator a name saying
- * mortgage, lending, LLC... and not bank is a bank-owned mortgage company; under the CFPB (the
- * largest of every kind, and from 2025 data non-banks that moved from HUD) the name decides. RE2
- * has no lookahead: 'bank($|[^e])' keeps "bankers" out.
+ * The SQL for a filer's LenderKind from its agency and respondent_name columns, named as the query
+ * names them. HUD files for a few dozen small credit unions, so their names are tested first. Under
+ * a bank regulator a name saying mortgage, lending, LLC... and not bank is a bank-owned mortgage
+ * company; under the CFPB (the largest of every kind) the name decides. RE2 has no lookahead:
+ * 'bank($|[^e])' keeps "bankers" out.
  */
 export const kindSql = (agency: string, name: string): string => `case
   when ${agency} = 'ncua' or (regexp_matches(${name}, '(?i)credit uni|\\bfcu\\b|cooperativa|coop\\b')
@@ -146,25 +161,9 @@ export function formatDenialRate(d: Decisions): string {
   return r === undefined ? "–" : formatPercent(r, 1);
 }
 
-/** Short words kept in capitals when a shouting name is put into title case. */
-const UPPER = new Set([
-  "US",
-  "NA",
-  "EQ",
-  "FSB",
-  "SSB",
-  "CMG",
-  "DHI",
-  "NFM",
-  "USAA",
-  "PNC",
-  "TD",
-  "BMO",
-  "HSBC",
-  "UBS",
-]);
-/** Short words put in lower case inside a name. */
-const LOWER = new Set(["AND", "OF", "THE", "FOR", "AT"]);
+/** Words kept in capitals when a shouting name is put into title case, and words put in lower case. */
+const UPPER = new Set("US NA EQ FSB SSB CMG DHI NFM USAA PNC TD BMO HSBC UBS".split(" "));
+const LOWER = new Set("AND OF THE FOR AT".split(" "));
 const SUFFIX =
   /[,.\s]+(llc|l\.l\.c|inc|incorporated|corp|corporation|company|co|ltd|lp|na|n\.a|national association|fsb|ssb|f\.s\.b)\.?$/i;
 

@@ -46,7 +46,7 @@ export interface Ranks {
 
 /**
  * Every lender that was ever in a year's top ten by records filed, with each year's filing and
- * rank: the whole filers table (39k rows, 2 MB) ranked in SQL, about 140 rows back.
+ * rank: the whole filers table ranked in SQL.
  */
 export async function loadRanks(): Promise<Ranks> {
   const years = await loadYears();

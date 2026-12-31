@@ -5,9 +5,8 @@
   import { ink } from "../../../palette";
   import { denialRate, formatDenialRate } from "../data";
   import { formatCompact } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import { BINS, LEVELS, binLabel, type Cell, type Who } from "./load";
 
   let { cells, who }: { cells: readonly Cell[]; who: Who } = $props();
@@ -81,14 +80,15 @@
         ? "No bin chosen"
         : `Tracts ${binLabel(active)} minority: ${at.map(({ level, cell }) => `${level.label} ${cell ? formatDenialRate(cell[who]) : "none"}`).join(", ")}`}
       class={FOCUS}
-      onpointermove={(ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        const share = x.invert(ev.clientX - r.left - pad.left);
-        active = share < 0 || share > 100 ? undefined : Math.min(9, Math.floor(share / 10));
-      }}
-      onpointerleave={() => (active = undefined)}
+      {...pointing(
+        () => (active = undefined),
+        (ev) => {
+          const r = ev.currentTarget.getBoundingClientRect();
+          const share = x.invert(ev.clientX - r.left - pad.left);
+          active = share < 0 || share > 100 ? undefined : Math.min(9, Math.floor(share / 10));
+        },
+      )}
       onkeydown={key}
-      onblur={() => (active = undefined)}
     >
       <g transform="translate({pad.left},{pad.top})">
         <text x={inner + pad.right} y={12 - pad.top} text-anchor="end" class="axis-title"
@@ -150,33 +150,19 @@
       </g>
     </svg>
   {/if}
-  <!-- The readout sits on the x axis, in the empty band under every line (no rate is below 15%). -->
+  <!-- The readout sits on the x axis, in the empty band under every line. -->
   {#if at !== undefined && active !== undefined}
     <Tip
       {...beside(pad.left + mid(active), width, 14)}
       bottom={height - pad.top - tall + 8}
       title="Tracts {binLabel(active)} minority"
       sub="Denial rate, and decided applications"
-    >
-      <table>
-        <tbody>
-          {#each at as { level, cell } (level.key)}
-            <tr>
-              <td class="pr-2">
-                <span
-                  class="inline-block size-2.5 rounded-[2px] align-[-1px]"
-                  style:background-color={level.stroke}
-                ></span>
-              </td>
-              <td class="pr-3">{level.label}</td>
-              <td class="pr-3 text-right font-semibold"
-                >{cell ? formatDenialRate(cell[who]) : "–"}</td
-              >
-              <td class="text-right text-secondary">{formatCompact(cell?.[who].decided ?? 0)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </Tip>
+      facts={at.map(({ level, cell }) => ({
+        label: level.label,
+        colour: level.stroke,
+        value: cell ? formatDenialRate(cell[who]) : "–",
+        aside: formatCompact(cell?.[who].decided ?? 0),
+      }))}
+    />
   {/if}
 </div>

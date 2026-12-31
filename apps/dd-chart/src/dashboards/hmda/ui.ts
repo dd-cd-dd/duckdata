@@ -20,8 +20,28 @@ export interface Fact {
   readonly label: string;
   readonly value: string;
   readonly strong?: boolean;
+  /** The mark's colour, as a swatch before the label. */
+  readonly colour?: string;
+  /** The value's share or base after it, in the secondary ink. */
+  readonly aside?: string;
 }
 
 /** A tooltip beside a mark at `x` in a box `within` wide: to its right in the left half, else its left. */
 export const beside = (x: number, within: number, gap = 12) =>
   x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
+
+/**
+ * The pointer's handlers of a chart: `read` on a move and on a tap, `clear` when a mouse leaves or
+ * the focus does. What a finger picked stays until it picks again.
+ */
+export const pointing = (
+  clear: () => void,
+  read: (e: PointerEvent & { currentTarget: SVGSVGElement }) => void = () => undefined,
+) => ({
+  onpointerdown: read,
+  onpointermove: read,
+  onpointerleave: (e: PointerEvent) => {
+    if (e.pointerType === "mouse") clear();
+  },
+  onblur: clear,
+});

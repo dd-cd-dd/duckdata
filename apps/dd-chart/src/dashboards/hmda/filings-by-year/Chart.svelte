@@ -5,7 +5,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, type Fact } from "../ui";
   import {
     EMPTY,
     interpolate,
@@ -169,8 +169,7 @@
       aria-valuetext={valueText}
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined))}
     >
       {#each rows as p (p.block.key)}
         {@const b = shown.get(p.block.key)}

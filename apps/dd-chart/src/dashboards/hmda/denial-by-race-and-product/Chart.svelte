@@ -3,9 +3,8 @@
   import { ink } from "../../../palette";
   import { denialRate, type Decisions } from "../data";
   import { formatCompact, formatPercent, formatTimes } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import { GROUPS, type Denials, type Plotted, type Row } from "./load";
 
   let { denials }: { denials: Denials } = $props();
@@ -96,7 +95,7 @@
   });
 
   /** The dot nearest the pointer along its row. */
-  function onpointermove(e: PointerEvent, i: number) {
+  function point(e: PointerEvent, i: number) {
     const px = e.clientX - (svg?.getBoundingClientRect().left ?? 0);
     const nearest = rows[i]?.dots.toSorted(
       (a, b) => Math.abs(x(a.r) - px) - Math.abs(x(b.r) - px),
@@ -126,7 +125,7 @@
 
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
       bind:this={svg}
       {width}
@@ -136,8 +135,7 @@
       aria-label="Denial rate by applicant group, one row per product; arrow keys step through the dots"
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined))}
     >
       <text
         x={(pad.left + width - pad.right) / 2}
@@ -187,8 +185,11 @@
           {width}
           height={step}
           fill="transparent"
+          onpointerdown={(e) => {
+            point(e, i);
+          }}
           onpointermove={(e) => {
-            onpointermove(e, i);
+            point(e, i);
           }}
         />
       {/each}

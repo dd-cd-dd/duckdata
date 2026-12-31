@@ -4,7 +4,7 @@
   import { AGENCIES, formatDenialRate } from "../data";
   import { formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, pointing } from "../ui";
   import { GROUPS, median, type Lender } from "./load";
 
   // Largest first, so the small dots are drawn over the big ones.
@@ -113,7 +113,7 @@
   // The pointer's or the keyboard's lender.
   let at = $state.raw<Lender>();
   const pointed = $derived(dots.find((d) => d.l === at));
-  function onpointermove(e: PointerEvent & { currentTarget: SVGSVGElement }) {
+  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
     const box = e.currentTarget.getBoundingClientRect();
     const [px, py] = [e.clientX - box.left, e.clientY - box.top];
     let best: (typeof dots)[number] | undefined;
@@ -149,8 +149,7 @@
       role="img"
       aria-label="Each lender's share of originations sold within the year against its denial rate"
       class="block"
-      {onpointermove}
-      onpointerleave={() => (at = undefined)}
+      {...pointing(() => (at = undefined), point)}
     >
       {#each bins as bin (bin.key)}
         {#each bin.stack as s (s.g.key)}

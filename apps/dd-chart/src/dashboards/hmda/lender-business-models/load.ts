@@ -82,7 +82,7 @@ export interface Lenders {
  * The latest year's records counted per lender, with its name and supervisor from the filers:
  * originations, those sold within the year, decisions and denials, and the same for first-lien
  * home purchases alone, to separate product mix from strictness. Reads that year's lei,
- * action_taken, purchaser_type, lien_status and loan_purpose (about 15 MiB), counted per lender
+ * action_taken, purchaser_type, lien_status and loan_purpose, counted per lender
  * before the filers are joined on.
  */
 export async function loadLenders(): Promise<Lenders> {

@@ -3,7 +3,7 @@
   import { ink, palette } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
   import Tip from "../Tip.svelte";
-  import { FOCUS, beside, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, type Fact } from "../ui";
   import { formatRatio, type Bin, type Distribution, type Limit } from "./load";
 
   // One ratio's two rows on one x scale: applications per percentage point above, the share of
@@ -107,10 +107,8 @@
     ];
   });
 
-  function onpointermove(e: PointerEvent) {
-    const svg = e.currentTarget;
-    if (!(svg instanceof SVGSVGElement)) return;
-    const px = e.clientX - svg.getBoundingClientRect().left;
+  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
     if (open && px > width - pad.right) {
       at = bins.length;
       return;
@@ -151,9 +149,7 @@
       aria-valuetext={pointed?.name ?? "none"}
       aria-label="{label}: {noun} per percentage point above, share denied below; arrow keys step through the bands"
       class="{FOCUS} touch-pan-y"
-      {onpointermove}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined), point)}
       {onkeydown}
     >
       {#if at !== undefined}

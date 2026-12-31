@@ -2,9 +2,8 @@
   import { scaleBand, scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatCompact, formatPercent } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import { AGE_LABEL, AGE_TICK, PRODUCTS, type Age, type AgeProduct } from "./load";
 
   let { data }: { data: AgeProduct } = $props();
@@ -72,7 +71,7 @@
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
       {width}
       {height}
@@ -81,8 +80,7 @@
       aria-label="Originated loans by the first applicant's age band, each band's column split by what the loan is for; arrow keys step through the bands"
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined))}
     >
       <text x="0" y="12" class="axis-title">Share of loans</text>
       <text
@@ -137,28 +135,16 @@
         {...beside(pointed.left + pointed.w / 2, width, pointed.w / 2 + 8)}
         top={8}
         title="First applicant aged {AGE_LABEL[pointed.band.age].toLowerCase()}"
-      >
-        <table>
-          <tbody>
-            {#each pointed.segments.toReversed() as s (s.product.key)}
-              <tr>
-                <td class="pr-3">
-                  <span
-                    class="on-figure mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
-                    style:background-color={s.product.fill}
-                  ></span>{s.product.label}
-                </td>
-                <td class="pr-2 text-right">{formatCompact(s.n)}</td>
-                <td class="text-right text-secondary">{formatPercent(s.share)}</td>
-              </tr>
-            {/each}
-            <tr class="font-semibold">
-              <td class="pt-1">Originated</td>
-              <td class="pt-1 pr-2 text-right">{formatCompact(pointed.band.total)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </Tip>
+        facts={[
+          ...pointed.segments.toReversed().map((s) => ({
+            label: s.product.label,
+            colour: s.product.fill,
+            value: formatCompact(s.n),
+            aside: formatPercent(s.share),
+          })),
+          { label: "Originated", value: formatCompact(pointed.band.total), strong: true },
+        ]}
+      />
     {/if}
   {/if}
 </div>

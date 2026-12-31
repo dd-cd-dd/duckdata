@@ -91,8 +91,8 @@ export interface Comparison {
 }
 
 /**
- * The first and the latest year of subject_properties, grouped by state: two columns, about 20 MiB
- * a year, of those two years' files alone. A null state_code comes back as '' and is kept apart; a
+ * The first and the latest year of subject_properties, grouped by state: two columns of
+ * those two years' files alone. A null state_code comes back as '' and is kept apart; a
  * state where no record gave a value (none does today) comes back with value 0 and is not drawn.
  */
 export async function loadComparison(): Promise<Comparison> {

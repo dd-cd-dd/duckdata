@@ -146,7 +146,7 @@ export interface Denials {
  * The latest year's decided applications (originated, approved but not accepted, or denied: the CFPB's
  * denominator) and denials, by product and group. Business-purpose loans and reverse mortgages are
  * left out, and so are exempt filers' records, whose open-end flag is null so their product is
- * unknown. Reads seven low-cardinality columns of that year's loans, about 25 MiB.
+ * unknown.
  */
 export async function loadDenials(): Promise<Denials> {
   const year = await loadLatestYear();

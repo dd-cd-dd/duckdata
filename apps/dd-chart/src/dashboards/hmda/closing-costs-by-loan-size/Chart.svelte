@@ -5,7 +5,7 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatAmount, formatCompact, formatDollars, formatPercent } from "../format";
-  import { FOCUS } from "../ui";
+  import { FOCUS, pointing } from "../ui";
   import Tip from "../Tip.svelte";
   import { KINDS, type Band, type Costs } from "./load";
 
@@ -66,10 +66,8 @@
   const bins = $derived(costs.all.filter((b) => drawn.some((d) => d.b.bin === b.bin)));
   const shown = $derived(bins.find((b) => b.bin === active));
 
-  function point(e: PointerEvent, reading: Reading) {
-    const svg = e.currentTarget;
-    if (!(svg instanceof SVGSVGElement)) return;
-    const px = e.clientX - svg.getBoundingClientRect().left;
+  function point(e: PointerEvent & { currentTarget: SVGSVGElement }, reading: Reading) {
+    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
     let best: Band | undefined;
     for (const b of bins)
       if (best === undefined || Math.abs(x(b.amount) - px) < Math.abs(x(best.amount) - px))
@@ -128,7 +126,7 @@
         {@const yy = y[panel.reading]}
         <div class="relative">
           <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
           <svg
             width={panelWidth}
             {height}
@@ -136,14 +134,15 @@
             tabindex="0"
             aria-label="{panel.title} by loan amount, the median and middle half of each loan type; arrow keys step through the loan amounts"
             class={FOCUS}
-            onpointermove={(e) => {
-              point(e, panel.reading);
-            }}
-            onpointerleave={() => (active = undefined)}
+            {...pointing(
+              () => (active = undefined),
+              (e) => {
+                point(e, panel.reading);
+              },
+            )}
             onkeydown={(e) => {
               onkeydown(e, panel.reading);
             }}
-            onblur={() => (active = undefined)}
           >
             <text x="0" y="12" class="axis-title">{panel.title}</text>
             {#each yy.ticks(panel.steps) as t (t)}

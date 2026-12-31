@@ -102,7 +102,7 @@ export interface AgeProduct {
 /**
  * The latest year's originations by the first applicant's age band and product: a join of loans to
  * applicants on (activity_year, loan_id), with the year on both sides, as only that year's files
- * of each table are read. Both loan_id columns are most of its ≈ 120 MiB. A product flag is
+ * of each table are read. A product flag is
  * null where the filer was exempt: unknown, not closed-end, so such loans are left out, as are
  * those whose first applicant has no age (a business or trust).
  */

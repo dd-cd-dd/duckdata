@@ -3,9 +3,8 @@
   import { TEXT } from "../../../font";
   import { ink, palette } from "../../../palette";
   import { formatAmount, formatChange, formatCount } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import type { Comparison } from "./load";
 
   let { comparison }: { comparison: Comparison } = $props();
@@ -144,7 +143,7 @@
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
       {width}
       {height}
@@ -156,9 +155,10 @@
         FROM,
       )}. Left and right arrow keys step through the states from cheapest to dearest."
       class="{FOCUS} touch-pan-y"
-      onpointermove={(e) => (pick = nearest(e.offsetX, e.offsetY))}
-      onpointerleave={() => (pick = undefined)}
-      onblur={() => (pick = undefined)}
+      {...pointing(
+        () => (pick = undefined),
+        (e) => (pick = nearest(e.offsetX, e.offsetY)),
+      )}
       {onkeydown}
     >
       {#each yTicks as t (t)}

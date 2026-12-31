@@ -4,9 +4,8 @@
   import { ink } from "../../../palette";
   import { AGENCIES, LENDER_KINDS } from "../data";
   import { formatCount, ordinal } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import { formatShare, type Filing, type Lender, type Ranks } from "./load";
 
   let { ranks }: { ranks: Ranks } = $props();
@@ -155,10 +154,11 @@
         last,
       )}, of every lender ever in a year's top ten. Arrow keys move between years and lenders."
       class="{FOCUS} touch-pan-y"
-      onpointermove={(e) => (pick = nearest(e.offsetX, e.offsetY))}
-      onpointerleave={() => (pick = undefined)}
+      {...pointing(
+        () => (pick = undefined),
+        (e) => (pick = nearest(e.offsetX, e.offsetY)),
+      )}
       onfocus={() => (pick ??= { lei: ranks.lenders[0]?.lei ?? "", year: last })}
-      onblur={() => (pick = undefined)}
       {onkeydown}
     >
       <text x="0" y="12" class="axis-title">Rank</text>

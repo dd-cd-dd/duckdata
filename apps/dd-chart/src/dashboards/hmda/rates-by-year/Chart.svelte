@@ -4,10 +4,10 @@
   // spans the middle half of the year's rates, with a dot at the median.
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import type { YearOf } from "../data";
   import { formatCount, formatPercent, ordinal } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import {
     HIGH,
     KIND_LABEL,
@@ -19,15 +19,8 @@
     type Spread,
   } from "./load";
 
-  let {
-    years,
-    spreads,
-    reading,
-  }: {
-    years: readonly number[];
-    spreads: ReadonlyMap<number, Spread>;
-    reading: number | undefined;
-  } = $props();
+  // `reading`: the years with no data yet are still on their way.
+  let { years, reading }: { years: readonly YearOf<Spread>[]; reading: boolean } = $props();
 
   const PAINT: Readonly<Record<Kind, string>> = {
     eighth: palette.categorical[0],
@@ -59,24 +52,22 @@
   );
 
   /** Each read year's spikes as one path per kind, in local coordinates (baseline at 0). */
-  const paths = $derived(
-    new Map(
-      [...spreads].map(([year, s]) => {
-        const d: Record<Kind, string> = { eighth: "", under: "", other: "" };
-        for (const c of s.counts) {
-          if (c.milli < LOW || c.milli > HIGH) continue;
-          d[kindOf(c.milli)] += `M${x(c.milli).toFixed(1)},0V${(-h(c.loans / s.loans)).toFixed(1)}`;
-        }
-        return [year, d];
-      }),
-    ),
+  const rows = $derived(
+    years.map(({ year, data: s }) => {
+      const d: Record<Kind, string> = { eighth: "", under: "", other: "" };
+      for (const c of s?.counts ?? []) {
+        if (s === undefined || c.milli < LOW || c.milli > HIGH) continue;
+        d[kindOf(c.milli)] += `M${x(c.milli).toFixed(1)},0V${(-h(c.loans / s.loans)).toFixed(1)}`;
+      }
+      return { year, s, d };
+    }),
   );
 
   /** The spike under the pointer or the keys: a row and a rate, and where the pointer is. */
   let active = $state<{ readonly row: number; readonly milli: number; readonly y?: number }>();
   const shown = $derived.by(() => {
     if (active === undefined) return undefined;
-    const s = spreads.get(years[active.row] ?? 0);
+    const s = years[active.row]?.data;
     if (s === undefined) return undefined;
     const milli = active.milli;
     const loans = s.counts.find((c) => c.milli === milli)?.loans ?? 0;
@@ -87,7 +78,7 @@
   /** The tallest spike within 6 px of the pointer, about half an eighth, in the row it is over. */
   function pick(px: number, py: number) {
     const row = Math.min(years.length - 1, Math.max(0, Math.ceil((py - pad.top - 6) / STEP)));
-    const s = spreads.get(years[row] ?? 0);
+    const s = years[row]?.data;
     if (s === undefined) return undefined;
     const [lo, hi] = [x.invert(px - pad.left - 6), x.invert(px - pad.left + 6)];
     let best: { milli: number; loans: number } | undefined;
@@ -97,10 +88,10 @@
   }
 
   function onkeydown(ev: KeyboardEvent) {
-    const loaded = years.flatMap((y, i) => (spreads.has(y) ? [i] : []));
+    const loaded = years.flatMap((y, i) => (y.data ? [i] : []));
     const first = loaded.at(-1);
     if (first === undefined) return;
-    const now = active ?? { row: first, milli: spreads.get(years[first] ?? 0)?.mode.milli ?? 6000 };
+    const now = active ?? { row: first, milli: years[first]?.data?.mode.milli ?? 6000 };
     const moves: Partial<Record<string, { row: number; milli: number }>> = {
       ArrowLeft: { row: now.row, milli: Math.max(LOW, Math.ceil(now.milli / 125) * 125 - 125) },
       ArrowRight: { row: now.row, milli: Math.min(HIGH, Math.floor(now.milli / 125) * 125 + 125) },
@@ -134,13 +125,14 @@
       tabindex="0"
       aria-label="Distribution of 30-year mortgage interest rates by year. Left and right arrows step by an eighth of a point, up and down change the year."
       class={FOCUS}
-      onpointermove={(ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        active = pick(ev.clientX - r.left, ev.clientY - r.top);
-      }}
-      onpointerleave={() => (active = undefined)}
+      {...pointing(
+        () => (active = undefined),
+        (ev) => {
+          const r = ev.currentTarget.getBoundingClientRect();
+          active = pick(ev.clientX - r.left, ev.clientY - r.top);
+        },
+      )}
       {onkeydown}
-      onblur={() => (active = undefined)}
     >
       <!-- Whole-point gridlines through every row, labelled at the foot. -->
       <text x={pad.left + inner / 2} y={height - 6} text-anchor="middle" class="axis-title"
@@ -168,13 +160,11 @@
           stroke-dasharray="2 3"
         />
       {/if}
-      {#each years as year, i (year)}
-        {@const s = spreads.get(year)}
-        {@const d = paths.get(year)}
+      {#each rows as { year, s, d }, i (year)}
         <g transform="translate({pad.left},{base(i)})">
           <text x={-8} y={0} text-anchor="end" class="tick">{year}</text>
           <line x1={0} x2={inner} y1={0.5} y2={0.5} stroke={ink.axis} />
-          {#if s !== undefined && d !== undefined}
+          {#if s !== undefined}
             {#each ORDER as kind (kind)}
               <path d={d[kind]} stroke={PAINT[kind]} stroke-width={narrow ? 1.25 : 2} fill="none" />
             {/each}
@@ -188,14 +178,13 @@
                 stroke-width="2.5"
               />
             {/if}
-          {:else if reading === year}
+          {:else if reading}
             <text x={inner / 2} y={-6} text-anchor="middle" class="tick">Reading {year}…</text>
           {/if}
         </g>
       {/each}
       <!-- The middle half and median of each year, over every row's spikes so none hides them. -->
-      {#each years as year, i (year)}
-        {@const s = spreads.get(year)}
+      {#each rows as { year, s }, i (year)}
         {#if s !== undefined}
           <g transform="translate({pad.left},{base(i) + 7})">
             <line

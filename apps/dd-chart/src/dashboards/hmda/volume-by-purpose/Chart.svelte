@@ -2,9 +2,8 @@
   import { scaleBand, scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { beside, FOCUS, pointing } from "../ui";
   import { PURPOSES, type Column } from "./load";
 
   // `waiting`: years not read yet are still coming (an ellipsis marks their place).
@@ -26,7 +25,7 @@
   const left = (year: number): number => x(year) ?? 0;
   const y = $derived(
     scaleLinear()
-      .domain([0, Math.max(1, ...columns.map((c) => c.originations?.total ?? 0))])
+      .domain([0, Math.max(1, ...columns.map((c) => c.data?.total ?? 0))])
       .nice()
       .range([height - pad.bottom, pad.top]),
   );
@@ -34,7 +33,7 @@
   /** Each read year's segments, bottom up, with a 2 px gap between neighbours. */
   const stacks = $derived(
     columns.map((c) => {
-      const o = c.originations;
+      const o = c.data;
       if (o === undefined) return { c, segments: [] };
       let below = 0;
       return {
@@ -70,7 +69,7 @@
   // What a screen reader hears at a year: its total and each purpose, top band first.
   const valueText = $derived.by(() => {
     const c = pointed ?? columns.at(-1);
-    const o = c?.originations;
+    const o = c?.data;
     if (c === undefined) return "";
     if (o === undefined) return `${String(c.year)}: not read yet`;
     const parts = PURPOSES.map((p, b) => `${p.label} ${formatCompact(o.bands[b] ?? 0)}`);
@@ -92,8 +91,7 @@
       aria-valuetext={valueText}
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined))}
     >
       <text x="0" y="12" class="axis-title">Loans made</text>
       {#each y.ticks(4) as t (t)}
@@ -116,7 +114,7 @@
               <rect x={x0} y={s.hi} width={bar} height={s.lo - s.hi} fill={s.purpose.fill} />
             {/if}
           {/each}
-          {#if c.originations === undefined && waiting}
+          {#if c.data === undefined && waiting}
             <text x={x0 + bar / 2} y={y(0) - 8} text-anchor="middle" class="tick">…</text>
           {/if}
         </g>
@@ -138,39 +136,26 @@
       {/each}
     </svg>
     {#if pointed}
-      {@const o = pointed.originations}
+      {@const o = pointed.data}
       <Tip
         {...beside(left(pointed.year) + bar / 2, width, bar / 2 + 8)}
         top={8}
         title={String(pointed.year)}
-        sub={o
-          ? `${formatCompact(pointed.records)} records filed`
-          : `${formatCompact(pointed.records)} records filed; reading its originations…`}
-      >
-        {#if o}
-          <table>
-            <tbody>
-              {#each PURPOSES.toReversed() as purpose (purpose.key)}
-                {@const n = o.bands[PURPOSES.indexOf(purpose)] ?? 0}
-                <tr>
-                  <td class="pr-3">
-                    <span
-                      class="on-figure mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
-                      style:background-color={purpose.fill}
-                    ></span>{purpose.label}
-                  </td>
-                  <td class="pr-2 text-right">{formatCompact(n)}</td>
-                  <td class="text-right text-secondary">{formatPercent(n / o.total)}</td>
-                </tr>
-              {/each}
-              <tr class="font-semibold">
-                <td class="pt-1">Originated</td>
-                <td class="pt-1 pr-2 text-right">{formatCompact(o.total)}</td>
-              </tr>
-            </tbody>
-          </table>
-        {/if}
-      </Tip>
+        sub="{formatCompact(pointed.records)} records filed{o
+          ? ''
+          : '; its loans are not read yet'}"
+        facts={o
+          ? [
+              ...PURPOSES.map((purpose, b) => ({
+                label: purpose.label,
+                colour: purpose.fill,
+                value: formatCompact(o.bands[b] ?? 0),
+                aside: formatPercent((o.bands[b] ?? 0) / o.total),
+              })).toReversed(),
+              { label: "Originated", value: formatCompact(o.total), strong: true },
+            ]
+          : []}
+      />
     {/if}
   {/if}
 </div>

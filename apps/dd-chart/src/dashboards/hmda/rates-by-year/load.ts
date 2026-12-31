@@ -48,8 +48,8 @@ export interface Spread {
  * Every distinct interest rate on one year's 30-year loans, with its count, and what they add up
  * to. A 30-year loan is a 360-month term with a reported rate spread, which excludes purchased
  * loans (so no loan is counted twice), reverse mortgages and the exempt; rates outside 0.5 to 20,
- * the FIG's own warning levels, are typos and typed codes (1111, 795,000) and are dropped. Three
- * columns of one year, about 20 MiB, return some 4,000 to 7,000 rows.
+ * the FIG's own warning levels, are typos and typed codes (1111, 795,000) and are dropped. One
+ * year returns some 4,000 to 7,000 rows.
  */
 export async function loadSpread(year: number): Promise<Spread> {
   const counts = await fetched<{ milli: Int32; loans: Float64 }>(

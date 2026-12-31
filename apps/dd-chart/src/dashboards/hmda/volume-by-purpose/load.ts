@@ -1,7 +1,7 @@
 import type { Int64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { ink, palette } from "../../../palette";
-import type { Year } from "../data";
+import type { YearOf } from "../data";
 
 /** A band of the stack: one loan purpose, or the small ones folded together. */
 export interface Purpose {
@@ -58,23 +58,10 @@ export interface Originations {
 }
 
 /** A year of the filers table, and its originations once they are read. */
-export interface Column extends Year {
-  readonly originations: Originations | undefined;
-}
+export type Column = YearOf<Originations>;
 
 /**
- * The order the years are read in: the two busiest first, then the quietest, so the wave and its
- * collapse are on screen after three reads; then the rest newest first.
- */
-export function readingOrder(years: readonly Year[]): number[] {
-  const busiest = years.toSorted((a, b) => b.records - a.records);
-  const first = [busiest[0], busiest[1], busiest.at(-1)].flatMap((y) => (y ? [y.year] : []));
-  const rest = years.map((y) => y.year).toSorted((a, b) => b - a);
-  return [...new Set([...first, ...rest])];
-}
-
-/**
- * One year's originated loans by purpose: that year's action_taken and loan_purpose, about 10 MiB.
+ * One year's originated loans by purpose: that year's action_taken and loan_purpose.
  * Originated only: a purchased record can be the same loan as another lender's origination.
  */
 export async function loadOriginations(year: number): Promise<Originations> {

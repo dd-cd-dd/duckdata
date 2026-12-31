@@ -93,7 +93,7 @@ export interface Underwriting {
 
 /**
  * The latest year's applications by DTI band and by combined loan-to-value in half points, with
- * the denied among them, in one pass over three columns of `underwriting` (about 40 MiB).
+ * the denied among them, in one pass over three columns of `underwriting`.
  *
  * A record with a real DTI band is a decided application (withdrawn, incomplete and purchased
  * records are not_applicable, exempt filers' are exempt); a denied one is the record with denial

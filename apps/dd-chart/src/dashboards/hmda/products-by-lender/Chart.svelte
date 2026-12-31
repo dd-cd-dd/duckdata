@@ -5,7 +5,7 @@
   import { isLenderKind, LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
   import { formatCompact, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, type Fact } from "../ui";
   import { BAR, LINE, layout, type Link, type Node } from "./flows";
   import type { Preset, Products } from "./model";
 
@@ -121,12 +121,13 @@
       aria-valuetext={valueText}
       class={FOCUS}
       {onkeydown}
-      onpointermove={(e) => {
-        const box = e.currentTarget.getBoundingClientRect();
-        pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
-      }}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(
+        () => (at = undefined),
+        (e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
+        },
+      )}
     >
       <defs>
         <pattern
@@ -225,31 +226,20 @@
         {...beside(n.x + BAR / 2, width, BAR + 6)}
         top={tipTop(n.y + n.h / 2)}
         title={n.label}
+        sub={n.gloss}
         facts={[
           { label: "Loans", value: formatCompact(n.loans), strong: true },
           { label: "Of all loans", value: pct(n.loans / products.loans) },
+          ...(n.column === 0
+            ? []
+            : LENDER_KIND_ORDER.map((kind) => ({
+                label: LENDER_KINDS[kind].plural,
+                colour: LENDER_KINDS[kind].fill,
+                value: formatCompact(n.byKind[kind]),
+                aside: pct(n.byKind[kind] / n.loans),
+              }))),
         ]}
-      >
-        <p class="mb-1 max-w-72 whitespace-normal text-secondary">{n.gloss}</p>
-        {#if n.column !== 0}
-          <table>
-            <tbody>
-              {#each LENDER_KIND_ORDER as kind (kind)}
-                <tr>
-                  <td class="pr-3">
-                    <span
-                      class="mr-1.5 inline-block size-2.5 rounded-[2px] align-[-1px]"
-                      style:background-color={LENDER_KINDS[kind].fill}
-                    ></span>{LENDER_KINDS[kind].plural}
-                  </td>
-                  <td class="pr-2 text-right">{formatCompact(n.byKind[kind])}</td>
-                  <td class="text-right text-secondary">{pct(n.byKind[kind] / n.loans)}</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        {/if}
-      </Tip>
+      />
     {/if}
   {/if}
 </div>

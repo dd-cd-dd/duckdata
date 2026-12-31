@@ -14,8 +14,7 @@ import {
 const isSizeBand = (value: string): value is SizeBand => SIZE_GROUPS.some((g) => g.key === value);
 
 /**
- * Every year of the filers table cut by lender type and size band: the one file of the filers
- * table, about 0.3 MB for the columns named here. Lender size is lar_count, the records a lender
+ * Every year of the filers table cut by lender type and size band. Lender size is lar_count, the records a lender
  * filed, in the five bands the chart draws.
  */
 export async function loadFilings(): Promise<readonly Filing[]> {
@@ -43,8 +42,7 @@ group by all order by all`);
 }
 
 /**
- * Every year's records by what they are: loans.activity_year and action_taken only, about 8 MB in
- * about 1,200 requests cold. It costs almost nothing once the volume chart, the next section, has
+ * Every year's records by what they are: loans.activity_year and action_taken only. It costs almost nothing once the volume chart, the next section, has
  * read the same column chunks, which is why it is read only when this split is chosen.
  */
 export async function loadActions(): Promise<readonly ActionYear[]> {
