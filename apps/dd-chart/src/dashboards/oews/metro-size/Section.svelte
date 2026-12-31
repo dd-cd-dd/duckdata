@@ -6,27 +6,30 @@
 
   const load = loadSize();
   let pointed = $state("");
+  const KEY = [
+    ["bg-ink", "Metro area"],
+    ["border border-ink", "Non-metro area"],
+    ["bg-mixed", "US territory"],
+  ] as const;
 </script>
 
 <Frame
   title="Bigger places pay more, mostly at the top"
   deck={(may: string) =>
-    `Annual pay of the 10th-percentile, median and 90th-percentile worker in every metro and non-metro area in ${may}, by the area's number of jobs. Lines are fitted over the metros.`}
+    `The 10th-percentile, median and 90th-percentile annual pay in each metro and non-metro area in ${may}, against its number of jobs. Lines are fitted over the metros, territories excluded.`}
   {load}
   reading="pay and jobs for every area"
   height="h-[484px] md:h-[544px]"
   summary={(size: Size) => `${String(size.areas.length)} areas`}
 >
   {#snippet children(size: Size)}
-    <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px]">
-      <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="size-2 rounded-full border border-mixed"></span>
-        Non-metro area
-      </li>
-      <li class="inline-flex items-center gap-1.5 text-secondary">
-        <span class="size-2 rounded-full bg-mixed"></span>
-        Puerto Rico, Guam, Virgin Islands
-      </li>
+    <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-secondary">
+      {#each KEY as [dot, label] (label)}
+        <li class="inline-flex items-center gap-1.5">
+          <span class={["size-2 rounded-full", dot]}></span>
+          {label}
+        </li>
+      {/each}
     </ul>
     <Chart {size} bind:pointed />
   {/snippet}
@@ -49,9 +52,10 @@
           onpointerleave={() => (pointed = "")}
         >
           <td>
-            {a.name}{#if a.kind !== "metro"}<span class="text-secondary">
-                · {a.kind === "nonmetro" ? "non-metro" : "territory"}</span
-              >{/if}
+            {a.name}
+            {#if a.territory || a.nonmetro}
+              <span class="text-secondary">· {a.territory ? "territory" : "non-metro"}</span>
+            {/if}
           </td>
           <td>{formatCount(a.jobs)}</td>
           <td>{formatDollars(a.p10)}</td>
