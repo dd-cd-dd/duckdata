@@ -1,0 +1,96 @@
+"""What two runs landed of the House's gift travel: five filings, one withdrawn, one dropped."""
+
+import hashlib
+from collections.abc import Mapping
+from datetime import UTC, date, datetime
+from typing import Final
+
+import polars as pl
+from pdfs import pdf
+
+from dd_scrape._documents import COLUMNS
+from dd_scrape._lineage import LINEAGE_SCHEMA
+from dd_scrape.house.gift_travel import INDEX, INDEX_ROWS, SEARCH, SEARCH_ROWS, SITE
+from duckdata.registry import table
+
+_TRIP: Final = ("12/13/2019", "12/15/2019", "Aspen Institute\n Democracy  Fund")
+_DUE: Final = date(2019, 12, 30)
+_PLACES: Final = ("Queenstown, MD", "Tokyo, Japan")
+_NEW: Final = {"600000001": ("", "", "Original"), "600000002": ("GA", "05", "Amendment")}
+
+
+def _entry(run: int, file: str, row_no: int, *said: str) -> tuple[object, ...]:
+    """A row of a yearly file: due 15 days after the trip, or as old as the file where blank."""
+    at = datetime(2027, 1, run, tzinfo=UTC)
+    return (f"{file}Travel.zip", row_no, *said, _DUE if said[-1] else at.date(), at, at)
+
+
+def _listed(run: int, doc_id: str, *, amendment: bool = False) -> tuple[object, ...]:
+    """A row of the search: a trip of Taylor Nkollo, of John Lewis's office."""
+    path = f"gtimages/ST/2020/{doc_id}.pdf"
+    about = ("Lewis, John", amendment, "Taylor Nkollo", [*reversed(_PLACES)])
+    at = datetime(2027, 1, run, tzinfo=UTC)
+    return (doc_id, path, *about, " - ".join(_TRIP[:2]), "2019/12/13", _TRIP[2], _DUE, at, at)
+
+
+def _pdf(doc_id: str, body: bytes) -> tuple[object, ...]:
+    sha256: str = hashlib.sha256(body).hexdigest()
+    about = (f"{SITE}/gtimages/ST/2020/{doc_id}.pdf", "application/pdf", len(body), sha256)
+    at = datetime(2027, 1, 2, tzinfo=UTC)
+    return (doc_id, *about, 1, 1, body, _DUE, at, at)
+
+
+RAW: Final[Mapping[str, pl.DataFrame]] = {
+    INDEX: pl.DataFrame(
+        [
+            *(  # the file of 2019 has a row per destination, and the state
+                _entry(1, "2019", n, doc_id, filer, member, "GA", "5", year, to, "Original", *_TRIP)
+                for n, (doc_id, filer, member, year, to) in enumerate(
+                    [
+                        *(("500000001", "Ann Lee", "Kemp, Eva B.", "2019", to) for to in _PLACES),
+                        ("600000001", "Taylor Nkollo", "Lewis, John", "2020", _PLACES[0]),
+                        ("600000001", "Taylor Nkollo", "Lewis, John", "2020", _PLACES[1]),
+                    ],
+                    1,
+                )
+            ),
+            *(
+                _entry(
+                    run, "2020", n, doc_id, "Taylor Nkollo", "Lewis, John", state, district, "2020",
+                    ", ".join(_PLACES), kind, *_TRIP,
+                )
+                for run, filings in (
+                    (1, _NEW | {"500000002": ("GA", "05", "Original")}),
+                    (2, _NEW),  # that one is six years old by now
+                )
+                for n, (doc_id, (state, district, kind)) in enumerate(filings.items(), 2)
+            ),
+            *(
+                _entry(run, "2020", 1, "500000001", "", "Kemp, Eva", "GA", "05", "2020", "",
+                       "Original", "", "", "")
+                for run in (1, 2)
+            ),
+        ],
+        {**INDEX_ROWS, **LINEAGE_SCHEMA},
+        orient="row",
+    ),
+    SEARCH: pl.DataFrame(
+        [
+            _listed(1, "500000002"),
+            *(
+                _listed(run, doc_id, amendment=kind == "Amendment")
+                for run in (1, 2)
+                for doc_id, (*_, kind) in _NEW.items()
+            ),
+        ],
+        {**SEARCH_ROWS, **LINEAGE_SCHEMA},
+        orient="row",
+    ),
+    table("raw", "house.gift_travel", "documents"): pl.DataFrame(
+        [_pdf("500000002", pdf([], [])), _pdf("600000001", pdf(["Purpose"]))],
+        {**COLUMNS, **LINEAGE_SCHEMA},
+        orient="row",
+    ),
+}  # fmt: skip
+"""By table path. 500000001 is withdrawn, 500000002 dropped after the first run, and 600000002
+amends 600000001."""

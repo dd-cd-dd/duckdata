@@ -519,5 +519,4 @@ DATASET: Final = Dataset(
     Subset("filing years (2020) or DocIDs (500022692), whose PDFs to land", _checked),
     resumes=True,
     stops=True,
-    clean=False,
 )
