@@ -5,7 +5,7 @@
   import Section from "../Section.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { growth, loadStateJobs, type StateJobs } from "./model";
+  import { loadStateJobs, type StateJobs } from "./model";
 
   // The state under the pointer, on the chart or in the table view, and the region picked in the key.
   let pointed = $state("");
@@ -13,13 +13,13 @@
 </script>
 
 <Section
-  title="California, Texas and Florida have all overtaken New York"
-  deck={() =>
-    "Annual average nonfarm jobs in each state, DC, Puerto Rico and the Virgin Islands, on a log scale, so equal slopes are equal growth."}
+  title="California and Texas have overtaken New York, and Florida has caught up"
+  deck={(data: StateJobs) =>
+    `Annual average nonfarm jobs, ${String(data.firstYear)} to ${String(data.lastYear)}, on a log scale, so equal slopes are equal growth. Dots mark the year a state passed New York.`}
   load={loadStateJobs()}
   reading="state jobs"
   height="h-[490px] sm:h-[590px]"
-  summary={(data: StateJobs) => `${String(data.states.length)} units`}
+  summary={(data: StateJobs) => `${String(data.states.length)} states and territories`}
 >
   {#snippet children(data: StateJobs)}
     <Key items={REGIONS} bind:picked={region} label="Colour key: pick a region" />
@@ -47,7 +47,7 @@
         <td class={TABLE.num}>{s.last.rank}</td>
         <td class={TABLE.num}>{s.first.year}</td>
         <td class={TABLE.num}>{formatCount(s.first.jobs)}</td>
-        <td class={TABLE.num}>{formatMultiple(growth(s))}</td>
+        <td class={TABLE.num}>{formatMultiple(s.last.jobs / s.first.jobs)}</td>
       </tr>
     {/each}
   {/snippet}
