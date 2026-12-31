@@ -1,49 +1,42 @@
 import { geoPath } from "d3-geo";
-import type { MultiLineString } from "geojson";
 import { feature, mesh } from "topojson-client";
 import type { GeometryCollection, Topology } from "topojson-specification";
 import atlasUrl from "us-atlas/counties-albers-10m.json?url";
-import { STATES, loadCounties, loadNational } from "../data";
+import { loadCounties, loadNational, stateOf } from "../data";
 
 /** The years a span can start from: the first year, the first of the NAICS-era series, the last before the pandemic. */
 export const FROM_YEARS = [1990, 2001, 2019] as const;
 export type From = (typeof FROM_YEARS)[number];
 
-/** One year's figure for a map county: its average jobs, or why it has none. */
-export type Figure =
-  | { readonly kind: "jobs"; readonly jobs: number }
-  | { readonly kind: "withheld" }
-  | { readonly kind: "absent" };
+/** A county's average jobs in one year, or why it has none: "absent" when the year has no such county. */
+export type Figure = number | "withheld" | "absent";
 
-/** A county of the atlas, its two years' figures and their change when both years have one. */
 export interface County {
   /** The atlas id: a five-digit county FIPS code of 2019. */
   readonly id: string;
   readonly name: string;
-  /** SVG path in the atlas's own 975 x 610 Albers USA coordinates. */
+  /** SVG path in the atlas's own coordinates. */
   readonly d: string;
   readonly from: Figure;
   readonly to: Figure;
-  readonly outcome:
-    | { readonly kind: "change"; readonly change: number }
-    | { readonly kind: "none"; readonly why: string };
+  /** Undefined unless both years have a figure. */
+  readonly change: number | undefined;
 }
 
 export interface Comparison {
   readonly from: number;
   readonly to: number;
+  /** The change in all the nation's jobs. */
+  readonly nation: number;
   /** Every atlas county, comparable or not, in atlas order. */
   readonly counties: readonly County[];
-}
-
-export interface Atlas {
-  readonly counties: readonly { readonly id: string; readonly name: string; readonly d: string }[];
   /** Borders between states. */
   readonly borders: string;
   /** Each state's own outline, by two-digit FIPS code. */
   readonly states: ReadonlyMap<string, string>;
 }
 
+/** The atlas's own coordinates, already projected to Albers USA. */
 export const WIDTH = 975;
 export const HEIGHT = 610;
 
@@ -54,47 +47,36 @@ type Shapes = Topology<{
 
 /** The shape of us-atlas's counties file, checked where it enters as JSON. */
 function isShapes(value: unknown): value is Shapes {
-  if (typeof value !== "object" || value === null) return false;
-  if (!("type" in value) || value.type !== "Topology" || !("objects" in value)) return false;
-  const objects = value.objects;
+  if (typeof value !== "object" || value === null || !("objects" in value)) return false;
+  const { objects } = value;
   return (
     typeof objects === "object" && objects !== null && "counties" in objects && "states" in objects
   );
 }
 
-let atlas: Promise<Atlas> | undefined;
-
-/** us-atlas 3.0.1's counties (2017 boundaries), already projected to Albers USA. */
-export function loadAtlas(): Promise<Atlas> {
-  atlas ??= (async () => {
-    const response = await fetch(atlasUrl);
-    if (!response.ok) throw new Error(`county shapes: HTTP ${String(response.status)}`);
-    const shapes: unknown = await response.json();
-    if (!isShapes(shapes)) throw new Error("county shapes are not a us-atlas topology");
-    const path = geoPath();
-    const line = (geometry: MultiLineString) => path(geometry) ?? "";
-    return {
-      counties: feature(shapes, shapes.objects.counties).features.map((f) => {
-        const id = String(f.id);
-        return {
-          id,
-          name: `${f.properties.name}, ${STATES.get(id.slice(0, 2))?.name ?? ""}`,
-          d: path(f) ?? "",
-        };
-      }),
-      borders: line(mesh(shapes, shapes.objects.states, (a, b) => a !== b)),
-      states: new Map(
-        feature(shapes, shapes.objects.states).features.map((f) => [String(f.id), path(f) ?? ""]),
-      ),
-    };
-  })();
-  return atlas;
+async function readAtlas() {
+  const response = await fetch(atlasUrl);
+  if (!response.ok) throw new Error(`county shapes: HTTP ${String(response.status)}`);
+  const shapes: unknown = await response.json();
+  if (!isShapes(shapes)) throw new Error("county shapes are not a us-atlas topology");
+  const path = geoPath();
+  const { counties, states } = shapes.objects;
+  return {
+    counties: feature(shapes, counties).features.map((f) => ({
+      id: String(f.id),
+      name: `${f.properties.name}, ${stateOf(String(f.id)).name}`,
+      d: path(f) ?? "",
+    })),
+    borders: path(mesh(shapes, states, (a, b) => a !== b)) ?? "",
+    states: new Map(feature(shapes, states).features.map((f) => [String(f.id), path(f) ?? ""])),
+  };
 }
+let atlas: ReturnType<typeof readAtlas> | undefined;
 
 /**
  * QCEW codes that are the same land as an atlas county under another code: renamed (Shannon to
  * Oglala Lakota SD, Wade Hampton to Kusilvak AK), independent cities folded into their county
- * (Bedford city and Clifton Forge VA), and Valdez-Cordova AK, split in two in 2019 QCEW codes from 2023.
+ * (Bedford city and Clifton Forge VA), and Valdez-Cordova AK, split in two from 2020.
  * Their jobs are added to the atlas county's, so the comparison is of the same ground.
  */
 const SAME_LAND: Readonly<Record<string, string>> = {
@@ -106,55 +88,42 @@ const SAME_LAND: Readonly<Record<string, string>> = {
   "02066": "02261",
 };
 
-/** One year's county figures by atlas id; a county withheld in any of its parts is withheld. */
-async function byAtlasId(year: number) {
-  const counties = new Map<string, { name: string; figure: Figure }>();
-  for (const row of await loadCounties(year)) {
-    const id = SAME_LAND[row.code] ?? row.code;
-    const was = counties.get(id);
-    const figure: Figure =
-      row.published === null || was?.figure.kind === "withheld"
-        ? { kind: "withheld" }
-        : {
-            kind: "jobs",
-            jobs: row.published.jobs + (was?.figure.kind === "jobs" ? was.figure.jobs : 0),
-          };
-    // The county's own row names it; a part folded in only names it until that row comes.
-    counties.set(id, { name: id === row.code || was === undefined ? row.name : was.name, figure });
+/** One year's jobs by atlas id; a county withheld in any of its parts is withheld. */
+function byAtlasId(rows: Awaited<ReturnType<typeof loadCounties>>) {
+  const jobs = new Map<string, number | "withheld">();
+  for (const { code, published } of rows) {
+    const id = SAME_LAND[code] ?? code;
+    const was = jobs.get(id) ?? 0;
+    jobs.set(id, published === null || was === "withheld" ? "withheld" : was + published.jobs);
   }
-  return counties;
+  return jobs;
 }
-
-const CT_REGIONS = 2024;
 
 /** Every atlas county, compared between `from` and the latest year. */
 export async function loadComparison(from: From): Promise<Comparison> {
-  const { latest: to } = await loadNational();
-  const [shapes, a, b] = await Promise.all([loadAtlas(), byAtlasId(from), byAtlasId(to)]);
-  const counties = shapes.counties.map((shape): County => {
-    const was = a.get(shape.id);
-    const now = b.get(shape.id);
-    const fromFigure: Figure = was?.figure ?? { kind: "absent" };
-    const toFigure: Figure = now?.figure ?? { kind: "absent" };
-    const why = (year: number, figure: Figure) =>
-      figure.kind === "withheld"
-        ? `Withheld in ${String(year)} to protect employers' confidentiality.`
-        : shape.id.startsWith("09") && year >= CT_REGIONS
-          ? `Connecticut reports nine planning regions instead of its counties from ${String(CT_REGIONS)}; they have no county to compare with.`
-          : `No county with this code in ${String(year)}: its boundaries were drawn differently then.`;
-    return {
-      id: shape.id,
-      name: now?.name ?? was?.name ?? shape.name,
-      d: shape.d,
-      from: fromFigure,
-      to: toFigure,
-      outcome:
-        fromFigure.kind !== "jobs"
-          ? { kind: "none", why: why(from, fromFigure) }
-          : toFigure.kind !== "jobs"
-            ? { kind: "none", why: why(to, toFigure) }
-            : { kind: "change", change: toFigure.jobs / fromFigure.jobs - 1 },
-    };
-  });
-  return { from, to, counties };
+  const national = loadNational();
+  const [{ latest: to, rows }, { counties, borders, states }, before, after] = await Promise.all([
+    national,
+    (atlas ??= readAtlas()),
+    loadCounties(from),
+    national.then(({ latest }) => loadCounties(latest)),
+  ]);
+  const total = (year: number) =>
+    rows.find((r) => r.level === "total" && r.year === year)?.jobs ?? Number.NaN;
+  const [was, now] = [byAtlasId(before), byAtlasId(after)];
+  // The atlas's names lack "County" and "city", so they are only for a county with no row of its own.
+  const names = new Map([...before, ...after].map((r) => [r.code, r.name]));
+  return {
+    from,
+    to,
+    nation: total(to) / total(from) - 1,
+    counties: counties.map(({ id, name, d }) => {
+      const a: Figure = was.get(id) ?? "absent";
+      const b: Figure = now.get(id) ?? "absent";
+      const change = typeof a === "number" && typeof b === "number" ? b / a - 1 : undefined;
+      return { id, name: names.get(id) ?? name, d, from: a, to: b, change };
+    }),
+    borders,
+    states,
+  };
 }

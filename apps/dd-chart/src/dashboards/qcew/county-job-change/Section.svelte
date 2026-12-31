@@ -4,27 +4,32 @@
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { FROM_YEARS, loadAtlas, loadComparison, type From } from "./load";
+  import { FROM_YEARS, loadComparison, type From } from "./load";
   import { buildModel } from "./model";
 
   let from = $state<From>(2001);
   /** Each span is read once; switching back to one is instant, and the old map stays up meanwhile. */
   const load = $derived(
-    Promise.all([loadAtlas(), loadComparison(from)]).then(([atlas, comparison]) => ({
-      atlas,
+    loadComparison(from).then((comparison) => ({
       comparison,
-      model: buildModel(comparison),
+      model: buildModel(comparison.counties),
     })),
   );
   type Shown = Awaited<typeof load>;
+  const deck = (shown?: Shown) =>
+    `Change in each county's average number of jobs${
+      shown
+        ? `, ${String(shown.comparison.from)} to ${String(shown.comparison.to)}, against ${formatChange(shown.comparison.nation, 0)} for the nation`
+        : ""
+    }: blue is fewer, green more. Hatched counties lack a figure for one of the years.`;
 </script>
 
 <Section
   title="Many counties have lost jobs even as the nation gained them"
-  deck="Change in each county's average number of jobs since {from}: blue is fewer, green more. The bars count the counties in each colour; hatched ones have no match in both years."
+  {deck}
   {load}
   what="two years of county job counts"
-  height="897px"
+  height="949px"
 >
   {#snippet controls()}
     <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
@@ -38,20 +43,20 @@
     </fieldset>
   {/snippet}
   {#snippet children(shown: Shown)}
-    <Chart {...shown} mark={marked.state} />
+    <Chart {...shown} />
   {/snippet}
-  {#snippet table(shown: Shown)}
+  {#snippet table({ model }: Shown)}
     <TableView
       summary="counties by state"
-      columns={["State", "Counties", "With fewer jobs", "Median county change"]}
-      rows={shown.model.states.map((s) => ({
+      columns={["State", "Counties compared", "With fewer jobs", "Median county change"]}
+      rows={model.states.map((s) => ({
         key: s.fips,
         strong: s.fips === marked.state,
         cells: [
           s.name,
           formatCount(s.counties),
-          `${formatCount(s.fewer)} (${formatShare(s.fewer, s.counties)})`,
-          formatChange(s.median),
+          s.counties === 0 ? "–" : `${formatCount(s.fewer)} (${formatShare(s.fewer, s.counties)})`,
+          s.counties === 0 ? "–" : formatChange(s.median),
         ],
       }))}
     />
