@@ -12,10 +12,10 @@
 
 <Frame
   title="The 2009 and 2020 downturns reached nearly every industry"
-  deck="Change in payroll jobs from the year before, by industry, with the share of industries that shrank on top and each one's change since 1990 at the right."
+  deck="Change in each industry's annual average payroll jobs from the year before."
   {load}
   what="annual employment by industry"
-  height="912px"
+  height="1182px"
 >
   {#snippet controls()}
     <RadioGroup
@@ -42,7 +42,7 @@
         "Years shrinking",
       ]}
       text={2}
-      rows={ordered(growth.industries, order).map((i) => {
+      rows={ordered(growth, order).map((i) => {
         const [from, to] = [i.jobs.get(growth.first), i.jobs.get(growth.last)];
         return {
           key: i.code,
@@ -52,7 +52,7 @@
             from === undefined ? "–" : formatJobs(from),
             to === undefined ? "–" : formatJobs(to),
             i.longRun === undefined ? "–" : formatGrowth(i.longRun),
-            `${String(i.shrinking)} of ${String(i.change.size)}`,
+            i.shrinking,
           ],
         };
       })}
