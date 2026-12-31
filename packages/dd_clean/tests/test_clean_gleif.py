@@ -1,4 +1,4 @@
-"""``dd-clean gleif build``: a small Golden Copy, and what the published mapping says of it."""
+"""``dd-clean gleif build golden_copy``: a small publish, and what the mapping says of it."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -73,7 +73,7 @@ PREFIX dd: <https://docs.mallard.fish/knowledge-base/gleif/golden_copy/rdf/#>
     ],
 )
 def test_the_mapping_answers(lake: Execute, pattern: str, answers: list[str]) -> None:
-    cli.app(["gleif", "build"], result_action="return_value")
+    cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
     with open_lake() as con:
         con.execute("install rdf from community; load rdf; use lake.data.gleif.golden_copy")
         found: list[tuple[object, ...]] = con.execute(
@@ -84,7 +84,7 @@ def test_the_mapping_answers(lake: Execute, pattern: str, answers: list[str]) ->
 
 
 def test_both_parents_are_read_by_column_name(lake: Execute) -> None:
-    cli.app(["gleif", "build"], result_action="return_value")
+    cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
     # the extension gives v_u before v_d here
     pattern = "lei:BOTTOM dd:hasUltimateParent ?u OPTIONAL { lei:BOTTOM dd:hasDirectParent ?d }"
     with open_lake() as con:
@@ -99,7 +99,7 @@ def test_both_parents_are_read_by_column_name(lake: Execute) -> None:
 
 
 def test_an_event_sent_twice_is_two_events(lake: Execute) -> None:
-    cli.app(["gleif", "build"], result_action="return_value")
+    cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
     with open_lake() as con:
         keys: list[tuple[object, ...]] = con.sql(
             "select event_key from lake.data.gleif.golden_copy.lei_events order by all"
@@ -115,16 +115,17 @@ def test_an_event_sent_twice_is_two_events(lake: Execute) -> None:
         ("lei2", "entity", '"LegalEntityEvent"', '"Happening"'),
     ],
 )
-def test_what_the_build_does_not_know_stops_it(
-    lake: Execute, raw: str, column: str, sent: str, changed: str
+def test_what_the_build_does_not_know_stops_it(  # noqa: PLR0917
+    lake: Execute, logs: list[str], raw: str, column: str, sent: str, changed: str
 ) -> None:
-    cli.app(["gleif", "build"], result_action="return_value")
+    cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
     lake(
         f"update lake.raw.gleif.golden_copy.{raw} set {column} = "  # noqa: S608
         f"replace({column}::varchar, '{sent}', '{changed}')::json"
     )
-    with pytest.raises(SystemExit, match=changed):
-        cli.app(["gleif", "build"], result_action="return_value")
+    with pytest.raises(SystemExit):
+        cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
+    assert changed in logs[-1]
     with open_lake() as con:
         kept: list[tuple[object, ...]] = con.sql(
             "select count(*) from lake.data.gleif.golden_copy.lei_events"
@@ -132,11 +133,12 @@ def test_what_the_build_does_not_know_stops_it(
     assert kept == [(2,)]
 
 
-def test_a_column_that_empties_stops_the_build(lake: Execute) -> None:
-    cli.app(["gleif", "build"], result_action="return_value")
+def test_a_column_that_empties_stops_the_build(lake: Execute, logs: list[str]) -> None:
+    cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
     lake(
         "update lake.raw.gleif.golden_copy.lei2 set entity = "
         "replace(entity::varchar, '\"EntityCreationDate\"', '\"Founded\"')::json"
     )
-    with pytest.raises(SystemExit, match="column_emptied"):
-        cli.app(["gleif", "build"], result_action="return_value")
+    with pytest.raises(SystemExit):
+        cli.app(["gleif", "build", "golden_copy"], result_action="return_value")
+    assert "column_emptied" in logs[-1]

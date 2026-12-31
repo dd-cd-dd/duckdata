@@ -22,6 +22,7 @@ from dd_clean.orcl.rcl._raw import RAW as RCL
 from dd_scrape._lineage import stamp
 from dd_scrape.bls import CE, bls_table, effective_date
 from dd_scrape.fred import catalog, series
+from dd_scrape.gleif.code_lists import SCHEMAS, CodeList
 from dd_scrape.orcl.rcl._lake import due
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, SOURCED_AT, open_lake, transaction
 from duckdata.registry import table
@@ -901,6 +902,84 @@ RAW_GLEIF: Final[Mapping[str, pl.DataFrame]] = {
     )
 }
 """A chain of three companies and one on its own, as GLEIF lays out a record."""
+_CODE_LISTS: Final[Mapping[CodeList, Sequence[Mapping[str, object]]]] = {
+    "legal_forms": [
+        {
+            "elf_code": code, "language_code": language, "local_name": form,
+            "elf_status": "ACTV", "date_created": "2017-11-30", "reason": reason,
+        }
+        for code, language, form, reason in (
+            ("MVII", "fr", "Société anonyme", ""),
+            ("MVII", "en", "Company limited by shares\u00a0", ""),
+            ("XTIQ", "en", "Corporation", ""),
+            ("9999", "", "", "no separate legal form"),
+        )
+    ],
+    "roles": [
+        {
+            "oor_code": code, "elf_code": form, "official_organizational_role": "Director",
+            "transliterated_name": "Director", "language_code": "en", "elf_local_name": "Form",
+            "country_code": "US", "country_of_formation": "United States of America",
+            "oor_status": "ACTV", "date_created": "2023-06-28",
+            "applicable_legislation_regulation": "An Act",
+        }
+        for code, form in (("AAAAAA", "XTIQ"), ("BBBBBB", "TTB4"))
+    ],
+    "registration_authorities": [
+        {"registration_authority_code": "RA999999", "comments": "none"},
+        *(
+            {
+                "registration_authority_code": "RA000189", "register_local_name": "Sirene",
+                "country": country, "country_code": code, "jurisdiction": country,
+            }
+            for code, country in (("FR", "France"), ("BL", "Saint Barthélemy"))
+        ),
+    ],
+    "jurisdictions": [
+        {"code": "US-DE", "jurisdiction": "Delaware (United States)", "type": "X"}
+    ],
+    "regions": [
+        {
+            "code": "US-NY",
+            "names": json.dumps([
+                {"language": language, "name": region}
+                for language, region in (
+                    (None, "N.Y."), ("fr", "Nouvelle York"), ("en", "New York"),
+                    ("fr", "Nouvelle York"),
+                )
+            ]),
+        }
+    ],
+    "countries": [{"code": "US", "name": "United States of America (the)"}],
+    "issuers": [
+        {
+            "lei": "LOU", "name": "Issuer", "marketingname": "Issuer", "website": "https://x",
+            "accreditationdate": "2018-01-30T00:00:00+00:00",
+            "jurisdictions": json.dumps([
+                {
+                    "id": "1",
+                    "attributes": {
+                        "countryCode": "US", "accreditedAs": r"FULLY\/PARTIALLY CORROBORATED",
+                        "startDate": "2018-02-20T00:00:00+00:00", "endDate": None,
+                        "isAccreditedForFunds": True,
+                    },
+                }
+            ]),
+        }
+    ],
+}  # fmt: skip
+"""A row or two of each list, with what makes it more than a copy; a column not named is empty."""
+RAW_CODE_LISTS: Final[Mapping[CodeList, pl.DataFrame]] = {
+    name: pl.DataFrame(
+        [{**dict.fromkeys(SCHEMAS[name], ""), "row_no": no, **row} for no, row in enumerate(rows)],
+        schema=SCHEMAS[name],
+    ).with_columns(
+        dd_effective_date=pl.lit(date(2026, 5, 15)),
+        dd_as_at_date=pl.lit(AS_AT),
+        dd_sourced_at=pl.lit(SOURCED),
+    )
+    for name, rows in _CODE_LISTS.items()
+}
 
 
 @pytest.fixture(scope="session")
@@ -909,9 +988,9 @@ def raw_lake(
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG``, ``RAW_RCL`` and ``RAW_GLEIF``
-    written once a session, as ``(root, database)``; never written to afterwards (``lake`` clones
-    it)."""
+    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG``, ``RAW_RCL``, ``RAW_GLEIF``
+    and ``RAW_CODE_LISTS`` written once a session, as ``(root, database)``; never written to
+    afterwards (``lake`` clones it)."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
@@ -924,10 +1003,11 @@ def raw_lake(
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
                 *RAW_RCL.items(),
                 *((table("raw", "gleif.golden_copy", n), df) for n, df in RAW_GLEIF.items()),
+                *((table("raw", "gleif.code_lists", n), df) for n, df in RAW_CODE_LISTS.items()),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                # FRED's, RCL's and GLEIF's are declared by V15, V16, V28 and V36; a BLS sink
-                # creates its own
+                # FRED's, RCL's and GLEIF's are declared by V15, V16, V28, V36 and V38; a BLS
+                # sink creates its own
                 con.execute(f"create table if not exists {target} as from src with no data")
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")

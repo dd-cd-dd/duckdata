@@ -25,7 +25,8 @@ def _names(layer: LayerName, dataset: KnownDatasetName) -> list[str]:
         (["bls", "build", "ces"], ["bls.ces"], "bls.ces"),
         (["fred", "build"], ["fred.series", "fred.catalog"], "fred.series"),
         (["orcl", "build"], ["orcl.rcl"], "orcl.rcl"),
-        (["gleif", "build"], ["gleif.golden_copy"], "gleif.golden_copy"),
+        (["gleif", "build", "golden_copy"], ["gleif.golden_copy"], "gleif.golden_copy"),
+        (["gleif", "build", "code_lists"], ["gleif.code_lists"], "gleif.code_lists"),
     ],
 )
 def test_rows_landed_again_change_nothing_but_the_lineage(

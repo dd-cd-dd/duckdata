@@ -10,7 +10,7 @@ from typing import Final
 import duckdb
 import polars as pl
 
-from dd_clean._lake import verified
+from dd_clean._lake import Table, verified
 from dd_clean._polars import refuse, snapshot
 from dd_clean.gleif._tables import RAW, SELECTS, TABLES, GoldenCopyTable
 from dd_flock.staging import transaction
@@ -47,41 +47,9 @@ def write(con: duckdb.DuckDBPyConnection) -> Mapping[GoldenCopyTable, int]:
             "union all select 'none landed', null, null where not exists (from l)",
         ),
     )
-    built: dict[GoldenCopyTable, int] = {}
-    for name, target in TABLES.items():
-        verified(con, target)
-        names: str = ", ".join(target.schema.names())
-        con.execute(f"create or replace temp table {name} as select {names} from ({SELECTS[name]})")  # noqa: S608
-        refuse(
-            target.name,
-            "unique_key",
-            f"one row per {target.key}.",
-            _found(
-                con,
-                f"select {', '.join(target.key)}, count(*) as rows from {name} group by all "  # noqa: S608
-                "having count(*) > 1",
-            ),
-        )
-        match con.sql(f"select count(*) from {name}").fetchall():  # noqa: S608
-            case [(0,)]:
-                raise ValueError(f"{target.name}: nothing to write")
-            case [(int() as count,)]:
-                built[name] = count
-            case other:
-                raise ValueError(f"{target.name}: counted {other}")
-        filled: str = ", ".join(f"count({column}) as {column}" for column in target.schema.names())
-        refuse(
-            target.name,
-            "column_emptied",
-            "a column with values in the rows being replaced has some in the new ones.",
-            _found(
-                con,
-                f"from (unpivot (select {filled} from {name}) on columns(*) "  # noqa: S608
-                f"into name emptied value filled) join (unpivot (select {filled} from "
-                f"{target.name}) on columns(*) into name emptied value filled_before) "
-                "using (emptied) where filled = 0 and filled_before > 0",
-            ),
-        )
+    built: dict[GoldenCopyTable, int] = {
+        name: stage(con, target, SELECTS[name]) for name, target in TABLES.items()
+    }
     refuse(
         "lake.data.gleif.golden_copy.lei_relationships",
         "ends_have_leis",
@@ -94,10 +62,52 @@ def write(con: duckdb.DuckDBPyConnection) -> Mapping[GoldenCopyTable, int]:
         ),
     )
     with transaction(con):
-        for name, target in TABLES.items():
-            con.execute(f"delete from {target.name}")  # noqa: S608
-            con.execute(f"insert into {target.name} by name from {name}")
+        for target in TABLES.values():
+            swap(con, target)
     return built
+
+
+def stage(con: duckdb.DuckDBPyConnection, target: Table, select: str) -> int:
+    """Build ``target`` by ``select`` into a temp table of its last name, and check it; its rows."""
+    verified(con, target)
+    name: str = target.name.rpartition(".")[2]
+    names: str = ", ".join(target.schema.names())
+    con.execute(f"create or replace temp table {name} as select {names} from ({select})")  # noqa: S608
+    refuse(
+        target.name,
+        "unique_key",
+        f"one row per {target.key}.",
+        _found(
+            con,
+            f"select {', '.join(target.key)}, count(*) as rows from {name} group by all "  # noqa: S608
+            "having count(*) > 1",
+        ),
+    )
+    match con.sql(f"select count(*) from {name}").fetchall():  # noqa: S608
+        case [(int() as count,)] if count:
+            pass
+        case _:
+            raise ValueError(f"{target.name}: nothing to write")
+    filled: str = ", ".join(f"count({column}) as {column}" for column in target.schema.names())
+    refuse(
+        target.name,
+        "column_emptied",
+        "a column with values in the rows being replaced has some in the new ones.",
+        _found(
+            con,
+            f"from (unpivot (select {filled} from {name}) on columns(*) "  # noqa: S608
+            f"into name emptied value filled) join (unpivot (select {filled} from "
+            f"{target.name}) on columns(*) into name emptied value filled_before) "
+            "using (emptied) where filled = 0 and filled_before > 0",
+        ),
+    )
+    return count
+
+
+def swap(con: duckdb.DuckDBPyConnection, target: Table) -> None:
+    """Replace the rows of ``target`` by those staged, in the open transaction."""
+    con.execute(f"delete from {target.name}")  # noqa: S608
+    con.execute(f"insert into {target.name} by name from {target.name.rpartition('.')[2]}")
 
 
 def _found(con: duckdb.DuckDBPyConnection, offending: str) -> pl.LazyFrame:

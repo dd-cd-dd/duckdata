@@ -47,8 +47,8 @@ orcl_app: Final = App(
 app.command(orcl_app)
 gleif_app: Final = App(
     name="gleif",
-    help="GLEIF: read the Golden Copy in lake.raw.gleif.golden_copy (from dd-scrape), write "
-    "lake.data.gleif.golden_copy.",
+    help="GLEIF: read the Golden Copy and the code lists in lake.raw.gleif (from dd-scrape), write "
+    "lake.data.gleif.golden_copy and .code_lists.",
 )
 app.command(gleif_app)
 
@@ -466,29 +466,45 @@ def orcl_build(*tables: rcl.RclTable | Literal["rcl"]) -> None:
 
 
 @gleif_app.command(name="build")
-def gleif_build(*tables: Literal["golden_copy"]) -> None:
-    """Build the nine tables of lake.data.gleif.golden_copy from the latest publish landed.
+def gleif_build(*tables: gleif.CodeListName | Literal["golden_copy", "code_lists"]) -> None:
+    """Build lake.data.gleif.code_lists and lake.data.gleif.golden_copy from what raw last landed.
 
-    Run from the repo root, on a migrated lake, with 8 GB of memory free. Every live file of the
-    dataset, raw and clean, must be on this machine, or nothing is built and the exit is 1, naming
-    the just pull to run. The nine are of one publish, so they are built from one lake snapshot,
-    checked, and replaced whole in one transaction; each then prints its rows. If a check fails or
-    GLEIF has a code this does not know, all nine keep their previous rows and the exit is 1:
-    docs/knowledge-base/gleif/golden_copy/clean_tables.md says what to do.
+    Run from the repo root, on a migrated lake. Every live file of the datasets built, raw and
+    clean, must be on this machine, or nothing is built and the exit is 1, naming the just pull to
+    run. Each prints its rows. What fails is logged, keeps its previous rows and holds back nothing
+    else; exits 1 if any failed. What to do when a check refuses is in clean_tables.md, in
+    docs/knowledge-base/gleif/golden_copy and in docs/knowledge-base/gleif/code_lists.
 
-    Every row ends with its raw row's lineage: dd_as_at_date (the publish), dd_effective_date (its
-    UTC day) and dd_sourced_at (the dd-scrape run that landed it).
+    code_lists: each list is built, checked, and replaced in a transaction of its own. The issuers
+    are two tables, issuers and issuer_jurisdictions, replaced together.
+
+    golden_copy: its nine tables are of one publish, so they are built from one lake snapshot,
+    checked, and replaced whole in one transaction, with 8 GB of memory. If a check fails or GLEIF
+    has a code this does not know, all nine keep their previous rows.
+
+    Every row ends with its raw row's lineage: dd_as_at_date (the publish; when GLEIF put a
+    list's file on its site, or its API served the list), dd_effective_date (its UTC day) and
+    dd_sourced_at (the dd-scrape run that landed it).
 
     Parameters
     ----------
     tables
-        The dataset, golden_copy, which is also the default: its tables are not built one by one.
+        Each is a dataset (golden_copy, code_lists) or one of the lists: code_lists.legal_forms,
+        code_lists.roles, code_lists.registration_authorities, code_lists.jurisdictions,
+        code_lists.regions, code_lists.countries, code_lists.issuers. Built in that order, the
+        golden copy last. Defaults to all.
     """
-    del tables
-    with _lake("write", _needs("gleif", ["golden_copy"])) as con:
-        try:
-            done: Mapping[gleif.GoldenCopyTable, int] = gleif.write(con)
-        except (AssertionError, ValueError, OSError, duckdb.Error) as e:
-            sys.exit(f"nothing written: {type(e).__name__}: {e}")
-    for name, rows in done.items():
-        _wrote(f"lake.data.gleif.golden_copy.{name}", rows)
+
+    def one(
+        con: duckdb.DuckDBPyConnection, name: gleif.CodeListName | Literal["golden_copy"]
+    ) -> None:
+        if name == "golden_copy":
+            for part, rows in gleif.write(con).items():
+                _wrote(f"lake.data.gleif.golden_copy.{part}", rows)
+        else:
+            for part, rows in gleif.write_code_list(con, name).items():
+                _wrote(f"lake.data.gleif.code_lists.{part}", rows)
+
+    order: list[gleif.CodeListName | Literal["golden_copy"]] = [*gleif.CODE_LISTS, "golden_copy"]
+    todo: list[gleif.CodeListName | Literal["golden_copy"]] = chosen(tables, order)
+    _each("write", _needs("gleif", todo), todo, one)

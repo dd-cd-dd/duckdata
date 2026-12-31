@@ -26,7 +26,8 @@ builds as Arrow, never as Python objects.
   SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations,
   HMDA and lobbyist register builds are lazy polars expressions, and every check is polars too. GLEIF alone is
-  built and checked in DuckDB SQL, over temp tables: its nine tables are one snapshot, which takes 12 GB as frames.
+  built and checked in DuckDB SQL, over temp tables: the Golden Copy's nine tables are one snapshot, which takes 12 GB
+  as frames, and its code lists share the checks.
   `read` pushes a build's projection and row filter, and the choice of each unit's current landing
   (`duckdata.current`), into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the
   built rows back as Arrow batches and swaps them for the rows they supersede in one transaction; `replace_together`
@@ -39,7 +40,8 @@ builds as Arrow, never as Python objects.
     memory, so `_write.py` builds and checks it in bands of rowids and streams them, through a polars IO source, into
     one `insert` per table and year.
   - `gleif/`: `_tables.py` (the tables' columns, GLEIF's codes with their IRIs, one SQL select per table), `_write.py`
-    (all nine from one snapshot, checked, then replaced together or not at all).
+    (all nine from one snapshot, checked, then replaced together or not at all), `_code_lists.py` (what the codes stand
+    for: each list on its own).
   - `orcl/rcl/`: `_raw.py` (the raw tables' schemas), `_shared.py` (the register's entries, returns and names, matched
     once for all), `_registrants.py`, `_returns.py`, `_clients.py`, `_files.py`, `_accounts.py` and
     `_accounts_figures.py` (the figures a person read in the statements of accounts), `_write.py` (all thirteen from one
