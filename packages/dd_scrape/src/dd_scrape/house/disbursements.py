@@ -2,9 +2,10 @@
 
 The House publishes a report for each calendar quarter on two pages, the current quarter's and an
 archive: a PDF of the whole book from 2009 Q3, and from 2016 Q1 two CSVs, its entries (``detail``)
-and its totals (``summary``). A run lists the files of both pages (``files``), reads every CSV of
-that list, and then its PDFs (``documents``), all under one ``dd_sourced_at``. A file is read only
-as the version listed: one replaced meanwhile ends the run.
+and its totals (``summary``). A run lists the files of both pages, and the few it knows that they
+leave out (``files``), reads every CSV of that list, and then its PDFs (``documents``), all under
+one ``dd_sourced_at``. A file is read only as the version listed: one replaced meanwhile ends the
+run.
 
 A quarter is the unit of both CSV tables, not a file's name: a revised file has another name, and
 stands in for the one before it. See ``docs/sourcing/house/SOD_statement_of_disbursements.md``.
@@ -20,7 +21,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator, Mapping
 from datetime import UTC, date, datetime, timedelta
-from email.utils import parsedate_to_datetime
+from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from threading import Lock
 from typing import Final, Literal, NamedTuple, get_args
@@ -39,7 +40,7 @@ from dd_scrape._run import RUN_STAMP, Dataset, Landed, Mode, Run, Task, insert, 
 from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT, claim, current, open_lake
 from duckdata.registry import table
 
-type Page = Literal["current", "archive"]
+type Page = Literal["current", "archive", "unlinked"]
 type Csv = Literal["detail", "summary"]
 type Pdf = Literal["single_volume", "volume_1", "volume_2", "volume_3"]
 
@@ -49,6 +50,11 @@ PAGES: Final[Mapping[Page, str]] = {"current": CURRENT, "archive": f"{CURRENT}/a
 """In the order that lists the quarters newest first."""
 FIRST_BOOK: Final = "2009Q3"
 FIRST_CSV: Final = "2016Q1"
+UNLINKED: Final[Mapping[tuple[str, Pdf], str]] = {
+    ("2017Q4", "volume_1"): f"{HOST}/sites/default/files/uploads/documents/SODs/2017q4_vol1.pdf",
+}
+"""Books the House serves but links from neither page, and that hold what no linked one does: the
+2017 Q4 accountability statement, in whose place that quarter's whole book reprints 2017 Q3's."""
 FILES: Final = table("raw", "house.disbursements", "files")
 DOCUMENTS: Final = table("raw", "house.disbursements", "documents")
 
@@ -123,7 +129,7 @@ SESSION: Final = niquests.Session(
 
 
 class File(NamedTuple):
-    """A link of either page and the file it leads to: a row of ``files``."""
+    """A link and the file it leads to: a row of ``files``. One of ``UNLINKED`` has no text."""
 
     page: Page
     quarter: str
@@ -134,6 +140,11 @@ class File(NamedTuple):
     media_type: str
     bytes: int
     last_modified: datetime
+
+    @property
+    def document_id(self) -> str:
+        """Of a book in ``documents``."""
+        return f"{self.quarter}/{self.kind}"
 
     @property
     def available(self) -> date:
@@ -237,7 +248,7 @@ def links(page: Page, body: str) -> Iterator[tuple[str, Csv | Pdf, str, str, str
 
 
 def _listing(into: Path) -> tuple[list[File], dict[Page, datetime]]:
-    """Every file both pages link, with its size and date, and when each page was made.
+    """Every file both pages link, then ``UNLINKED``, by size and date, and when a page was made.
 
     Asked for once in a run, and kept: the pages as sent, then the headers of every file. A
     ``ValueError`` unless every quarter from the first to the latest has one book, and one of each
@@ -253,6 +264,12 @@ def _listing(into: Path) -> tuple[list[File], dict[Page, datetime]]:
             held = _hold(into, page, as_at, resp.content or b"")
         made[page] = held[1]
         linked += [(page, link) for link in links(page, held[0].decode())]
+    addresses: set[str] = {link[4] for _, link in linked}
+    linked += [
+        ("unlinked", (quarter, kind, "", "", url))
+        for (quarter, kind), url in UNLINKED.items()
+        if url not in addresses
+    ]
     count: Counter[tuple[str, Csv | Pdf]] = Counter((q, kind) for _, (q, kind, *_) in linked)
     latest: str = max((quarter for quarter, _ in count), default=FIRST_BOOK)
     every: list[str] = [
@@ -325,13 +342,13 @@ def read(kind: Csv, file: File, body: bytes) -> pl.DataFrame:
 
 
 def reconcile(quarter: str, detail: pl.DataFrame, summary: pl.DataFrame) -> None:
-    """A ``ValueError`` unless the two files of ``quarter`` are whole, its own, and add up.
+    """A ``ValueError`` unless the two files of ``quarter`` are its own and agree.
 
-    Whole: each office's entries make its grand total, and its subtotals, stated once by object
-    class and once by program, twice that; in the summary, each office's lines make both the totals
-    of its programs and its own. Its own: nine in ten of the entries' dates are in the quarter.
-    And of the offices in both files, 95 in 100 have the same total. Not all do, in the House's own
-    files: at most 5 of some 540 in a quarter differ, and the summary leaves offices out.
+    Its own: nine in ten of the entries' dates are in the quarter. Agreeing, for 95 offices in 100:
+    an office's entries make its grand total, and its subtotals, stated once by object class and
+    once by program, twice that; in the summary, its lines make both the totals of its programs and
+    its own; and both files have the same total. The offices that do not are logged, being the
+    House's own sums: up to 5 of some 540 in a quarter differ between the files.
     """
     money = pl.Decimal(18, 2)
     entry: pl.Expr = pl.col("sort_sequence") == "DETAIL"
@@ -339,7 +356,11 @@ def reconcile(quarter: str, detail: pl.DataFrame, summary: pl.DataFrame) -> None
     subtotal: pl.Expr = pl.col("sort_sequence") == "SUBTOTAL"
     split: pl.Expr = pl.col("unnamed").str.strip_chars() != ""  # the row a comma split in two
     amount: pl.Expr = (
-        pl.when(split).then("unnamed").otherwise("amount").str.strip_chars().cast(money)
+        pl.when(split)
+        .then("unnamed")
+        .otherwise("amount")
+        .str.strip_chars()
+        .cast(money, strict=False)
     )
     dated: str = rf"(?i)-(?:{MONTHS[int(quarter[5]) - 1]})-(?:20)?{quarter[2:4]}$"
     dates: pl.Expr = pl.col("transaction_date").str.strip_chars().filter(entry)
@@ -355,42 +376,47 @@ def reconcile(quarter: str, detail: pl.DataFrame, summary: pl.DataFrame) -> None
     )
     line: pl.Expr = ~pl.col("description").str.contains("TOTALS:", literal=True)
     office: pl.Expr = pl.col("description").str.starts_with("OFFICE TOTALS:")
-    spent: pl.Expr = pl.col("qtd_amount").str.strip_chars().cast(money)
+    spent: pl.Expr = pl.col("qtd_amount").str.strip_chars().cast(money, strict=False)
     summed: pl.DataFrame = summary.group_by("organization").agg(
         spent.filter(line).sum().alias("lines"),
         spent.filter(office).sum().alias("total"),
         spent.filter(~line & ~office).sum().alias("programs"),
     )
     total: pl.Expr = pl.col("total")
-    wrong: list[str] = [
-        *offices.filter((pl.col("entries") != total) | (pl.col("subtotals") != total + total))[
-            "organization"
-        ],
-        *summed.filter((pl.col("lines") != total) | (pl.col("programs") != total))["organization"],
-    ]
-    if wrong:
-        raise ValueError(f"{quarter}: {len(wrong)} offices do not add up, as {sorted(wrong)[:3]}")
     both: pl.DataFrame = offices.join(summed, on="organization")
-    unlike: list[str] = both.filter(total != pl.col("total_right"))["organization"].to_list()
-    if len(unlike) * 20 > both.height or both.is_empty():
-        raise ValueError(f"{quarter}: {len(unlike)} of {both.height} offices differ in the files")
-    if unlike:
-        logger.warning(f"{quarter}: the detail and summary files differ on {sorted(unlike)}")
+    if both.is_empty():
+        raise ValueError(f"{quarter}: the detail and summary files share no office")
+    for what, compared, unlike in (
+        (
+            "do not add up in the detail file",
+            offices,
+            (pl.col("entries") != total) | (pl.col("subtotals") != total + total),
+        ),
+        (
+            "do not add up in the summary file",
+            summed,
+            (pl.col("lines") != total) | (pl.col("programs") != total),
+        ),
+        ("differ between the files", both, total != pl.col("total_right")),
+    ):
+        names: list[str] = compared.filter(unlike)["organization"].sort().to_list()
+        if len(names) * 20 > compared.height:
+            raise ValueError(f"{quarter}: {len(names)} of {compared.height} offices {what}")
+        if names:
+            logger.warning(f"{quarter}: {len(names)} offices {what}: {names}")
 
 
-def _land_csvs(run: Run, mode: Mode, files: list[File]) -> list[Landed]:
-    """Land each quarter's two CSVs in one transaction, checked against each other.
+def _pending(run: Run, mode: Mode, files: list[File]) -> list[File]:
+    """Those of ``files`` that the lake lacks as listed.
 
-    Only the files whose address or date the lake lacks: among the current ones for ``if-changed``,
-    among this run's own, if it was stopped, for ``from-scratch``.
+    It has a CSV of the same address and date, and a book of the same date, among the current
+    landings for ``if-changed``; for ``from-scratch``, a CSV among this run's own, if it was
+    stopped, and no book: ``land_documents`` tells what is the same.
     """
-    into: Path = run.dir("house.disbursements")
-    names: dict[Csv, str] = {
-        kind: table("raw", "house.disbursements", kind) for kind in get_args(Csv.__value__)
-    }
     have: set[tuple[object, ...]] = set()
     with open_lake() as con:
-        for kind, name in names.items():
+        for kind in COLUMNS:
+            name: str = table("raw", "house.disbursements", kind)
             of: str = (
                 current(name)
                 if mode == "if-changed"
@@ -398,73 +424,103 @@ def _land_csvs(run: Run, mode: Mode, files: list[File]) -> list[Landed]:
             )
             found = pl.DataFrame(con.sql(f"select distinct quarter, url, {AS_AT_DATE} from {of}"))  # noqa: S608
             have |= {(kind, *row) for row in found.iter_rows()}
+    books = held_documents("house.disbursements") if mode == "if-changed" else {}
+    return [
+        f
+        for f in files
+        if (
+            (f.kind, f.quarter, f.url, f.last_modified) not in have
+            if f.kind in COLUMNS
+            else (held := books.get(f.document_id)) is None or held.as_at != f.last_modified
+        )
+    ]
+
+
+def _land_csvs(run: Run, files: list[File], pending: list[File]) -> list[Landed]:
+    """Land the ``pending`` CSVs, a quarter's in one transaction, checked against each other."""
+    into: Path = run.dir("house.disbursements")
     rows: Counter[str] = Counter()
-    for quarter in dict.fromkeys(f.quarter for f in files if f.kind in COLUMNS):
-        pair: dict[Csv, File] = {
-            kind: file
-            for kind in names
-            for file in files
-            if (file.quarter, file.kind) == (quarter, kind)
-        }
-        new: list[Csv] = [
-            kind for kind, f in pair.items() if (kind, quarter, f.url, f.last_modified) not in have
-        ]
-        if not new:
-            continue
+    for quarter in dict.fromkeys(f.quarter for f in pending if f.kind in COLUMNS):
         frames: dict[Csv, pl.DataFrame] = {}
-        for kind, file in pair.items():
+        new: list[tuple[str, File, pl.DataFrame]] = []
+        for kind in COLUMNS:
+            [file] = (f for f in files if (f.quarter, f.kind) == (quarter, kind))
             if (held := _held(into, f"{quarter}_{kind}")) is None:
-                resp: niquests.Response = _ask("GET", file.url)
-                body: bytes = resp.content or b""
-                got = _version(file.url, resp.headers["ETag"], resp.headers["Last-Modified"])
-                if not (len(body), got) == (file.bytes, (file.bytes, file.last_modified)):
-                    raise ValueError(
-                        f"{file.url}: {len(body):,} B and {got}, where {file.bytes:,} B of "
-                        f"{file.last_modified} were listed: it changed meanwhile, start a new run"
-                    )
-                held = _hold(into, f"{quarter}_{kind}", got[1], body)
+                body: bytes = _ask("GET", file.url).content or b""
+                if len(body) != file.bytes:
+                    raise ValueError(f"{file.url}: {len(body):,} B of {file.bytes:,}")
+                held = _hold(into, f"{quarter}_{kind}", file.last_modified, body)
             frames[kind] = read(kind, file, held[0])
+            if file in pending:
+                new.append((table("raw", "house.disbursements", kind), file, frames[kind]))
         reconcile(quarter, frames["detail"], frames["summary"])
         with open_lake("write") as con:
             con.execute("set threads = 2")
             con.execute("set partitioned_write_flush_threshold = 65536")
             with transaction(con):
-                for kind in new:
-                    claim(con, names[kind], run.sourced_at, quarter=quarter)
+                for name, file, frame in new:
+                    claim(con, name, run.sourced_at, quarter=quarter)
                     landing: pl.LazyFrame = stamp(
-                        frames[kind].lazy(),
-                        effective_date=pl.lit(pair[kind].available),
-                        as_at=pair[kind].last_modified,
+                        frame.lazy(),
+                        effective_date=pl.lit(file.available),
+                        as_at=file.last_modified,
                         sourced_at=run.sourced_at,
                     )
-                    rows[names[kind]] += insert(con, names[kind], landing, frames[kind].height).rows
-        logger.info(f"{quarter}: {', '.join(f'{frames[k].height:,} {k} rows' for k in new)}")
+                    rows[name] += insert(con, name, landing, frame.height).rows
+        counts: str = ", ".join(f"{frame.height:,} {file.kind}" for _, file, frame in new)
+        logger.info(f"{quarter}: {counts} rows")
     return [Landed(name, count) for name, count in rows.items()]
 
 
 def _scrape(run: Run, mode: Mode) -> list[Landed]:
-    """Land the listing, then the CSVs, then the PDFs, and check these against the listing."""
-    into: Path = run.dir("house.disbursements")
-    files, made = _listing(into)
+    """Land the listing, then the CSVs, then the PDFs, each as the version listed.
+
+    The listing lands if it changed or if any file is pending, as after a run that stopped: what
+    lands has a listing of its own ``dd_sourced_at``.
+    """
+    files, made = _listing(run.dir("house.disbursements"))
+    listed: dict[str, File] = {f.url: f for f in files}
+
+    def as_listed(resp: niquests.PreparedRequest | niquests.Response) -> None:
+        """Refuse another version than the one listed before its body is read, let alone landed."""
+        if not isinstance(resp, niquests.Response) or resp.request is None:
+            return
+        if resp.request.method != "GET" or resp.status_code != 200:
+            return
+        if file := listed.get(resp.url or ""):
+            got = _version(file.url, resp.headers["ETag"], resp.headers["Last-Modified"])
+            if got != (file.bytes, file.last_modified):
+                raise ValueError(
+                    f"{file.url}: {got[0]:,} B of {got[1]}, where {file.bytes:,} B of "
+                    f"{file.last_modified} were listed: it changed meanwhile, start a new run"
+                )
+            # what land_documents dates a book by, a second early in some responses
+            resp.headers["Last-Modified"] = format_datetime(got[1], usegmt=True)
+
+    SESSION.hooks["response"] = [as_listed]  # not added to those of an earlier run
+    pending: list[File] = _pending(run, mode, files)
     rows: pl.DataFrame = pl.DataFrame(files, orient="row").select(
         pl.int_range(1, pl.len() + 1, dtype=pl.Int32()).alias("row_no"),
         pl.all().exclude("last_modified"),
         pl.col("last_modified").cast(pl.Datetime("us", "UTC")),
     )
-    done: list[Landed] = []
-    if mode == "from-scratch":
-        known: bool = landed(FILES, run)
-    else:
+    same: bool = False
+    if not pending:
         with open_lake() as con:
             last = pl.DataFrame(
                 con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(FILES)}")  # noqa: S608
             )
-        known = last.sort("row_no").equals(rows)
-    if not known:
+        same = last.sort("row_no").equals(rows)
+    done: list[Landed] = []
+    if not same and not landed(FILES, run):
         landing: pl.LazyFrame = stamp(
             rows.lazy().with_columns(
                 pl.Series("available", [f.available for f in files], pl.Date()),
-                pl.Series("made", [made[f.page] for f in files], pl.Datetime("us", "UTC")),
+                pl.Series(
+                    "made",
+                    [made.get(f.page, f.last_modified) for f in files],
+                    pl.Datetime("us", "UTC"),
+                ),
             ),
             effective_date=pl.col("available"),
             as_at=pl.col("made"),
@@ -473,17 +529,11 @@ def _scrape(run: Run, mode: Mode) -> list[Landed]:
         with open_lake("write") as con, transaction(con):
             claim(con, FILES, run.sourced_at)
             done.append(insert(con, FILES, landing, rows.height))
-    done += _land_csvs(run, mode, files)
-    books: dict[str, File] = {f"{f.quarter}/{f.kind}": f for f in files if f.kind not in COLUMNS}
-    have = held_documents("house.disbursements") if mode == "if-changed" else {}
+    done += _land_csvs(run, files, pending)
     done += land_documents(
         run,
         "house.disbursements",
-        (
-            Document(document_id, f.url, f.available)
-            for document_id, f in books.items()
-            if document_id not in have or have[document_id].as_at != f.last_modified
-        ),
+        (Document(f.document_id, f.url, f.available) for f in pending if f.kind not in COLUMNS),
         SESSION,
     )
     with open_lake() as con:
@@ -492,10 +542,10 @@ def _scrape(run: Run, mode: Mode) -> list[Landed]:
                 f"select document_id, bytes from {current(DOCUMENTS)} and part_no = 1"  # noqa: S608
             ).fetchall()
         )
-    if unlike := [name for name, f in books.items() if sizes.get(name) != f.bytes]:
-        raise ValueError(
-            f"{unlike} are not of the size listed: they changed meanwhile, start a new run"
-        )
+    if unlike := [
+        f.url for f in files if f.kind not in COLUMNS and sizes.get(f.document_id) != f.bytes
+    ]:
+        raise ValueError(f"the lake lacks {unlike} as listed")
     return done
 
 

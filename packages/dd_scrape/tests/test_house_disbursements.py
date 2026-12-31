@@ -21,6 +21,7 @@ type Site = dict[str, tuple[int, str]]
 
 GRIDS: Final = "/sites/default/files/2026-11/grids/JULY-SEPT-2026-SOD-"
 BOOK: Final = "/sites/default/files/2026-11/books/2026q3_singlevolume_signed.pdf"
+VOLUME: Final = "/sites/default/files/2026-11/books/2026q3_vol1_signed.pdf"
 DETAIL: Final = f"{GRIDS}DETAIL-GRID-FINAL.csv"
 SUMMARY: Final = f"{GRIDS}SUMMARY-GRID-FINAL.csv"
 PAGE: Final = (
@@ -50,10 +51,12 @@ def site(lake: Lake, naps: list[float], monkeypatch: pytest.MonkeyPatch) -> Site
     """One quarter, of which the archive has nothing yet; a test changes what is served."""
     for first in ("FIRST_BOOK", "FIRST_CSV"):
         monkeypatch.setattr(disbursements, first, "2026Q3")
+    monkeypatch.setattr(disbursements, "UNLINKED", {("2026Q3", "volume_1"): f"{HOST}{VOLUME}"})
     return {
         CURRENT.removeprefix(HOST): (1, PAGE),
         f"{CURRENT.removeprefix(HOST)}/archive": (1, "<p>None</p>"),
         BOOK: (1795447847, "%PDF-1.4"),
+        VOLUME: (1795447847, "%PDF-1.5"),
         DETAIL: (1795447871, SPLIT),
         SUMMARY: (1795447871, TOTALS),
     }
@@ -82,10 +85,10 @@ def scrape(site: Site, day: int, mode: Mode) -> tuple[list[Landed], list[str]]:
 def test_a_quarter_lands_as_sent(lake: Lake, site: Site) -> None:
     landed, _ = scrape(site, 1, "from-scratch")
     assert [(name.rpartition(".")[2], rows) for name, rows in landed] == [
-        ("files", 3),
+        ("files", 4),
         ("detail", 5),
         ("summary", 3),
-        ("documents", 1),
+        ("documents", 2),
     ]
     detail = lake("from lake.raw.house.disbursements.detail where row_no < 3 order by row_no")
     cells = detail.select("vendor_id", "vendor_name", "perform_start_dt", "amount", "unnamed")
@@ -97,9 +100,12 @@ def test_a_quarter_lands_as_sent(lake: Lake, site: Site) -> None:
     changed = datetime(2026, 11, 23, 15, 31, 11, tzinfo=UTC)
     assert dates.row(0) == ("2026Q3", 'HON. "A" B', date(2026, 11, 29), changed)
     assert lake(
-        "select document_id, title, note from lake.raw.house.disbursements.documents "
-        "join lake.raw.house.disbursements.files using (url)"
-    ).rows() == [("2026Q3/single_volume", "All in one", "(10MB PDF)\nBookmarked.")]
+        "select document_id, page, title, note from lake.raw.house.disbursements.documents "
+        "join lake.raw.house.disbursements.files using (url) order by all"
+    ).rows() == [
+        ("2026Q3/single_volume", "current", "All in one", "(10MB PDF)\nBookmarked."),
+        ("2026Q3/volume_1", "unlinked", "", ""),
+    ]
 
 
 def test_a_run_reads_only_what_changed_and_goes_on_from_its_cache(lake: Lake, site: Site) -> None:
@@ -118,12 +124,32 @@ def test_a_run_reads_only_what_changed_and_goes_on_from_its_cache(lake: Lake, si
     assert held.rows() == [("8",)]
 
 
+def test_a_book_lands_only_as_its_own_run_listed_it(
+    lake: Lake, site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def cut(*_: object) -> None:
+        raise ConnectionError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(disbursements, "land_documents", cut)
+        with pytest.raises(ConnectionError):
+            scrape(site, 1, "from-scratch")
+    was = site[BOOK]
+    site[BOOK] = (1796000000, "%PDF-1.9")  # no longer or shorter
+    with pytest.raises(ValueError, match="changed meanwhile"):
+        scrape(site, 1, "from-scratch")
+    assert lake("from lake.raw.house.disbursements.documents").is_empty()
+    site[BOOK] = was
+    landed, _ = scrape(site, 2, "if-changed")  # not resumed: the listing is as the last one
+    assert [name.rpartition(".")[2] for name, _ in landed] == ["files", "documents"]
+
+
 @pytest.mark.parametrize(
     ("path", "change", "says"),
     [
         (DETAIL, ("VENDOR NAME", "PAYEE"), "no detail file has the columns"),
         (DETAIL, ("TAXI,5.5,", "TAXI,5.5"), "cells"),
-        (DETAIL, ("TAXI,5.5,", "TAXI,6.5,"), "1 offices do not add up"),
+        (DETAIL, ("TAXI,5.5,", "TAXI,6.5,"), "1 of 1 offices do not add up"),
         (DETAIL, ("Aug", "May"), "of the detail file's dates, 0.0 are in the quarter"),
         (SUMMARY, ("2.5", "2.6"), "1 of 1 offices differ"),
         (CURRENT.removeprefix(HOST), ("DETAIL-GRID-FINAL.csv", "KEY.xlsx"), "links .*KEY.xlsx"),

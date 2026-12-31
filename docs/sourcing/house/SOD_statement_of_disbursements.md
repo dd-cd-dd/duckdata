@@ -2,7 +2,7 @@
 
 Found through the [Statement of Disbursements page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements).
 
-Raw lake tables: `files`, `detail`, `summary` and `documents` in `duckdata.raw.house.disbursements`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V58__raw_house_disbursements.sql`). `just scrape --from-scratch house disbursements` lands every CSV and PDF the House links ([Landing](#landing)). There is no cleaned layer yet.
+Raw lake tables: `files`, `detail`, `summary` and `documents` in `duckdata.raw.house.disbursements`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V58__raw_house_disbursements.sql`). `just scrape --from-scratch house disbursements` lands every CSV and PDF the House links, and one PDF it does not ([Landing](#landing)). There is no cleaned layer yet.
 
 **Modes:** `--from-scratch` and `--if-changed`, both with `--resume`; scraped whole, no subset ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
 
@@ -59,7 +59,7 @@ Best route: read the links off the [current](https://www.house.gov/the-house-exp
 | Channel | Result | Notes |
 |---|---|---|
 | [Current quarter page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements) | 200, HTML | Links 2026 Q3: one PDF, the same report in three volumes, detail CSV, summary CSV |
-| [Archive page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/archive) | 200, HTML | 2009 Q3 to 2026 Q2 on one page. All 86 CSV and 72 PDF links on the two pages returned 200 to HEAD. The archive links no separate volumes; some are still served ([Not collected](#not-collected)) |
+| [Archive page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/archive) | 200, HTML | 2009 Q3 to 2026 Q2 on one page. All 86 CSV and 72 PDF links on the two pages returned 200 to HEAD. The archive links no separate volumes, but most are still served ([Not collected](#not-collected)) |
 | All 43 detail CSVs | 200; 5,041,639 rows, 4,661,539 of them `DETAIL` | 20 to 30 MB each since 2022 Q4; before that 15 to 22 MB, except 2019 Q1 at 35.6 MB |
 | Detail CSV, [latest](https://www.house.gov/sites/default/files/2026-11/grids/JULY-SEPT-2026-SOD-DETAIL-GRID-FINAL.csv) | 200, 25.0 MB, 127,163 rows, 18 columns | 118,534 `DETAIL` rows |
 | Detail CSV, [oldest: 2016 Q1](https://www.house.gov/sites/default/files/uploads/documents/JAN-MAR-2016-SOD-DETAIL-GRID_REVISED_9_26_16.csv) | 200, 18.7 MB, 113,129 rows, 12 columns | 103,132 `DETAIL` rows |
@@ -115,8 +115,8 @@ None for house.gov or for govinfo files, metadata, sitemaps and RSS. The govinfo
 ### Difficulties
 
 - **Totals among the rows:** `SORT SEQUENCE` is `DETAIL`, `SUBTOTAL` or `GRAND TOTAL FOR ORGANIZATION`. In all 43 files, once the shifted rows below are repaired, each office's `DETAIL` amounts add up to its grand total and its `SUBTOTAL` amounts to twice that. In the summary file, lines add up to program totals and those to office totals for `QTD AMOUNT`; `YTD AMOUNT` does not in 25 offices.
-- **PDF accountability statement is net:** `DETAIL` rows sum to more than the disbursements in the PDF's Statement of Accountability, by $1.4 to $12.2 million in each of the 42 quarters that can be compared. In 2026 Q3 it is $493,976,895.02 against $483,868,499.87, a difference of $10,108,395.15. The PDF's own entries agree with the CSV: all 1,507 office totals of the CSV are printed in it. The PDF's Summary of Transactions, which adds up to the statement, shows net disbursements. Four revolving funds (stationery, equipment, telecommunications, child care) charge $6,490,213.74 in the CSV and $181,923.02 net there, 62% of the difference. Members' allowances for 2025 and 2026 are another $3,054,897.37 lower; why, and the remaining $0.7 million, are unverified.
-- **Accountability statement of another quarter:** the 2017 Q4 PDF prints 2017 Q3's again, so its own is missing. The 2011 Q1 PDF also has an amended one for 2010 Q4.
+- **PDF accountability statement is net:** `DETAIL` rows sum to more than the disbursements in the PDF's Statement of Accountability, by $1.4 to $12.2 million in each of the 43 quarters. In 2026 Q3 it is $493,976,895.02 against $483,868,499.87, a difference of $10,108,395.15. The PDF's own entries agree with the CSV: all 1,507 office totals of the CSV are printed in it. The PDF's Summary of Transactions, which adds up to the statement, shows net disbursements. Four revolving funds (stationery, equipment, telecommunications, child care) charge $6,490,213.74 in the CSV and $181,923.02 net there, 62% of the difference. Members' allowances for 2025 and 2026 are another $3,054,897.37 lower; why, and the remaining $0.7 million, are unverified.
+- **Accountability statement of another quarter:** the whole 2017 Q4 book prints 2017 Q3's again, and its Summary of Transactions. The right ones (disbursements of $315,364,987.12, against $325,510,451.21 of `DETAIL` rows) are in [volume 1](https://www.house.gov/sites/default/files/uploads/documents/SODs/2017q4_vol1.pdf), pages 6 to 8, which no page links: the scrape lands it as `2017Q4/volume_1`. The 2011 Q1 PDF also has an amended one for 2010 Q4.
 - **No commas:** the CSVs replace commas inside fields with spaces (`RENT  COMMUNICATION  UTILITIES`), the PDF keeps them (2016 Q1 and 2026 Q3 CSVs). Normalise both before matching.
 - **Shifted rows:** eight files have an extra unnamed last column (2020 Q3, 2021 Q1, 2021 Q4 to 2022 Q3, 2023 Q3, 2025 Q3). In each, one row uses it: a comma split `VENDOR NAME`, so later fields sit one column right. [repair.py](https://raw.githubusercontent.com/dwillis/house-expenditures/main/src/house_expenditures/parsers/repair.py) shows one way to merge it back.
 - **Encoding:** seven files are not UTF-8 (2016 Q1, 2016 Q2, 2017 Q2, 2018 Q1, 2019 Q1, 2019 Q4, 2020 Q1), by 1 to 54 bytes each. All decode as Windows-1252.
@@ -131,7 +131,7 @@ None for house.gov or for govinfo files, metadata, sitemaps and RSS. The govinfo
 
 ### Not collected
 
-- **Separate volumes of earlier quarters:** no page links them, but some are still served under the current quarter's naming, such as volumes 1 and 3 of 2026 Q2. They are the same book in parts.
+- **Separate volumes of earlier quarters:** no page links them, but all three are served for every quarter except 2025 Q3 (404), under the book's address with `vol1`, `vol2` or `vol3` for `singlevolume`. The text of all 201 was compared with the books on 2026-12-31. Only those of 2017 Q4 have figures the book lacks, on the pages above, alike in all three; so volume 1 of 2017 Q4 is landed and the other 200 are not.
 - **Explanatory pages:** details, glossary, FAQ and transaction codes ([Links](#links)).
 - **govinfo scans before 1995:** another publisher and another format ([Access](#access)).
 
@@ -141,10 +141,10 @@ Every field is text as sent, blanks and padding included; the header row is not 
 
 | Table | One row per | Columns | Rows |
 |---|---|---|---:|
-| `files` | link on the two pages, in page order | `row_no`, `page`, `quarter`, `kind`, `title` and `note` (the text around the link), `url`, `media_type`, `bytes`, `last_modified` | 158 |
+| `files` | link on the two pages, in page order, then the unlinked file | `row_no`, `page` (`current`, `archive` or `unlinked`), `quarter`, `kind`, `title` and `note` (the text around the link), `url`, `media_type`, `bytes`, `last_modified` | 159 |
 | `detail` | CSV row, totals included | `quarter`, `row_no`, the 18 columns, `unnamed`, `url` | 5,041,639 |
 | `summary` | CSV row, totals included | `quarter`, `row_no`, the 5 columns, `url` | 264,801 |
-| `documents` | part of a PDF | `document_id` is `<quarter>/<kind>`: `2026Q3/single_volume`, `2026Q3/volume_1` | 193, of 72 PDFs |
+| `documents` | part of a PDF | `document_id` is `<quarter>/<kind>`: `2026Q3/single_volume`, `2026Q3/volume_1` | 194, of 73 PDFs |
 
 - The six columns added in 2022 Q4 are null before it. `unnamed` is the extra last column of eight files, null in the others: the shifted rows are landed shifted.
 - A quarter, not a file name, is the unit of `detail` and `summary`: a revised file has another name and stands in for the one before it.
@@ -152,19 +152,19 @@ Every field is text as sent, blanks and padding included; the header row is not 
 
 ### Landing
 
-1. Both pages and a HEAD of every link: about 160 requests. A link that is not a known file, a quarter without its book or its two CSVs, or a gap between quarters ends the run.
-2. `files`, if the listing changed.
-3. Each quarter's `detail` and `summary` together, newest first, if either changed. They must have a known header, add up as above and have nine in ten dates in the quarter; at most 5% of offices may differ between them.
-4. The PDFs, if changed.
+1. Both pages and a HEAD of every file: about 160 requests. A link that is not a known file, a quarter without its book or its two CSVs, or a gap between quarters ends the run.
+2. `files`, if the listing changed or any file in it is still to land.
+3. Each quarter's `detail` and `summary` together, newest first, if either changed. They must have a known header and nine in ten dates in the quarter. Offices that do not add up as above, or differ between the two files, are logged; more than 5% of them end the run.
+4. The PDFs, if changed. One stamped anew with the same bytes lands nothing, but is asked for again, and `files` landed, by every later `--if-changed`.
 
-A CSV or PDF that is no longer the version listed ends the run: start a new one. A run that was stopped goes on with `--resume`, under the same `dd_sourced_at`, without asking again for what its cache holds. Everything takes about 320 requests and 8 minutes; `--if-changed` with nothing new took 160 requests and 3 minutes, and landed nothing.
+A CSV or PDF that is no longer the version listed, by size and `ETag` time, ends the run before it lands: start a new one. A run that was stopped goes on with `--resume`, under the same `dd_sourced_at`, without asking again for what its cache holds. Everything takes about 320 requests and 8 minutes; `--if-changed` with nothing new took 160 requests and 3 minutes, and landed nothing.
 
 ### Lineage columns
 
 | Column | Value |
 |---|---|
 | `dd_effective_date` | Quarter end plus 60 days, by when the House says it publishes: 2026-11-29 for 2026 Q3. The files do not state a release date, and those up to 2016 Q4 are stamped 2017 |
-| `dd_as_at_date` | The file's modification time; for `files`, the page's `Last-Modified` |
+| `dd_as_at_date` | The file's modification time; for `files`, the page's `Last-Modified`, or the file's own if unlinked |
 | `dd_sourced_at` | Start of the run, the same in all four tables |
 
 ## Updates and revisions

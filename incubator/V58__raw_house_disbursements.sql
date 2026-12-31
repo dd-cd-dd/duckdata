@@ -83,21 +83,22 @@ call lake.set_option(
 );
 
 comment on table lake.raw.house.disbursements.files is
-'Every file the House''s Statement of Disbursements page and its archive page link, in page order, newest quarter first: '
-'one landing a run in which any row changed.';
+'Every file the House''s Statement of Disbursements page and its archive page link, in page order, newest quarter first, '
+'then the unlinked ones. One landing of the whole listing for each run that landed anything.';
 comment on column lake.raw.house.disbursements.files.page is
-'current (the statement-of-disbursements page) or archive.';
+'current (the statement-of-disbursements page), archive, or unlinked: a file the House serves but links from neither, '
+'landed because it holds what no linked one does.';
 comment on column lake.raw.house.disbursements.files.quarter is
 'Calendar quarter reported, as 2026Q3: from the name of the book the file is listed under.';
 comment on column lake.raw.house.disbursements.files.kind is
 'detail or summary (the CSVs), single_volume (the whole book) or volume_1 to volume_3 (the same book in parts, linked for '
-'the current quarter only).';
-comment on column lake.raw.house.disbursements.files.title is 'Text of the link.';
+'the current quarter only; 2017Q4 volume_1 is unlinked).';
+comment on column lake.raw.house.disbursements.files.title is 'Text of the link; blank if unlinked, as is note.';
 comment on column lake.raw.house.disbursements.files.note is
 'Text after the link, a line per list item: the size, any revision date, the contents of a volume.';
 comment on column lake.raw.house.disbursements.files.bytes is 'Size of the file unpacked, as its server states it.';
 comment on column lake.raw.house.disbursements.files.last_modified is
-'When the file was last changed on its server; dd_as_at_date is that of the page.';
+'When the file was last changed on its server; dd_as_at_date is that of the page, or of the file itself if unlinked.';
 comment on table lake.raw.house.disbursements.detail is
 'The detail CSVs: a payment, payroll entry or adjustment a row, among the subtotals and grand totals the file mixes in '
 '(sort_sequence). One landing per quarter and version of its file; read it through duckdata.current.';
