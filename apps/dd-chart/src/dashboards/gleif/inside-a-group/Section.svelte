@@ -10,32 +10,19 @@
   let { position }: { position: number } = $props();
 
   const load = loadGroups();
-  /** The groups once read, for the figures in the title; `Frame` reports a failure, so it is let pass here. */
-  let read = $state.raw<Groups>();
-  load.then(
-    (groups) => {
-      read = groups;
-    },
-    () => undefined,
-  );
   let picked = $state<GroupId>("standard-chartered");
   /** The one picked, or, had its head left the register, the first there is. */
   const shown = ({ groups }: Groups): Group | undefined =>
     groups.find((g) => g.id === picked) ?? groups[0];
 
-  // The two figures the title sets against each other: the publish of 2026-12-30's until it is read.
-  const sizes = $derived.by(() => {
-    const of = (id: GroupId, entities: number, levels: number) => {
-      const group = read?.groups.find((g) => g.id === id);
-      return group === undefined
-        ? { entities, levels }
-        : { entities: group.entities.length, levels: group.levels };
-    };
-    return { flat: of("siemens", 606, 3), deep: of("standard-chartered", 237, 9) };
-  });
-  const title = $derived(
-    `Siemens' ${formatCount(sizes.flat.entities)} entities go ${inWords(sizes.flat.levels)} levels deep; Standard Chartered's ${formatCount(sizes.deep.entities)} go ${inWords(sizes.deep.levels)}`,
-  );
+  const title = (all?: Groups): string => {
+    const [flat, deep] = (["siemens", "standard-chartered"] as const).map((id) =>
+      all?.groups.find((g) => g.id === id),
+    );
+    return flat === undefined || deep === undefined
+      ? "How six groups are built, from the parent at the top down"
+      : `Siemens' ${formatCount(flat.entities.length)} entities go ${inWords(flat.levels)} levels deep; Standard Chartered's ${formatCount(deep.entities.length)} go ${inWords(deep.levels)}`;
+  };
 
   const kind = (e: Entity): string =>
     e.category === "FUND" ? "Fund" : e.category === "BRANCH" ? "Branch" : "Company or other";
@@ -81,7 +68,6 @@
 
 <!-- The height is the chart's with the six small drawings over it, in one row or, to 900 px, two. -->
 <Frame
-  kind="gleif"
   {position}
   {title}
   deck="Each dot is an entity with an LEI: small ones sit round their parent, larger ones have others round them and a line to their own; a fund's may be its umbrella, master fund or manager."

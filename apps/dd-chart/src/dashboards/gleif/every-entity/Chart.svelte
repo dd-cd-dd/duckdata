@@ -7,6 +7,7 @@
   import { hierarchy, treemap } from "d3-hierarchy";
   import { ink, labelInk } from "../../../palette";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import { formatCompact, formatCount, formatPercent, plural, textWidth } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -211,9 +212,6 @@
   function enter(tile: Drawn, keys: boolean): void {
     if (tile.group.inside.length > 0) show([...opened, tile.group], keys);
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) at = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     // Those of the browser, such as Alt and Left to go back a page.
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -285,9 +283,6 @@
   );
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 {#snippet lines(text: readonly string[], x: number, y: number, tone: Tone, weight: number)}
   <text class="mark-label tabular-nums" fill={INKS[tone]} font-weight={weight}>
     {#each text as line, i (i)}
@@ -344,6 +339,7 @@
       style:height="{HEIGHT}px"
       style:cursor={at !== undefined && at.tile.group.inside.length > 0 ? "pointer" : "default"}
       bind:this={box}
+      {@attach dismiss(() => (at = undefined))}
       bind:clientWidth={() => width, resize}
       role="application"
       aria-roledescription="treemap"

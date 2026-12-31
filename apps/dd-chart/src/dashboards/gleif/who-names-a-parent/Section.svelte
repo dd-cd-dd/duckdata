@@ -8,21 +8,12 @@
   let { position }: { position: number } = $props();
 
   const load = loadRegister();
-  /** The register once read, for the figures in the words; `Frame` reports a failure, so it is let pass here. */
-  let read = $state.raw<Register>();
-  load.then(
-    (register) => {
-      read = register;
-    },
-    () => undefined,
-  );
-
-  /** Until the data is in, the words hold the figures of the publish of 2026-12-30 16:00 UTC. */
-  const facts = $derived(read?.all.counts ?? { total: 2_028_770, named: 99_443, unnamed: 97_836 });
-  const alike = $derived(Math.abs(facts.unnamed / facts.named - 1) < 0.1);
-  const title = $derived(
-    `1 in ${formatCount(Math.round(facts.total / facts.named))} current LEIs names a parent, and ${alike ? "as many again" : formatPercentWhole(facts.unnamed / facts.total)} have one they leave unnamed`,
-  );
+  const title = (r?: Register): string => {
+    if (r === undefined) return "How many current LEIs name a parent, and what the others say";
+    const { total, named, unnamed } = r.all.counts;
+    const alike = Math.abs(unnamed / named - 1) < 0.1;
+    return `1 in ${formatCount(Math.round(total / named))} current LEIs names a parent, and ${alike ? "as many again" : formatPercentWhole(unnamed / total)} have one they leave unnamed`;
+  };
   const DECK =
     "Each bar splits current LEIs by what they say of a parent company; a country's is as tall as its number of LEIs, and those most often with a parent, named or not, come first.";
   const NOTE =
@@ -63,7 +54,6 @@
 {/snippet}
 
 <Frame
-  kind="gleif"
   {position}
   {title}
   deck={DECK}

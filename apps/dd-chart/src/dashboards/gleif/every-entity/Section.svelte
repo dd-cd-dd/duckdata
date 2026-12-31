@@ -15,20 +15,6 @@
   const read = async (id: SplitId) => ({ id, root: await LOAD[id]() });
   type Shown = Awaited<ReturnType<typeof read>>;
   const load = $derived(read(picked));
-  /** The splits read so far, for the figures in their titles; `Frame` reports a failure, so it is let pass here. */
-  let roots = $state.raw<Partial<Record<SplitId, Group>>>({});
-  $effect(() => {
-    load.then(
-      ({ id, root }) => {
-        roots = { ...roots, [id]: root };
-      },
-      () => undefined,
-    );
-  });
-  const title = $derived.by(() => {
-    const root = roots[picked];
-    return root === undefined ? WORDS[picked].before : WORDS[picked].title(root);
-  });
 </script>
 
 {#snippet rows(group: Group, holder: Group, all: number, depth: number)}
@@ -44,14 +30,16 @@
 {/snippet}
 
 <Frame
-  kind="gleif"
   {position}
-  {title}
+  title={(shown?: Shown) =>
+    shown === undefined
+      ? "Every entity in the register, split four ways"
+      : WORDS[shown.id].title(shown.root)}
   deck="Each tile is a group of entities that hold or held an LEI, its area their number; click one, or press Enter on it, to open the groups inside."
   {load}
   what="all entities by {picked}"
   height="566px"
-  note={WORDS[picked].note}
+  note={(shown?: Shown) => WORDS[shown?.id ?? picked].note}
 >
   {#snippet controls()}
     <RadioGroup
@@ -69,7 +57,7 @@
     <TableView
       summary={WORDS[id].summary(root)}
       caption={WORDS[id].caption(root)}
-      {...WORDS[id].detail === undefined ? {} : { detail: WORDS[id].detail }}
+      detail={WORDS[id].detail}
     >
       <thead>
         <tr>

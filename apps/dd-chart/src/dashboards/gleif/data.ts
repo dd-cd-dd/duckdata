@@ -1,37 +1,38 @@
-import type { TypeMap } from "apache-arrow";
+import type { TypeMap, Utf8 } from "apache-arrow";
 import { fetched, type Row } from "../../access";
 import { ink, palette, type CssColor } from "../../palette";
-import { OTHERS } from "./neutral";
 
 // What every section shares: where the tables are, how to read them and what each colour means.
-// Counts are of the publish of 2026-12-30 16:00 UTC; docs/knowledge-base/gleif/ says where each
-// comes from.
+// docs/knowledge-base/gleif/ says where each table comes from.
 
 const GLEIF = "lake.data.gleif.golden_copy";
+const CODES = "lake.data.gleif.code_lists";
 
 /** The tables this dashboard reads: `from ${TABLE.entities} as e`. */
 export const TABLE = {
-  /** Who is who: one row per LEI. 3,544,228 rows. */
+  /** Who is who: one row per LEI. */
   entities: `${GLEIF}.lei_entities`,
-  /** Who owns, manages or feeds whom: one row per child, parent and type. 495,893 rows. */
+  /** Who owns, manages or feeds whom: one row per child, parent and type. */
   relationships: `${GLEIF}.lei_relationships`,
-  /** Why an entity names no parent: one row per LEI and level. 6,581,284 rows. */
+  /** Why an entity names no parent: one row per LEI and level. */
   exceptions: `${GLEIF}.lei_reporting_exceptions`,
-  /** Since when a relationship has held, and the accounts that show it. 871,417 rows. */
+  /** Since when a relationship has held, and the accounts that show it. */
   relationship_periods: `${GLEIF}.lei_relationship_periods`,
-  /** Registered and headquarters addresses, and others. 7,359,833 rows. */
+  /** Registered and headquarters addresses, and others. */
   addresses: `${GLEIF}.lei_addresses`,
-  /** What happened to an entity. 1,398,589 rows. */
+  /** What happened to an entity. */
   events: `${GLEIF}.lei_events`,
-  /** From an entity that has gone to the one in its place. 55,055 rows. */
+  /** From an entity that has gone to the one in its place. */
   successors: `${GLEIF}.lei_successors`,
-  /** Former, trading and translated names. 682,260 rows. */
+  /** Former, trading and translated names. */
   names: `${GLEIF}.lei_names`,
-  /** The mortgage lenders of HMDA by year, each with its LEI. 39,262 rows. */
+  /** What the codes stand for: countries and regions, legal forms, and the registers of entities. */
+  jurisdictions: `${CODES}.jurisdictions`,
+  legal_forms: `${CODES}.legal_forms`,
+  registration_authorities: `${CODES}.registration_authorities`,
+  /** The mortgage lenders of HMDA by year, each with its LEI. */
   hmda_filers: "lake.data.ffiec.hmda.filers",
-  /** The UK's consultant lobbyists. 352 rows. */
-  orcl_registrants: "lake.data.orcl.rcl.registrants",
-  /** The clients they named, by quarter. 31,275 rows. */
+  /** The clients that the UK's consultant lobbyists named, by quarter. */
   orcl_return_clients: "lake.data.orcl.rcl.return_clients",
 } as const;
 
@@ -65,6 +66,25 @@ export const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
     }));
 };
 
+/** The day of GLEIF's files, one for every row: "2026-12-30". */
+export const loadAsOf = once(async (): Promise<string> => {
+  const sql = `select max(dd_effective_date)::varchar as day from ${TABLE.entities}`;
+  const [row] = await read<{ day: Utf8 }>(sql, "day of the files");
+  return row?.day ?? "";
+});
+
+/** The items of each key, in the order they come: Map.groupBy, which the ES2023 target lacks. */
+export function groupBy<K, T>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
+  const groups = new Map<K, T[]>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [item]);
+    else group.push(item);
+  }
+  return groups;
+}
+
 /**
  * The page's colours, each with one meaning on every chart. No chart picks its own: magnitude
  * takes `palette.sequential`, text on a fill `labelInk(fill)`, and axes, gridlines and leaders
@@ -79,15 +99,14 @@ export const COLOUR = {
   foreign: palette.categorical[3],
   /** Green. Funds, and the ties of funds to their managers and umbrellas. */
   fund: palette.categorical[4],
-  /** Grey. Everything that is not the subject: lapsed, unmatched, not reported, other. */
-  context: OTHERS,
+  /**
+   * Grey. Everything that is not the subject: lapsed, unmatched, not reported, other. Unlike `ink`,
+   * it keeps its value in a white tooltip, so the swatch there matches the mark.
+   */
+  context: "color-mix(in srgb, var(--palette-ink) 36%, var(--figure-background))",
   /** The figure's ink: totals, medians and reference rules, never a series beside the colours. */
   reference: ink.primary,
 } as const satisfies Readonly<Record<string, CssColor>>;
-
-/** The two parts of the page, as Frame's eyebrow names them. */
-export const KINDS = { gleif: "Inside GLEIF", mapping: "Mapped to other data" } as const;
-export type Kind = keyof typeof KINDS;
 
 const regions = new Intl.DisplayNames("en-GB", { type: "region" });
 /** Names of a country the browser gives at length, or not as people say them. */
@@ -98,6 +117,9 @@ const SHORT_COUNTRIES: ReadonlyMap<string, string> = new Map([
   ["CN", "China"],
   ["EU", "European Union"],
   ["XK", "Kosovo"],
+  ["VG", "British Virgin Islands"],
+  ["VI", "US Virgin Islands"],
+  ["UM", "US Outlying Islands"],
 ]);
 /** An ISO 3166-1 code in words: "GB" is "United Kingdom". */
 export const countryName = (code: string): string =>

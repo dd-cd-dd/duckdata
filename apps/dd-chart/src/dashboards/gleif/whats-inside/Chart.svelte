@@ -8,6 +8,7 @@
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import { formatCompact, formatCount, textWidth } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -110,9 +111,6 @@
         return row >= 0 && row < h.rows.length ? [h.first + row] : [];
       })[0];
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     // The browser's own, such as Alt and Left to go back.
     if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -146,9 +144,6 @@
   }
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <Key
     label="What the statement is about"
@@ -174,6 +169,7 @@
     class="relative touch-pan-y outline-offset-4 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (active = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="bar chart"

@@ -58,12 +58,6 @@ const NOT_PLACES: ReadonlyMap<string, string> = new Map([
   ["UN", "United Nations"],
   ["EU", "European Union"],
 ]);
-/** Names too long for a row of the strip or the heading of a tooltip, or not as people say them. */
-const SHORT: ReadonlyMap<string, string> = new Map([
-  ["VG", "British Virgin Islands"],
-  ["VI", "US Virgin Islands"],
-  ["UM", "US Outlying Islands"],
-]);
 /**
  * The members of the UN with no LEI under their law on 30 December 2026: all 193 (un.org, "Member
  * States") were set against the table by hand. A name is dropped here as soon as it has one.
@@ -104,10 +98,7 @@ order by current + lapsed desc, code`,
   const all = rows
     .map((r): Place => ({
       code: r.code,
-      name:
-        NOT_PLACES.get(r.code) ??
-        SHORT.get(r.code) ??
-        (r.code === "" ? "Not stated" : countryName(r.code)),
+      name: NOT_PLACES.get(r.code) ?? (r.code === "" ? "Not stated" : countryName(r.code)),
       current: r.current,
       lapsed: r.lapsed,
       total: r.current + r.lapsed,

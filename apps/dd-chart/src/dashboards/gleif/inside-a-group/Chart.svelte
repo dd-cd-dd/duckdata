@@ -6,6 +6,7 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { ink, labelInk } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import { dismiss } from "../dismiss";
   import { formatCount } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -189,9 +190,6 @@
     held = active;
     point(e);
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) clear();
-  }
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && active !== undefined) {
       clear();
@@ -226,9 +224,6 @@
   };
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 {#snippet circles(shown: readonly Dot[])}
   {#each shown as { entity, x, y, r } (entity.lei)}
     <circle
@@ -252,6 +247,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(clear)}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="tree"

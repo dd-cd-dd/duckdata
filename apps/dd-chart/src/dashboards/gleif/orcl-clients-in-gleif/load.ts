@@ -1,5 +1,5 @@
 import type { Bool, Int32, Utf8 } from "apache-arrow";
-import { TABLE, once, read } from "../data";
+import { TABLE, groupBy, loadAsOf, once, read } from "../data";
 import matchesCsv from "./matches.csv?raw";
 import parentsCsv from "./parents.csv?raw";
 
@@ -14,18 +14,6 @@ const fields = (line: string): string[] =>
     (m) => m[1]?.replaceAll('""', '"') ?? m[2] ?? "",
   );
 const rowsOf = (csv: string): string[][] => csv.trim().split(/\r?\n/).slice(1).map(fields);
-
-/** The items of each key, in the order they come. Map.groupBy is not in the TypeScript lib this project compiles with. */
-export function groupBy<K, T>(items: readonly T[], keyOf: (item: T) => K): Map<K, T[]> {
-  const groups = new Map<K, T[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const group = groups.get(key);
-    if (group === undefined) groups.set(key, [item]);
-    else group.push(item);
-  }
-  return groups;
-}
 
 interface Match {
   /** The client's name as it is on the returns. */
@@ -96,12 +84,14 @@ export interface Clients {
   /** The first and last quarters held. */
   readonly first: number;
   readonly last: number;
+  /** The day of GLEIF's files. */
+  readonly asOf: string;
   readonly groups: readonly Group[];
 }
 
 /** 219 dots and the counts around them. Some 37.5 MB, 31 of them `lei` of the entities, which other charts share. */
 export const loadClients = once(async (): Promise<Clients> => {
-  const [named, ties] = await Promise.all([
+  const [named, ties, asOf] = await Promise.all([
     read<{ client: Utf8; firm: Utf8; first: Int32; last: Int32; rows: Int32 }>(
       `select client_name as client, registrant_id as firm,
   min(year(quarter_start) * 4 + quarter(quarter_start) - 1)::int as first,
@@ -130,6 +120,7 @@ left join ultimate as u on u.child_lei = m.lei
 left join ${TABLE.entities} as p on p.lei = u.parent_lei`,
       "matched entities",
     ),
+    loadAsOf(),
   ]);
 
   const byName = groupBy(named, (n) => n.client);
@@ -185,6 +176,7 @@ left join ${TABLE.entities} as p on p.lei = u.parent_lei`,
     matchedRows: matches.reduce((sum, m) => sum + rowsUnder(m.client), 0),
     first: named.reduce((min, n) => Math.min(min, n.first), last),
     last,
+    asOf,
     groups: [
       ...groupBy(
         ties.filter((t) => byLei.has(t.lei)),

@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Component } from "svelte";
+  import { loadAsOf } from "./data";
+  import { formatDay } from "./format";
   import CrossBorderOwnership from "./cross-border-ownership/Section.svelte";
   import EveryEntity from "./every-entity/Section.svelte";
   import GrowthOfLeis from "./growth-of-leis/Section.svelte";
@@ -13,11 +15,7 @@
   import WhoNamesAParent from "./who-names-a-parent/Section.svelte";
 
   interface Part {
-    readonly id: string;
-    /** Before its charts in the list of them. */
-    readonly short: string;
     readonly heading: string;
-    readonly words?: string;
     readonly charts: readonly {
       readonly name: string;
       readonly Section: Component<{ position: number }>;
@@ -26,8 +24,6 @@
   /** The charts in the page's order, under a short name each, in its parts. */
   const PARTS: readonly Part[] = [
     {
-      id: "gleif-contents",
-      short: "Contents",
       heading: "What is in the data",
       charts: [
         { name: "What is said, and how often", Section: WhatsInside },
@@ -36,8 +32,6 @@
       ],
     },
     {
-      id: "gleif-breadth",
-      short: "Reach",
       heading: "How far the register reaches",
       charts: [
         { name: "Where entities are", Section: WhereEntitiesAre },
@@ -46,8 +40,6 @@
       ],
     },
     {
-      id: "gleif-ties",
-      short: "Ties",
       heading: "How entities are tied together",
       // First how much of the register names a parent at all: what the next two can and cannot show.
       charts: [
@@ -57,11 +49,7 @@
       ],
     },
     {
-      id: "gleif-mappings",
-      short: "Other data",
       heading: "What it adds to other data",
-      words:
-        "Two first mappings. US mortgage lenders file under their LEI, so they join directly; the clients of UK lobbyists are typed names, so they are matched by name.",
       charts: [
         { name: "US mortgage lenders", Section: HmdaLendersByParent },
         { name: "UK lobbyists' clients", Section: OrclClientsInGleif },
@@ -73,11 +61,8 @@
     PARTS.slice(0, PARTS.indexOf(part)).reduce((n, { charts }) => n + charts.length, 1);
 
   /** Brings a chart into view: "#/gleif/6" is the sixth, on arriving and on a click. */
-  let main = $state.raw<HTMLElement>();
   function show(hash: string): void {
-    const position = hash.slice(2).split("/")[1] ?? "";
-    if (/^\d+$/.test(position))
-      main?.querySelector(`section[data-position="${position}"]`)?.scrollIntoView();
+    document.getElementById(`gleif-${hash.split("/")[2] ?? ""}`)?.scrollIntoView();
   }
   $effect(() => {
     show(location.hash);
@@ -90,25 +75,26 @@
   }}
 />
 
-<main bind:this={main} class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
+<main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-4">
     <div class="space-y-1.5">
       <h1 class="text-2xl font-semibold">
-        Who is who, and who owns whom: 3.5 million legal entities
+        Who is who, and who owns whom: over 3.5 million legal entities
       </h1>
       <p class="max-w-4xl text-sm">
         A Legal Entity Identifier (LEI) is a 20-character code for one legal entity: a company, a
         fund, a town, a church. GLEIF, the foundation that runs the system, publishes every one ever
         issued, with the parents, managers and head offices the entities name. This page reads its
-        files of 30 December 2026: first what they hold, how far they reach and how entities are
-        tied together, then what they add to two other public datasets.
+        files{#await loadAsOf() then day}{` of ${formatDay(day)}`}{/await}.
       </p>
     </div>
     <nav class="font-chart space-y-1 text-sm" aria-label="Charts">
-      {#each PARTS as part (part.id)}
+      {#each PARTS as part (part.heading)}
         <p class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <span class="text-xs font-semibold tracking-wider text-secondary uppercase">
-            {part.short}
+          <span
+            class="w-full text-xs font-semibold tracking-wider text-secondary uppercase sm:w-auto"
+          >
+            {part.heading}
           </span>
           {#each part.charts as { name }, i (name)}
             <!-- The click too: a link to the chart already in the hash changes nothing to listen for. -->
@@ -125,12 +111,9 @@
     </nav>
   </header>
 
-  {#each PARTS as part (part.id)}
-    <section class="space-y-6" aria-labelledby={part.id}>
-      <div class="space-y-1.5">
-        <h2 id={part.id} class="text-xl font-semibold">{part.heading}</h2>
-        {#if part.words !== undefined}<p class="max-w-4xl text-sm">{part.words}</p>{/if}
-      </div>
+  {#each PARTS as part (part.heading)}
+    <section class="space-y-6" aria-label={part.heading}>
+      <h2 class="text-xl font-semibold">{part.heading}</h2>
       {#each part.charts as { name, Section }, i (name)}
         <Section position={firstOf(part) + i} />
       {/each}

@@ -7,12 +7,13 @@
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
-  import { formatCompact, formatCount, formatPercent, textWidth } from "../format";
+  import { dismiss } from "../dismiss";
+  import { formatCompact, formatCount, formatDay, formatPercent, textWidth } from "../format";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
   import { AS_OF, BINS, STEP, TAX_DAY, placeOf, timeOf, type Kind, type Kinds } from "./load";
-  import { formatDay, formatShare, formatMonthShort, foundedIn } from "./words";
+  import { formatShare, formatMonthShort, foundedIn } from "./words";
 
   let { data }: { data: Kinds } = $props();
 
@@ -196,9 +197,6 @@
       at.example !== undefined && Math.hypot(px - at.example.x, py - at.base) < (narrow ? 14 : 10);
     active = { row, bin, example };
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && active !== undefined) {
       active = undefined;
@@ -275,9 +273,6 @@
   });
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <Key label="Marks" items={KEY} />
   <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
@@ -286,6 +281,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{layout.height}px"
     bind:this={box}
+    {@attach dismiss(() => (active = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="chart"

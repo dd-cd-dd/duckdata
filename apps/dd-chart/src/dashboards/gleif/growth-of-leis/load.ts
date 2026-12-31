@@ -1,5 +1,6 @@
 import type { Int32, Utf8 } from "apache-arrow";
-import { TABLE, countryName, once, read } from "../data";
+import { TABLE, countryName, loadAsOf, once, read } from "../data";
+import { formatDay } from "../format";
 
 // Every LEI by the quarter it was issued in and by its status today, for the world and for each
 // jurisdiction with over 100,000. The status is that of the snapshot, not a history: an LEI that
@@ -21,9 +22,6 @@ export function quarterAt(time: number): number {
   const start = Date.UTC(year, q * 3, 1);
   return (year - FIRST_YEAR) * 4 + q + (time - start) / (Date.UTC(year, (q + 1) * 3, 1) - start);
 }
-const dayFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
-/** "3 January 2018", of a UTC time. */
-export const formatDay = (time: number): string => dayFormat.format(time);
 
 /**
  * The rule the title names, typed in from
@@ -112,7 +110,7 @@ export interface Growth {
   readonly countries: readonly Row[];
   /** Quarters on the axis: from the start of 2012 to the end of the snapshot's year. */
   readonly span: number;
-  /** The snapshot's year, whose LEIs have hardly come due, and the day of the latest LEI. */
+  /** The snapshot's year, whose LEIs have hardly come due, and its day. */
   readonly year: number;
   readonly asOf: string;
   /** The UK's LEIs of the world's busiest quarter whose legal form has the word trust. */
@@ -134,7 +132,7 @@ const ISSUED_AT = "make_timestamp(epoch_us(initial_registration_at))";
 const QUARTER = `((year(${ISSUED_AT}) - ${String(FIRST_YEAR)}) * 4 + quarter(${ISSUED_AT}) - 1)::int`;
 
 export const loadGrowth = once(async (): Promise<Growth> => {
-  const [rows, trusts, china] = await Promise.all([
+  const [rows, trusts, china, asOf] = await Promise.all([
     // A jurisdiction without a row of its own is folded into "", which only the world counts.
     read<{
       country: Utf8;
@@ -143,22 +141,19 @@ export const loadGrowth = once(async (): Promise<Growth> => {
       current: Int32;
       lapsed: Int32;
       ended: Int32;
-      latest: Utf8;
     }>(
       `with by_country as (
   select coalesce(legal_jurisdiction_country, '') as code, ${QUARTER} as quarter,
     count(*) as issued,
     count(*) filter (registration_status = 'LAPSED') as lapsed,
-    count(*) filter (registration_status in ('RETIRED', 'DUPLICATE', 'ANNULLED')) as ended,
-    max(${ISSUED_AT}) as latest
+    count(*) filter (registration_status in ('RETIRED', 'DUPLICATE', 'ANNULLED')) as ended
   from ${TABLE.entities}
   group by all
 ), sized as (
   select *, sum(issued) over (partition by code) > ${String(LARGE)} as large from by_country
 )
 select case when large then code else '' end as country, quarter, sum(issued)::int as issued,
-  sum(issued - lapsed - ended)::int as current, sum(lapsed)::int as lapsed, sum(ended)::int as ended,
-  strftime(max(latest), '%Y-%m-%d') as latest
+  sum(issued - lapsed - ended)::int as current, sum(lapsed)::int as lapsed, sum(ended)::int as ended
 from sized
 group by all
 order by quarter`,
@@ -186,6 +181,7 @@ select coalesce(strftime(any_value(reached.day), '%Y-%m-%d'), '') as day,
 from numbered, reached`,
       "LEIs of China",
     ),
+    loadAsOf(),
   ]);
 
   const first = Math.min(...rows.map((r) => r.quarter));
@@ -225,12 +221,10 @@ from numbered, reached`,
       .toSorted((a, b) => a.peak.quarter - b.peak.quarter || b.total.issued - a.total.issued),
     span: (year - FIRST_YEAR + 1) * 4,
     year,
-    asOf: formatDay(
-      Date.parse(rows.map((r) => r.latest).reduce((a, b) => (a > b ? a : b), "2012-01-01")),
-    ),
+    asOf: formatDay(asOf),
     trusts: { issued: wave?.issued ?? 0, lapsed: wave?.lapsed ?? 0 },
     china: {
-      day: reached === undefined || reached.day === "" ? "" : formatDay(Date.parse(reached.day)),
+      day: reached === undefined || reached.day === "" ? "" : formatDay(reached.day),
       that_day: reached?.that_day ?? 0,
       later: reached?.later ?? 0,
     },

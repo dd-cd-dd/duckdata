@@ -8,6 +8,7 @@
   import { Chart, Svg } from "layerchart";
   import { ink, labelInk, palette } from "../../../palette";
   import { COLOUR, countryName } from "../data";
+  import { dismiss } from "../dismiss";
   import { formatCount, formatPercent, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
@@ -240,9 +241,6 @@
     const r = y >= 0 && y < tall ? Math.floor(y / row) : -1;
     active = (c < 0 && r < 0) || y < TITLE - pad.top ? undefined : { r, c };
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     const steps: Partial<Record<string, readonly [number, number]>> = {
       ArrowUp: [-1, 0],
@@ -282,9 +280,6 @@
   });
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="What the cells show">
     <li class="font-semibold">{BINS[view].label}</li>
@@ -316,6 +311,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (active = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="heatmap"

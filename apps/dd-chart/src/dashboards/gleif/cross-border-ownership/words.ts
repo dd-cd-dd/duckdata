@@ -50,6 +50,3 @@ export const place = (code: string): string => PLACES.get(code) ?? countryName(c
 export const phoneName = (code: string): string => PHONE.get(code) ?? countryName(code);
 /** A column's code on a phone: ISO's, but the UK as its row has it. */
 export const phoneCode = (code: string): string => (code === "GB" ? "UK" : code);
-/** "a, b and c". */
-export const listed = (parts: readonly string[]): string =>
-  parts.length < 2 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}`;

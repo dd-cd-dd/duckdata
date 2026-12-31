@@ -9,6 +9,7 @@
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import { formatCompact, formatCount, textWidth } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -196,10 +197,6 @@
       lender: marks[Math.max(0, Math.min(marks.length - 1, now + step))],
     };
   }
-  /** A tap anywhere else puts the tooltip away, as leaving does for a mouse. */
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) at = undefined;
-  }
 
   const groupRows = (g: Group): TipRow[] => {
     const [largest, second] = g.lenders;
@@ -242,8 +239,6 @@
   ];
 </script>
 
-<svelte:document onpointerdown={away} />
-
 {#snippet tip(row: (typeof rows)[number], lender: Lender | undefined)}
   {#if lender === undefined}
     <TipRows title={row.group.name} rows={groupRows(row.group)} />
@@ -282,6 +277,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (at = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-label="{groups.length} groups of mortgage lenders, a row each, with a dot for every lender by the records it filed for {YEAR} on a log scale and one for their sum. Up and down arrows move between groups, left and right between lenders; the table view has every one."

@@ -3,14 +3,11 @@ import { AS_OF, BINS, STEP, timeAt, timeOf } from "./load";
 
 // Dates and spans of age in words. Dates are the calendar's, carried back before 1582 unchanged.
 
-const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 const shortMonth = new Intl.DateTimeFormat("en-GB", {
   month: "short",
   year: "numeric",
   timeZone: "UTC",
 });
-/** "17 September 2012", of "2012-09-17". */
-export const formatDay = (iso: string): string => day.format(timeOf(iso));
 /** "Dec 2026". */
 export const formatMonthShort = (iso: string): string => shortMonth.format(timeOf(iso));
 /** A share to one decimal, but never "0.0%" of what there is some of. */

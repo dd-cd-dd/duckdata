@@ -1,5 +1,5 @@
 import type { Int32, Utf8 } from "apache-arrow";
-import { TABLE, countryName, once, read } from "../data";
+import { TABLE, countryName, groupBy, once, read } from "../data";
 
 /**
  * What a current LEI says of its parents, in the order drawn. Each LEI is counted once, in the
@@ -134,17 +134,6 @@ const sum = (cells: readonly Counts[]): Counts => {
     exempt: of("exempt"),
     unknown: of("unknown"),
   };
-};
-
-/** Map.groupBy, which the ES2023 target lacks. */
-const groupBy = <T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> => {
-  const groups = new Map<string, T[]>();
-  for (const item of items) {
-    const group = groups.get(key(item));
-    if (group === undefined) groups.set(key(item), [item]);
-    else group.push(item);
-  }
-  return groups;
 };
 
 /** The reason most of those that say there is none give, with how many do. */

@@ -8,6 +8,7 @@
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import {
     formatCompact,
     formatCount,
@@ -229,9 +230,6 @@
         ? undefined
         : { row, col: Math.max(0, Math.min(columns - 1, col)) };
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && active !== undefined) {
       active = undefined;
@@ -267,9 +265,6 @@
   }
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 {#snippet yearAxis(y: number)}
   <line x1={pad.left} x2={pad.left + plot} y1={y} y2={y} stroke={ink.axis} />
   {#each years as { year, at } (year)}
@@ -298,6 +293,7 @@
       class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       style:height="{height}px"
       bind:this={box}
+      {@attach dismiss(() => (active = undefined))}
       bind:clientWidth={width}
       role="application"
       aria-roledescription="chart"

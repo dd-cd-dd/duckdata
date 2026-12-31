@@ -4,9 +4,8 @@
   import { textWidth } from "./format";
 
   // A phrase that points at a mark, in the page's one style: 12 px text and a hairline leader from
-  // the text to the mark, or a bracket where it speaks of a span. At most three a chart; value
-  // labels, a name beside a dot, a series' end label and the label of a reference rule are not
-  // annotations and are plain `mark-label` text. An SVG group for inside a chart's <Svg>.
+  // the text to the mark, or a bracket where it speaks of a span. A value, a name beside a dot or
+  // the label of a rule is plain `mark-label` text instead. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y,
@@ -23,11 +22,8 @@
     anchor?: "start" | "middle" | "end";
     /** The mark it points at: a leader runs to it from the nearest edge of the text. */
     to?: { readonly x: number; readonly y: number };
-    /**
-     * The span it speaks of, in place of `to`: a bracket from one end to the other of a level or
-     * upright line, its ticks turned away from the text.
-     */
-    span?: { readonly x1: number; readonly y1: number; readonly x2: number; readonly y2: number };
+    /** The level span it speaks of, in place of `to`: a bracket under the text. */
+    span?: { readonly x1: number; readonly x2: number; readonly y: number };
   } = $props();
 
   const LEADING = 14;
@@ -59,17 +55,6 @@
       to: { x: from.x + (to.x - from.x) * short, y: from.y + (to.y - from.y) * short },
     };
   });
-  /** The bracket's path: the span, with a tick at each end pointing away from the text. */
-  const bracket = $derived.by(() => {
-    if (span === undefined) return undefined;
-    const { x1, y1, x2, y2 } = span;
-    const level = Math.abs(y2 - y1) < Math.abs(x2 - x1);
-    const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
-    const away = level ? (middle.y < y1 ? TICK : -TICK) : middle.x < x1 ? TICK : -TICK;
-    return level
-      ? `M${String(x1)},${String(y1 + away)}V${String(y1)}H${String(x2)}V${String(y1 + away)}`
-      : `M${String(x1 + away)},${String(y1)}H${String(x1)}V${String(y2)}H${String(x1 + away)}`;
-  });
 </script>
 
 <g class="annotation" pointer-events="none">
@@ -83,8 +68,13 @@
       stroke-width="0.75"
     />
   {/if}
-  {#if bracket !== undefined}
-    <path d={bracket} fill="none" stroke={ink.secondary} stroke-width="0.75" />
+  {#if span !== undefined}
+    <path
+      d="M{span.x1},{span.y + TICK}V{span.y}H{span.x2}V{span.y + TICK}"
+      fill="none"
+      stroke={ink.secondary}
+      stroke-width="0.75"
+    />
   {/if}
   <!-- Knocked out of whatever is behind it. -->
   <text

@@ -11,8 +11,7 @@
 </script>
 
 <script lang="ts">
-  // What every tooltip on the page holds: the thing in bold, then at most five rows, six with it.
-  // Inside a LayerChart `Tooltip.Root classes={ROOT}` or the shared `Tip`.
+  // What every tooltip on the page holds, inside a `Tip`: the thing in bold, then a few rows.
   let {
     title,
     sub,
@@ -24,11 +23,6 @@
     sub?: string;
     rows: readonly TipRow[];
   } = $props();
-
-  $effect(() => {
-    if (import.meta.env.DEV && rows.length > 5)
-      console.warn(`Tooltip "${title}" has ${String(rows.length + 1)} rows, over 6`);
-  });
 </script>
 
 <p class="max-w-64 text-[13px] font-semibold whitespace-normal">

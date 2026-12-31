@@ -8,6 +8,7 @@
   import { Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
   import { COLOUR, countryName } from "../data";
+  import { dismiss } from "../dismiss";
   import { formatCount, plural, textWidth } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
@@ -176,9 +177,6 @@
       .toSorted((a, b) => a.far - b.far)[0];
     lei = word?.t.lei ?? near?.d.t.lei;
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) lei = undefined;
-  }
   /** One tab stop: left and right go from dot to dot, up and down to the nearest dot of the next line. */
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && lei !== undefined) {
@@ -234,9 +232,6 @@
   const since = $derived(formatQuarterStart(clients.last - RECENT + 1));
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <Key
     label="When an entity was last named as a client"
@@ -256,6 +251,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (lei = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="dot chart"

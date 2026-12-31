@@ -1,19 +1,16 @@
 <script lang="ts">
   import { countryName } from "../data";
-  import { formatCount, formatPercent, plural } from "../format";
+  import { formatCount, formatPercent, listed, plural } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadOwnership, SHOWN, type Lead, type Ownership } from "./load";
-  import { groupsOf, listed, place } from "./words";
+  import { groupsOf, place } from "./words";
 
   let { position }: { position: number } = $props();
 
   const load = loadOwnership();
-  /** The title on the publish of 2026-12-30, until the data is in. */
-  const STATED =
-    "US groups are the most common foreign owner in 15 of 24 countries, German groups in 6";
   /**
    * Bermuda's ties across a border, those whose parent has its headquarters (address HQL) outside
    * Bermuda, and those of its largest group, Aegon Ltd. (O4QK7KMMK83ITNTHUG69). Counted on the
@@ -25,22 +22,14 @@
   /** A country's first two owners closer than this are named as near ties. */
   const NEAR = 0.05;
 
-  let read = $state.raw<Ownership>();
-  load.then(
-    (ownership) => {
-      read = ownership;
-    },
-    () => undefined,
-  );
   let view = $state<"entities" | "share">("entities");
 
-  const title = $derived.by(() => {
-    if (read === undefined) return STATED;
-    const [first, second] = read.leads;
+  const title = (o?: Ownership): string => {
+    const [first, second] = o?.leads ?? [];
     return first === undefined || second === undefined
       ? `Whose groups own entities in ${String(SHOWN)} countries`
       : `${groupsOf(first.owner)} are the most common foreign owner in ${String(first.hosts.length)} of ${String(SHOWN)} countries, ${groupsOf(second.owner)} in ${String(second.hosts.length)}`;
-  });
+  };
   const deck = $derived(
     view === "entities"
       ? `Each cell counts entities under one country's law whose ultimate parent is under another's, among the ${String(SHOWN)} countries with most such ties; a frame marks each column's largest.`
@@ -80,7 +69,6 @@
 </script>
 
 <Frame
-  kind="gleif"
   {position}
   {title}
   {deck}

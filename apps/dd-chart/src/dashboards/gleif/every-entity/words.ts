@@ -1,5 +1,5 @@
 import { COLOUR } from "../data";
-import { formatCount, formatPercent, formatPercentWhole, plural } from "../format";
+import { formatCount, formatPercent, formatPercentWhole, listed, plural } from "../format";
 import type { KeyItem } from "../Key.svelte";
 import { NOT_PLACES, OWN_TILE, REMAINDER, type Group, type SplitId } from "./load";
 
@@ -17,8 +17,6 @@ interface Words {
   /** On its radio button. */
   readonly name: string;
   readonly title: (root: Group) => string;
-  /** The title by the publish of 2026-12-30 16:00 UTC, until the rows are read. */
-  readonly before: string;
   readonly note: string;
   /** None where every tile is one colour. */
   readonly key: readonly KeyItem[];
@@ -54,7 +52,6 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
       const finer = kinds.reduce((n, g) => n + g.entities, 0);
       return `${formatPercent(inside(root, "GENERAL").entities / root.entities)} of all entities are in one category, General, and only ${formatPercent(finer / root.entities)} have a subcategory`;
     },
-    before: "88.5% of all entities are in one category, General, and only 0.2% have a subcategory",
     note: "Only government entities can have a subcategory. General is what is left once the other categories are taken out: mostly companies, but also partnerships, foundations, churches and clubs.",
     key: [
       { label: "Fund", colour: COLOUR.fund },
@@ -76,8 +73,6 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
         formatPercentWhole(ids.reduce((n, id) => n + inside(root, id).entities, 0) / root.entities);
       return `${share("alone")} of entities stand alone: ${share("head", "middle", "bottom")} are in a tree of parents, and ${share("tied")} have only a fund or branch tie`;
     },
-    before:
-      "90% of entities stand alone: 5% are in a tree of parents, and 5% have only a fund or branch tie",
     note: "A parent is one whose accounts take in the entity, and only one with an LEI can be named. So to stand alone here is to have no tie in the register, not to have no owner.",
     key: [
       {
@@ -121,7 +116,6 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
       const larger = countries(root).filter((g) => g.entities > delaware).length;
       return `Delaware alone has ${formatCount(delaware)} entities, more than all but ${NUMBERS[larger] ?? formatCount(larger)} countries`;
     },
-    before: "Delaware alone has 148,245 entities, more than all but eight countries",
     note: "The place is the one whose law the entity is under, not where it does business. A region is recorded only for some entities of a few countries, so the others are whole.",
     key: [],
     column: "Country or territory, and region",
@@ -131,7 +125,7 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
       const split = countries(root).filter((g) => g.inside.length > 0);
       return [
         `All ${formatCount(root.entities)} entities, each once, by legal jurisdiction, whether the LEI is current, lapsed or closed. A country has a tile of its own from ${formatPercentWhole(OWN_TILE)} of all entities; the ${formatCount(inside(root, REMAINDER).inside.length)} others share one, which opens; ${formatCount(Object.keys(NOT_PLACES).length)} of them are no place but codes for international bodies and for a jurisdiction not stated.`,
-        `The register gives a region for some entities of ${formatCount(split.length)} countries: ${new Intl.ListFormat("en-GB", { type: "conjunction" }).format(split.map((g) => g.label))}. “No region given” is the rest of them, as is England and Wales in the United Kingdom.`,
+        `The register gives a region for some entities of ${formatCount(split.length)} countries: ${listed(split.map((g) => g.label))}. “No region given” is the rest of them, as is England and Wales in the United Kingdom.`,
       ];
     },
   },
@@ -139,7 +133,6 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
     name: "Registration",
     title: (root) =>
       `${formatPercentWhole(inside(root, "ACTIVE", "LAPSED").entities / inside(root, "ACTIVE").entities)} of active entities have let their LEI lapse, and ${formatPercentWhole(inside(root, "INACTIVE").entities / root.entities)} of all entities have ceased`,
-    before: "38% of active entities have let their LEI lapse, and 8% of all entities have ceased",
     note: "The first level is the state of the entity, the second that of its LEI. A lapsed LEI was not renewed when due, so nobody has checked since that the entity is still active.",
     key: [
       { label: "Current LEI", colour: COLOUR.entity, gloss: "Issued, and renewed when due" },

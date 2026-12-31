@@ -1,5 +1,5 @@
-import { countryName } from "../data";
-import { UK, groupBy, type Clients, type Tied } from "./load";
+import { countryName, groupBy } from "../data";
+import { UK, type Clients, type Tied } from "./load";
 
 // The rows of the chart and of its table: a country each, whose dots stand in one order.
 

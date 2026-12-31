@@ -43,7 +43,6 @@
 {/snippet}
 
 <Frame
-  kind="gleif"
   {position}
   {title}
   deck="Each bar is one RDF predicate, a kind of statement the data makes, and as long as the number of times it is made; the two halves have different scales."

@@ -9,6 +9,7 @@
   import { ink, labelInk } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import {
     formatCompact,
     formatCount,
@@ -244,9 +245,6 @@
     const at = rows.findIndex((r) => y >= r.y - 1 && y < r.y + r.h + 1);
     active = at < 0 ? undefined : at;
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     if (e.key === "Escape" && active !== undefined) {
       active = undefined;
@@ -266,9 +264,6 @@
   }
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <Key label="What the entity says of a parent" items={SAYS.map((says) => KEY[says])} />
 
@@ -278,6 +273,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (active = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="stacked bar chart"
@@ -367,7 +363,7 @@
                 text="{formatPercent(
                   register.all.counts.none / register.all.counts.total,
                 )} say they have none"
-                span={{ x1: end.x, y1: -8, x2: plot, y2: -8 }}
+                span={{ x1: end.x, x2: plot, y: -8 }}
               />
             {/if}
           {/if}

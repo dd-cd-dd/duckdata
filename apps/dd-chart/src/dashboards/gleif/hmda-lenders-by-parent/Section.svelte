@@ -10,30 +10,6 @@
   let { position }: { position: number } = $props();
 
   const load = loadLenders();
-  // The counts of the snapshot of 30 Dec 2026, until the rows are read.
-  let said = $state.raw({
-    most: { name: "Wintrust Financial", lenders: 15 },
-    grouped: 159,
-    filers: 4_782,
-    naming: 475,
-    groups: 54,
-    drawn: 19,
-  });
-  load.then(
-    ({ groups, drawn, grouped, filers, naming }) => {
-      const [first] = groups;
-      said = {
-        most: first === undefined ? said.most : { name: first.name, lenders: first.lenders.length },
-        grouped,
-        filers,
-        naming,
-        groups: groups.length,
-        drawn: drawn.length,
-      };
-    },
-    () => undefined,
-  );
-
   /** What the picture leaves out: how a tie was taken, and which were not. */
   const words = (l: Lenders): { caption: string[]; detail: string[] } => {
     const beside = (groups: Lenders["groups"]): number =>
@@ -53,23 +29,18 @@
 </script>
 
 <Frame
-  kind="mapping"
   {position}
-  title="{formatCount(said.most.lenders)} US mortgage lenders belong to {said.most
-    .name}: GLEIF ties {formatCount(said.grouped)} of {formatCount(said.filers)} into {formatCount(
-    said.groups,
-  )} groups"
-  deck="Each blue dot is a lender, by mortgage records filed for {YEAR}; an orange dot sums those of one ultimate parent, for the {formatCount(
-    said.drawn,
-  )} groups that add {formatCount(ADDED)} or more to their largest."
+  title={(l?: Lenders) =>
+    l === undefined
+      ? "How GLEIF ties US mortgage lenders into groups"
+      : `${formatCount(l.groups[0]?.lenders.length ?? 0)} US mortgage lenders belong to ${l.groups[0]?.name ?? ""}: GLEIF ties ${formatCount(l.grouped)} of ${formatCount(l.filers)} into ${formatCount(l.groups.length)} groups`}
+  deck={(l?: Lenders) =>
+    `Each blue dot is a lender, by mortgage records filed for ${String(YEAR)}; an orange dot sums those of one ultimate parent, for the ${l === undefined ? "" : `${formatCount(l.drawn.length)} `}groups that add ${formatCount(ADDED)} or more to their largest.`}
   {load}
   what="mortgage lenders and their parents"
   height="580px"
-  note="Groups and sums are a floor: only {formatCount(
-    said.naming,
-  )} lenders name an ultimate parent, and the Philadelphia Fed’s lender file, which contradicts {formatCount(
-    NOT_TIES.length,
-  )} ties left out here, finds {FED_GROUPS} groups. Records include refused applications and loans bought."
+  note={(l?: Lenders) =>
+    `Groups and sums are a floor: only ${l === undefined ? "some" : formatCount(l.naming)} lenders name an ultimate parent, and the Philadelphia Fed’s lender file, which contradicts ${formatCount(NOT_TIES.length)} ties left out here, finds ${String(FED_GROUPS)} groups. Records include refused applications and loans bought.`}
 >
   {#snippet children(l: Lenders)}
     <Chart groups={l.drawn} filers={l.filers} />

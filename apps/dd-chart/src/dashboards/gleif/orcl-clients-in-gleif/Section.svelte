@@ -2,7 +2,7 @@
   // What an LEI adds to a list of typed names: the clients of the UK's consultant lobbyists, matched
   // by name to entities in GLEIF, and the country of the ultimate parent that each entity reports.
   import { countryName } from "../data";
-  import { formatCount, formatPercent, plural } from "../format";
+  import { formatCount, formatDay, formatPercent, listed, plural } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -44,41 +44,19 @@
   /** Vinci SA, the group of Gatwick Airport. */
   const VINCI = "213800WFQ334R8UXUG83";
 
-  const headline = (abroad: number): string =>
-    `Gatwick, Sky and Greene King are among ${formatCount(abroad)} UK clients of lobbyists with a parent abroad`;
-  const caveat = (
-    matched: number,
-    names: number,
-    unnamed: number,
-    silent: readonly string[],
-  ): string =>
-    `The ${formatCount(unnamed)} that name no ultimate parent${silent.length === 0 ? "" : `, ${listed.format(silent)} among them,`} need not be UK owned. Only ${formatCount(matched)} of ${formatCount(names)} client names were matched, and a brand goes to its UK entity even if the client was the parent.`;
-  /** "a", "a and b", "a, b and c". */
-  const listed = new Intl.ListFormat("en-GB", { type: "conjunction" });
-  // The words as the data of 30 Dec 2026 gives them, until the rows are read.
-  let title = $state(headline(142));
-  let note = $state(
-    caveat(
-      1_927,
-      6_776,
-      972,
-      SILENT.map((s) => s.name),
-    ),
-  );
-  load.then(
-    (c) => {
-      title = TITLE.every((named) => c.abroad.some((t) => t.recent && t.lei === named.lei))
-        ? headline(c.abroad.length)
-        : `${formatCount(c.abroad.length)} UK clients of lobbyists name an ultimate parent abroad`;
-      note = caveat(
-        c.matched,
-        c.names,
-        c.unnamed.length,
-        SILENT.filter((s) => c.unnamed.includes(s.lei)).map((s) => s.name),
-      );
-    },
-    () => undefined,
-  );
+  const title = (c?: Clients): string => {
+    if (c === undefined) return "UK clients of lobbyists, by the country of their ultimate parent";
+    const abroad = formatCount(c.abroad.length);
+    return TITLE.every((named) => c.abroad.some((t) => t.recent && t.lei === named.lei))
+      ? `Gatwick, Sky and Greene King are among ${abroad} UK clients of lobbyists with a parent abroad`
+      : `${abroad} UK clients of lobbyists name an ultimate parent abroad`;
+  };
+  const note = (c?: Clients): string => {
+    if (c === undefined)
+      return "Those that name no ultimate parent need not be UK owned. Not every client name was matched, and a brand goes to its UK entity even if the client was the parent.";
+    const silent = SILENT.filter((s) => c.unnamed.includes(s.lei)).map((s) => s.name);
+    return `The ${formatCount(c.unnamed.length)} that name no ultimate parent${silent.length === 0 ? "" : `, ${listed(silent)} among them,`} need not be UK owned. Only ${formatCount(c.matched)} of ${formatCount(c.names)} client names were matched, and a brand goes to its UK entity even if the client was the parent.`;
+  };
 
   /** Above the table: how the names were matched and what was left out. Under it: checks and asides. */
   function words(c: Clients): { caption: string[]; detail: string[] } {
@@ -86,19 +64,18 @@
     return {
       caption: [
         `The returns give a client's name and no identifier. Names were compared with those in GLEIF, today's, former and trading, ignoring case, punctuation and legal form, and for UK entities also a missing “UK” or “Group”; a UK entity was taken before one abroad. A name that unrelated entities share was left out, as were pairs that read as two organisations. ${formatCount(c.matched)} of ${formatCount(c.names)} names (${formatPercent(c.matched / c.names, 0)}) found ${formatCount(c.entities)} entities, ${formatCount(c.uk)} of them under UK law.`,
-        `The ultimate parent is the highest one whose accounts consolidate the entity, as the entity reports it, in records kept up to date at 30 December 2026: not at the time of lobbying. The ${formatCount(c.lapsed)} that name one only in a record since lapsed have no dot. Its country is the one whose law it is under, which is not always where it is run from. Clients are those named on returns from ${formatQuarter(c.first)} to ${formatQuarter(c.last)}.`,
+        `The ultimate parent is the highest one whose accounts consolidate the entity, as the entity reports it, in records kept up to date at ${formatDay(c.asOf)}: not at the time of lobbying. The ${formatCount(c.lapsed)} that name one only in a record since lapsed have no dot. Its country is the one whose law it is under, which is not always where it is run from. Clients are those named on returns from ${formatQuarter(c.first)} to ${formatQuarter(c.last)}.`,
       ],
       detail: [
         `Matched names are on ${formatCount(c.matchedRows)} of the ${formatCount(c.rows)} rows of the returns, a client in a quarter. Of ${String(MISSED.read)} names drawn at random from those a first version left unmatched, ${String(MISSED.found)} do have an entity in GLEIF, mostly short names of large groups, and ${String(MISSED.since)} of them are matched here; so some clients with a parent abroad are missing. The rest are largely charities, trade bodies, parliamentary groups and small firms. Confidence is high where the entity’s legal name today is the client’s, legal form included or in two words or more, and medium for every other match.`,
         `Of the ${formatCount(c.unnamed.length)} UK entities that name no ultimate parent, ${REASONS}. Heathrow Airport and EDF Energy are among the 337. ${BEHIND}.`,
-        `${plural(c.groups.length, "group")}, of any country, ${c.groups.length === 1 ? "has" : "have"} two or more entities among the clients.${vinci === undefined ? "" : ` Vinci's are ${listed.format(vinci.clients)}, named by ${plural(vinci.firms, "lobbyist")} over all the years.`}`,
+        `${plural(c.groups.length, "group")}, of any country, ${c.groups.length === 1 ? "has" : "have"} two or more entities among the clients.${vinci === undefined ? "" : ` Vinci's are ${listed(vinci.clients)}, named by ${plural(vinci.firms, "lobbyist")} over all the years.`}`,
       ],
     };
   }
 </script>
 
 <Frame
-  kind="mapping"
   {position}
   {title}
   deck="Each dot is a UK entity that a consultant lobbyist has named as a client since 2015, matched by name to GLEIF and placed by the country of its ultimate parent."

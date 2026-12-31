@@ -1,7 +1,6 @@
 <script lang="ts">
   // When LEIs were issued and what is left of each wave. The dates of the rules are typed in (RULES
-  // and NOTES of load.ts); every count and share in the words comes from what the chart draws, and
-  // the title as measured on 30 December 2026 stands in until that is read.
+  // and NOTES of load.ts); every count and share in the words comes from what the chart draws.
   import { formatCount, formatPercent, formatPercentWhole } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
@@ -20,25 +19,17 @@
   let { position }: { position: number } = $props();
 
   const load = loadGrowth();
-  /** The model once read, for the words; `Frame` reports a failure, so it is let pass here. */
-  let read = $state.raw<Growth>();
-  void load.then(
-    (model) => (read = model),
-    () => undefined,
-  );
 
   /** The rule is named while the busiest quarter is still the last before MiFID II. */
-  const title = $derived.by(() => {
-    if (read === undefined)
-      return "392,365 LEIs were issued in the quarter before the EU's MiFID II rules; 48% are current today";
-    const { peak } = read.world;
+  const title = (model?: Growth): string => {
+    if (model === undefined) return "When LEIs were issued, and how many are current today";
+    const { peak } = model.world;
     const before = Math.floor(quarterAt(MIFID.day)) === peak.quarter + 1;
     return `${formatCount(peak.issued)} LEIs were issued in ${before ? "the quarter before the EU's MiFID II rules" : formatQuarter(peak.quarter)}; ${formatPercentWhole(peak.current / peak.issued)} are current today`;
-  });
+  };
   const deck = `A column is the LEIs issued in one quarter, coloured by status today; below the world, jurisdictions with over ${formatCount(LARGE)}, each on its own scale, in order of busiest quarter`;
-  const note = $derived(
-    `Status is that of ${read?.asOf ?? "30 December 2026"}, not a history: a lapsed LEI was not renewed, but its holder may be in business. Few LEIs issued in ${String(read?.year ?? 2026)} have come due for renewal yet, so nearly all are current.`,
-  );
+  const note = (model?: Growth): string =>
+    `Status is that of ${model?.asOf ?? "the latest files"}, not a history: a lapsed LEI was not renewed, but its holder may be in business. Few LEIs issued in ${model === undefined ? "the last year" : String(model.year)} have come due for renewal yet, so nearly all are current.`;
 
   /** What the title, deck and note have no room for: what the states hold, the typed-in rules, and what else was found. */
   function words(model: Growth): { caption: string[]; detail: string[] } {
@@ -73,7 +64,7 @@
   }
 </script>
 
-<Frame kind="gleif" {position} {title} {deck} {load} what="LEIs by quarter" height="845px" {note}>
+<Frame {position} {title} {deck} {load} what="LEIs by quarter" height="845px" {note}>
   {#snippet children(model: Growth)}
     <Chart {model} />
   {/snippet}

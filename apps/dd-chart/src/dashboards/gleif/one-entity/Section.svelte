@@ -24,8 +24,7 @@
   const START = { lei: "F0HUI1NY1AZMJMD8LP67", name: "HSBC CONTINENTAL EUROPE" } as const;
 
   const tree = plant();
-  const first = openRoot(tree, START.lei);
-  let load = $state.raw(first);
+  let load = $state.raw(openRoot(tree, START.lei));
   /** From the first entity to the one shown. */
   let trail = $state.raw<readonly { readonly lei: string; readonly name: string }[]>([START]);
   /** Whether the reader has gone to another entity, whose heading then takes the focus. */
@@ -36,16 +35,7 @@
     trail = before < 0 ? [...trail, { lei, name }] : trail.slice(0, before + 1);
     moved = true;
     load = openRoot(tree, lei);
-    entitle(load, lei);
   }
-  /** The title follows once the entity is read, or cannot be; an answer for one left behind is dropped. */
-  function entitle(read: Promise<string>, lei: string): void {
-    const settle = (): void => {
-      if (load === read) shown = lei;
-    };
-    read.then(settle, settle);
-  }
-
   /** How many other entities it is tied to, and how many of them are under it. */
   function count(lei: string, ties: Ties): { all: number; under: number } {
     const others = (under: boolean): number =>
@@ -70,20 +60,14 @@
     const room = 95 - rest.length;
     return `${plain.length > room ? `${plain.slice(0, room - 1).trimEnd()}…` : plain}${rest}`;
   }
-  /** The entity of the title; "" until the first is read. */
-  let shown = $state("");
-  entitle(first, START.lei);
-  // Of the first entity, the numbers of the data of 30 December 2026 until it is read; of one that
-  // cannot be read, none.
-  const title = $derived.by(() => {
-    if (shown === "") return headline(START.name, { all: 26, under: 22 });
-    const name =
-      tree.related.get(shown)?.name ?? trail.find((step) => step.lei === shown)?.name ?? shown;
-    const ties = tree.ties.get(shown);
-    return ties === undefined
-      ? `What the register states of ${name}`.slice(0, 95)
-      : headline(name, count(shown, ties));
-  });
+  /** Of the entity shown, which is the last one until a new one is read. */
+  const title = (lei?: string): string => {
+    const name = lei === undefined ? undefined : tree.related.get(lei)?.name;
+    const ties = lei === undefined ? undefined : tree.ties.get(lei);
+    return lei === undefined || ties === undefined
+      ? "What the register states of one entity"
+      : headline(name ?? lei, count(lei, ties));
+  };
 
   const KEY = [
     {
@@ -136,7 +120,6 @@
 <!-- The height is the first entity's: two columns side by side, under each other to 900 px, and each
      statement on two lines to 500. -->
 <Frame
-  kind="gleif"
   {position}
   {title}
   deck="What the register states of one entity, as a tree: open a branch for its statements and the SPARQL that asks for them, or another entity for its own branches."

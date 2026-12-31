@@ -1,7 +1,7 @@
 <script lang="ts">
   // How far the register reaches and where most of it is: every country and territory with an LEI
   // under its law, current or lapsed. The title and the words of the table are written from the rows.
-  import { formatCount, formatPercent, formatPercentWhole } from "../format";
+  import { formatCount, formatPercent, formatPercentWhole, listed } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
@@ -11,19 +11,10 @@
 
   const load = loadWorld();
 
-  const headline = (w: Pick<World, "reach" | "topCurrent" | "current">): string =>
-    `Current LEIs span ${formatCount(w.reach)} countries and territories, but ten places hold ${formatPercentWhole(w.topCurrent / w.current)}`;
-  // As the data of 30 December 2026 gives it, until the rows are read; if they cannot be, words that
-  // quote none of them.
-  let title = $state(headline({ reach: 216, topCurrent: 1_425_443, current: 2_028_770 }));
-  load.then(
-    (w) => {
-      title = headline(w);
-    },
-    () => {
-      title = "The countries and territories whose law entities with an LEI are under";
-    },
-  );
+  const title = (w?: World): string =>
+    w === undefined
+      ? "The countries and territories whose law entities with an LEI are under"
+      : `Current LEIs span ${formatCount(w.reach)} countries and territories, but ten places hold ${formatPercentWhole(w.topCurrent / w.current)}`;
 
   // Two things the page does not read, as the columns are large (19 to 31 MB): counted by hand in
   // the data of 30 December 2026, over the current and lapsed LEIs of the chart.
@@ -31,8 +22,6 @@
   const CAYMAN = { all: 45_403, american: 13_731 } as const;
   /** Under Chinese law and first registered in 2020 to 2022, and those of them that are current. */
   const CHINA = { all: 85_301, current: 474 } as const;
-
-  const listed = new Intl.ListFormat("en-GB", { type: "conjunction" });
 
   const words = (w: World): { caption: string[]; detail: string[] } => ({
     caption: [
@@ -44,14 +33,13 @@
       ...(w.absent.length === 0
         ? []
         : [
-            `Members of the United Nations with no current or lapsed LEI under their law: ${listed.format(w.absent)}.`,
+            `Members of the United Nations with no current or lapsed LEI under their law: ${listed(w.absent)}.`,
           ]),
     ],
   });
 </script>
 
 <Frame
-  kind="gleif"
   {position}
   {title}
   deck="Each circle is a country or territory, its area the entities under its law that hold an LEI: blue where the LEI is current, grey where it has lapsed."

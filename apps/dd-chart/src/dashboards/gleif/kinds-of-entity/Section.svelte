@@ -1,47 +1,32 @@
 <script lang="ts">
   // What sorts of thing hold an LEI, and how old they are: the page's one chart of legal kind.
-  import { formatCount, formatPercent } from "../format";
+  import { formatCount, formatDay, formatPercent } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { AS_OF, loadKinds, type Kinds } from "./load";
-  import { formatDay, formatShare } from "./words";
+  import { formatShare } from "./words";
 
   let { position }: { position: number } = $props();
 
   const load = loadKinds();
-  let loaded = $state.raw<Kinds>();
-  load.then(
-    (kinds) => (loaded = kinds),
-    // Frame says so in the chart's place.
-    () => undefined,
-  );
-  /** Measured on the publish of 2026-12-30, and said only until the read is in and says it. */
-  const MEASURED = { coop: "1987", fund: "2019", undated: 0.144 } as const;
   /** The year of a kind's median founding date. */
-  const year = $derived(
-    (id: "coop" | "fund"): string =>
-      loaded?.kinds.find((k) => k.id === id)?.median.slice(0, 4) ?? MEASURED[id],
-  );
-  const undated = $derived(
-    loaded === undefined ? MEASURED.undated : loaded.undated / loaded.entities,
-  );
+  const year = (data: Kinds, id: "coop" | "fund"): string =>
+    data.kinds.find((k) => k.id === id)?.median.slice(0, 4) ?? "";
 </script>
 
 <Frame
-  kind="gleif"
   {position}
-  title="The typical co-operative with an LEI was founded in {year(
-    'coop',
-  )}, the typical fund in {year('fund')}"
+  title={(data?: Kinds) =>
+    data === undefined
+      ? "How old each kind of entity with an LEI is"
+      : `The typical co-operative with an LEI was founded in ${year(data, "coop")}, the typical fund in ${year(data, "fund")}`}
   deck="Each row is one kind of entity, its bars the share of it founded in each period; time is stretched towards today, and the upright rule marks the median founding year"
   {load}
   what="founding dates by kind of entity"
   height="1040px"
-  note="These are the ages of those that hold an LEI, as reported: a town’s date can be its first mention. Days that stand for “unknown” are left out, and {formatPercent(
-    undated,
-    0,
-  )} of entities give no date."
+  note={(data?: Kinds) =>
+    `These are the ages of those that hold an LEI, as reported: a town’s date can be its first mention. Days that stand for “unknown” are left out, and ${data === undefined ? "some" : formatPercent(data.undated / data.entities, 0)} of entities give no date.`}
 >
   {#snippet children(data: Kinds)}
     <Chart {data} />

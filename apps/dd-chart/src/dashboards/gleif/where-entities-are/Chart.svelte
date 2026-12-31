@@ -8,6 +8,7 @@
   import { ink, labelInk } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
+  import { dismiss } from "../dismiss";
   import {
     formatCompact,
     formatCount,
@@ -101,7 +102,7 @@
       text: `Europe, spread out to fit${form === "wide" ? `: ${String(count)} of the top ten` : ""}`,
       x: (x1 + x2) / 2,
       y: y - 6,
-      span: { x1, y1: y, x2, y2: y },
+      span: { x1, x2, y },
     };
   });
   /** China, named on the map as the place whose circle is nearly all grey. */
@@ -164,9 +165,6 @@
     }, undefined);
     at = near === undefined ? undefined : { place: near.place, from: "map" };
   }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) at = undefined;
-  }
   function onkeydown(e: KeyboardEvent) {
     const last = world.places.length - 1;
     const now = at === undefined ? -1 : world.places.indexOf(at.place);
@@ -212,9 +210,6 @@
   );
 </script>
 
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
-
 <div class="font-chart space-y-3">
   <Key
     label="Whether an LEI is current"
@@ -238,6 +233,7 @@
     class="relative outline-offset-4 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (at = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="map"

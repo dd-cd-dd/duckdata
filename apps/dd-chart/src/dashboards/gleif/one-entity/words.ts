@@ -1,4 +1,5 @@
 import { countryName } from "../data";
+import { formatDay } from "../format";
 import { shorten, type Statement } from "./branches";
 
 // The objects of statements as people say them.
@@ -12,14 +13,13 @@ const DATES = new Set([
   "gleif-base:hasEffectiveDate",
   "gleif-base:hasRecordedDate",
 ]);
-const day = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 /** What the ontology puts before the name of a code. */
 const STEM =
   /^gleif-(?:base|L1|L2|repex):(?:EntityStatus|RegistrationStatus|RelationshipStatus|ValidationSourceKind|ValidationDocumentsKind|LegalEntityEventKind|LegalEntityEventStatus|ExceptionReasonKind)?/;
 
 /** "Germany", "United States (US-DE)", "Fully corroborated", "3 December 1920"; text as it is. */
 export function say({ p, o }: Pick<Statement, "p" | "o">): string {
-  if (DATES.has(p)) return day.format(new Date(o));
+  if (DATES.has(p)) return formatDay(o);
   const term = shorten(o);
   if (term === o) return p === "dd:conformityFlag" ? sentence(o.toLowerCase()) : o;
   const code = term.slice(term.indexOf(":") + 1);

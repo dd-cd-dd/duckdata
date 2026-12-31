@@ -9,44 +9,36 @@
   let {
     summary,
     caption,
-    detail,
+    detail = [],
     children,
   }: {
     /** What the rows are, in the line that opens it: "46 countries". */
     summary: string;
-    /** Sentences above the table, some 600 characters at most; each string of a list is a paragraph. */
-    caption?: string | readonly string[];
+    /** Sentences above the table; each string of a list is a paragraph. */
+    caption: string | readonly string[];
     /** Paragraphs under the table: the checks behind the chart's words, and what else was found. */
-    detail?: readonly string[];
+    detail?: readonly string[] | undefined;
     /** The `<thead>` and `<tbody>`. */
     children: Snippet;
   } = $props();
   let open = $state(false);
   const id = $props.id();
-  const paragraphs = $derived(
-    caption === undefined ? [] : typeof caption === "string" ? [caption] : caption,
-  );
 </script>
 
 <details class="text-sm" bind:open>
   <summary class="cursor-pointer select-none">Table view ({summary})</summary>
   {#if open}
-    {#if paragraphs.length > 0}
-      <div {id} class="mt-2 max-w-4xl space-y-1.5 text-[13px] text-secondary">
-        {#each paragraphs as paragraph (paragraph)}
-          <p>{paragraph}</p>
-        {/each}
-      </div>
-    {/if}
+    <div {id} class="mt-2 max-w-4xl space-y-1.5 text-[13px] text-secondary">
+      {#each [caption].flat() as paragraph (paragraph)}
+        <p>{paragraph}</p>
+      {/each}
+    </div>
     <div class="mt-2 max-h-96 overflow-auto">
-      <table
-        class="w-full border-collapse text-[13px] tabular-nums"
-        aria-describedby={paragraphs.length > 0 ? id : undefined}
-      >
+      <table class="w-full border-collapse text-[13px] tabular-nums" aria-describedby={id}>
         {@render children()}
       </table>
     </div>
-    {#if detail !== undefined && detail.length > 0}
+    {#if detail.length > 0}
       <div class="mt-3 max-w-4xl space-y-1.5 text-[13px] text-secondary">
         {#each detail as paragraph (paragraph)}
           <p>{paragraph}</p>
