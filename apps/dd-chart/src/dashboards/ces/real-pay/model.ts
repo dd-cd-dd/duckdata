@@ -1,93 +1,75 @@
-import { PRIVATE, loadAnnual, shortName } from "../data";
-import { formatPercent } from "../format";
+import { PRIVATE, loadAnnual, shortName, type AnnualRow } from "../data";
+import { formatChange, formatDollars, formatPercent } from "../format";
 
-/** One industry's year, for its production and nonsupervisory employees. */
-export interface Year {
-  readonly year: number;
-  /** Average hourly earnings in constant 1982-84 dollars (CPI-W). */
-  readonly hourly: number;
-  readonly hours: number;
-  /** Average weekly earnings in constant 1982-84 dollars (CPI-W). */
-  readonly weekly: number;
-  /** Average hourly earnings in that year's dollars. */
-  readonly nominal: number;
-  /** Production and nonsupervisory jobs. */
-  readonly jobs: number;
-  /** The real figures average eleven months: October was never collected (2025). */
-  readonly omitOctober: boolean;
-}
+const PAID = [
+  "production",
+  "productionHours",
+  "productionHourly",
+  "productionRealHourly",
+  "productionRealWeekly",
+] as const;
+/** One industry's year whose production and nonsupervisory pay is all published (1964 on). */
+export type Year = AnnualRow & Readonly<Record<(typeof PAID)[number], number>>;
 
-interface Series {
-  readonly code: string;
-  readonly name: string;
-  /** Consecutive years, oldest first. */
-  readonly years: readonly Year[];
-}
+/** Where real weekly pay peaked before its long fall. Fixed, so a new peak cannot move the comparison. */
+const BASE = 1972;
 
-export interface RealPay {
-  readonly total: Series;
-  /** The ten private supersectors, by their real weekly pay's change from `base` to the last year, most gained first. */
-  readonly sectors: readonly Series[];
-  /** The year total private's real weekly pay peaked: every index here is 100 there. */
-  readonly base: Year;
-  /** The first year after real hourly pay's lowest whose real hourly pay is above the base year's, if any. */
-  readonly regained: Year | undefined;
-  readonly first: Year;
-  readonly last: Year;
-}
-
-/** `value` as an index of `of` = 100. */
-export const index = (value: number, of: number): number => (100 * value) / of;
-
-/** A year of a series, if it has one. */
-export const at = (series: Series, year: number): Year | undefined =>
-  series.years.find((y) => y.year === year);
+export type RealPay = Awaited<ReturnType<typeof loadRealPay>>;
+/** An industry from the base year to the last. */
+export type Move = RealPay["moves"][number];
 
 /** A share as a whole percent, to a tenth under 1%: "22%", "0.4%". */
-export const formatShare = (share: number): string => formatPercent(share, share < 0.0095 ? 1 : 0);
+const formatShare = (share: number): string => formatPercent(share, share < 0.0095 ? 1 : 0);
 
-/** Total private and the ten private supersectors, every year all their production pay exists (1964 on). */
-export async function loadRealPay(): Promise<RealPay> {
-  const byCode = new Map<string, { name: string; years: Year[] }>();
-  for (const r of await loadAnnual()) {
-    if (r.code !== PRIVATE && r.level !== 2) continue;
-    const [hourly, hours, weekly, nominal, jobs] = [
-      r.productionRealHourly,
-      r.productionHours,
-      r.productionRealWeekly,
-      r.productionHourly,
-      r.production,
-    ];
-    if (hourly === null || hours === null || weekly === null || nominal === null || jobs === null)
-      continue;
-    const entry = byCode.get(r.code) ?? { name: shortName(r.code, r.name), years: [] };
-    entry.years.push({
-      year: r.year,
-      hourly,
-      hours,
-      weekly,
-      nominal,
-      jobs,
-      omitOctober: r.omitOctober,
-    });
-    byCode.set(r.code, entry);
-  }
-  const all: Series[] = [...byCode].map(([code, { name, years }]) => ({ code, name, years }));
-  const total = all.find((s) => s.code === PRIVATE);
-  const first = total?.years[0];
-  const last = total?.years.at(-1);
-  if (total === undefined || first === undefined || last === undefined)
-    throw new Error("lake.data.bls.ces.annual has no production-worker pay for total private");
-  const base = total.years.reduce((a, b) => (b.weekly > a.weekly ? b : a));
-  const trough = total.years.reduce((a, b) => (b.hourly < a.hourly ? b : a));
-  const regained = total.years.find((y) => y.year > trough.year && y.hourly > base.hourly);
-  const change = (s: Series): number => {
-    const from = at(s, base.year);
-    const to = s.years.at(-1);
-    return from === undefined || to === undefined ? -Infinity : to.weekly / from.weekly;
+/** "$380 → $430 (+13%)". */
+const moved = ([from, to]: readonly [number, number], format: (v: number) => string): string =>
+  `${format(from)} → ${format(to)} (${formatChange(to / from - 1, 0)})`;
+
+export async function loadRealPay() {
+  const paid = (await loadAnnual()).filter((r): r is Year => PAID.every((k) => r[k] !== null));
+  const years = paid.filter((r) => r.code === PRIVATE);
+  const base = years.find((y) => y.year === BASE);
+  const last = years.at(-1);
+  if (base === undefined || last === undefined)
+    throw new Error(`no production-worker pay for total private in ${String(BASE)}`);
+  // Total private and its ten supersectors: nothing else has production pay before 1990.
+  const moves = paid
+    .filter((r) => r.year === BASE)
+    .flatMap((from) => {
+      const to = paid.find((r) => r.code === from.code && r.year === last.year);
+      if (to === undefined) return [];
+      const weekly = [from.productionRealWeekly, to.productionRealWeekly] as const;
+      const hourly = [from.productionRealHourly, to.productionRealHourly] as const;
+      const hours = [from.productionHours, to.productionHours] as const;
+      const shares = [from.production / base.production, to.production / last.production] as const;
+      return {
+        code: from.code,
+        name: shortName(from.code, from.name),
+        total: from.code === PRIVATE,
+        weekly,
+        /** Shares of total private's production jobs. */
+        shares,
+        facts: [
+          { label: "Weekly pay", value: moved(weekly, (v) => formatDollars(v, false)) },
+          { label: "Hourly pay", value: moved(hourly, formatDollars) },
+          { label: "Weekly hours", value: moved(hours, (v) => v.toFixed(1)) },
+          { label: "Share of jobs", value: shares.map(formatShare).join(" → ") },
+        ],
+      };
+    })
+    .toSorted(
+      (a, b) =>
+        Number(a.total) - Number(b.total) || b.weekly[1] / b.weekly[0] - a.weekly[1] / a.weekly[0],
+    );
+  return {
+    years,
+    base,
+    last,
+    /** The first later year whose real hourly pay is above the base year's. */
+    regained: years.find(
+      (y) => y.year > BASE && y.productionRealHourly > base.productionRealHourly,
+    ),
+    /** Most gained first, then total private. */
+    moves,
   };
-  const sectors = all
-    .filter((s) => s.code !== PRIVATE && at(s, base.year) !== undefined)
-    .toSorted((a, b) => change(b) - change(a));
-  return { total, sectors, base, regained, first, last };
 }
