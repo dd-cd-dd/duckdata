@@ -116,7 +116,11 @@ class Held(NamedTuple):
     stop=stop_after_attempt(4),
     wait=wait_exponential_jitter(multiplier=5, max=120),
     retry=retry_if_exception_type(
-        (niquests.exceptions.ChunkedEncodingError, niquests.exceptions.ConnectionError)
+        (
+            niquests.exceptions.ChunkedEncodingError,
+            niquests.exceptions.ConnectionError,
+            niquests.exceptions.Timeout,
+        )
     ),
     reraise=True,
 )
@@ -163,8 +167,8 @@ def _frames(path: Path) -> Iterator[tuple[FormName | None, pl.DataFrame]]:
     """The filings of the ZIP ``path`` by form, ``BATCH`` at a time; under ``None`` those unread.
 
     ``as_at`` is the time of the filing's own file, ``effective`` the day it was signed, or that
-    file's where it states none. More unread than a stray few is a form that has changed: a
-    ``ValueError``.
+    file's where it states none or a later one. More unread than a stray few is a form that has
+    changed: a ``ValueError``.
     """
     dated = {"member_name": pl.String(), "effective": pl.Date(), "as_at": pl.Datetime("us", "UTC")}
     schemas: dict[FormName | None, pl.Schema] = {
@@ -193,7 +197,7 @@ def _frames(path: Path) -> Iterator[tuple[FormName | None, pl.DataFrame]]:
                 if signed := re.match(r"\s*(\d+)/(\d+)/(\d{4})\b", str(row["signed_date"])):
                     month, of_month, year = map(int, signed.groups())
                     with suppress(ValueError):  # a day no calendar has
-                        day = date(year, month, of_month)
+                        day = min(day, date(year, month, of_month))
                 rows.setdefault(form, []).append({**key, "effective": day, **row})
             for form, batch in rows.items():
                 yield form, pl.DataFrame(batch, schemas[form])
@@ -323,7 +327,7 @@ def _unchanged(entry: Entry, held: Held) -> bool:
 
 
 def scrape(subset: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
-    """Land both lists, then each ZIP they name, one after another; the rows added to each table.
+    """Land both lists, then each ZIP they name, the newest period first; the rows added by table.
 
     A resumed run reads the lists it holds and leaves out the ZIPs it has landed. ``if-changed``
     leaves out those the lake has as they are on offer. A ZIP that fails keeps no other from
@@ -414,7 +418,10 @@ def scrape(subset: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
 
 
 def _select(subset: tuple[str, ...], offered: Collection[str]) -> list[str]:
-    """The ZIPs named, and those of the lists and years named; for ``()`` every one offered."""
+    """The ZIPs named, and those of the lists and years named; for ``()`` every one offered.
+
+    By year, the latest first; within one as the lists have them, from the last.
+    """
     lists: set[str] = {t for t in subset if t in ("LD", "LC")} or {"LD", "LC"}
     years: set[str] = {t for t in subset if t.isdigit()}
     named: list[str] = [t for t in subset if FILENAME.fullmatch(t)]
@@ -427,7 +434,7 @@ def _select(subset: tuple[str, ...], offered: Collection[str]) -> list[str]:
     ]  # fmt: skip
     if not chosen:
         raise LookupError(f"the House lists no ZIP of {' '.join(subset)}")
-    return chosen
+    return sorted(chosen, key=lambda f: f[3:7])[::-1]
 
 
 def check(token: str) -> None:

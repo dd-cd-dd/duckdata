@@ -25,7 +25,8 @@ class Items(NamedTuple):
     """An element that holds a list."""
 
     tag: str
-    """The name of its elements. Some reports have ones named ``error`` among or instead of them."""
+    """The name of its elements. Some files have an ``error`` in the place of one, or a text that
+    belongs inside one on its own."""
     each: Layout | None = None
     """What each holds; ``None`` where that is a text alone."""
 
@@ -173,7 +174,7 @@ def schema(layout: Layout) -> dict[str, pl.DataType]:
 
 
 def _read(node: ET.Element, layout: Layout, at: str, errors: list[str]) -> Row:
-    """What ``node``, at the path ``at``, holds; the paths of its ``error``s are added."""
+    """What ``node``, at the path ``at``, holds; the paths of its misnamed items are added."""
     found: dict[str, ET.Element] = {}
     for child in node:
         if found.setdefault(name := _snake(child.tag), child) is not child:
@@ -214,13 +215,16 @@ def _read(node: ET.Element, layout: Layout, at: str, errors: list[str]) -> Row:
         texts, rows = list[str](), list[Row]()
         for n, item in enumerate(child, 1):
             here: str = f"{at}{name}[{n}]"
-            if item.tag == "error":
+            alone: bool = items.each is not None and _snake(item.tag) in items.each.texts.split()
+            if item.tag == "error" or alone:
                 errors.append(here)
             elif _snake(item.tag) != items.tag:
                 raise ValueError(f"{here}: a {item.tag}, not a {items.tag}")
             if item.attrib or (item.tail and not item.tail.isspace()):
                 raise ValueError(f"{here}: has attributes or a text after it")
-            if items.each:
+            if alone and not len(item):  # <name> where a <pac><name> belongs
+                rows.append({_snake(item.tag): text(item)})
+            elif items.each:
                 rows.append(_read(item, items.each, f"{here}.", errors))
             elif len(item):
                 raise ValueError(f"{here}: elements where a text was known")
@@ -236,8 +240,8 @@ def read(body: bytes) -> tuple[FormName, Row]:
     """The form of a filing's XML and its row, ``ET.ParseError`` where it is none.
 
     The parser takes the encoding from the byte order mark or the declaration, else UTF-8.
-    ``error_elements`` holds the paths of the elements named ``error``, as SQL reads them:
-    ``alis[2].lobbyists[1]``.
+    ``error_elements`` holds the paths of the list items not under their proper name, as SQL reads
+    them: ``alis[2].lobbyists[1]``.
     """
     root: ET.Element = ET.fromstring(body)
     if root.tag not in FORMS or root.attrib:

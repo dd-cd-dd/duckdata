@@ -13,6 +13,7 @@ import niquests
 import polars as pl
 import pytest
 from canned import Canned, Sent
+from niquests.adapters import HTTPAdapter
 
 from dd_scrape import cli
 from dd_scrape._run import Run
@@ -42,7 +43,7 @@ CONTRIBUTIONS: Final = """\ufeff<?xml version="1.0" encoding="utf-8"?>
   <reportYear>2008</reportYear><reportType>MM</reportType><amendment>false</amendment>
   <comments> as sent </comments><signedDate>6/30/2008 11:45:30 AM</signedDate>
   <certifiedcontent>true</certifiedcontent><noContributions>false</noContributions>
-  <pacs><pac><name /></pac></pacs>
+  <pacs><pac><name /></pac><name>Café PAC</name></pacs>
   <contributions><contribution><type>FECA</type><contributorName>Self</contributorName>
     <payeeName>P</payeeName><recipientName>R</recipientName><amount>250.00</amount>
     <date>05/01/2008</date></contribution></contributions>
@@ -72,11 +73,12 @@ def zipped(files: Mapping[str, str], at: tuple[int, int, int, int, int, int] = S
     return body.getvalue()
 
 
-class Site(Canned):  # the test suite's own adapter, answering by URL
+class Site(HTTPAdapter):
     """The House's site: ``files`` by their path, and a 500 for any other, as it answers."""
 
     def __init__(self, files: dict[str, bytes], names: dict[str, str], sent: Sent) -> None:
-        super().__init__(500, {}, b"", sent)
+        super().__init__()
+        self.sent: Sent = sent
         self.files: dict[str, bytes] = files
         self.names: dict[str, str] = names
         """What the lists call each ZIP."""
@@ -93,12 +95,12 @@ class Site(Canned):  # the test suite's own adapter, answering by URL
             for filename in LISTS
         }
         found = (self.files | lists).get(path)
-        self.status, self.body = (500, b"no such file") if found is None else (200, found)
-        self.headers = {
-            "Content-Length": str(len(self.body)),
+        status, body = (500, b"no such file") if found is None else (200, found)
+        headers = {
+            "Content-Length": str(len(body)),
             "Last-Modified": "Mon, 27 Jul 2026 08:55:16 GMT",
         }
-        return super().send(request)
+        return Canned(status, headers, body, self.sent).send(request)
 
 
 @pytest.fixture
@@ -152,11 +154,14 @@ def test_a_filing_lands_with_all_it_holds(lake: Lake, site: Site) -> None:
         "comments",
         "lobbyist_suffix",
         pl.col("contributions").list.get(0).struct.field("amount"),
+        pl.col("pacs").list.get(1).struct.field("name"),  # sent without its <pac>
+        pl.col("error_elements").list.join(" "),
         *LINEAGE,
     )
     at = datetime(2026, 7, 24, 15, 33, 2, tzinfo=UTC)  # 11:33 in New York
     signed = date(2008, 6, 30)
-    assert given.rows() == [("Café & Co", " as sent ", "", "250.00", signed, at, first.sourced_at)]
+    texts = ("Café & Co", " as sent ", "", "250.00", "Café PAC", "pacs[2]")
+    assert given.rows() == [(*texts, signed, at, first.sourced_at)]
 
 
 def test_only_a_zip_whose_filings_changed_lands_again(lake: Lake, site: Site) -> None:
