@@ -16,7 +16,7 @@ from email.utils import parsedate_to_datetime
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import Final
+from typing import Final, Literal
 from xml.etree import ElementTree as ET
 
 import niquests
@@ -91,13 +91,35 @@ SESSION: Final = niquests.Session(
     ),
     reraise=True,
 )
+def ask(method: Literal["GET", "HEAD"], url: str) -> tuple[bytes, datetime]:
+    """What the host serves at ``url``, nothing of it for a ``HEAD``, and its ``Last-Modified``."""
+    resp: niquests.Response = SESSION.request(method, url).raise_for_status()
+    return resp.content or b"", parsedate_to_datetime(resp.headers["Last-Modified"]).astimezone(UTC)
+
+
 def download(into: Path) -> RawFile:
     """The index as it is served now, a ZIP, kept in ``into`` as sent."""
-    resp: niquests.Response = SESSION.get(INDEX).raise_for_status()
-    as_at: datetime = parsedate_to_datetime(resp.headers["Last-Modified"]).astimezone(UTC)
+    body, as_at = ask("GET", INDEX)
     part: Path = into / "index.part"
-    part.write_bytes(resp.content or b"")
+    part.write_bytes(body)
     return RawFile(part.replace(into / f"giftruledata_{as_at:{RUN_STAMP}}.zip"), as_at)
+
+
+def dated(into: Path, held: Mapping[str, str]) -> dict[str, datetime]:
+    """When each of the PDFs ``held``, id to address, was last modified at the source.
+
+    A request each, kept in ``into`` once all are answered: a resumed run asks for none again.
+    """
+    path: Path = into / "last_modified.tsv"
+    if not path.exists():
+        lines: list[str] = [f"{i}\t{ask('HEAD', url)[1]:{RUN_STAMP}}\n" for i, url in held.items()]
+        part: Path = path.with_suffix(".part")
+        part.write_text("".join(lines))
+        part.replace(path)
+    return {
+        document_id: datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC)
+        for document_id, stamped in map(str.split, path.read_text().splitlines())
+    }
 
 
 def read(path: Path) -> pl.DataFrame:
@@ -166,8 +188,10 @@ def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     """Land the index, then the PDFs the lake lacks: those ``asked`` for by id, or all.
 
     ``if-changed`` leaves the index out where its rows are those of the current landing and there
-    is no PDF to ask for. A PDF held is asked for again only where the index dates it, by
-    ``transaction_date``, after the file the lake holds: the Senate puts a file up on that day.
+    is no PDF to ask for. A PDF held is asked for again where the index dates it, by
+    ``transaction_date``, after the file the lake holds, as the Senate puts a file up on that day.
+    ``from-scratch`` also asks the host for the date of every PDF held: the few files changed
+    later than their ``transaction_date`` show only there.
     """
     into: Path = run.dir("senate.gift_travel")
     if cached := sorted(into.glob("giftruledata_*.zip")):  # the index this run is of
@@ -179,13 +203,18 @@ def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     if unknown := {*asked} - {*filings["document_id"]}:
         raise ValueError(f"the index lists no {', '.join(sorted(unknown))}")
     held = held_documents("senate.gift_travel")
+    wanted: pl.DataFrame = filings.filter(pl.col("document_id").is_in(asked)) if asked else filings
+    urls: dict[str, str] = dict(wanted.select("document_id", "doc_url").iter_rows())
+    known = {i: url for i, url in urls.items() if i in held} if mode == "from-scratch" else {}
+    modified: dict[str, datetime] = dated(into, known)
     todo: list[Document] = [
-        Document(document_id, url, received)
-        for document_id, url, received, posted in filings.select(
-            "document_id", "doc_url", "date_received", "transaction_date"
+        Document(document_id, urls[document_id], received)
+        for document_id, received, posted in wanted.select(
+            "document_id", "date_received", "transaction_date"
         ).iter_rows()
-        if (not asked or document_id in asked)
-        and (document_id not in held or held[document_id].as_at.date() < posted)
+        if (have := held.get(document_id)) is None
+        or have.as_at.date() < posted
+        or modified.get(document_id, have.as_at) != have.as_at
     ]
     done: list[Landed] = []
     if not landed(FILINGS, run):  # a resumed run may have landed its index already
@@ -210,11 +239,11 @@ def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
                 claim(con, FILINGS, run.sourced_at)
                 done.append(insert(con, FILINGS, frame, filings.height))
     logger.info(f"{len(todo):,} of {filings.height:,} PDFs to read, {len(held):,} held")
-    have: int = len([*into.glob("documents/*.gz")])
+    before: int = len([*into.glob("documents/*.gz")])
     done += land_documents(run, "senate.gift_travel", todo, SESSION, workers=WORKERS)
-    if len([*into.glob("documents/*.gz")]) > have:  # not for a run replayed from its cache
-        later = SESSION.head(INDEX).raise_for_status().headers["Last-Modified"]
-        if (moved := parsedate_to_datetime(later).astimezone(UTC)) != index.as_at:
+    if len([*into.glob("documents/*.gz")]) > before:  # not for a run replayed from its cache
+        _, moved = ask("HEAD", INDEX)
+        if moved != index.as_at:
             logger.warning(
                 f"the index was rebuilt at {moved:%Y-%m-%dT%H:%M:%SZ} while its PDFs were read. "
                 f"This run is of that of {index.as_at:%Y-%m-%dT%H:%M:%SZ}: scrape --if-changed "
@@ -237,7 +266,7 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 DATASET: Final = Dataset(
     "travel of Senators and Senate staff that others paid for: the index of filings, and the PDF "
-    "of each that the lake lacks (about 2,000, 88 GB)",
+    "of each that the lake lacks (about 2,000, 91 GB)",
     tasks,
     Subset("ids of the documents to read, YEAR/TOKEN as in their address", one),
     clean=False,

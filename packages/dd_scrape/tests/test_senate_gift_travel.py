@@ -122,6 +122,27 @@ def test_a_filing_dated_again_has_its_pdf_read_again(lake: Lake, site: Site) -> 
     assert contents.rows() == [(b"01/06/2023",), (b"01/09/2023",)]
 
 
+def test_a_pdf_replaced_under_its_old_date_is_read_again_from_scratch(
+    lake: Lake, site: Site
+) -> None:
+    site(1, a="01/06/2023")
+    scrape((), run(1), "from-scratch")
+    sent = site(8, a="01/06/2023")
+    gift_travel.SESSION.mount(
+        f"{MEDIA}/2023/a.pdf",
+        Canned(
+            200,
+            {"Last-Modified": "Fri, 27 Jan 2023 20:01:02 GMT", "Content-Type": "application/pdf"},
+            b"revised",
+            sent,
+        ),
+    )
+    assert scrape((), run(8), "if-changed") == []
+    scrape((), run(9), "from-scratch")
+    contents = lake(f"select content from {DOCUMENTS} order by dd_sourced_at")  # noqa: S608
+    assert contents.rows() == [(b"01/06/2023",), (b"revised",)]
+
+
 def test_a_run_refused_its_pdfs_goes_on_from_its_own_index(lake: Lake, site: Site) -> None:
     site(1, 403, a="01/06/2023")
     with pytest.raises(niquests.exceptions.HTTPError):
