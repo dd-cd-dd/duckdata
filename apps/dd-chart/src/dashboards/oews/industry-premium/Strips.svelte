@@ -3,7 +3,7 @@
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { formatChange, formatK, textWidth } from "../format";
-  import type { Premium } from "./load";
+  import { premiumColor, sectorName, type Job, type Premium } from "./load";
 
   let { premium, pointed = $bindable("") }: { premium: Premium; pointed: string } = $props();
 
@@ -15,47 +15,38 @@
   const DOTS = 26;
   const pad = $derived({ top: 4, right: 48, bottom: 44, left: narrow ? 16 : 236 });
   const height = $derived(pad.top + premium.jobs.length * STRIP + pad.bottom);
-  const name = (code: string): string => premium.sectors.find((s) => s.code === code)?.name ?? code;
 
   // Every strip shares one axis: a sector's median for the occupation over its national median.
+  const ratios = $derived(premium.jobs.flatMap((j) => j.sectors.map((s) => s.ratio)));
   const x = $derived(
     scaleLog()
-      .domain(premium.domains.ratio)
+      .domain([Math.min(...ratios) * 0.96, Math.max(...ratios) * 1.04])
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const ticks = $derived(
-    [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].filter(
-      (t) => t >= premium.domains.ratio[0] && t <= premium.domains.ratio[1],
-    ),
+    [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].filter((t) => x(t) >= pad.left && x(t) <= width - pad.right),
   );
 
-  // The end labels name the lowest- and highest-paying sector, on a screen with room for the two.
+  // The end labels name the lowest- and highest-paying sector, where there is room for the two.
   const ends = $derived(
-    premium.jobs.map((job) => {
-      const [lo, hi] = [job.sectors[0], job.sectors.at(-1)];
-      if (narrow || lo === undefined || hi === undefined) return undefined;
-      const [x0, x1] = [x(lo.median / job.national), x(hi.median / job.national)];
-      const [low, high] = [name(lo.code), name(hi.code)];
-      return x0 + textWidth(low, TEXT.markLabel) + 12 < x1 - textWidth(high, TEXT.markLabel)
-        ? { lo: { x: x0, text: low }, hi: { x: x1, text: high } }
+    premium.jobs.map(({ sectors }) => {
+      const [lo, hi] = [sectors[0], sectors.at(-1)];
+      if (lo === undefined || hi === undefined) return undefined;
+      const [low, high] = [
+        { x: x(lo.ratio), text: sectorName(lo.code) },
+        { x: x(hi.ratio), text: sectorName(hi.code) },
+      ];
+      const room = high.x - low.x - 12;
+      return textWidth(low.text, TEXT.markLabel) + textWidth(high.text, TEXT.markLabel) < room
+        ? { low, high }
         : undefined;
     }),
   );
 
-  function point(e: PointerEvent, j: number) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    const job = premium.jobs[j];
-    if (box === undefined || job === undefined) return;
-    const px = e.clientX - box.left;
-    const near = job.sectors.reduce<{ code: string; d: number }>(
-      (best, s) => {
-        const d = Math.abs(x(s.median / job.national) - px);
-        return d < best.d ? { code: s.code, d } : best;
-      },
-      { code: "", d: 14 },
-    );
-    pointed = near.code;
+  /** Points at the sector whose dot is nearest across the strip. */
+  function point(e: PointerEvent, job: Job) {
+    const away = (s: { ratio: number }): number => Math.abs(x(s.ratio) - e.offsetX);
+    pointed = job.sectors.toSorted((a, b) => away(a) - away(b))[0]?.code ?? "";
   }
 </script>
 
@@ -98,10 +89,10 @@
         {#each job.sectors as s (s.code)}
           {#if s.code !== pointed}
             <circle
-              cx={x(s.median / job.national)}
+              cx={x(s.ratio)}
               cy={y}
               r="4.5"
-              fill={ink.mixed}
+              fill={premiumColor(s.ratio)}
               stroke={ink.surface}
               stroke-width="0.75"
               opacity={pointed === "" ? 1 : 0.4}
@@ -109,25 +100,25 @@
           {/if}
         {/each}
         {#if here}
-          {@const cx = x(here.median / job.national)}
+          {@const cx = x(here.ratio)}
           <circle {cx} cy={y} r="6" fill={ink.primary} />
           <text
             x={cx}
             y={y + DOTS / 2 + 8}
             text-anchor={cx < width / 3 ? "start" : cx > (2 * width) / 3 ? "end" : "middle"}
             class="mark-label fill-ink tabular-nums"
-            >{name(here.code)}
-            {formatK(here.median)}, {formatChange(here.median / job.national)}</text
+            >{sectorName(here.code)}
+            {formatK(here.median)}, {formatChange(here.ratio)}</text
           >
         {:else if pointed === "" && end}
-          <text x={end.lo.x} y={y + DOTS / 2 + 8} class="mark-label fill-secondary"
-            >{end.lo.text}</text
+          <text x={end.low.x} y={y + DOTS / 2 + 8} class="mark-label fill-secondary"
+            >{end.low.text}</text
           >
           <text
-            x={end.hi.x}
+            x={end.high.x}
             y={y + DOTS / 2 + 8}
             text-anchor="end"
-            class="mark-label fill-secondary">{end.hi.text}</text
+            class="mark-label fill-secondary">{end.high.text}</text
           >
         {/if}
         <rect
@@ -138,9 +129,14 @@
           fill="transparent"
           role="presentation"
           onpointermove={(e) => {
-            point(e, j);
+            point(e, job);
           }}
-          onpointerleave={() => (pointed = "")}
+          onpointerdown={(e) => {
+            point(e, job);
+          }}
+          onpointerleave={(e) => {
+            if (e.pointerType === "mouse") pointed = "";
+          }}
         />
       {/each}
     </svg>

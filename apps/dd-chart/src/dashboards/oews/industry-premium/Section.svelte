@@ -13,7 +13,7 @@
 <Frame
   title="Industries pay differently mostly because they employ different occupations"
   deck={(may: string) =>
-    `Typical annual pay by sector in ${may}: what its occupations earn nationally (ring) and what the sector pays those same occupations (dot). Green is a premium, blue a discount.`}
+    `Typical annual pay by sector in ${may}, a job-weighted average of occupation medians: what its occupations earn nationally (ring) and what the sector pays them (dot). Green is a premium, blue a discount.`}
   {load}
   reading="pay by occupation in every sector"
   height="h-[1028px] md:h-[988px]"

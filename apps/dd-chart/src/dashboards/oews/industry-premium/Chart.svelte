@@ -2,7 +2,6 @@
   import { scaleLog } from "d3-scale";
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
-  import { LESS, MORE } from "../data";
   import {
     formatChange,
     formatDollars,
@@ -12,57 +11,50 @@
     textWidth,
   } from "../format";
   import Tip from "../Tip.svelte";
-  import type { Premium, Sector } from "./load";
+  import { premiumColor, type Premium } from "./load";
 
   let { premium, pointed = $bindable("") }: { premium: Premium; pointed: string } = $props();
 
   let width = $state(0);
   const narrow = $derived(width < 760);
   const ROW = 26;
-  // The row labels' column is as wide as the longest name at the size it is drawn, and on a wide
-  // screen no narrower than the strips' below, so the two plots line up.
+  // The row labels' column fits the longest name; on a wide screen it is as wide as the strips'
+  // below, so the two plots line up.
   const labels = $derived(
     Math.ceil(Math.max(...premium.sectors.map((s) => textWidth(s.name, TEXT.tick, 600)))),
   );
-  const pad = $derived({
-    top: 24,
-    right: 48,
-    bottom: 44,
-    left: narrow ? labels + 16 : Math.max(236, labels + 20),
-  });
+  const pad = $derived({ top: 24, right: 48, bottom: 44, left: narrow ? labels + 16 : 236 });
   const height = $derived(pad.top + premium.sectors.length * ROW + pad.bottom);
   const rowY = (i: number): number => pad.top + i * ROW + ROW / 2;
 
+  const pays = $derived(premium.sectors.flatMap((s) => [s.mix, s.paid]));
   const x = $derived(
     scaleLog()
-      .domain(premium.domains.pay)
+      .domain([Math.min(...pays) * 0.94, Math.max(...pays) * 1.04])
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const ticks = $derived(
-    (narrow ? [40, 80] : [40, 60, 80, 100, 120])
+    (width - pad.left - pad.right < 250 ? [40, 80] : [40, 60, 80, 100, 120])
       .map((k) => k * 1000)
-      .filter((t) => t >= premium.domains.pay[0] && t <= premium.domains.pay[1]),
+      .filter((t) => x(t) >= pad.left && x(t) <= width - pad.right),
   );
 
   const at = $derived(premium.sectors.findIndex((s) => s.code === pointed));
-  const hovered = $derived<Sector | undefined>(premium.sectors[at]);
+  const hovered = $derived(premium.sectors[at]);
+  // The sector picked in this chart: one picked in the strips or the table is marked, with no tooltip.
+  let picked = $state("");
 
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const i = Math.floor((e.clientY - box.top - pad.top) / ROW);
-    pointed = premium.sectors[i]?.code ?? "";
+  function pick(i: number) {
+    pointed = picked = premium.sectors[i]?.code ?? "";
   }
 
   function key(e: KeyboardEvent) {
     const last = premium.sectors.length - 1;
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const next = at < 0 ? 0 : Math.min(last, Math.max(0, at + (e.key === "ArrowUp" ? -1 : 1)));
-      pointed = premium.sectors[next]?.code ?? "";
-    } else if (e.key === "Home") pointed = premium.sectors[0]?.code ?? "";
-    else if (e.key === "End") pointed = premium.sectors[last]?.code ?? "";
-    else if (e.key === "Escape") pointed = "";
+    if (e.key === "ArrowUp") pick(Math.max(0, at - 1));
+    else if (e.key === "ArrowDown") pick(Math.min(last, at + 1));
+    else if (e.key === "Home") pick(0);
+    else if (e.key === "End") pick(last);
+    else if (e.key === "Escape") pick(-1);
     else return;
     e.preventDefault();
   }
@@ -89,7 +81,10 @@
   aria-valuenow={Math.max(0, at)}
   aria-valuetext={valueText}
   onkeydown={key}
-  onblur={() => (pointed = "")}
+  onblur={() => {
+    // Not when a tap in the strips, which takes the focus, has just pointed at another sector.
+    if (picked === pointed) pick(-1);
+  }}
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
@@ -109,50 +104,52 @@
 
       {#each premium.sectors as s, i (s.code)}
         {@const y = rowY(i)}
-        <!-- Neutral where the printed premium is 0%: neither more nor less. -->
-        {@const color = formatChange(s.premium) === "0%" ? ink.mixed : s.premium > 1 ? MORE : LESS}
-        {#if i === at}
-          <rect x={0} y={y - ROW / 2} {width} height={ROW} fill={ink.wash} />
-        {/if}
-        <text
-          x={pad.left - 12}
-          {y}
-          dy="0.32em"
-          text-anchor="end"
-          class={["tick", i === at && "fill-ink font-semibold"]}>{s.name}</text
+        {@const color = premiumColor(s.premium)}
+        <g
+          role="presentation"
+          onpointerenter={() => {
+            pick(i);
+          }}
+          onpointerleave={(e) => {
+            if (e.pointerType === "mouse") pick(-1);
+          }}
         >
-        <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
-        <circle
-          cx={x(s.mix)}
-          cy={y}
-          r="4"
-          fill={ink.hollow}
-          stroke={ink.primary}
-          stroke-width="1.5"
-        />
-        <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
-        <text
-          x={width - 4}
-          {y}
-          dy="0.32em"
-          text-anchor="end"
-          class="mark-label fill-ink tabular-nums">{formatChange(s.premium)}</text
-        >
+          <rect
+            x={0}
+            y={y - ROW / 2}
+            {width}
+            height={ROW}
+            fill={i === at ? ink.wash : "transparent"}
+          />
+          <text
+            x={pad.left - 12}
+            {y}
+            dy="0.32em"
+            text-anchor="end"
+            class={["tick", i === at && "fill-ink font-semibold"]}>{s.name}</text
+          >
+          <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
+          <circle
+            cx={x(s.mix)}
+            cy={y}
+            r="4"
+            fill={ink.hollow}
+            stroke={ink.primary}
+            stroke-width="1.5"
+          />
+          <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
+          <text
+            x={width - 4}
+            {y}
+            dy="0.32em"
+            text-anchor="end"
+            class="mark-label fill-ink tabular-nums">{formatChange(s.premium)}</text
+          >
+        </g>
       {/each}
-
-      <rect
-        x={0}
-        y={pad.top}
-        {width}
-        height={premium.sectors.length * ROW}
-        fill="transparent"
-        role="presentation"
-        onpointermove={point}
-        onpointerleave={() => (pointed = "")}
-      />
     </svg>
 
-    {#if hovered}
+    {#if hovered && picked === pointed}
       <Tip
         top={tipFlip ? undefined : rowY(at) + ROW / 2 + 4}
         bottom={tipFlip ? height - rowY(at) + ROW / 2 + 4 : undefined}
