@@ -102,9 +102,7 @@
   const pointed = $derived(dots[dot]);
   const bin = $derived(bins[bar]);
   const clear = () => ([dot, bar] = [-1, -1]);
-  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
-    const box = e.currentTarget.getBoundingClientRect();
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
+  function point(px: number, py: number) {
     clear();
     if (py < pad.top + HIST + 10) bar = bins.findLastIndex((b) => px >= b.x0);
     let reach = 12;
@@ -124,18 +122,19 @@
     value={Math.max(0, dot)}
     aria-label="Lenders, largest first: arrow keys step through them"
     aria-valuetext={pointed
-      ? `${pointed.l.name}, ${formatCount(pointed.l.originated)} originated, ${formatPercent(pointed.l.soldShare)} sold, ${formatDenialRate(pointed.l)} denied`
+      ? `${pointed.l.name}, ${formatCount(pointed.l.originated)} loans made, ${formatPercent(pointed.l.soldShare)} sold, ${formatDenialRate(pointed.l)} denied`
       : "no lender"}
     oninput={(e) => (dot = e.currentTarget.valueAsNumber)}
     onfocus={() => (dot = Math.max(0, dot))}
     onblur={clear}
+    onkeyup={(e) => e.key === "Escape" && clear()}
   />
   {#if width > 0}
     <svg
       {width}
       {height}
       role="img"
-      aria-label="Each lender's share of originations sold within the year against its denial rate"
+      aria-label="Each lender's share of loans sold within the year against its denial rate"
       class="block"
       {...pointing(clear, point)}
     >

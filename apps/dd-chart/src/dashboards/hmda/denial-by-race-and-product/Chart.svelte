@@ -50,10 +50,8 @@
   });
 
   /** Picks the dot nearest the pointer along its row. */
-  function read(e: PointerEvent & { currentTarget: SVGSVGElement }) {
-    const box = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - box.left;
-    const row = Math.floor((e.clientY - box.top - pad.top) / step);
+  function read(px: number, py: number) {
+    const row = Math.floor((py - pad.top) / step);
     const [nearest] = (rows[row]?.dots ?? []).toSorted(
       (a, b) => Math.abs(x(a.rate) - px) - Math.abs(x(b.rate) - px),
     );

@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, spoken, stepped, type Fact } from "../ui";
   import { PURPOSES, type Column } from "./load";
 
   // An ellipsis marks the place of a year still being read.
@@ -57,21 +57,8 @@
     ];
   });
 
-  const STEPS: Readonly<Record<string, number>> = {
-    ArrowLeft: -1,
-    ArrowRight: 1,
-    Home: -Infinity,
-    End: Infinity,
-  };
-  function onkeydown(e: KeyboardEvent) {
-    const step = STEPS[e.key];
-    if (step === undefined) return;
-    e.preventDefault();
-    at = Math.min(columns.length - 1, Math.max(0, (at ?? columns.length) + step));
-  }
-  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
-    const across = e.clientX - e.currentTarget.getBoundingClientRect().left - pad.left;
-    const i = Math.floor(across / x.step());
+  function point(px: number) {
+    const i = Math.floor((px - pad.left) / x.step());
     at = i in columns ? i : undefined;
   }
 </script>
@@ -83,15 +70,13 @@
       {height}
       role="slider"
       tabindex="0"
-      aria-label="Year: originated loans stacked by purpose; the left and right arrows step a year"
+      aria-label="Year: loans made, stacked by purpose; the left and right arrows step a year"
       aria-valuemin={columns[0]?.year ?? 0}
       aria-valuemax={columns.at(-1)?.year ?? 0}
       aria-valuenow={here?.year ?? 0}
-      aria-valuetext="{here?.year}: {facts.length === 0
-        ? 'not read yet'
-        : facts.map((f) => `${f.label} ${f.value}`).join('; ')}"
+      aria-valuetext="{here?.year}: {facts.length === 0 ? 'not read yet' : spoken(facts)}"
       class={FOCUS}
-      {onkeydown}
+      onkeydown={(e) => (at = stepped(e, at, columns.length, columns.length))}
       {...pointing(() => (at = undefined), point)}
     >
       <text x="0" y="12" class="axis-title">Loans made</text>

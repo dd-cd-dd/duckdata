@@ -6,7 +6,7 @@
   import { denialRate, formatDenialRate } from "../data";
   import { formatCompact } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing } from "../ui";
+  import { beside, FOCUS, pointing, stepped } from "../ui";
   import { LEVELS, type Bin, type Who } from "./load";
 
   let { bins, who }: { bins: readonly Bin[]; who: Who } = $props();
@@ -44,20 +44,6 @@
   /** The bin under the pointer or the keys. */
   let active = $state<number>();
   const at = $derived(active === undefined ? undefined : bins[active]);
-
-  function key(ev: KeyboardEvent) {
-    const now = active ?? -1;
-    const next: Partial<Record<string, number>> = {
-      ArrowLeft: Math.max(0, now - 1),
-      ArrowRight: Math.min(bins.length - 1, now + 1),
-      Home: 0,
-      End: bins.length - 1,
-    };
-    if (ev.key === "Escape") active = undefined;
-    else if (next[ev.key] !== undefined) active = next[ev.key];
-    else return;
-    ev.preventDefault();
-  }
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -77,16 +63,15 @@
       class={FOCUS}
       {...pointing(
         () => (active = undefined),
-        (ev) => {
-          const r = ev.currentTarget.getBoundingClientRect();
-          const share = x.invert(ev.clientX - r.left - pad.left);
+        (px) => {
+          const share = x.invert(px - pad.left);
           active =
             share < 0 || share > 100
               ? undefined
               : Math.min(bins.length - 1, Math.floor(share / 10));
         },
       )}
-      onkeydown={key}
+      onkeydown={(e) => (active = stepped(e, active, bins.length))}
     >
       <g transform="translate({pad.left},{pad.top})">
         <text x={inner + pad.right} y={12 - pad.top} text-anchor="end" class="axis-title"

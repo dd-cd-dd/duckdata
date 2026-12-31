@@ -15,7 +15,7 @@ const AGES = [
 ] as const;
 
 /** What a loan is for: one segment of an age band's column. */
-export interface Product {
+interface Product {
   /** The query's name for it. */
   readonly key: string;
   readonly label: string;

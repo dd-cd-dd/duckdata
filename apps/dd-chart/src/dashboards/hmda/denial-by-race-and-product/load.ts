@@ -102,7 +102,7 @@ export const TABLE_GROUPS: readonly Group[] = [
 ];
 
 /** A product and its decisions by group key, "all" among them. */
-export interface Row extends Product {
+interface Row extends Product {
   readonly groups: ReadonlyMap<string, Decisions>;
 }
 

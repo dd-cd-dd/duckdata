@@ -5,7 +5,7 @@
   import { isLenderKind, LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
   import { formatCompact, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, spoken, type Fact } from "../ui";
   import { BAR, layout, LINE, PAD, type Link, type Node } from "./flows";
   import { count, DIMS, type Cut, type Products } from "./model";
 
@@ -94,7 +94,7 @@
       {height}
       role="slider"
       tabindex="0"
-      aria-label="Loans originated in {products.year}, from lender type through {DIMS[middle]
+      aria-label="Loans made in {products.year}, from lender type through {DIMS[middle]
         .label} to {DIMS[last]
         .label}: the arrow keys step through the bars, column by column, top to bottom"
       aria-valuemin={0}
@@ -102,17 +102,14 @@
       aria-valuenow={Math.max(0, index)}
       aria-valuetext={node === undefined
         ? "No bar chosen"
-        : `${node.label}: ${nodeFacts(node)
-            .map((f) => `${f.label} ${f.value}${f.aside === undefined ? "" : `, ${f.aside}`}`)
-            .join("; ")}`}
+        : `${node.label}: ${spoken(nodeFacts(node))}`}
       class={FOCUS}
       {onkeydown}
       {...pointing(
         () => (at = undefined),
-        (e) => {
-          const box = e.currentTarget.getBoundingClientRect();
-          pointer = { x: e.clientX - box.left, y: e.clientY - box.top };
-          at = e.target instanceof SVGElement ? e.target.dataset["key"] : undefined;
+        (x, y, target) => {
+          pointer = { x, y };
+          at = target instanceof SVGElement ? target.dataset["key"] : undefined;
         },
       )}
     >

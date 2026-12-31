@@ -9,7 +9,7 @@
 <Section
   title="Mortgage activity has held up better in states with cheaper homes"
   deck={(data?: Comparison) =>
-    `Change in each state's HMDA records (applications and purchased loans)${data ? `, ${String(data.from)} to ${String(data.to)}` : ""}, against their median property value at the start. Line: straight-line fit, each state weighted equally.`}
+    `Change in each state's HMDA records (applications and purchased loans)${data ? `, ${String(data.from)} to ${String(data.to)}` : ""}, against its median property value at the start. Line: straight-line fit, each state weighted equally.`}
   what="the state and property value of every record of the first and the latest year"
   load={loadComparison}
   height="h-[420px] sm:h-[500px]"

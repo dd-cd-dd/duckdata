@@ -30,18 +30,57 @@ export interface Fact {
 export const beside = (x: number, within: number, gap = 12) =>
   x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
 
+/** Facts as a sentence, for a screen reader. */
+export const spoken = (facts: readonly Fact[]): string =>
+  facts
+    .map((f) => `${f.label} ${f.value}${f.aside === undefined ? "" : ` (${f.aside})`}`)
+    .join("; ");
+
 /**
- * The pointer's handlers of a chart: `read` on a move and on a tap, `clear` when a mouse leaves or
- * the focus does. What a finger picked stays until it picks again.
+ * How a chart's marks are picked and let go: `read` on a move and on a tap, with the pointer's place
+ * in the svg and the element under it; `clear` when a mouse leaves, the focus does or Escape is
+ * pressed. What a finger picked stays until it picks again.
  */
-export const pointing = (
+export function pointing(
   clear: () => void,
-  read: (e: PointerEvent & { currentTarget: SVGSVGElement }) => void = () => undefined,
-) => ({
-  onpointerdown: read,
-  onpointermove: read,
-  onpointerleave: (e: PointerEvent) => {
-    if (e.pointerType === "mouse") clear();
-  },
-  onblur: clear,
-});
+  read: (x: number, y: number, target: EventTarget | null) => void = () => undefined,
+) {
+  const point = (e: PointerEvent & { currentTarget: SVGSVGElement }) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    read(e.clientX - box.left, e.clientY - box.top, e.target);
+  };
+  return {
+    onpointerdown: point,
+    onpointermove: point,
+    onpointerleave: (e: PointerEvent) => {
+      if (e.pointerType === "mouse") clear();
+    },
+    onblur: clear,
+    onkeyup: (e: KeyboardEvent) => {
+      if (e.key === "Escape") clear();
+    },
+  };
+}
+
+const STEPS: Readonly<Record<string, number>> = {
+  ArrowLeft: -1,
+  ArrowRight: 1,
+  Home: -Infinity,
+  End: Infinity,
+};
+
+/**
+ * Which of `length` marks a key moves to: the arrows step from the one `at`, or from `start` when
+ * none is, and any other key leaves it.
+ */
+export function stepped(
+  e: KeyboardEvent,
+  at: number | undefined,
+  length: number,
+  start = -1,
+): number | undefined {
+  const step = STEPS[e.key];
+  if (step === undefined) return at;
+  e.preventDefault();
+  return Math.min(length - 1, Math.max(0, (at ?? start) + step));
+}

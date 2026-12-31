@@ -5,7 +5,7 @@ import { LENDER_KINDS, LENDER_KIND_ORDER } from "../data";
 export type Split = "kind" | "size" | "action";
 
 /** What a row, a block or a column counts, either of which the chart can draw as area. */
-export interface Count {
+interface Count {
   readonly records: number;
   /** 0 in the action split: one lender files many kinds of record. */
   readonly lenders: number;
@@ -18,7 +18,7 @@ export interface Row extends Count, Readonly<Partial<Record<Split, string>>> {
 }
 
 /** A block of every column: its value in the rows, and its name, contents and colour in the key. */
-export interface Group {
+interface Group {
   readonly key: string;
   readonly label: string;
   readonly gloss: string;

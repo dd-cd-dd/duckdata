@@ -3,7 +3,7 @@
   import { ink, palette } from "../../../palette";
   import { formatCompact, formatPercent, formatTick } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, spoken, stepped, type Fact } from "../ui";
   import { density, type Bin, type Limit } from "./load";
 
   // One ratio's two rows on one x scale: applications per percentage point above, the share of
@@ -91,20 +91,6 @@
       { label: "Denied", value: formatPercent(denied, 1), strong: true },
     ];
   });
-
-  function onkeydown(e: KeyboardEvent) {
-    const i = at ?? -1;
-    const moves: Partial<Record<string, number>> = {
-      ArrowLeft: Math.max(0, i - 1),
-      ArrowRight: Math.min(bins.length - 1, i + 1),
-      Home: 0,
-      End: bins.length - 1,
-    };
-    const next = moves[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    at = next;
-  }
 </script>
 
 {#snippet grid(y: number, value: string)}
@@ -129,20 +115,17 @@
       aria-valuemin={0}
       aria-valuemax={bins.length - 1}
       aria-valuenow={at ?? 0}
-      aria-valuetext={pointed
-        ? `${pointed.name}: ${facts.map((f) => `${f.label} ${f.value}`).join(", ")}`
-        : "none"}
+      aria-valuetext={pointed ? `${pointed.name}: ${spoken(facts)}` : "none"}
       aria-label="{label}: applications per percentage point above, share denied below; arrow keys step through the bands"
       class="{FOCUS} touch-pan-y"
       {...pointing(
         () => (at = undefined),
-        (e) => {
-          const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+        (px) => {
           const i = bins.findIndex((b) => px > b.x0 && px <= b.x1);
           at = i < 0 ? undefined : i;
         },
       )}
-      {onkeydown}
+      onkeydown={(e) => (at = stepped(e, at, bins.length))}
     >
       {#if pointed}
         <rect

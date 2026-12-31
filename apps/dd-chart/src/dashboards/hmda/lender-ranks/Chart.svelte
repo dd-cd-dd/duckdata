@@ -85,13 +85,11 @@
   let pick = $state.raw<{ readonly lender: Lender; readonly filing: Filing }>();
 
   /** Over the names, the one nearest in height; else the nearest point, height counting for more. */
-  function nearest({ offsetX, offsetY }: PointerEvent) {
-    if (offsetX > x(last) + 4)
-      return labels.reduce((best, l) =>
-        Math.abs(l.y - offsetY) < Math.abs(best.y - offsetY) ? l : best,
-      );
+  function nearest(px: number, py: number) {
+    if (px > x(last) + 4)
+      return labels.reduce((best, l) => (Math.abs(l.y - py) < Math.abs(best.y - py) ? l : best));
     const far = ({ filing }: { filing: Filing }) =>
-      Math.hypot((x(filing.year) - offsetX) / 3, y(filing.rank) - offsetY);
+      Math.hypot((x(filing.year) - px) / 3, y(filing.rank) - py);
     return points.reduce((best, p) => (far(p) < far(best) ? p : best));
   }
 
@@ -151,7 +149,7 @@
       class="{FOCUS} touch-pan-y"
       {...pointing(
         () => (pick = undefined),
-        (e) => (pick = nearest(e)),
+        (px, py) => (pick = nearest(px, py)),
       )}
       onfocus={() => (pick ??= start)}
       {onkeydown}

@@ -4,7 +4,7 @@
   import { ink, palette } from "../../../palette";
   import { formatAmount, formatChange, formatCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, spoken, stepped, type Fact } from "../ui";
   import type { Comparison, State } from "./load";
 
   let { comparison }: { comparison: Comparison } = $props();
@@ -86,11 +86,11 @@
   let picked = $state.raw<State>();
 
   /** Picks the state whose dot or label is nearest: two dots can lie on each other. */
-  function read(e: PointerEvent) {
+  function read(px: number, py: number) {
     const reach = states.map((s) => {
       const dot = { x: x(s.from_value), y: y(s.change) };
       return Math.min(
-        ...[dot, labels[s.code] ?? dot].map((at) => Math.hypot(at.x - e.offsetX, at.y - e.offsetY)),
+        ...[dot, labels[s.code] ?? dot].map((at) => Math.hypot(at.x - px, at.y - py)),
       );
     });
     const least = Math.min(...reach);
@@ -98,11 +98,8 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-    e.preventDefault();
-    const step = e.key === "ArrowRight" ? 1 : -1;
-    const start = step === 1 ? 0 : states.length - 1;
-    picked = states[picked ? states.indexOf(picked) + step : start] ?? picked;
+    const i = stepped(e, picked && states.indexOf(picked), states.length);
+    picked = i === undefined ? undefined : states[i];
   }
 
   const facts = $derived<Fact[]>(
@@ -203,7 +200,7 @@
   {/if}
   <p class="sr-only" aria-live="polite">
     {picked?.name}
-    {facts.map((f) => `${f.label} ${f.value}, ${f.aside ?? ""}`).join("; ")}
+    {spoken(facts)}
   </p>
   {#if picked}
     {@const at = y(picked.change)}

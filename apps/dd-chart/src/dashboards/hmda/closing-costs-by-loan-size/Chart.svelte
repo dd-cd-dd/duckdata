@@ -5,7 +5,7 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatAmount, formatCompact, formatDollars, formatPercent } from "../format";
-  import { beside, FOCUS, pointing } from "../ui";
+  import { beside, FOCUS, pointing, stepped } from "../ui";
   import Tip from "../Tip.svelte";
   import type { Band, Costs } from "./load";
 
@@ -79,24 +79,9 @@
   let active = $state<number>();
   const shown = $derived(active === undefined ? undefined : costs.all[active]);
 
-  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
-    const px = e.clientX - e.currentTarget.getBoundingClientRect().left;
+  function point(px: number) {
     const away = costs.all.map((b) => Math.abs(x(b.amount) - px));
     active = away.indexOf(Math.min(...away));
-  }
-
-  function onkeydown(e: KeyboardEvent) {
-    const last = costs.all.length - 1;
-    const moves: Partial<Record<string, number>> = {
-      ArrowLeft: Math.max(0, (active ?? 0) - 1),
-      ArrowRight: Math.min(last, (active ?? -1) + 1),
-      Home: 0,
-      End: last,
-    };
-    const next = moves[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    active = next;
   }
 </script>
 
@@ -115,7 +100,7 @@
             aria-label="{title} by loan amount, the median and middle half of each loan type; arrow keys step through the loan amounts"
             class={FOCUS}
             {...pointing(() => (active = undefined), point)}
-            {onkeydown}
+            onkeydown={(e) => (active = stepped(e, active, costs.all.length))}
           >
             <text x="0" y="12" class="axis-title">{title}</text>
             {#each y.ticks(steps) as t (t)}

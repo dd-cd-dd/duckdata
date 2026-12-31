@@ -108,10 +108,7 @@
       class={FOCUS}
       {...pointing(
         () => (active = undefined),
-        (ev) => {
-          const r = ev.currentTarget.getBoundingClientRect();
-          active = pick(ev.clientX - r.left, ev.clientY - r.top);
-        },
+        (px, py) => (active = pick(px, py)),
       )}
       {onkeydown}
     >

@@ -2,7 +2,7 @@
   import { ink, labelInk } from "../../../palette";
   import { formatCompact, formatCount, formatPercent, formatTick } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing, type Fact } from "../ui";
+  import { beside, FOCUS, pointing, spoken, type Fact } from "../ui";
   import type { Column, Measure } from "./model";
 
   // The mosaic: one column per year as wide as the year's total, cut top to bottom into the groups
@@ -103,9 +103,7 @@
       aria-valuemin={0}
       aria-valuemax={laid.length * (column?.blocks.length ?? 0) - 1}
       aria-valuenow={here.i * (column?.blocks.length ?? 0) + here.j}
-      aria-valuetext="{title}: {facts
-        .map((f) => `${f.label} ${f.value}${f.aside === undefined ? '' : ` (${f.aside})`}`)
-        .join('; ')}"
+      aria-valuetext="{title}: {spoken(facts)}"
       class={FOCUS}
       {onkeydown}
       {...pointing(() => (at = undefined))}

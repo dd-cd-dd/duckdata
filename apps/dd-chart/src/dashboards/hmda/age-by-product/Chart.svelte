@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, pointing } from "../ui";
+  import { beside, FOCUS, pointing, stepped } from "../ui";
   import type { AgeProduct } from "./load";
 
   let { data }: { data: AgeProduct } = $props();
@@ -38,19 +38,6 @@
   // The band under the pointer or picked by the keyboard.
   let at = $state<number>();
   const pointed = $derived(at === undefined ? undefined : columns[at]);
-  function onkeydown(e: KeyboardEvent) {
-    const last = columns.length - 1;
-    const moves: Partial<Record<string, number>> = {
-      ArrowLeft: Math.max(0, (at ?? 0) - 1),
-      ArrowRight: Math.min(last, (at ?? -1) + 1),
-      Home: 0,
-      End: last,
-    };
-    const next = moves[e.key];
-    if (next === undefined) return;
-    e.preventDefault();
-    at = next;
-  }
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -62,9 +49,9 @@
       {height}
       role="application"
       tabindex="0"
-      aria-label="Originated loans by the first applicant's age band, each band's column split by what the loan is for; arrow keys step through the bands"
+      aria-label="Loans made by the first applicant's age band, each band's column split by what the loan is for; arrow keys step through the bands"
       class={FOCUS}
-      {onkeydown}
+      onkeydown={(e) => (at = stepped(e, at, columns.length))}
       {...pointing(() => (at = undefined))}
     >
       <text x="0" y="12" class="axis-title">Share of loans</text>
@@ -133,7 +120,7 @@
             value: formatCompact(s.n),
             aside: formatPercent(s.share),
           })),
-          { label: "Originated", value: formatCompact(pointed.total), strong: true },
+          { label: "Loans made", value: formatCompact(pointed.total), strong: true },
         ]}
       />
     {/if}

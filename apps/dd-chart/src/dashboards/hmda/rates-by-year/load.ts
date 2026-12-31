@@ -32,7 +32,7 @@ export const LOW = 1500;
 export const HIGH = 11000;
 
 /** How many 30-year loans of one year carry one exact rate. */
-export interface Count {
+interface Count {
   /** The note rate in thousandths of a point: 6625 is 6.625%. Every filed rate has at most three decimals. */
   readonly milli: number;
   readonly loans: number;

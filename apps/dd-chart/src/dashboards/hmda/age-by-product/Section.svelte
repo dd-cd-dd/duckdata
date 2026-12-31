@@ -31,7 +31,7 @@
         {#each PRODUCTS as product (product.key)}
           <th class={TABLE.thNum} title={product.gloss}>{product.label}</th>
         {/each}
-        <th class={TABLE.thNum}>Originated</th>
+        <th class={TABLE.thNum}>Loans made</th>
       </tr>
     </thead>
     <tbody>
