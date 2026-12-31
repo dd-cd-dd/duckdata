@@ -168,12 +168,14 @@ order by entities desc;
 
 ## How it is written
 
-`just build gleif` reads the latest publish raw holds, builds all nine tables, checks them, then replaces them in one transaction. They are one snapshot, so no table can be named alone, and a failed check leaves all nine as they were.
+`just build gleif golden_copy` reads the latest publish raw holds, builds all nine tables, checks them, then replaces them in one transaction. They are one snapshot, so no table can be named alone, and a failed check leaves all nine as they were.
 
 ```sh
 just scrape --from-scratch gleif golden_copy
-just build gleif
+just build gleif golden_copy
 ```
+
+`just build gleif` builds the [code lists](../code_lists/clean_tables.md) first, then these.
 
 It takes 101 s and 8.4 GB of memory at the peak (one run, 2026-12-31): run it alone. The tables take 469 MB in 32 files, the largest 21.2 MiB. The clean tables of other sources are held as polars frames before they are written; these would take 12 GB or more, so DuckDB builds them as temporary tables, under a limit of 8 GB and 6 threads, and spills to disk past it.
 
@@ -181,7 +183,7 @@ A relationship or exception that GLEIF drops from its file leaves these tables w
 
 ## What a person does when a check refuses
 
-The command exits 1 and names the check, with the first rows that fail it.
+The command logs the check, with the first rows that fail it, and exits 1 with `tables failed: golden_copy`.
 
 | Check | Refuses | What to do |
 |---|---|---|
@@ -211,7 +213,7 @@ Three designs were written and compared: one led by RDF, one by fidelity to the 
 ## Deliberately left out
 
 - **Geocoded addresses.** GLEIF adds coordinates and a cleaned address to 2,890,730 records. They stay in `duckdata.raw.gleif.golden_copy.lei2.extension`.
-- **What a code stands for.** Names of [legal forms](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list) and [registers](https://www.gleif.org/en/lei-data/code-lists/gleif-registration-authorities-list) are in other files of GLEIF's, which we do not collect.
+- **What a code stands for.** Names of legal forms, registers, places and issuers are in other lists of GLEIF's and tables of their own: [code_lists](../code_lists/README.md).
 - **Any matching or cleaning of names, cities and register numbers.**
 - **A tree of each group.** A [query with a `+`](rdf.md#children-and-theirs) gives it.
 - **History.** Query raw by `dd_as_at_date`.

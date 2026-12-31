@@ -5,6 +5,7 @@
 On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
 - [Golden Copy](#golden-copy): every LEI ever published, its entity, its parents, or why it names none; [as RDF](golden_copy/rdf.md), too
+- [Code lists](#code-lists): what the codes stand for: legal forms, registers, places and issuers, and the roles of each legal form
 
 ## Golden Copy
 
@@ -88,4 +89,84 @@ SELECT ?entity ?name {
           gleif-L1:hasLegalName ?name }
 $$, 'gleif.ttl')
 order by v_name;
+```
+
+## Code lists
+
+What the codes of the Golden Copy stand for, `duckdata.data.gleif.code_lists`: eight clean tables from seven lists that GLEIF keeps apart from its records. Counts are of the lists as of 2026-12-31. Overview and quirks: [code_lists/README.md](code_lists/README.md); how the tables are derived and joined: [clean_tables.md](code_lists/clean_tables.md); every column: [clean](code_lists/code_lists_clean_data_dictionary.md) and [raw data dictionary](code_lists/code_lists_data_dictionary.md).
+
+### Clean Data: `duckdata.data.gleif.code_lists.legal_forms`
+Legal forms, ISO 20275: *Gesellschaft mit beschränkter Haftung*, with abbreviations and place. 4,002 rows, one per name of 3,599 codes. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listslegal_forms)
+
+### Clean Data: `duckdata.data.gleif.code_lists.roles`
+Official roles in each legal form, ISO 5009: *Geschäftsführer*, with the law behind it. 2,409 rows, one per name of 2,127 codes. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsroles)
+
+### Clean Data: `duckdata.data.gleif.code_lists.registration_authorities`
+Business registers and other authorities behind the `RA` codes, with the countries they serve. 1,138 rows. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsregistration_authorities)
+
+### Clean Data: `duckdata.data.gleif.code_lists.jurisdictions`
+The countries and regions a legal form can be of. 324 rows. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsjurisdictions)
+
+### Clean Data: `duckdata.data.gleif.code_lists.regions`
+States, provinces and other regions, ISO 3166-2. 6,250 rows, one per name of 5,046 codes. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsregions)
+
+### Clean Data: `duckdata.data.gleif.code_lists.countries`
+Countries, ISO 3166-1. 250 rows. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listscountries)
+
+### Clean Data: `duckdata.data.gleif.code_lists.issuers`
+The accredited issuers of LEIs. 42 rows. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsissuers)
+
+### Clean Data: `duckdata.data.gleif.code_lists.issuer_jurisdictions`
+The countries each issuer is accredited for. 1,981 rows. [Knowledge Base](code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsissuer_jurisdictions)
+
+### Raw Data: `duckdata.raw.gleif.code_lists`
+Seven tables, one per list, as sent: `legal_forms`, `roles`, `registration_authorities`, `jurisdictions`, `regions`, `countries`, `issuers`. [Data dictionary](code_lists/code_lists_data_dictionary.md)
+
+### Key details
+- **Filter `name_no = 1`** when you join `legal_forms`, `regions` or `roles`: a code can have several names, and 1 is the English one, else the first GLEIF lists.
+- **Join left.** `8888` and `9999` are no legal forms, and 28 region codes have no name.
+- **A name needs its place.** "Limited Liability Company" is 51 codes, "Commercial Register" 156.
+- **No LEI record has a role.** The roles say which offices a legal form has, not who holds them.
+- **No schedule.** GLEIF issues a new version of a list when it has one, and takes the old one down. Each row has the version it is from; `regions`, `countries` and the issuers have none, only the time they were read.
+
+### Usage
+Who is Apple Inc., in words? A "For-Profit Corporation General Stock" of California, in the state's "Business Entity Records", its LEI kept by Bloomberg.
+
+```sql
+select
+    e.legal_name,
+    f.name as legal_form,
+    j.name as jurisdiction,
+    r.name as register,
+    i.marketing_name as issuer
+from duckdata.data.gleif.golden_copy.lei_entities as e
+left join duckdata.data.gleif.code_lists.legal_forms as f
+    on e.legal_form_code = f.legal_form_code and f.name_no = 1
+left join duckdata.data.gleif.code_lists.jurisdictions as j on e.legal_jurisdiction = j.jurisdiction_code
+left join duckdata.data.gleif.code_lists.registration_authorities as r
+    on e.registration_authority_code = r.registration_authority_code
+left join duckdata.data.gleif.code_lists.issuers as i on e.managing_lou_lei = i.issuer_lei
+where e.lei = 'HWUPKR0MPOU8FGXBT394';
+```
+
+Which legal forms do active Swiss entities have? 14,271 are a "Company limited by shares", 3,346 a "Limited liability company", 2,362 a "Foundation".
+
+```sql
+select f.name, count(*) as entities
+from duckdata.data.gleif.golden_copy.lei_entities as e
+left join duckdata.data.gleif.code_lists.legal_forms as f
+    on e.legal_form_code = f.legal_form_code and f.name_no = 1
+where e.legal_jurisdiction = 'CH' and e.entity_status = 'ACTIVE'
+group by e.legal_form_code, f.name
+order by entities desc
+limit 3;
+```
+
+Which roles does a German GmbH have? Five: *Geschäftsführer*, *Gesellschafter*, *Grűnder* (GLEIF's spelling), *Liquidator* and *Mitglied des Aufsichtsrats*.
+
+```sql
+select role_code, name, legislation
+from duckdata.data.gleif.code_lists.roles
+where legal_form_code = '2HBR'
+order by name;
 ```

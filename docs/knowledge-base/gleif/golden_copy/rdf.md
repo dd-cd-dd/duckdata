@@ -199,7 +199,7 @@ Some columns have no predicate, and are for SQL: the quantifiers of a relationsh
 
 ### By jurisdiction and legal form
 
-Active Swiss entities by form: `MVII` 14,271, `3EKS` 3,346, `2JZ4` 2,362. What a code stands for is in the [ISO 20275 list](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list).
+Active Swiss entities by form: `MVII` 14,271, `3EKS` 3,346, `2JZ4` 2,362. What a code stands for is in [`legal_forms`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listslegal_forms), for SQL: the code lists are not in the graph.
 
 ```sql
 select v_form, v_n

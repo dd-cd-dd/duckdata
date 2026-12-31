@@ -1,6 +1,6 @@
 # Codes and identifiers
 
-What the codes in `duckdata.raw.gleif.golden_copy.lei2` mean, which of them mean "none", and what joins to what. "The rules" are GLEIF's [state transition and validation rules 2.8.6](https://www.gleif.org/lei-data/access-and-use-lei-data/level-1-data-lei-cdf-3-1-format/2026-09-30_state-transition-validation-rules_2.8.6-final.pdf), by section. Counts are of the publish of 2026-12-30 16:00 UTC, 3,544,228 rows. GLEIF's [code lists](https://www.gleif.org/en/lei-data/code-lists) are not in the lake: names of legal forms and registers have to be looked up there.
+What the codes in `duckdata.raw.gleif.golden_copy.lei2` mean, which of them mean "none", and what joins to what. "The rules" are GLEIF's [state transition and validation rules 2.8.6](https://www.gleif.org/lei-data/access-and-use-lei-data/level-1-data-lei-cdf-3-1-format/2026-09-30_state-transition-validation-rules_2.8.6-final.pdf), by section. Counts are of the publish of 2026-12-30 16:00 UTC, 3,544,228 rows. The names of legal forms, registers, jurisdictions, regions, countries and issuers are in [`duckdata.data.gleif.code_lists`](../code_lists/README.md), from GLEIF's [code lists](https://www.gleif.org/en/lei-data/code-lists).
 
 ## The LEI
 
@@ -56,7 +56,7 @@ Twenty digits and capital letters, the standard ISO 17442.
 
 ## Jurisdictions
 
-`entity->>'/LegalJurisdiction/$'` is where the legal form comes from, not where the entity sits: its country differs from that of the legal address on 7,374 rows. It is a country (ISO 3166-1, 3,158,394 rows) or a subdivision (ISO 3166-2, 385,830), as GLEIF's [accepted list](https://www.gleif.org/en/lei-data/code-lists/gleif-accepted-legal-jurisdictions-code-list) has it. Four rows have none.
+`entity->>'/LegalJurisdiction/$'` is where the legal form comes from, not where the entity sits: its country differs from that of the legal address on 7,374 rows. It is a country (ISO 3166-1, 3,158,394 rows) or a subdivision (ISO 3166-2, 385,830), as GLEIF's [accepted list](https://www.gleif.org/en/lei-data/code-lists/gleif-accepted-legal-jurisdictions-code-list) has it, whose names are in [`jurisdictions`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsjurisdictions). Four rows have none.
 
 - **Take the first two characters for a country.** `US` alone is on 26,572 of the 368,997 US rows; the others name a state.
 - **Not countries:** `XX` (57), an international organisation; `UN` (25); `EU` (7) (rules, 3.21). `XK` (46) is Kosovo, by a code ISO leaves to its users.
@@ -80,7 +80,7 @@ limit 5;
 
 ## Legal forms
 
-`entity->>'/LegalForm/EntityLegalFormCode/$'` is a four-character code of ISO 20275, named in GLEIF's [list of legal forms](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list). A code belongs to one jurisdiction: `54M6` is the Dutch *besloten vennootschap* (170,346 rows), `2HBR` a German form (150,782). Forms of two countries that mean the same have different codes. 2,502 are in use, besides the two below.
+`entity->>'/LegalForm/EntityLegalFormCode/$'` is a four-character code of ISO 20275, named in [`legal_forms`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listslegal_forms), from GLEIF's [list](https://www.gleif.org/en/lei-data/code-lists/iso-20275-entity-legal-forms-code-list). A code belongs to one jurisdiction: `54M6` is the Dutch *besloten vennootschap* (170,346 rows), `2HBR` a German form (150,782). Forms of two countries that mean the same have different codes. 2,502 are in use, besides the two below.
 
 | Code | Rows | Means | `OtherLegalForm` |
 |---|---:|---|---|
@@ -89,7 +89,7 @@ limit 5;
 
 ## Registration authorities
 
-`entity->>'/RegistrationAuthority/RegistrationAuthorityID/$'` names the register the entity is in, and `/RegistrationAuthorityEntityID/$` its number there. The codes are GLEIF's own, with the register's name and site in its [list of registration authorities](https://www.gleif.org/en/lei-data/code-lists/gleif-registration-authorities-list): `RA000407` is the Italian Business Register, `RA000463` the Dutch, `RA000598` California's. 974 are in use, besides `RA888888` and `RA999999`.
+`entity->>'/RegistrationAuthority/RegistrationAuthorityID/$'` names the register the entity is in, and `/RegistrationAuthorityEntityID/$` its number there. The codes are GLEIF's own, with the register's name and site in [`registration_authorities`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsregistration_authorities), from its [list](https://www.gleif.org/en/lei-data/code-lists/gleif-registration-authorities-list): `RA000407` is the Italian Business Register, `RA000463` the Dutch, `RA000598` California's. 974 are in use, besides `RA888888` and `RA999999`.
 
 | Code | Rows | Means (rules, 2.2.3) |
 |---|---:|---|
@@ -143,7 +143,7 @@ where extension->>'/leifr:SIREN/$' = '552032534'
 
 ## Issuers
 
-`registration->>'/ManagingLOU/$'` is the LEI of the issuer that keeps the record, a Local Operating Unit in GLEIF's words. 42 keep all of them, and each has an LEI record of its own, so its name is a join away. The five largest: Bloomberg Finance L.P. (546,047), Ubisecure Oy (502,593), London Stock Exchange LEI Limited (298,679), EQS Group GmbH (278,695) and WM of Germany (225,702).
+`registration->>'/ManagingLOU/$'` is the LEI of the issuer that keeps the record, a Local Operating Unit in GLEIF's words. 42 keep all of them, and each has an LEI record of its own, so its name is a join away. [`issuers`](../code_lists/code_lists_clean_data_dictionary.md#duckdatadatagleifcode_listsissuers) has the names too, and `issuer_jurisdictions` where each may issue. The five largest: Bloomberg Finance L.P. (546,047), Ubisecure Oy (502,593), London Stock Exchange LEI Limited (298,679), EQS Group GmbH (278,695) and WM of Germany (225,702).
 
 ```sql
 with landing as (
