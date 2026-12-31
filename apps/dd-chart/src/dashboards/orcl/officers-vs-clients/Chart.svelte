@@ -172,6 +172,7 @@
     const taken: Box[] = [
       ...medians.map((m): Box => [m.x - m.w, m.y - 10, m.x, m.y + 3]),
       [W + 6 - textWidth(box.text), box.y - 20, W + 6, box.y - 5],
+      ...steps.map((s): Box => [s.x0, s.level - 1, s.x1, s.level + 1]),
     ];
     const wanted = new Set([
       data.notable,
