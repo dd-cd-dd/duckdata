@@ -3,6 +3,7 @@
   import { change, ink } from "../../../palette";
   import { GROWTH, diverging, formatJobs, formatJobsChange, formatPercent } from "../format";
   import Key from "../Key.svelte";
+  import { ARROWS } from "../keys";
   import Tip from "../Tip.svelte";
   import { formatGrowth, ordered, type Growth, type Order } from "./model";
 
@@ -48,14 +49,8 @@
   }
 
   async function onkeydown(e: KeyboardEvent) {
-    const steps: Partial<Record<string, readonly [number, number]>> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    };
     if (e.key === "Escape") active = undefined;
-    const step = steps[e.key];
+    const step = ARROWS[e.key];
     if (step === undefined) return;
     e.preventDefault();
     const last = growth.years.length - 1;

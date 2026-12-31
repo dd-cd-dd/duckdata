@@ -4,6 +4,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatJobsChange } from "../format";
+  import { stepMonth } from "../keys";
   import Tip from "../Tip.svelte";
   import {
     HEIGHT,
@@ -50,28 +51,9 @@
   });
   const at = $derived(months.find((m) => m.month === hovered));
 
-  function choose(month: number) {
-    hovered = Math.max(first, Math.min(last, month));
-  }
   const point = (e: MouseEvent) => {
-    choose(Math.round(x.invert(e.offsetX) * 12));
+    hovered = Math.max(first, Math.min(last, Math.round(x.invert(e.offsetX) * 12)));
   };
-  function onkeydown(e: KeyboardEvent) {
-    const from = hovered ?? last + 1;
-    const to = {
-      ArrowLeft: from - 1,
-      ArrowDown: from - 1,
-      ArrowRight: from + 1,
-      ArrowUp: from + 1,
-      PageDown: from - 12,
-      PageUp: from + 12,
-      Home: first,
-      End: last,
-    }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    choose(to);
-  }
 </script>
 
 <!-- A tap sends no pointermove, only a click, which comes after the leave and blur that clear. -->
@@ -91,7 +73,7 @@
   onpointermove={point}
   onclick={point}
   onpointerleave={() => (hovered = undefined)}
-  {onkeydown}
+  onkeydown={(e) => (hovered = stepMonth(e, hovered ?? last + 1, first, last) ?? hovered)}
   onblur={() => (hovered = undefined)}
 >
   <svg {width} height={HEIGHT} class="block" aria-hidden="true">

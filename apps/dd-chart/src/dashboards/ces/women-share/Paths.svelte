@@ -70,7 +70,7 @@
             const [lx, ly] = [x(marks[2].women) + dx, y(marks[2].jobs) + dy];
             const x0 = anchor === "start" ? lx - 1 : lx - 1 - w;
             const box: Box = [x0, ly - 11, x0 + w + 2, ly + 2];
-            const outside = box[0] < 0 || box[2] > width || box[3] > height - bottom + 4;
+            const outside = box[0] < 0 || box[2] > width || box[3] > height - bottom;
             const cost = taken
               .filter(
                 ({ box: b }) =>

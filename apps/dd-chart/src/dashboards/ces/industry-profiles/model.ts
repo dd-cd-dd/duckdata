@@ -198,8 +198,8 @@ const CHAR_WIDTH = 5.7;
 /**
  * Labels for the bubbles that matter: the two largest, the extremes on each axis and diagonal, then
  * the next largest. Each goes beside, above or below its bubble, never over another label or bubble
- * or off the plot, its name cut at a word near 28 characters or, where only that fits, near 16; one with
- * no such place is left out. `circles` come largest first.
+ * or off the plot, its name cut at a word near the most characters that fit; one with no such place
+ * is left out. `circles` come largest first.
  */
 export function placeLabels(circles: readonly Circle[], width: number, height: number) {
   const scores: readonly ((c: Circle) => number)[] = [
@@ -219,7 +219,7 @@ export function placeLabels(circles: readonly Circle[], width: number, height: n
   return order.slice(0, width < 500 ? 5 : 10).flatMap((circle) => {
     const { x, y, r } = circle;
     const { name } = circle.point.industry;
-    const places = [28, 16].flatMap((most) => {
+    const places = [34, 22, 16].flatMap((most) => {
       const text =
         name.length <= most
           ? name

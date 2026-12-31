@@ -11,6 +11,7 @@
     formatPoints,
   } from "../format";
   import Key from "../Key.svelte";
+  import { ARROWS } from "../keys";
   import Tip from "../Tip.svelte";
   import type { Seasons } from "./model";
 
@@ -53,14 +54,8 @@
   let active = $state.raw<{ readonly sector: Seasons["total"]; readonly col: number }>();
 
   function onkeydown(e: KeyboardEvent) {
-    const steps: Partial<Record<string, readonly [number, number]>> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    };
     if (e.key === "Escape") active = undefined;
-    const step = steps[e.key];
+    const step = ARROWS[e.key];
     if (step === undefined) return;
     e.preventDefault();
     if (active === undefined) {

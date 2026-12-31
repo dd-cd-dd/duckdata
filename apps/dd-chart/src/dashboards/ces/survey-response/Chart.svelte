@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink, labelInk, palette } from "../../../palette";
   import { formatMonth, formatPercent, formatPoints } from "../format";
+  import { stepMonth } from "../keys";
   import Tip from "../Tip.svelte";
   import type { Month } from "./model";
 
@@ -73,28 +74,9 @@
   // Pointer and keyboard both move one month cursor.
   let at = $state<number>();
   const hovered = $derived(months.find((m) => m.month === at));
-  const choose = (month: number) => {
-    at = Math.min(last, Math.max(first, month));
-  };
   const point = (e: MouseEvent) => {
-    choose(Math.round(x.invert(e.offsetX)));
+    at = Math.max(first, Math.min(last, Math.round(x.invert(e.offsetX))));
   };
-  function onkeydown(e: KeyboardEvent) {
-    const from = at ?? last;
-    const to = {
-      ArrowLeft: from - 1,
-      ArrowDown: from - 1,
-      ArrowRight: from + 1,
-      ArrowUp: from + 1,
-      PageDown: from - 12,
-      PageUp: from + 12,
-      Home: first,
-      End: last,
-    }[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    choose(to);
-  }
 
   /** The month's rates with their averages; a rate closes `wait` months after the first print. */
   const facts = (m: Month) => {
@@ -148,7 +130,7 @@
       onclick={point}
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
-      {onkeydown}
+      onkeydown={(e) => (at = stepMonth(e, at ?? last, first, last) ?? at)}
     >
       <text x="0" y="12" class="axis-title">Share of the sample collected</text>
       {#each [0, 25, 50, 75, 100] as t (t)}
