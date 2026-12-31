@@ -24,9 +24,9 @@ create table lake.raw.house.gift_travel.yearly_index (
     dd_sourced_at timestamptz not null
 );
 
--- The result of the search with no criteria. A landing is the whole result.
+-- The result of the search with no criteria, sorted by `doc_id`: the page's own order changes from one request to the
+-- next. A landing is the whole result.
 create table lake.raw.house.gift_travel.search_results (
-    row_no integer not null,
     doc_id varchar not null,
     pdf_path varchar not null,
     member_name varchar not null,
@@ -72,7 +72,7 @@ comment on table lake.raw.house.gift_travel.search_results is
 
 One row per filing; doc_id is that of yearly_index and documents.document_id.
 pdf_path is gtimages/, ST (staff) or MT (mostly Members), the year and the PDF.
-destinations are in the order filed; yearly_index sorts and joins them.
+destinations are in the page''s order; yearly_index sorts and joins them.
 A landing is the whole result, landed again only when it has changed.
 Every one kept: read the last dd_sourced_at';
 comment on table lake.raw.house.gift_travel.documents is

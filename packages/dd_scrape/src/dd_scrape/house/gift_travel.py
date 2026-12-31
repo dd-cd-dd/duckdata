@@ -86,7 +86,6 @@ INDEX_ROWS: Final = pl.Schema(
 )
 SEARCH_ROWS: Final = pl.Schema(
     {
-        "row_no": pl.Int32(),
         "doc_id": pl.String(),
         "pdf_path": pl.String(),
         "member_name": pl.String(),
@@ -292,8 +291,9 @@ def read_index(filename: str, file: RawFile) -> pl.DataFrame:
 
 
 def read_search(file: RawFile) -> pl.DataFrame:
-    """The rows of the search result, in its order, every text as sent, and ``due``.
+    """The rows of the search result, every text as sent, and ``due``.
 
+    They are sorted by ``doc_id``, since the page gives the same rows in another order each time.
     The page is read whole, from its headings to its end: markup of any other shape, so a page cut
     short or a mark beside a name other than ``(Amendment)``, is a ``ValueError``.
     """
@@ -302,14 +302,13 @@ def read_search(file: RawFile) -> pl.DataFrame:
     if not (table_of := _PAGE.fullmatch(page.strip())):
         raise ValueError(f"{file.path.name}: not a search result of the five columns known")
     body: str = table_of[1].rstrip()
-    rows: list[tuple[int, str, str, str, bool, str, list[str], str, str, str]] = []
+    rows: list[tuple[str, str, str, bool, str, list[str], str, str, str]] = []
     at: int = 0
     while at < len(body):
         if not (row := _ROW.match(body, at)):
             raise ValueError(f"{file.path.name}: row {len(rows) + 1} is {body[at : at + 900]!r}")
         rows.append(
             (
-                len(rows) + 1,
                 row["id"],
                 row["path"],
                 unescape(row["member"]),
@@ -322,7 +321,7 @@ def read_search(file: RawFile) -> pl.DataFrame:
             )
         )
         at = row.end()
-    frame = pl.DataFrame(rows, SEARCH_ROWS, orient="row")
+    frame = pl.DataFrame(sorted(rows), SEARCH_ROWS, orient="row")
     if frame.is_empty() or frame["doc_id"].n_unique() != frame.height:
         raise ValueError(f"{file.path.name}: {frame.height} rows, a filing each but for repeats")
     return (
@@ -361,11 +360,11 @@ def land_index(run: Run, mode: Mode, wanted: tuple[str, ...]) -> tuple[pl.DataFr
         with open_lake() as con:
             kept: dict[str, pl.DataFrame] = {
                 name: pl.DataFrame(
-                    con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {now} order by row_no")  # noqa: S608
+                    con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {now}")  # noqa: S608
                 )
                 for name, now in [
-                    *((name, current(INDEX, filename=name)) for name in index),
-                    (SEARCH, current(SEARCH)),
+                    *((n, f"{current(INDEX, filename=n)} order by row_no") for n in index),
+                    (SEARCH, f"{current(SEARCH)} order by doc_id"),
                 ]
             }
         index = {name: r for name, r in index.items() if not kept[name].equals(r.drop("due"))}

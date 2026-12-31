@@ -137,11 +137,10 @@ def test_a_yearly_file_is_read_as_sent_and_refused_where_its_two_copies_differ(
 
 def test_a_search_page_is_read_as_sent_and_refused_where_cut_short(tmp_path: Path) -> None:
     file = RawFile(tmp_path / "search.gz", AS_AT)
-    file.path.write_bytes(gzip.compress(page([OLD, NEW])))
+    file.path.write_bytes(gzip.compress(page([NEW, OLD])))
     rows = read_search(file)
     assert rows["is_amendment"].to_list() == [True, False]
     assert rows.row(0, named=True) == {
-        "row_no": 1,
         "doc_id": "500022692",
         "pdf_path": "gtimages/ST/2020/500022692.pdf",
         "member_name": "Bass, Karen",
