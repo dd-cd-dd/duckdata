@@ -15,6 +15,12 @@ An LEI is a 20-character code for one legal entity: a company, a fund, a sole tr
 | Revised | Any record, at any time; a publish holds the latest version only |
 | Not in it | Entities without an LEI, owners who are natural persons, shares held, financial figures, subsidiaries as the parent lists them |
 
+## Coverage
+
+This is a register of those who applied for an LEI, not a census of companies. Rules decide who needs one: [EU law](https://www.esma.europa.eu/sites/default/files/library/esma70-145-238_lei_briefing_note.pdf) asks it of the parties to a derivative, issuers of listed securities and investment funds, among others, and the Reserve Bank of India of [every borrower of ₹5 crore (50 million rupees) or more](https://www.rbi.org.in/scripts/BS_ViewMasDirections.aspx?id=13153) that is not an individual. India has 348,830 of the 2,028,770 current LEIs, more than any other country. A company outside such rules need not have one, and in the UK few do: 95,182 entities of all kinds under UK law hold a current LEI, against [5,479,045 companies](https://www.gov.uk/government/statistics/incorporated-companies-in-the-uk-january-to-march-2026/incorporated-companies-in-the-uk-january-to-march-2026) on the UK's register in March 2026. A person can have one only for [a registered business](https://www.leiroc.org/publications/gls/lou_20150930-1.pdf).
+
+**Level 2 is thinner.** Every LEI has a Level 1 record, but only 99,443 current ones, 1 in 20, name a parent that consolidates their accounts; 144,731 more name just a fund's manager, umbrella or master fund, or a branch's head office. Nearly all the others [give a reason](relationships_and_exceptions.md#ten-reasons) for naming no parent, and a parent without an LEI [cannot be named](relationships_and_exceptions.md#a-parent-is-accounting-consolidation).
+
 ## Quirks
 
 1. **`LAPSED` is the registration, not the entity.** Nobody renewed it, so nobody checked the record since; 1,238,448 of the 1,238,449 are `ACTIVE` entities. An entity that ended is `RETIRED`. [Registration status](codes_and_identifiers.md#registration-status).

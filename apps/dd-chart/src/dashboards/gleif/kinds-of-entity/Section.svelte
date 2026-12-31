@@ -7,6 +7,8 @@
   import { AS_OF, loadKinds, type Kinds } from "./load";
   import { formatDay, formatShare } from "./words";
 
+  let { position }: { position: number } = $props();
+
   const load = loadKinds();
   let loaded = $state.raw<Kinds>();
   load.then(
@@ -28,7 +30,7 @@
 
 <Frame
   kind="gleif"
-  position={3}
+  {position}
   title="The typical co-operative with an LEI was founded in {year(
     'coop',
   )}, the typical fund in {year('fund')}"

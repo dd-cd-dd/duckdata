@@ -8,6 +8,8 @@
   import { loadOwnership, SHOWN, type Lead, type Ownership } from "./load";
   import { groupsOf, listed, place } from "./words";
 
+  let { position }: { position: number } = $props();
+
   const load = loadOwnership();
   /** The title on the publish of 2026-12-30, until the data is in. */
   const STATED =
@@ -79,7 +81,7 @@
 
 <Frame
   kind="gleif"
-  position={5}
+  {position}
   {title}
   {deck}
   {load}

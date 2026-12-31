@@ -50,7 +50,7 @@
   }: {
     /** Which part of the page, for the eyebrow. None, no eyebrow. */
     kind?: Kind;
-    /** Its place among the eight, 1 to 8, after the kind in the eyebrow. */
+    /** Its place on the page, from 1, after the kind in the eyebrow. */
     position?: number;
     /** One sentence, one finding, at most 95 characters, no full stop. An h3. */
     title: string;

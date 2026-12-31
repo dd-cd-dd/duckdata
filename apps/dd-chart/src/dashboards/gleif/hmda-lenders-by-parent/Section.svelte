@@ -7,6 +7,8 @@
   import Chart from "./Chart.svelte";
   import { ADDED, FED_GROUPS, NOT_TIES, YEAR, loadLenders, type Lenders } from "./load";
 
+  let { position }: { position: number } = $props();
+
   const load = loadLenders();
   // The counts of the snapshot of 30 Dec 2026, until the rows are read.
   let said = $state.raw({
@@ -52,7 +54,7 @@
 
 <Frame
   kind="mapping"
-  position={7}
+  {position}
   title="{formatCount(said.most.lenders)} US mortgage lenders belong to {said.most
     .name}: GLEIF ties {formatCount(said.grouped)} of {formatCount(said.filers)} into {formatCount(
     said.groups,

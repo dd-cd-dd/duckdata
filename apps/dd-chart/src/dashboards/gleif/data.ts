@@ -65,7 +65,7 @@ export const once = <T>(load: () => Promise<T>): (() => Promise<T>) => {
 };
 
 /**
- * The page's colours, each with one meaning on all eight charts. No chart picks its own: magnitude
+ * The page's colours, each with one meaning on every chart. No chart picks its own: magnitude
  * takes `palette.sequential`, text on a fill `labelInk(fill)`, and axes, gridlines and leaders
  * `ink.axis`, `ink.hairline` and `ink.secondary`.
  */

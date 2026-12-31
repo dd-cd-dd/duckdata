@@ -7,6 +7,8 @@
   import { loadGroups, TIES, type Entity, type Group, type Groups } from "./load";
   import { countryOf, inWords } from "./words";
 
+  let { position }: { position: number } = $props();
+
   const load = loadGroups();
   /** The groups once read, for the figures in the title; `Frame` reports a failure, so it is let pass here. */
   let read = $state.raw<Groups>();
@@ -80,7 +82,7 @@
 <!-- The height is the chart's with the six small drawings over it, in one row or, to 900 px, two. -->
 <Frame
   kind="gleif"
-  position={6}
+  {position}
   {title}
   deck="Each dot is an entity with an LEI: small ones sit round their parent, larger ones have others round them and a line to their own; a fund's may be its umbrella, master fund or manager."
   {load}

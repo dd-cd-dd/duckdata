@@ -7,6 +7,8 @@
   import Chart from "./Chart.svelte";
   import { SIZED, loadWorld, type World } from "./load";
 
+  let { position }: { position: number } = $props();
+
   const load = loadWorld();
 
   const headline = (w: Pick<World, "reach" | "topCurrent" | "current">): string =>
@@ -50,7 +52,7 @@
 
 <Frame
   kind="gleif"
-  position={1}
+  {position}
   {title}
   deck="Each circle is a country or territory, its area the entities under its law that hold an LEI: blue where the LEI is current, grey where it has lapsed."
   {load}

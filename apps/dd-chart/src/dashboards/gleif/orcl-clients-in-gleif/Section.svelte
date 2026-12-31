@@ -9,6 +9,8 @@
   import { loadClients, formatQuarter, type Clients } from "./load";
   import { rowsOf } from "./rows";
 
+  let { position }: { position: number } = $props();
+
   const load = loadClients();
 
   /** The three the title names, by LEI: each was named as a client in the last quarters held. */
@@ -97,7 +99,7 @@
 
 <Frame
   kind="mapping"
-  position={8}
+  {position}
   {title}
   deck="Each dot is a UK entity that a consultant lobbyist has named as a client since 2015, matched by name to GLEIF and placed by the country of its ultimate parent."
   {load}

@@ -17,6 +17,8 @@
     type Row,
   } from "./load";
 
+  let { position }: { position: number } = $props();
+
   const load = loadGrowth();
   /** The model once read, for the words; `Frame` reports a failure, so it is let pass here. */
   let read = $state.raw<Growth>();
@@ -71,7 +73,7 @@
   }
 </script>
 
-<Frame kind="gleif" position={2} {title} {deck} {load} what="LEIs by quarter" height="845px" {note}>
+<Frame kind="gleif" {position} {title} {deck} {load} what="LEIs by quarter" height="845px" {note}>
   {#snippet children(model: Growth)}
     <Chart {model} />
   {/snippet}

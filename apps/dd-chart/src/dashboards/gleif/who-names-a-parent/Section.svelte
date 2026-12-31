@@ -5,6 +5,8 @@
   import Chart from "./Chart.svelte";
   import { LISTED, REASONS, loadRegister, type Group, type Register } from "./load";
 
+  let { position }: { position: number } = $props();
+
   const load = loadRegister();
   /** The register once read, for the figures in the words; `Frame` reports a failure, so it is let pass here. */
   let read = $state.raw<Register>();
@@ -62,7 +64,7 @@
 
 <Frame
   kind="gleif"
-  position={4}
+  {position}
   {title}
   deck={DECK}
   {load}
