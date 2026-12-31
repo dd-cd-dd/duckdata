@@ -214,7 +214,9 @@ def _listed(
         con, raw, columns=[c for c in raw.schema if c != "row_no"], version=version
     )
     if rows.collect().is_empty():
-        raise ValueError(f"{raw.name} holds nothing: just scrape --from-scratch house {DATASET}")
+        raise ValueError(
+            f"{raw.name} holds nothing: just scrape --from-scratch {DATASET.replace('.', ' ')}"
+        )
     listed: pl.LazyFrame = (
         rows.select(**said, **{f"{c}_{count}": pl.col(c) for c in (AS_AT_DATE, SOURCED_AT)})
         .group_by(pl.all())
