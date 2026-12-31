@@ -129,6 +129,8 @@ def checked(
             names = tables(con, "raw", key)  # its CatalogException: the lake is not migrated
             for name in names if chosen[key].resumes else ():
                 # a crawl is current by its stamp alone; neither query opens the file of another run
+                if resume and "documents" in names:
+                    continue  # lands in several transactions: tasks leave out those committed
                 target = table("raw", key, name)
                 clash, problem = (
                     (

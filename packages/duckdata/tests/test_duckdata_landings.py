@@ -58,6 +58,8 @@ def test_every_raw_table_of_the_migrated_lake_has_a_unit(
     assert rowwise == ["lake.raw.fred.series.observations"]
     # the first scrape of a BLS file creates its table
     assert unit_key("lake.raw.bls.oews.oesm24all") == ()
+    # the documents of any dataset
+    assert unit_key("lake.raw.bls.oews.documents") == ("document_id",)
     assert unit_key("lake.data.bls.ces.monthly") is None
     for unknown in (
         "lake.raw.bls.newdataset.series",
@@ -179,6 +181,8 @@ def test_a_run_lands_a_unit_once_and_needs_no_file_of_another_landing() -> None:
             land(CRAWL, RUN[2])
         with pytest.raises(ValueError, match=r"ts, a: the run of"):
             land(FILES, RUN[2], filename="a")
+        with pytest.raises(ValueError, match=r"ts, one of 2: the run of"):
+            claim(con, FILES, RUN[2], filename=("it's new", "b"))
         away: Path = Path("duckdata").rename("away")  # a machine that has never held a file
         for run in (RUN[3], RUN[1]):  # an older run lands too, and is not the current one
             land(CRAWL, run)

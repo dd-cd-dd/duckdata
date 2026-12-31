@@ -32,14 +32,16 @@ LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 def unit_key(name: str, /) -> tuple[str, ...] | None:
     """The columns that tell the units of the raw table ``name`` apart; ``()``: the table is one.
 
-    A unit is a file, a whole crawled table or one FRED series; a landing is a unit's rows of one
-    ``dd_sourced_at``, added whole or not at all, and ``current`` picks it whole. ``None``: every
-    row counts (a data table, and ``raw.fred.series.observations``, whose readers take the last
-    sourced row of each ``series_id``, ``date`` and ``realtime_start``). A ``ValueError`` for any
-    other name, so every raw table must be placed here.
+    A unit is a file, a whole crawled table, a document or one FRED series; a landing is a unit's
+    rows of one ``dd_sourced_at``, added whole or not at all, and ``current`` picks it whole.
+    ``None``: every row counts (a data table, and ``raw.fred.series.observations``, whose readers
+    take the last sourced row of each ``series_id``, ``date`` and ``realtime_start``). A
+    ``ValueError`` for any other name, so every raw table must be placed here.
     """
     loc = DuckdataLocator(name)
     match loc.layer, loc.dataset, loc.table:
+        case "raw", str(), "documents":  # of any dataset (dd_scrape._documents)
+            return ("document_id",)
         case (
             "raw",
             "bls.oews"
@@ -65,28 +67,44 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
             raise ValueError(f"{name}: not a lake table whose unit is known")
 
 
-def _only(name: str, unit: Mapping[str, str]) -> str:
-    """``unit`` as SQL: the rows of ``name`` whose key columns equal the values given."""
+def _only(name: str, unit: Mapping[str, str | tuple[str, ...]]) -> str:
+    """``unit`` as SQL: the rows of ``name`` whose key columns equal the values given.
+
+    A tuple is any of its values.
+    """
     key: tuple[str, ...] = unit_key(name) or ()
     if stray := sorted(set(unit) - set(key)):
         raise ValueError(f"{name}: {stray} are not of its unit's key {key}")
-    return " and ".join(f"{c} = '{v.replace("'", "''")}'" for c, v in unit.items()) or "true"
+
+    def quoted(value: str) -> str:
+        return f"'{value.replace("'", "''")}'"
+
+    return (
+        " and ".join(
+            f"{c} = {quoted(v)}" if isinstance(v, str) else f"{c} in ({', '.join(map(quoted, v))})"
+            for c, v in unit.items()
+        )
+        or "true"
+    )
 
 
-def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit: str) -> str:
+def current(
+    name: str, /, *, version: int | Literal["latest"] = "latest", **unit: str | tuple[str, ...]
+) -> str:
     """The current landing of each unit of the lake table ``name``, as SQL to follow ``from``.
 
     That is the unit's landing with the latest ``dd_as_at_date``, then the latest
     ``dd_sourced_at``. Where a source is crawled (FRED, the Electoral Commission, ORCL), it is the
     one with the latest ``dd_sourced_at``: its pages are stamped one by one, and the latest stamp
     of a crawl can be earlier than that of the crawl before it. So it is for GLEIF's code lists:
-    the list last read is the one GLEIF publishes, even where it went back to an older file.
+    the list last read is the one GLEIF publishes, even where it went back to an older file. And
+    for documents, which land only when they have changed.
     ``<name> where true`` where every row counts.
 
     It ends in a ``where``, so a query may go on with ``and ...``; put it in parentheses to join or
     alias it. ``version`` is the lake snapshot to read. ``unit`` narrows the rows and the scan to
-    one unit (``filename="hmda.snapshot_2024_lar"``); a column outside the key could hide a later
-    landing, so it is a ``ValueError``.
+    one unit (``filename="hmda.snapshot_2024_lar"``), or to several, given as a tuple; a column
+    outside the key could hide a later landing, so it is a ``ValueError``.
 
     It opens every landing of the units read, so a table's files must all be on this machine, those
     of a landing another machine has just committed included: ``just pull raw`` fetches them, and
@@ -99,7 +117,11 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
         return f"{source} where true"
     keyed: str = "".join(f"{column}, " for column in key)
     loc = DuckdataLocator(name)
-    last_read: bool = loc.source in ("fred", "orcl", "ukec") or loc.dataset == "gleif.code_lists"
+    last_read: bool = (
+        loc.source in ("fred", "orcl", "ukec")
+        or loc.dataset == "gleif.code_lists"
+        or loc.table == "documents"
+    )
     return (  # name is a table unit_key knows, the values quoted above
         f"{source} where ({where} and ({keyed}{SOURCED_AT}) in (select {keyed}"  # noqa: S608
         f"arg_max({SOURCED_AT}, (latest, {SOURCED_AT})) from (select {keyed}{SOURCED_AT}, "
@@ -108,7 +130,13 @@ def current(name: str, /, *, version: int | Literal["latest"] = "latest", **unit
     )
 
 
-def claim(con: duckdb.DuckDBPyConnection, name: str, sourced_at: datetime, /, **unit: str) -> None:
+def claim(
+    con: duckdb.DuckDBPyConnection,
+    name: str,
+    sourced_at: datetime,
+    /,
+    **unit: str | tuple[str, ...],
+) -> None:
     """Begin a landing of ``name`` in the open transaction: the only one meanwhile, once per run.
 
     DuckLake lets two transactions that only insert into one table both commit, whatever they
@@ -116,17 +144,19 @@ def claim(con: duckdb.DuckDBPyConnection, name: str, sourced_at: datetime, /, **
     another transaction has inserted since this one began, whichever unit it landed: rerun the one
     that failed. The delete opens no data file and writes no delete file or snapshot change.
 
-    A ``ValueError`` if the lake holds rows of this run (``sourced_at``) for the unit named, all
-    of the table where none is: two landings of one run would read as one. The stamps of every
-    other landing prune its files, so none of them need be on this machine.
+    A ``ValueError`` if the lake holds rows of this run (``sourced_at``) for the unit named, or for
+    any of the units a tuple names, or in all of the table where none is: two landings of one run
+    would read as one. The stamps of every other landing prune its files, so none of them need be
+    on this machine.
     """
     con.execute(f"delete from {name} where false")  # noqa: S608
     if con.execute(
         f"from {name} where {SOURCED_AT} = ? and {_only(name, unit)} limit 1",
         [sourced_at],
     ).fetchall():
+        units = [v if isinstance(v, str) else f"one of {len(v)}" for v in unit.values()]
         raise ValueError(
-            f"{', '.join([name, *unit.values()])}: the run of {sourced_at:%Y-%m-%dT%H:%M:%SZ} "
+            f"{', '.join([name, *units])}: the run of {sourced_at:%Y-%m-%dT%H:%M:%SZ} "
             "has landed already"
         )
 

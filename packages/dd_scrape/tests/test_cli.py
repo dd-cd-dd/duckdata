@@ -301,10 +301,14 @@ def test_a_crawl_resumes_its_latest_run_unless_it_landed(
         "scrape without --resume\n"
     )
 
+    # but with documents, which land in many transactions: its tasks leave out what has landed
+    lake("create table lake.raw.fred.catalog.documents as from lake.raw.fred.catalog.sources")
+    assert status("scrape --from-scratch fred catalog --resume") == 0
+
     landed("2099-01-01 00:00:00Z")
     assert status("scrape --from-scratch fred catalog") == 2
     assert "lake.raw.fred.catalog.sources holds a run later than" in capsys.readouterr().err
-    assert len(ran) == 2
+    assert len(ran) == 3
 
 
 def test_if_changed_needs_the_raw_files_whatever_the_subset(

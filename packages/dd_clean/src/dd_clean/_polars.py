@@ -142,11 +142,13 @@ def replace_together(
     staged: Sequence[tuple[Declared, pl.DataFrame]],
     *,
     where: str = "true",
+    may_be_empty: bool = False,
 ) -> None:
     """``replace`` each table of ``staged`` by the rows beside it, all in one transaction or none.
 
     For tables that must change as one, as those of ``lake.data.orcl.rcl`` that share an id of our
-    own making. What ``replace`` refuses of one table is refused of all.
+    own making. What ``replace`` refuses of one table is refused of all, but a table
+    with nothing to write only unless ``may_be_empty``.
     """
     for table, rows in staged:
         schema: pl.Schema = table.schema.to_polars()
@@ -159,7 +161,7 @@ def replace_together(
                 f"{table.name}: the rows to write have drifted from its schema: they have "
                 f"{unexpected}, columns in order {rows.columns}"
             )
-        if rows.is_empty():
+        if rows.is_empty() and not may_be_empty:
             raise ValueError(f"{table.name}: nothing to write")
     # registered before the transaction, as an aborted one cannot unregister; and as batches, not as
     # the frame: DuckDB reads a polars frame through pyarrow

@@ -4,9 +4,9 @@ A run's raw downloads land in ``.cache/raw/<source>/<dataset>/<sourced_at>/<name
 the cache mirrors the lake path of what it feeds (``lake.raw.<source>.<dataset>``), the directory
 stamp is the rows' ``dd_sourced_at`` and the file stamp their ``dd_as_at_date``. It is lineage
 only: nothing reads an earlier run, change detection compares against the lake. The exceptions
-are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl`` and ``dd_scrape.ukec.pef``, whose ``--resume``
-continues a run from the responses it holds. ``dd_scrape.gleif.golden_copy`` keeps its zips
-as sent, ``.zip``.
+are ``dd_scrape.fred``, ``dd_scrape.orcl.rcl``, ``dd_scrape.ukec.pef`` and any dataset's documents
+(``dd_scrape._documents``), whose ``--resume`` continues a run from the responses it holds.
+``dd_scrape.gleif.golden_copy`` keeps its zips as sent, ``.zip``.
 """
 
 import zipfile
@@ -19,7 +19,7 @@ import duckdb
 import niquests
 import polars as pl
 
-from duckdata import AS_AT_DATE, open_lake
+from duckdata import AS_AT_DATE, SOURCED_AT, open_lake
 from duckdata.registry import KnownDatasetName
 
 CACHE_ROOT: Final = Path(".cache")
@@ -166,6 +166,20 @@ def insert(con: duckdb.DuckDBPyConnection, name: str, frame: pl.LazyFrame, rows:
     if wrote != [(rows,)]:
         raise ValueError(f"{name}: the lake wrote {wrote}, the source holds {rows}")
     return Landed(name, rows)
+
+
+def landed(name: str, run: Run) -> bool:
+    """Whether the lake holds rows of ``run`` in the table ``name``.
+
+    For a crawl of several transactions: ``--resume`` leaves out those already committed.
+    """
+    with open_lake() as con:
+        return bool(
+            con.execute(
+                f"from {name} where {SOURCED_AT} = ? limit 1",
+                [run.sourced_at],
+            ).fetchall()
+        )
 
 
 def uploads(mode: Mode, name: str, /, **unit: str) -> frozenset[datetime]:
