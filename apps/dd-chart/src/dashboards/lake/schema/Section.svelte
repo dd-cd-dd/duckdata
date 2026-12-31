@@ -3,10 +3,8 @@
   import { focus } from "../focus.svelte";
   import Frame from "../Frame.svelte";
   import { above, resolve, type Lake } from "../hierarchy";
-  import { COPY } from "../ui";
   import Chart from "./Chart.svelte";
   import Listing from "./Listing.svelte";
-  import { loadStorage, type Load, type Storage } from "./load";
   import {
     buildIcicle,
     chartHeight,
@@ -23,18 +21,12 @@
   // comments, and the listing spells out what it holds. Pointer and keyboard state stay local.
   let { lake }: { lake: Lake } = $props();
 
-  let storage = $state.raw<Load<Storage>>({ state: "loading" });
-  loadStorage().then(
-    (value) => (storage = { state: "ready", value }),
-    (error: unknown) => (storage = { state: "failed", error: String(error) }),
-  );
-
   const icicle = $derived(buildIcicle(lake));
   const at = $derived(resolve(lake, focus.id));
   const node = $derived(icicle.byId.get(at.id) ?? icicle.root);
   /** The focused table's column named in the focus, if there is one */
   const selected = $derived(
-    at.level === "table" ? at.table.columns.find((c) => c.name === focus.column) : undefined,
+    at.level === "table" ? at.columns.find((c) => c.name === focus.column) : undefined,
   );
   const selectedKey = $derived(selected === undefined ? undefined : columnKey(at, selected.id));
 
@@ -70,7 +62,7 @@
 
   function select(columnId: number) {
     if (at.level !== "table") return;
-    const column = at.table.columns.find((c) => c.id === columnId);
+    const column = at.columns.find((c) => c.id === columnId);
     if (column === undefined || column.id === selected?.id) focus.set(at.id);
     else {
       focus.set(at.id, column.name);
@@ -94,7 +86,6 @@
         <Chart
           {icicle}
           focus={node}
-          {storage}
           {width}
           {height}
           {compact}
@@ -127,7 +118,6 @@
       {subject}
       {anchor}
       {entries}
-      {storage}
       selectedColumn={selected?.id}
       {highlightKey}
       {height}
@@ -140,12 +130,8 @@
   </div>
 
   {#snippet table()}
-    {#if storage.state === "failed"}
-      <p class={COPY.failed}>Could not read column storage: {storage.error}</p>
-    {/if}
     <Listing
       focus={node}
-      {storage}
       selectedColumn={selected?.id}
       {subjectKey}
       onopen={(id: string) => {

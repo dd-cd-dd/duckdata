@@ -1,13 +1,13 @@
 <script lang="ts">
   import { SvelteMap } from "svelte/reactivity";
-  import { loadDataFiles, type DataFile } from "../catalog";
+  import { loadDataFiles, type DataFile, type Load } from "../catalog";
   import { focus } from "../focus.svelte";
   import Frame from "../Frame.svelte";
   import { resolve, scopeOf, type Lake } from "../hierarchy";
   import Pending from "../Pending.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
-  import { COPY, inlineNote } from "../ui";
+  import { COPY } from "../ui";
   import Chart from "./Chart.svelte";
   import Table from "./Table.svelte";
   import {
@@ -27,20 +27,10 @@
 
   const at = $derived(resolve(lake, focus.id));
   const scope = $derived(scopeOf(at));
-  // Every plottable file of a table the lake lists: the log axis needs bytes and rows above zero.
-  let load = $state.raw<
-    | { readonly state: "loading" }
-    | { readonly state: "ready"; readonly files: readonly DataFile[] }
-    | { readonly state: "failed"; readonly error: string }
-  >({ state: "loading" });
+  let load = $state.raw<Load<readonly DataFile[]>>({ state: "loading" });
   loadDataFiles().then(
-    (files) =>
-      (load = {
-        state: "ready",
-        files: files.filter(
-          (f) => f.bytes > 0 && f.rows > 0 && lake.byId.has(`${f.schema}.${f.table}`),
-        ),
-      }),
+    // The log axis needs rows above zero.
+    (files) => (load = { state: "ready", value: files.filter((f) => f.rows > 0) }),
     (error: unknown) => (load = { state: "failed", error: String(error) }),
   );
 
@@ -60,7 +50,7 @@
   const shown = $derived(DEPTH[level] > scope.path.length ? level : below(scope.path.length));
   const view = $derived(
     load.state === "ready"
-      ? buildView(lake, load.files, { variable, level: shown, position, scope })
+      ? buildView(lake, load.value, { variable, level: shown, position, scope })
       : undefined,
   );
   const deck = $derived.by(() => {
@@ -98,9 +88,6 @@
         />
         <RadioGroup label="Position" options={POSITIONS} bind:value={position} />
       </div>
-      {#if at.level === "table" && at.totals.files === 0}
-        <p class={COPY.caption}>{inlineNote(at.id)}</p>
-      {/if}
       <Chart {view} choice={{ variable, level: shown, position, scope }} selected={at.id} />
     {/if}
   {/if}

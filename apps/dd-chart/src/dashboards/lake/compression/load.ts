@@ -66,12 +66,8 @@ export async function loadFooterSample(
 ): Promise<FooterSample> {
   const files = await loadDataFiles();
   const byTable = new Map<string, DataFile[]>();
-  for (const f of files) {
-    const id = `${f.schema}.${f.table}`;
-    byTable.set(id, (byTable.get(id) ?? []).concat(f));
-  }
-  const stored = lake.tables.filter((t) => t.table.files > 0);
-  const picks = stored.flatMap((node) =>
+  for (const f of files) byTable.set(f.table, (byTable.get(f.table) ?? []).concat(f));
+  const picks = lake.tables.flatMap((node) =>
     pick(byTable.get(node.id) ?? [], node.totals.bytes).map((file) => ({ node, file })),
   );
 

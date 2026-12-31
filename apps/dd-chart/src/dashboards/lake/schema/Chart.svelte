@@ -3,12 +3,10 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fade } from "svelte/transition";
   import { Chart, Layer, Tooltip, type ChartState } from "layerchart";
-  import { formatBytes, formatShare } from "../format";
   import { above, kindLine } from "../hierarchy";
   import { HATCH, INK } from "../palette";
   import Tip from "../Tip.svelte";
   import { nodeFacts, TIP } from "../ui";
-  import { storageKey, type Load, type Storage } from "./load";
   import {
     columnLabels,
     describe,
@@ -16,6 +14,7 @@
     layout,
     named,
     nullShare,
+    onDisk,
     type Band,
     type Icicle,
     type Node,
@@ -25,7 +24,6 @@
   let {
     icicle,
     focus,
-    storage,
     width,
     height,
     compact,
@@ -42,7 +40,6 @@
     icicle: Icicle;
     /** The page's focus, as an icicle node */
     focus: Node;
-    storage: Load<Storage>;
     width: number;
     height: number;
     /** Datasets take the width and tables shrink to a strip (see isCompact) */
@@ -183,20 +180,11 @@
     }
   }
 
-  const columnBytesOf = (t: Target) =>
-    t.kind === "column" && storage.state === "ready"
-      ? (storage.value.get(storageKey(t.table.table.id, t.column.id))?.bytes ?? 0)
-      : 0;
   // The focused table's largest column on disk: column bands draw a line to scale against it.
-  const maxColumnBytes = $derived(Math.max(0, ...columnBands.map((b) => columnBytesOf(b.target))));
-  const tableColumnBytes = (t: Target) =>
-    t.kind === "column" && storage.state === "ready"
-      ? t.table.table.columns.reduce(
-          (a, c) => a + (storage.value.get(storageKey(t.table.table.id, c.id))?.bytes ?? 0),
-          0,
-        )
-      : 0;
-  const labels = $derived(columnLabels(columnBands, storage, width, height));
+  const maxColumnBytes = $derived(
+    Math.max(0, ...columnBands.map(({ target: t }) => (t.kind === "column" ? t.column.bytes : 0))),
+  );
+  const labels = $derived(columnLabels(columnBands, width, height));
   /** Labels sit on a patch of the column's colour, so they read across the lines and rings they cross */
   const labelFill = $derived(columnBands[0]?.fill ?? INK.light);
 </script>
@@ -284,7 +272,7 @@
               {#if t.kind === "column" && maxColumnBytes > 0}
                 <span
                   class={["absolute bottom-0 left-0", tight ? "h-px" : "h-0.5"]}
-                  style:width="{((columnBytesOf(t) / maxColumnBytes) * 100).toFixed(2)}%"
+                  style:width="{((t.column.bytes / maxColumnBytes) * 100).toFixed(2)}%"
                   style:background-color={INK.primary}
                 ></span>
               {/if}
@@ -355,28 +343,14 @@
           {#if data.kind === "column"}
             {@const c = data.column}
             {@const table = data.table}
-            {@const s =
-              storage.state === "ready"
-                ? storage.value.get(storageKey(table.table.id, c.id))
-                : undefined}
             <Tip
               title={c.name}
               paint={table.paint}
-              sub="{c.type} · column {data.index + 1} of {table.table.columns.length} in {table.id}"
+              sub="{c.type} · column {data.index + 1} of {table.columns.length} in {table.id}"
               comment={c.comment}
               facts={[
-                { label: "Nulls", value: nullShare(c, s, storage, table.totals.files === 0) },
-                {
-                  label: "On disk",
-                  value:
-                    table.totals.files === 0
-                      ? "inline in the catalog"
-                      : storage.state === "loading"
-                        ? "…"
-                        : s === undefined
-                          ? "—"
-                          : `${formatBytes(s.bytes)} · ${formatShare(s.bytes, tableColumnBytes(data))} of table`,
-                },
+                { label: "Nulls", value: nullShare(c) },
+                { label: "On disk", value: onDisk(c, table) },
               ]}
               strong="On disk"
               hint={c.id === selectedColumn ? "Click to deselect" : "Click to select"}

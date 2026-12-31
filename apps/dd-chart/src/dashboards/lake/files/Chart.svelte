@@ -476,7 +476,7 @@
                 <div class="text-xs font-semibold">{n > 1 ? "Nearest file" : "The file"}</div>
                 <Tooltip.List>
                   {#if data.kind !== "table"}
-                    <Tooltip.Item label="Table" value={`${file.schema}.${file.table}`} />
+                    <Tooltip.Item label="Table" value={file.table} />
                   {/if}
                   <Tooltip.Item
                     label="On disk"

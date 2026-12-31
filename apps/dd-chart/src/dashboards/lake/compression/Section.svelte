@@ -7,7 +7,7 @@
   import RadioGroup from "../RadioGroup.svelte";
   import Swatch from "../Swatch.svelte";
   import TableView from "../TableView.svelte";
-  import { COPY, TABLE, inlineNote } from "../ui";
+  import { COPY, TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { loadFooterSample } from "./load";
   import { lakeTotals, toPoints, type Mode } from "./model";
@@ -64,9 +64,6 @@
       bind:value={() => mode, (v) => (chosen = v)}
       disabled={scope.level === "dataset" ? ["dataset"] : []}
     />
-    {#if at.level === "table" && at.totals.files === 0}
-      <p class={COPY.caption}>{inlineNote(at.id)}</p>
-    {/if}
     {#if points.length === 0}
       <p class={COPY.caption}>The lake has no parquet files to measure.</p>
     {:else}

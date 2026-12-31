@@ -5,7 +5,6 @@
   import Frame from "../Frame.svelte";
   import { resolve, scopeOf, within, type Lake } from "../hierarchy";
   import RadioGroup from "../RadioGroup.svelte";
-  import { COPY, inlineNote } from "../ui";
   import Chart from "./Chart.svelte";
   import { buildTree, METRIC_ORDER, METRICS, valueOf, type Metric, type Tile } from "./model";
   import Ranking from "./Ranking.svelte";
@@ -132,9 +131,6 @@
     }}
   >
     <RadioGroup label="Area" options={AREAS} bind:value={metric} />
-    {#if metric === "bytes" && at.level === "table" && at.totals.files === 0}
-      <p class={COPY.caption}>{inlineNote(at.id)}</p>
-    {/if}
 
     <div class="flex flex-col gap-4 md:flex-row">
       <!-- Focusable (not tabbable) so a click on the map keeps DOM focus in the section. -->

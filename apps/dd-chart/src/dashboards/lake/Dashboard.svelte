@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { loadCatalog } from "./catalog";
+  import { loadCatalog, type Load } from "./catalog";
   import Compression from "./compression/Section.svelte";
   import Files from "./files/Section.svelte";
   import FocusBar from "./FocusBar.svelte";
@@ -14,52 +14,29 @@
 
   // The page reads the catalog once and builds the lake's node tree; every section takes `lake` and
   // follows the one shared focus, which lives in the URL hash.
-  let load = $state.raw<
-    | { readonly state: "loading" }
-    | { readonly state: "ready"; readonly lake: Lake }
-    | { readonly state: "failed"; readonly error: string }
-  >({ state: "loading" });
+  let load = $state.raw<Load<Lake>>({ state: "loading" });
   loadCatalog().then(
-    (catalog) => (load = { state: "ready", lake: buildLake(catalog) }),
+    (catalog) => (load = { state: "ready", value: buildLake(catalog) }),
     (error: unknown) => (load = { state: "failed", error: String(error) }),
   );
-  const at = $derived(load.state === "ready" ? resolve(load.lake, focus.id) : undefined);
+  const at = $derived(load.state === "ready" ? resolve(load.value, focus.id) : undefined);
 
-  // A focus change re-lays every section, and the explorer at the top changes height with it, so the
-  // page holds still the section the reader acted in: the one holding the pointer's target for a
-  // click, the one holding DOM focus for a key, else the first one below the bar. Its top is read
-  // just before the DOM changes and restored after, and again whenever a section resizes (an outro
-  // ending), until the reader scrolls. A press inside a section holds the pressed element the same
-  // way, so a control that only re-lays its own section (a radio that shortens the chart, or
-  // rewraps the deck above it) stays under the pointer; a press inside an inner scroller holds the
-  // scroller, which that scroller's own scrolling cannot move. When the page has grown too short to
-  // scroll that far, a spacer under the last section makes up the difference, and gives it back as
-  // the reader scrolls up. The browser's own scroll anchoring is off (overflow-anchor: none on
-  // main) and so is its scroll restoration on Back, which would scroll the old layout before the
-  // new one is drawn.
+  // A focus change re-lays every section, so the page holds still the section the reader last acted
+  // in (else the first below the bar): its top is read just before the DOM changes and restored
+  // after, and again whenever a section resizes, until the reader scrolls. A press holds the pressed
+  // element the same way. A spacer under the last section makes up the height when the page has
+  // grown too short to scroll that far. The browser's own scroll anchoring (overflow-anchor on main)
+  // and scroll restoration on Back are off, as both would fight this.
   let sections = $state.raw<HTMLElement>();
   let spacer = $state.raw<HTMLElement>();
-  let acted: { readonly by: "pointer" | "key"; readonly section: HTMLElement | undefined } = {
-    by: "key",
-    section: undefined,
-  };
+  let acted: Element | undefined;
   let hold: { readonly anchor: Element; readonly top: number; readonly place: string } | undefined;
   /** The scrollY the hold last set; a scroll to anywhere else is the reader's, and ends the hold. */
   let held = 0;
 
-  function sectionOf(target: EventTarget | null): HTMLElement | undefined {
-    const section = target instanceof Element ? target.closest("[data-section]") : null;
-    return section instanceof HTMLElement && sections?.contains(section) ? section : undefined;
-  }
-
-  function anchor(): HTMLElement | undefined {
-    const own =
-      acted.by === "pointer" ? acted.section : (sectionOf(document.activeElement) ?? acted.section);
-    if (own !== undefined) return own;
-    const below = document.querySelector("[data-focus-bar]")?.getBoundingClientRect().bottom ?? 0;
-    return [...(sections?.querySelectorAll("[data-section]") ?? [])]
-      .filter((el) => el instanceof HTMLElement)
-      .find((el) => el.getBoundingClientRect().bottom > below);
+  function belowBar(): Element | undefined {
+    const bar = document.querySelector("[data-focus-bar]")?.getBoundingClientRect().bottom ?? 0;
+    return [...(sections?.children ?? [])].find((el) => el.getBoundingClientRect().bottom > bar);
   }
 
   /**
@@ -96,7 +73,7 @@
   $effect.pre(() => {
     const now = place;
     untrack(() => {
-      const section = anchor();
+      const section = acted ?? belowBar();
       hold = section && { anchor: section, top: section.getBoundingClientRect().top, place: now };
     });
   });
@@ -108,62 +85,43 @@
     // Each section, since one growing as another shrinks leaves their container's size unchanged.
     const observer = new ResizeObserver(restore);
     for (const section of sections.children) observer.observe(section);
-    // Captured, so the record is made before any chart's own handler changes the focus.
-    const grip = (by: "pointer" | "key", target: EventTarget | null) => {
-      const section = sectionOf(target);
-      acted = { by, section };
-      if (section === undefined || !(target instanceof Element)) return;
-      // Inside a scroller (the ranked list, the notes rail) the scroller is held instead: a key
-      // there (End, Home, a wrap) scrolls it, moving the pressed element while the page stays.
-      let pinned = target;
-      for (let el = target.parentElement; el !== null && el !== section; el = el.parentElement) {
-        const { overflowY } = getComputedStyle(el);
-        if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight)
-          pinned = el;
-      }
-      hold = { anchor: pinned, top: pinned.getBoundingClientRect().top, place };
-      held = scrollY;
-    };
-    const pointer = (e: PointerEvent) => {
-      grip("pointer", e.target);
-    };
-    const key = (e: KeyboardEvent) => {
-      grip("key", e.target);
-    };
-    addEventListener("pointerdown", pointer, { capture: true });
-    addEventListener("keydown", key, { capture: true });
     const restoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     return () => {
       observer.disconnect();
-      removeEventListener("pointerdown", pointer, { capture: true });
-      removeEventListener("keydown", key, { capture: true });
       history.scrollRestoration = restoration;
     };
   });
 
-  function onkeydown(e: KeyboardEvent) {
-    // Esc goes up one step from anywhere on the page, except while typing in a field (a chart's
-    // slider or a radio button is not one).
-    if (e.key !== "Escape" || e.defaultPrevented || at === undefined) return;
-    const target = e.target;
-    if (
-      (target instanceof HTMLInputElement &&
-        !["range", "radio", "checkbox"].includes(target.type)) ||
-      target instanceof HTMLTextAreaElement ||
-      target instanceof HTMLSelectElement
-    )
-      return;
-    const up = above(at);
-    if (focus.column !== "") focus.set(at.id);
-    else if (up !== at) focus.set(up.id);
-    else return;
-    e.preventDefault();
+  /** A press or key, seen before any chart's own handler can change the focus. */
+  function grip({ target }: Event) {
+    if (!(target instanceof Element)) return;
+    acted = target.closest("[data-section]") ?? undefined;
+    if (acted === undefined) return;
+    // Inside a scroller (the ranked list, the notes rail) the scroller is held instead: a key
+    // there (End, Home, a wrap) scrolls it, moving the pressed element while the page stays.
+    let pinned = target;
+    for (let el = target.parentElement; el !== null && el !== acted; el = el.parentElement) {
+      const { overflowY } = getComputedStyle(el);
+      if ((overflowY === "auto" || overflowY === "scroll") && el.scrollHeight > el.clientHeight)
+        pinned = el;
+    }
+    hold = { anchor: pinned, top: pinned.getBoundingClientRect().top, place };
+    held = scrollY;
+  }
+
+  /** Esc goes up one step from anywhere on the page, except in the search box, which it clears. */
+  function onkeydown({ key, target }: KeyboardEvent) {
+    if (key !== "Escape" || at === undefined) return;
+    if (target instanceof HTMLInputElement && target.type === "search") return;
+    focus.set(focus.column === "" ? above(at).id : at.id);
   }
 </script>
 
 <svelte:window
   {onkeydown}
+  onkeydowncapture={grip}
+  onpointerdowncapture={grip}
   onwheel={() => (hold = undefined)}
   ontouchmove={() => (hold = undefined)}
   onscroll={() => {
@@ -204,7 +162,7 @@
   {#if load.state === "loading"}
     <Pending height="640px" label="Reading the lake's catalog…" />
   {:else if load.state === "ready" && at !== undefined}
-    {@const lake = load.lake}
+    {@const lake = load.value}
     <!-- A direct child of main, so the bar stays stuck the whole way down the page. -->
     <FocusBar {lake} {at} />
     <div class="mt-8 space-y-10" bind:this={sections}>

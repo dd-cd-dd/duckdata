@@ -8,7 +8,7 @@ import {
   formatRatioShort,
 } from "../format";
 import { kindLine, within, type Lake, type SchemaNode } from "../hierarchy";
-import type { Paint } from "../palette";
+import { paintOf, type Paint } from "../palette";
 import { nodeFacts, type Fact } from "../ui";
 
 export type Variable = "bytes" | "rows";
@@ -193,13 +193,12 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
   const depth = DEPTH[level];
   const there = scope.path.length;
   const valueOf = (file: DataFile) => (variable === "bytes" ? file.bytes : file.rows);
-  const tableOf = (file: DataFile) => `${file.schema}.${file.table}`;
   const scoped = files.filter((file) => within(file.schema, scope.id));
 
   // Each table's files, for folding and for a folded file's own median.
   const perTable = new Map<string, number[]>();
   for (const file of scoped)
-    perTable.set(tableOf(file), (perTable.get(tableOf(file)) ?? []).concat(valueOf(file)));
+    perTable.set(file.table, (perTable.get(file.table) ?? []).concat(valueOf(file)));
   const tableMedian = new Map(
     [...perTable].map(([key, values]) => [
       key,
@@ -220,8 +219,7 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
         smallTables.set(schema, (smallTables.get(schema) ?? 0) + 1);
     }
   const folds = (file: DataFile) =>
-    (smallTables.get(file.schema) ?? 0) > 1 &&
-    (perTable.get(tableOf(file))?.length ?? 0) < MIN_VIOLIN;
+    (smallTables.get(file.schema) ?? 0) > 1 && (perTable.get(file.table)?.length ?? 0) < MIN_VIOLIN;
 
   const groups = new Map<string, { kind: Row["kind"]; parts: string[]; files: DataFile[] }>();
   for (const file of scoped) {
@@ -231,7 +229,7 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
         ? [schema.slice(0, depth).join("."), "group", schema.slice(0, depth)]
         : folds(file)
           ? [`${file.schema}.~small`, "small", schema]
-          : [tableOf(file), "table", [...schema, file.table]];
+          : [file.table, "table", file.table.split(".")];
     const group = groups.get(key) ?? { kind, parts, files: [] };
     group.files.push(file);
     groups.set(key, group);
@@ -245,12 +243,12 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
       quantile(sorted, 0.5),
       quantile(sorted, 0.9),
     ];
-    const tables = new Set(own.map(tableOf)).size;
+    const tables = new Set(own.map((file) => file.table)).size;
     const scale = (file: DataFile) =>
       position === "actual"
         ? 1
         : kind === "small"
-          ? (tableMedian.get(tableOf(file)) ?? median)
+          ? (tableMedian.get(file.table) ?? median)
           : median;
     const points = own
       .map((file) => ({ file, value: valueOf(file), x: valueOf(file) / scale(file) }))
@@ -342,7 +340,7 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
               { label: "Files", value: formatCount(n) },
             ]
           : nodeFacts(node),
-      paint: node?.paint ?? lake.paint([]),
+      paint: node?.paint ?? paintOf([]),
       placed,
       stats: {
         min: sorted[0] ?? 0,
@@ -379,7 +377,7 @@ export function buildView(lake: Lake, files: readonly DataFile[], choice: Choice
       position === "relative"
         ? [{ x: 1, label: "" }]
         : variable === "bytes"
-          ? [{ x: target, label: `target ${formatBytesShort(target)}` }]
+          ? [{ x: target, label: `default target ${formatBytesShort(target)}` }]
           : [],
     axisLabel: `${variable === "bytes" ? "File size" : "Rows per file"}${position === "relative" ? " ÷ row median" : ""} (log scale)`,
   };

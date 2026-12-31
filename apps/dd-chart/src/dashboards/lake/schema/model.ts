@@ -1,11 +1,10 @@
 import { hierarchy, partition, type HierarchyRectangularNode } from "d3-hierarchy";
 import { TEXT } from "../../../font";
-import type { ColumnInfo, Stat } from "../catalog";
-import { formatPercent, plural } from "../format";
+import type { ColumnInfo } from "../catalog";
+import { formatBytes, formatPercent, formatShare, plural } from "../format";
 import { above, type Lake, type LakeNode, type Level, type TableNode } from "../hierarchy";
 import { hoverFill } from "../palette";
 import { textWidth } from "../text";
-import { storageKey, type ColumnStorage, type Load, type Storage } from "./load";
 
 // The icicle over the shared lake tree: d3's partition gives every node its breadth (its columns),
 // `layout` turns breadth and depth into bands for the current focus. Plain .ts, built once a lake.
@@ -65,7 +64,7 @@ export const named = (node: LakeNode): string => (node.id === "" ? "lake" : node
 export function buildIcicle(lake: Lake): Icicle {
   const root = partition<LakeNode>().size([1, 1])(
     hierarchy<LakeNode>(lake.root, (n) => [...n.children])
-      .sum((n) => (n.level === "table" ? n.table.columns.length : 0))
+      .sum((n) => (n.level === "table" ? n.columns.length : 0))
       .sort((a, b) => a.data.name.localeCompare(b.data.name)),
   );
   return { root, byId: new Map(root.descendants().map((n) => [n.data.id, n])) };
@@ -76,7 +75,7 @@ export const nodeTarget = (node: Node): Target => ({ kind: "node", key: node.dat
 export function columnTarget(node: Node, index: number): Target | undefined {
   const table = node.data;
   if (table.level !== "table") return undefined;
-  const column = table.table.columns[index];
+  const column = table.columns[index];
   return column === undefined
     ? undefined
     : { kind: "column", key: columnKey(table, column.id), node, table, column, index };
@@ -93,7 +92,7 @@ export function targetOf(icicle: Icicle, key: string): Target | undefined {
   const id = Number(key.slice(hash + 1));
   return columnTarget(
     node,
-    table.table.columns.findIndex((c) => c.id === id),
+    table.columns.findIndex((c) => c.id === id),
   );
 }
 
@@ -137,7 +136,7 @@ export function isCompact(focus: Node, height: number): boolean {
  */
 export function railEntries(focus: Node, compact: boolean): Target[] {
   if (focus.data.level === "table") {
-    return focus.data.table.columns.flatMap((_, i) => columnTarget(focus, i) ?? []);
+    return focus.data.columns.flatMap((_, i) => columnTarget(focus, i) ?? []);
   }
   return focus
     .descendants()
@@ -226,7 +225,7 @@ export function layout(
   });
 
   if (focus.data.level === "table") {
-    const columns = focus.data.table.columns;
+    const columns = focus.data.columns;
     const { fill } = focus.data.paint;
     columns.forEach((_, i) => {
       const target = columnTarget(focus, i);
@@ -269,21 +268,14 @@ const LABEL_H = 14;
 /**
  * When an open table's column bands are too thin to name, the five largest columns by bytes are
  * named at the end of their storage lines (or just above the line's end when the line runs to the
- * edge). A label wider than its band, or overlapping one already placed, is skipped; none before storage loads.
+ * edge). A label wider than its band, or overlapping one already placed, is skipped.
  */
-export function columnLabels(
-  bands: readonly Band[],
-  storage: Load<Storage>,
-  width: number,
-  height: number,
-): ColumnLabel[] {
-  if (storage.state !== "ready") return [];
-  const sized = bands.flatMap((b) => {
-    const t = b.target;
-    if (t.kind !== "column" || b.h >= LABEL_MIN) return [];
-    const bytes = storage.value.get(storageKey(t.table.table.id, t.column.id))?.bytes ?? 0;
-    return bytes > 0 ? [{ band: b, name: t.column.name, bytes }] : [];
-  });
+export function columnLabels(bands: readonly Band[], width: number, height: number): ColumnLabel[] {
+  const sized = bands.flatMap((band) =>
+    band.target.kind === "column" && band.h < LABEL_MIN && band.target.column.bytes > 0
+      ? [{ band, name: band.target.column.name, bytes: band.target.column.bytes }]
+      : [],
+  );
   const max = Math.max(0, ...sized.map((s) => s.bytes));
   const placed: ColumnLabel[] = [];
   for (const { band, name, bytes } of sized.toSorted((a, b) => b.bytes - a.bytes).slice(0, 5)) {
@@ -305,58 +297,31 @@ export function columnLabels(
   return placed;
 }
 
-/**
- * The share of a column's values that are null, or a sort sentinel when there is none to show:
- * -1 for a NOT NULL column, -2 when unknown (nested, not loaded, failed). A table inlined in the
- * catalog has no per-file counts, only whether the column holds a null: "has nulls" sorts just
- * above 0%.
- */
-export function nullFraction(
-  c: ColumnInfo,
-  s: ColumnStorage | undefined,
-  inlined: boolean,
-): number {
-  if (!c.nullable) return -1;
-  if (c.nested) return -2;
-  if (inlined) return c.hasNulls === "no" ? 0 : c.hasNulls === "yes" ? Number.MIN_VALUE : -2;
-  if (s === undefined || s.values === 0) return -2;
-  return s.nulls / s.values;
-}
+/** The share of a column's values that are null, as shown: "not null", or "—" when not known. */
+export const nullShare = (c: ColumnInfo): string =>
+  !c.nullable ? "not null" : c.nulls < 0 ? "—" : formatPercent(c.nulls);
 
-/** The share of a column's values that are null, as shown: "not null", "…" while loading, "—" unknown. */
-export function nullShare(
-  c: ColumnInfo,
-  s: ColumnStorage | undefined,
-  storage: Load<Storage>,
-  inlined: boolean,
-): string {
-  if (!c.nullable) return "not null";
-  if (c.nested) return "—";
-  if (inlined) return c.hasNulls === "no" ? "0%" : c.hasNulls === "yes" ? "has nulls" : "—";
-  if (storage.state === "loading") return "…";
-  const p = nullFraction(c, s, inlined);
-  return p < 0 ? "—" : formatPercent(p);
-}
+/** A column's size and its share of the table's columns: "12.4 GB · 31% of table". */
+export const onDisk = (c: ColumnInfo, table: TableNode): string => {
+  const total = table.columns.reduce((sum, { bytes }) => sum + bytes, 0);
+  return `${formatBytes(c.bytes)} · ${formatShare(c.bytes, total)} of table`;
+};
 
-/** A min or max as shown: "—" when the catalog has none, '' for an empty string, ≈ when truncated. */
-export const stat = (s: Stat): string =>
-  s.kind === "none" ? "—" : `${s.exact ? "" : "≈ "}${s.text === "" ? "''" : s.text}`;
-
-/** The hover title of a min or max: the full value, or what the mark stands for. */
-export const statTitle = (s: Stat): string =>
-  s.kind === "none"
+/** The hover title of a min or max: the whole value, or what its mark stands for. */
+export const statTitle = (stat: string): string =>
+  stat === "—"
     ? "No min/max stat in the catalog"
-    : s.text === ""
+    : stat === "''"
       ? "The empty string ''"
-      : s.exact
-        ? s.text
-        : `${s.text} (a truncated bound, not the exact value)`;
+      : stat.startsWith("≈ ")
+        ? `${stat.slice(2)} (cut short, not the exact value)`
+        : stat;
 
 /** The accessible name of a band: what it is, its size, and what activating it does. */
 export function describe(band: Band, selected: boolean): string {
   const t = band.target;
   if (t.kind === "column") {
-    return `${t.column.name}, ${t.column.type}, column ${String(t.index + 1)} of ${String(t.table.table.columns.length)}. ${selected ? "Deselect" : "Select"}.`;
+    return `${t.column.name}, ${t.column.type}, column ${String(t.index + 1)} of ${String(t.table.columns.length)}. ${selected ? "Deselect" : "Select"}.`;
   }
   const n = t.node.data;
   const columns = plural(n.totals.columns, "column");

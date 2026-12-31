@@ -1,14 +1,13 @@
 <script lang="ts">
-  import type { CatalogTable, Comment, Stat } from "../catalog";
-  import { formatBytes, formatCompact, formatCount, formatShare, plural } from "../format";
+  import type { Comment } from "../catalog";
+  import { formatBytes, formatCompact, formatCount, plural } from "../format";
   import { INK } from "../palette";
   import Swatch from "../Swatch.svelte";
-  import { storageKey, type Load, type Storage } from "./load";
   import {
     covers,
     nullShare,
     relativePath,
-    stat,
+    onDisk,
     statTitle,
     type Node,
     type Target,
@@ -24,7 +23,6 @@
     subject,
     anchor,
     entries,
-    storage,
     selectedColumn,
     highlightKey,
     height,
@@ -37,7 +35,6 @@
     /** The subject's band top on the chart, when the chart set the subject */
     anchor: { readonly key: string; readonly y: number } | undefined;
     entries: readonly Target[];
-    storage: Load<Storage>;
     selectedColumn: number | undefined;
     highlightKey: string | undefined;
     /** The chart's height: the rail matches it beside the chart */
@@ -82,7 +79,7 @@
   const alignKey = $derived(active ?? entries.find((e) => lit.has(e.key))?.key);
   /** A selected column with no pointer behind it (a link, the search, the listing): its band's top */
   const arrived = $derived.by(() => {
-    const n = at.level === "table" ? at.table.columns.length : 0;
+    const n = at.level === "table" ? at.columns.length : 0;
     const i = entries.findIndex((e) => e.kind === "column" && e.column.id === selectedColumn);
     return i < 0 || n === 0 ? undefined : { key: entries[i]?.key ?? "", y: (i * height) / n };
   });
@@ -113,16 +110,6 @@
       Math.max(el.offsetTop - target.y, el.offsetTop + el.offsetHeight - rail.clientHeight),
     );
   });
-
-  const columnBytes = (t: CatalogTable, columnId: number) =>
-    storage.state === "ready" ? storage.value.get(storageKey(t.id, columnId)) : undefined;
-  const tableColumnBytes = (t: CatalogTable) =>
-    storage.state === "ready"
-      ? t.columns.reduce((a, c) => a + (columnBytes(t, c.id)?.bytes ?? 0), 0)
-      : 0;
-  /** Bytes as a size, or where a table with no files keeps its rows */
-  const sizeOf = (n: Node) =>
-    n.data.totals.files === 0 ? "inline in the catalog" : formatBytes(n.data.totals.bytes);
 </script>
 
 {#snippet fact(label: string, value: string, mono = false)}
@@ -130,13 +117,13 @@
   <dd class={["min-w-0 tabular-nums", mono && "font-mono break-all"]}>{value}</dd>
 {/snippet}
 
-{#snippet statFact(label: string, s: Stat)}
+{#snippet statFact(label: string, stat: string)}
   <dt class="text-secondary">{label}</dt>
   <dd
-    class={["line-clamp-2 min-w-0 font-mono break-all", s.kind === "none" && "text-secondary"]}
-    title={statTitle(s)}
+    class={["line-clamp-2 min-w-0 font-mono break-all", stat === "—" && "text-secondary"]}
+    title={statTitle(stat)}
   >
-    {stat(s)}
+    {stat}
   </dd>
 {/snippet}
 
@@ -188,23 +175,23 @@
     {/if}
     <dl class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[12px]">
       {#if at.level === "table"}
-        {@const t = at.table}
-        {@const keys = t.columns.filter((c) => c.partitionKey).map((c) => c.name)}
-        {@render fact("Columns", formatCount(t.columns.length))}
-        {@render fact("Rows", formatCount(t.rows))}
-        {@render fact("On disk", sizeOf(focus))}
-        {@render fact("Files", formatCount(t.files))}
+        {@const { columns } = at}
+        {@const keys = columns.filter((c) => c.partitionKey).map((c) => c.name)}
+        {@render fact("Columns", formatCount(columns.length))}
+        {@render fact("Rows", formatCount(at.totals.rows))}
+        {@render fact("On disk", formatBytes(at.totals.bytes))}
+        {@render fact("Files", formatCount(at.totals.files))}
         {#if keys.length > 0}
           {@render fact("Partitioned by", keys.join(", "), true)}
         {/if}
         {@render fact(
           "Commented",
-          `${formatCount(t.columns.filter((c) => c.comment !== "").length)} of ${plural(t.columns.length, "column")}`,
+          `${formatCount(columns.filter((c) => c.comment !== "").length)} of ${plural(columns.length, "column")}`,
         )}
       {:else}
         {@const totals = at.totals}
         {@render fact("Tables", formatCount(totals.tables))}
-        {@render fact("On disk", sizeOf(focus))}
+        {@render fact("On disk", formatBytes(at.totals.bytes))}
         {@render fact("Rows", formatCount(totals.rows))}
         {@render fact("Columns", formatCount(totals.columns))}
         {@render fact("Files", formatCount(totals.files))}
@@ -263,8 +250,6 @@
         >
           {#if e.kind === "column"}
             {@const c = e.column}
-            {@const t = e.table.table}
-            {@const s = columnBytes(t, c.id)}
             <button
               type="button"
               class="flex w-full min-w-0 cursor-pointer items-baseline gap-2 text-left"
@@ -287,8 +272,9 @@
                   >partition</span
                 >
               {/if}
-              <span class="ml-auto shrink-0 font-mono text-[11px] font-normal text-secondary"
-                >{c.type}</span
+              <span
+                class="ml-auto max-w-1/2 shrink-0 truncate font-mono text-[11px] font-normal text-secondary"
+                title={c.type}>{c.type}</span
               >
             </button>
             {#if c.comment !== ""}
@@ -302,22 +288,10 @@
               <dl
                 class="mt-1.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11.5px] font-normal"
               >
-                {@render fact(
-                  "Nulls",
-                  c.nullable ? nullShare(c, s, storage, t.files === 0) : "none (NOT NULL)",
-                )}
+                {@render fact("Nulls", nullShare(c))}
                 {@render statFact("Min", c.min)}
                 {@render statFact("Max", c.max)}
-                {@render fact(
-                  "On disk",
-                  t.files === 0
-                    ? "inline in the catalog"
-                    : storage.state === "loading"
-                      ? "…"
-                      : s === undefined
-                        ? "—"
-                        : `${formatBytes(s.bytes)} · ${formatShare(s.bytes, tableColumnBytes(t))} of table`,
-                )}
+                {@render fact("On disk", onDisk(c, e.table))}
               </dl>
             {/if}
           {:else if e.node.data.level === "table"}
@@ -334,7 +308,7 @@
                 ><span class="font-normal text-secondary">{relativePath(n, at)}</span>{n.name}</span
               >
               <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums">
-                {plural(n.totals.columns, "column")} · {sizeOf(e.node)}
+                {plural(n.totals.columns, "column")} · {formatBytes(n.totals.bytes)}
               </span>
             </button>
             {#if n.comment.headline !== ""}
@@ -371,7 +345,7 @@
                 >{n.path.slice(at.path.length).join(".")}</span
               >
               <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums">
-                {plural(n.totals.tables, "table")} · {sizeOf(e.node)}
+                {plural(n.totals.tables, "table")} · {formatBytes(n.totals.bytes)}
               </span>
             </button>
             <p class="mt-0.5 text-[11.5px] text-secondary tabular-nums">
@@ -390,9 +364,9 @@
                     >{inner.name}</span
                   >
                   <span class="ml-auto shrink-0 text-[11px] text-secondary tabular-nums"
-                    >{plural(inner.totals.columns, "column")} · {inner.totals.files === 0
-                      ? "inline in the catalog"
-                      : formatBytes(inner.totals.bytes)}</span
+                    >{plural(inner.totals.columns, "column")} · {formatBytes(
+                      inner.totals.bytes,
+                    )}</span
                   >
                 </p>
                 {#if inner.comment.headline !== ""}

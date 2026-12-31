@@ -4,43 +4,31 @@ interface Place {
   readonly column: string;
 }
 
-/** #/lake, #/lake/<node id> or #/lake/<table id>/<column>; anything else is the lake. */
-function parse(hash: string): Place {
-  if (hash !== "#/lake" && !hash.startsWith("#/lake/")) return { id: "", column: "" };
-  const [id = "", column = ""] = hash.slice("#/lake/".length).split("/");
+function read(): Place {
+  const [, , id = "", column = ""] = location.hash.split("/");
   try {
-    return { id: decodeURIComponent(id), column: id === "" ? "" : decodeURIComponent(column) };
+    return { id: decodeURIComponent(id), column: decodeURIComponent(column) };
   } catch {
+    // A mistyped escape in a pasted link.
     return { id: "", column: "" };
   }
 }
 
-let place = $state.raw<Place>(parse(location.hash));
-addEventListener("hashchange", () => {
-  const next = parse(location.hash);
-  if (next.id !== place.id || next.column !== place.column) place = next;
-});
+let place = $state.raw(read());
+addEventListener("hashchange", () => (place = read()));
 
 /** The page's one focus, held in the URL hash: #/lake, #/lake/<node id>, #/lake/<table id>/<column>. */
-export const focus: {
-  readonly id: string;
-  readonly column: string;
-  set(id: string, column?: string): void;
-} = {
-  get id() {
+export const focus = {
+  get id(): string {
     return place.id;
   },
-  get column() {
+  get column(): string {
     return place.column;
   },
   /** Focus a node (and a column of a table): a history entry, so browser Back undoes it. */
-  set(id: string, column = "") {
-    const next = { id, column: id === "" ? "" : column };
-    if (next.id === place.id && next.column === place.column) return;
-    place = next;
-    location.hash =
-      next.id === ""
-        ? "#/lake"
-        : `#/lake/${encodeURIComponent(next.id)}${next.column === "" ? "" : `/${encodeURIComponent(next.column)}`}`;
+  set(id: string, column = ""): void {
+    place = { id, column };
+    const parts = [id, column].filter((part) => part !== "");
+    location.hash = ["#/lake", ...parts.map(encodeURIComponent)].join("/");
   },
 };

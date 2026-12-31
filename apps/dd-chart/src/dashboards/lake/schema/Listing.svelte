@@ -1,27 +1,15 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import type { ColumnInfo, Stat } from "../catalog";
+  import type { ColumnInfo } from "../catalog";
   import { formatBytes, formatCount, plural } from "../format";
   import type { TableNode } from "../hierarchy";
   import { INK } from "../palette";
   import Swatch from "../Swatch.svelte";
   import { TABLE } from "../ui";
-  import { storageKey, type ColumnStorage, type Load, type Storage } from "./load";
-  import {
-    columnKey,
-    named,
-    nullFraction,
-    nullShare,
-    relativePath,
-    stat,
-    statTitle,
-    type Node,
-  } from "./model";
+  import { columnKey, named, nullShare, relativePath, statTitle, type Node } from "./model";
 
   // The explorer's listing: the tables under the focus, or an open table's columns, 20 to a page.
   let {
     focus,
-    storage,
     selectedColumn,
     subjectKey,
     onopen,
@@ -29,7 +17,6 @@
     onhighlight,
   }: {
     focus: Node;
-    storage: Load<Storage>;
     selectedColumn: number | undefined;
     /** The band pointed at on the chart: its row is tinted */
     subjectKey: string;
@@ -56,11 +43,9 @@
   interface ColumnRow {
     readonly key: string;
     readonly column: ColumnInfo;
-    readonly storage: ColumnStorage | undefined;
   }
 
   const at = $derived(focus.data);
-  const inlined = $derived(at.totals.files === 0);
   const tableRows = $derived(
     focus.leaves().flatMap((n): TableRow[] => {
       const t = n.data;
@@ -69,14 +54,7 @@
   );
   const columnRows = $derived(
     at.level === "table"
-      ? at.table.columns.map((c): ColumnRow => ({
-          key: columnKey(at, c.id),
-          column: c,
-          storage:
-            storage.state === "ready"
-              ? storage.value.get(storageKey(at.table.id, c.id))
-              : undefined,
-        }))
+      ? at.columns.map((c): ColumnRow => ({ key: columnKey(at, c.id), column: c }))
       : [],
   );
 
@@ -103,8 +81,8 @@
   const byColumn: Record<ColumnKey, (r: ColumnRow) => number | string> = {
     chart: (r) => r.column.ordinal,
     name: (r) => r.column.name,
-    nulls: (r) => nullFraction(r.column, r.storage, inlined),
-    bytes: (r) => r.storage?.bytes ?? -1,
+    nulls: (r) => r.column.nulls,
+    bytes: (r) => r.column.bytes,
   };
   function sorted<R>(rows: readonly R[], value: (r: R) => number | string, dir: 1 | -1): R[] {
     return [...rows].sort((a, b) => {
@@ -130,16 +108,13 @@
 
   // The page turns to a column when it becomes selected (from the chart, the rail, a link or the
   // search); clearing the selection keeps the page. A new focus or sort starts at the first page.
-  // Storage landing reorders columns only under a storage sort, so only then may it move the page.
   let shown = { view: "", page: 0 };
   let page = $derived.by(() => {
     const sort = at.level === "table" ? columnSort : tableSort;
     const view = `${at.id}\u0000${sort.key}\u0000${String(sort.dir)}`;
     const id = selectedColumn;
-    const rows =
-      columnSort.key === "nulls" || columnSort.key === "bytes" ? columns : untrack(() => columns);
     const hit =
-      at.level === "table" && id !== undefined ? rows.findIndex((r) => r.column.id === id) : -1;
+      at.level === "table" && id !== undefined ? columns.findIndex((r) => r.column.id === id) : -1;
     const next = hit >= 0 ? Math.floor(hit / PAGE) : view === shown.view ? shown.page : 0;
     shown = { view, page: next };
     return next;
@@ -160,7 +135,7 @@
     const median = sizes[Math.floor(sizes.length / 2)] ?? 0;
     return median > 0 && maxTableBytes / median <= 100;
   });
-  const maxColumnBytes = $derived(Math.max(0, ...columnRows.map((r) => r.storage?.bytes ?? 0)));
+  const maxColumnBytes = $derived(Math.max(0, ...columnRows.map((r) => r.column.bytes)));
 
   function toggle<K extends string>(sort: Sort<K>, key: K, numeric: boolean): Sort<K> {
     return sort.key === key
@@ -254,10 +229,10 @@
     </tr>
   {/if}
 {/snippet}
-{#snippet range(min: Stat, max: Stat)}
-  {#each stat(min) === stat(max) ? [min] : [min, max] as s, i (i)}
-    <span class={["block truncate", s.kind === "none" && "text-secondary"]} title={statTitle(s)}
-      >{stat(s)}</span
+{#snippet range(min: string, max: string)}
+  {#each new Set([min, max]) as stat (stat)}
+    <span class={["block truncate", stat === "—" && "text-secondary"]} title={statTitle(stat)}
+      >{stat}</span
     >
   {/each}
 {/snippet}
@@ -293,7 +268,7 @@
           <col class="w-0 sm:w-28" />
           <col class="w-[4.5rem]" />
           <col class="w-32 sm:w-44" />
-          <col class={inlined ? "w-40" : "w-20 sm:w-32"} />
+          <col class="w-20 sm:w-32" />
           <col class={silent ? "w-0" : "w-0 lg:w-80"} />
         </colgroup>
         <thead class={TABLE.head}>
@@ -387,24 +362,16 @@
                 title={c.type}><span class="max-sm:hidden">{c.type}</span></td
               >
               <td class={[TABLE.num, "align-top", !c.nullable && "text-secondary"]}
-                >{nullShare(c, row.storage, storage, inlined)}</td
+                >{nullShare(c)}</td
               >
               <td class={[TABLE.td, "align-top font-mono text-[12px]"]}
                 >{@render range(c.min, c.max)}</td
               >
               <td class={[TABLE.num, "align-top"]}>
-                {#if inlined}
-                  <span class="text-secondary">inline in the catalog</span>
-                {:else if storage.state === "loading"}
-                  …
-                {:else if row.storage === undefined}
-                  <span class="text-secondary">—</span>
-                {:else}
-                  <span class="inline-flex items-center gap-2">
-                    {formatBytes(row.storage.bytes)}
-                    {@render bar(row.storage.bytes, maxColumnBytes)}
-                  </span>
-                {/if}
+                <span class="inline-flex items-center gap-2">
+                  {formatBytes(c.bytes)}
+                  {@render bar(c.bytes, maxColumnBytes)}
+                </span>
               </td>
               {@render noteCell(c.comment)}
             </tr>
@@ -505,9 +472,7 @@
               <td class={[TABLE.num, "align-top"]}>{formatCount(t.totals.columns)}</td>
               <td class={[TABLE.num, "align-top"]}>{formatCount(t.totals.rows)}</td>
               <td class={[TABLE.num, "align-top"]}>
-                {#if t.totals.files === 0}
-                  <span class="text-secondary">inline in the catalog</span>
-                {:else if tableBars}
+                {#if tableBars}
                   <span class="inline-flex items-center gap-2">
                     {formatBytes(t.totals.bytes)}
                     {@render bar(t.totals.bytes, maxTableBytes)}
