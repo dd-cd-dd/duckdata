@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ink, labelInk, palette } from "../../../palette";
-  import { AGENCIES, LENDER_KEY } from "../data";
+  import { AGENCIES, LENDER_KEY, LENDER_KINDS, type Year } from "../data";
   import { formatCount } from "../format";
   import Key from "../Key.svelte";
   import Section from "../Section.svelte";
@@ -9,49 +9,30 @@
   import { TOP, formatShare, loadRanks, type Ranks } from "./load";
 
   /**
-   * The latest year's records by the size of the lender that filed them: three ordered classes, on
-   * the ramp of the filings chart's size bands, where the darker is the bigger.
+   * The latest year's records by the size of the lender that filed them, on the ramp of the filings
+   * chart's size bands, where the darker is the bigger.
    */
-  function skew(end: Ranks["years"][number]) {
-    return [
-      {
-        label: `Top ${String(TOP)}`,
-        records: end.top10,
-        fill: palette.sequential.discrete(5),
-      },
-      {
-        label: "Next 90",
-        records: end.top100 - end.top10,
-        fill: palette.sequential.discrete(3),
-      },
-      {
-        label: `Other ${formatCount(end.filers - 100)}`,
-        records: end.records - end.top100,
-        fill: palette.sequential.discrete(1),
-      },
-    ];
-  }
+  const skew = ({ filers, records, top10, top100 }: Year) => [
+    { label: "Top 10", records: top10, fill: palette.sequential.discrete(5) },
+    { label: "Next 90", records: top100 - top10, fill: palette.sequential.discrete(3) },
+    {
+      label: `Other ${formatCount(filers - 100)}`,
+      records: records - top100,
+      fill: palette.sequential.discrete(1),
+    },
+  ];
 
   const YEAR_ROWS = [
-    { label: "Filers", value: (y: Ranks["years"][number]) => formatCount(y.filers) },
-    {
-      label: "Top 10 share",
-      value: (y: Ranks["years"][number]) => formatShare(y.top10 / y.records),
-    },
-    {
-      label: "Top 100 share",
-      value: (y: Ranks["years"][number]) => formatShare(y.top100 / y.records),
-    },
-    {
-      label: "Median filer's records",
-      value: (y: Ranks["years"][number]) => formatCount(y.median),
-    },
+    { label: "Filers", value: (y: Year) => formatCount(y.filers) },
+    { label: "Top 10 share", value: (y: Year) => formatShare(y.top10 / y.records) },
+    { label: "Top 100 share", value: (y: Year) => formatShare(y.top100 / y.records) },
+    { label: "Median filer's records", value: (y: Year) => formatCount(y.median) },
   ];
 </script>
 
 <Section
-  title="Non-bank lenders have overtaken the banks"
-  deck="Rank by HMDA records filed, for every lender ever in a year's top {TOP}. In colour, the five biggest of the first year and of the latest."
+  title="Non-bank lenders took the top places from the banks"
+  deck="Every lender ever in a year's top {TOP} by records filed. In colour, the top five of the first or latest year."
   what="every lender's records by year"
   load={loadRanks}
   height="h-[400px] sm:h-[470px]"
@@ -100,6 +81,7 @@
     <thead>
       <tr class={TABLE.head}>
         <th class={TABLE.th}>Lender</th>
+        <th class={TABLE.th}>Type</th>
         <th class={TABLE.th}>Supervisor</th>
         {#each data.years as y (y.year)}
           <th class={TABLE.thNum}>{y.year}</th>
@@ -109,7 +91,8 @@
     <tbody>
       {#each data.lenders as lender (lender.lei)}
         <tr class={TABLE.row}>
-          <td class={TABLE.td}>{lender.label}</td>
+          <td class={TABLE.td}>{lender.latest.name}</td>
+          <td class={TABLE.td}>{LENDER_KINDS[lender.latest.kind].label}</td>
           <td class={TABLE.td}>{AGENCIES[lender.latest.agency]}</td>
           {#each data.years as y (y.year)}
             {@const f = lender.filings.find((g) => g.year === y.year)}
@@ -121,7 +104,7 @@
       {/each}
       {#each YEAR_ROWS as row (row.label)}
         <tr class="{TABLE.row} {TABLE.aside}">
-          <td class={TABLE.td} colspan="2">{row.label}</td>
+          <td class={TABLE.td} colspan="3">{row.label}</td>
           {#each data.years as y (y.year)}
             <td class={TABLE.num}>{row.value(y)}</td>
           {/each}

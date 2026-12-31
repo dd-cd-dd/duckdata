@@ -1,12 +1,21 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { isAgency, loadYears, tidyName, type Agency, type LenderKind, type Year } from "../data";
+import {
+  isAgency,
+  isLenderKind,
+  kindSql,
+  loadYears,
+  tidyName,
+  type Agency,
+  type LenderKind,
+  type Year,
+} from "../data";
 import { formatPercent } from "../format";
 
 /** How deep a year's ranking reaches to pick the lenders drawn. */
 export const TOP = 10;
 /** How deep the first and last years' rankings reach to pick the lines in colour. */
-export const FIVE = 5;
+const FIVE = 5;
 
 /** One lender's filing for one year. */
 export interface Filing {
@@ -15,25 +24,20 @@ export interface Filing {
   readonly rank: number;
   /** lar_count: every record filed, denials, withdrawals and purchased loans included. */
   readonly records: number;
-  /** respondent_name as typed by the filer that year. */
+  /** The name it filed under that year, tidied. */
   readonly name: string;
   readonly agency: Agency;
+  readonly kind: LenderKind;
 }
 
 /** A lender, by LEI, that was in some year's top ten. */
 export interface Lender {
   readonly lei: string;
-  /** Its latest name, tidied. */
-  readonly label: string;
-  /**
-   * What its latest name says it is. The supervisor cannot say this (the CFPB supervises the biggest
-   * banks and big non-banks alike), and every bank and credit union drawn here says so in its name.
-   */
-  readonly kind: LenderKind;
   /** In the top FIVE of the first year or of the last: the lines drawn in colour. */
   readonly lead: boolean;
   /** Oldest first; a year it did not file has no filing. */
   readonly filings: readonly Filing[];
+  /** The last of them, whose name and kind stand for the lender. */
   readonly latest: Filing;
 }
 
@@ -44,59 +48,41 @@ export interface Ranks {
   readonly lenders: readonly Lender[];
 }
 
-/**
- * Every lender that was ever in a year's top ten by records filed, with each year's filing and
- * rank: the whole filers table ranked in SQL.
- */
+/** Every lender ever in a year's top ten by records filed, with each year's filing and rank. */
 export async function loadRanks(): Promise<Ranks> {
-  const years = await loadYears();
-  const rows = await fetched<{
-    year: Int32;
-    lei: Utf8;
-    name: Utf8;
-    agency: Utf8;
-    records: Float64;
-    rank: Int32;
-  }>(`with f as (
-  select activity_year::int as year, lei, respondent_name as name, agency, lar_count::double as records,
+  const [years, rows] = await Promise.all([
+    loadYears(),
+    fetched<{
+      year: Int32;
+      lei: Utf8;
+      name: Utf8;
+      agency: Utf8;
+      kind: Utf8;
+      records: Float64;
+      rank: Int32;
+    }>(`with f as (
+  select activity_year::int as year, lei, respondent_name as name, agency,
+    ${kindSql("agency", "respondent_name")} as kind, lar_count::double as records,
     (row_number() over (partition by activity_year order by lar_count desc, lei))::int as rank
   from lake.data.ffiec.hmda.filers
 )
-select * from f where lei in (select lei from f where rank <= ${String(TOP)}) order by lei, year`);
-  const byLei = new Map<string, Filing[]>();
-  for (const { lei, agency, ...row } of rows) {
-    if (!isAgency(agency)) throw new Error(`${lei} has an unknown agency '${agency}'`);
-    byLei.set(lei, [...(byLei.get(lei) ?? []), { ...row, agency }]);
-  }
-  const [first, last] = [years[0]?.year, years.at(-1)?.year];
-  const lenders = [...byLei]
-    .flatMap(([lei, filings]): Lender[] => {
+select * from f qualify min(rank) over (partition by lei) <= ${String(TOP)} order by year`),
+  ]);
+  const ends = [years[0]?.year, years.at(-1)?.year];
+  const lenders = [...new Set(rows.map((r) => r.lei))]
+    .flatMap((lei): Lender[] => {
+      const own = rows.filter((r) => r.lei === lei);
+      const names = own.map((r) => r.name);
+      const filings = own.map(({ year, rank, records, name, agency, kind }): Filing => {
+        if (!isAgency(agency) || !isLenderKind(kind))
+          throw new Error(`${lei} has an unknown agency '${agency}' or kind '${kind}'`);
+        return { year, rank, records, name: tidyName(name, names), agency, kind };
+      });
       const latest = filings.at(-1);
-      if (latest === undefined) return [];
-      return [
-        {
-          lei,
-          label: tidyName(
-            latest.name,
-            filings.map((f) => f.name),
-          ),
-          kind: /credit union/i.test(latest.name)
-            ? "credit_union"
-            : /\bbank\b/i.test(latest.name)
-              ? "bank"
-              : "nonbank",
-          lead: filings.some((f) => (f.year === first || f.year === last) && f.rank <= FIVE),
-          filings,
-          latest,
-        },
-      ];
+      const lead = filings.some((f) => ends.includes(f.year) && f.rank <= FIVE);
+      return latest ? [{ lei, lead, filings, latest }] : [];
     })
-    .toSorted(
-      (a, b) =>
-        Number(b.latest.year === last) - Number(a.latest.year === last) ||
-        a.latest.rank - b.latest.rank,
-    );
-  if (lenders.length === 0) throw new Error("the filers table returned no lenders");
+    .toSorted((a, b) => b.latest.year - a.latest.year || a.latest.rank - b.latest.rank);
   return { years, lenders };
 }
 

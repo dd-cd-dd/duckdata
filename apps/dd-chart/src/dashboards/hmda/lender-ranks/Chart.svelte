@@ -6,7 +6,7 @@
   import { formatCount, ordinal } from "../format";
   import Tip from "../Tip.svelte";
   import { beside, FOCUS, pointing } from "../ui";
-  import { formatShare, type Filing, type Lender, type Ranks } from "./load";
+  import { formatShare, TOP, type Filing, type Lender, type Ranks } from "./load";
 
   let { ranks }: { ranks: Ranks } = $props();
 
@@ -18,16 +18,26 @@
 
   const first = $derived(ranks.years[0]?.year ?? 0);
   const last = $derived(ranks.years.at(-1)?.year ?? 1);
-  const deepest = $derived(Math.max(...ranks.lenders.flatMap((l) => l.filings.map((f) => f.rank))));
+  /** Every point drawn, the latest year's first lender foremost. */
+  const points = $derived(
+    ranks.lenders.flatMap((lender) => lender.filings.map((filing) => ({ lender, filing }))),
+  );
+  const deepest = $derived(Math.max(...points.map((p) => p.filing.rank)) * 1.12);
 
-  /** The lenders in colour, which are the ones named; hovering names the others. */
-  const leads = $derived(ranks.lenders.filter((l) => l.lead));
+  /** The lenders named: those in colour and, where there is room, the rest of the latest top ten. */
+  const named = $derived(
+    ranks.lenders.filter(
+      (l) => l.lead || (!narrow && l.latest.year === last && l.latest.rank <= TOP),
+    ),
+  );
 
   // Right-hand labels need their measured width; the plot takes what is left.
   const canvas = document.createElement("canvas").getContext("2d");
   const labelWidth = $derived.by(() => {
     if (canvas) canvas.font = `${String(TEXT.markLabel)}px ${chartFont()}`;
-    return Math.max(...leads.map((l) => canvas?.measureText(l.label).width ?? l.label.length * 7));
+    return Math.max(
+      ...named.map(({ latest: { name } }) => canvas?.measureText(name).width ?? name.length * 7),
+    );
   });
   const pad = $derived({ top: 26, right: labelWidth + 18, bottom: 26, left: 30 });
 
@@ -40,105 +50,92 @@
   // 100th still fits.
   const y = $derived(
     scaleLog()
-      .domain([0.85, deepest * 1.12])
+      .domain([0.85, deepest])
       .range([pad.top, height - pad.bottom]),
   );
-  const yTicks = $derived([1, 2, 5, 10, 20, 50, 100].filter((t) => t <= deepest * 1.12));
-  const years = $derived(ranks.years.map((yr) => yr.year));
+  const yTicks = $derived(
+    [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].filter((t) => t <= deepest),
+  );
 
   /** A lender's line, broken at any year it did not file. */
-  function path(lender: Lender): string {
-    let d = "";
-    let prev: Filing | undefined;
-    for (const f of lender.filings) {
-      d += `${prev?.year === f.year - 1 ? "L" : "M"}${x(f.year).toFixed(1)},${y(f.rank).toFixed(1)}`;
-      prev = f;
-    }
-    return d;
-  }
+  const path = ({ filings }: Lender): string =>
+    filings
+      .map((f, i) => {
+        const joined = filings[i - 1]?.year === f.year - 1;
+        return `${joined ? "L" : "M"}${x(f.year).toFixed(1)},${y(f.rank).toFixed(1)}`;
+      })
+      .join("");
 
-  // Each coloured line's name at its last point, nudged apart where ranks crowd: pushed down to a gap, then
-  // back up from the bottom.
+  // Each name at its line's last point, nudged apart where ranks crowd: halfway between pushing all
+  // of them down to a gap and pushing all of them up.
   const labels = $derived.by(() => {
-    const placed = leads
-      .map((lender) => ({ lender, x: x(lender.latest.year) + 9, at: y(lender.latest.rank), y: 0 }))
-      .toSorted((a, b) => a.at - b.at);
-    const bottom = height - pad.bottom + 10;
-    // Labels share a column only when they end in the same year.
-    for (const column of new Set(placed.map((p) => p.lender.latest.year))) {
-      const group = placed.filter((p) => p.lender.latest.year === column);
-      let floor = -Infinity;
-      for (const p of group) floor = p.y = Math.max(p.at, floor + GAP);
-      let ceiling = bottom + GAP;
-      for (const p of group.toReversed()) ceiling = p.y = Math.min(p.y, ceiling - GAP);
+    const placed = named
+      .map((lender) => ({ lender, filing: lender.latest, y: 0 }))
+      .toSorted((a, b) => a.filing.rank - b.filing.rank);
+    let [floor, ceiling] = [-Infinity, Infinity];
+    for (const p of placed) p.y = floor = Math.max(y(p.filing.rank), floor + GAP);
+    for (const p of placed.toReversed()) {
+      ceiling = Math.min(y(p.filing.rank), ceiling - GAP);
+      p.y = (p.y + ceiling) / 2;
     }
     return placed;
   });
 
-  // The lender and year the pointer or keyboard is on.
-  let pick = $state<{ readonly lei: string; readonly year: number }>();
-  const picked = $derived(pick && ranks.lenders.find((l) => l.lei === pick?.lei));
-  const pickedFiling = $derived(picked?.filings.find((f) => f.year === pick?.year));
+  /** The lender and year the pointer or keyboard is on. */
+  let pick = $state.raw<{ readonly lender: Lender; readonly filing: Filing }>();
 
-  function nearest(px: number, py: number) {
-    // Over the labels: the label nearest in height.
-    if (px > x(last) + 4) {
-      const label = labels.reduce((best, l) =>
-        Math.abs(l.y - py) < Math.abs(best.y - py) ? l : best,
+  /** Over the names, the one nearest in height; else the nearest point, height counting for more. */
+  function nearest({ offsetX, offsetY }: PointerEvent) {
+    if (offsetX > x(last) + 4)
+      return labels.reduce((best, l) =>
+        Math.abs(l.y - offsetY) < Math.abs(best.y - offsetY) ? l : best,
       );
-      return { lei: label.lender.lei, year: label.lender.latest.year };
-    }
-    let best = { lei: "", year: 0, d: Infinity };
-    for (const lender of ranks.lenders)
-      for (const f of lender.filings) {
-        const d = ((x(f.year) - px) / 3) ** 2 + (y(f.rank) - py) ** 2;
-        if (d < best.d) best = { lei: lender.lei, year: f.year, d };
-      }
-    return best.d === Infinity ? undefined : { lei: best.lei, year: best.year };
+    const far = ({ filing }: { filing: Filing }) =>
+      Math.hypot((x(filing.year) - offsetX) / 3, y(filing.rank) - offsetY);
+    return points.reduce((best, p) => (far(p) < far(best) ? p : best));
   }
 
+  const STEPS: Readonly<Record<string, number>> = {
+    ArrowLeft: -1,
+    ArrowRight: 1,
+    ArrowUp: -1,
+    ArrowDown: 1,
+  };
+  const start = $derived(points.find((p) => p.filing === p.lender.latest));
+  /** Left and right move along the lender's years, up and down through the year's ranking. */
   function onkeydown(e: KeyboardEvent) {
-    const now = pick ?? { lei: ranks.lenders[0]?.lei ?? "", year: last };
-    const lender = ranks.lenders.find((l) => l.lei === now.lei);
-    if (lender === undefined) return;
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-      const step = e.key === "ArrowLeft" ? -1 : 1;
-      const i = lender.filings.findIndex((f) => f.year === now.year);
-      const next = lender.filings[Math.max(0, Math.min(lender.filings.length - 1, i + step))];
-      if (next) pick = { lei: lender.lei, year: next.year };
-    } else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      // The lender next above or below in that year's ranking, among those drawn.
-      const here = lender.filings.find((f) => f.year === now.year)?.rank ?? 0;
-      const that = ranks.lenders
-        .flatMap((l) => l.filings.filter((f) => f.year === now.year).map((f) => ({ l, f })))
-        .filter(({ f }) => (e.key === "ArrowUp" ? f.rank < here : f.rank > here))
-        .toSorted((a, b) => (e.key === "ArrowUp" ? b.f.rank - a.f.rank : a.f.rank - b.f.rank))[0];
-      if (that) pick = { lei: that.l.lei, year: now.year };
-    } else return;
+    const step = STEPS[e.key];
+    const now = pick ?? start;
+    if (step === undefined || now === undefined) return;
     e.preventDefault();
+    const line =
+      e.key === "ArrowLeft" || e.key === "ArrowRight"
+        ? points.filter((p) => p.lender === now.lender)
+        : points
+            .filter((p) => p.filing.year === now.filing.year)
+            .toSorted((a, b) => a.filing.rank - b.filing.rank);
+    pick = line[line.findIndex((p) => p.filing === now.filing) + step] ?? now;
   }
 
   const stroke = (lender: Lender): string =>
-    lender.lead ? LENDER_KINDS[lender.kind].fill : ink.axis;
-  const said = $derived(
-    picked && pickedFiling
-      ? `${picked.label}, ${String(pickedFiling.year)}: ${ordinal(pickedFiling.rank)}, ${formatCount(pickedFiling.records)} records`
-      : "",
-  );
-  /** The names a lender filed under, with their years, where they differ from the latest. */
-  function aliases(lender: Lender): string[] {
+    lender.lead ? LENDER_KINDS[lender.latest.kind].fill : ink.axis;
+
+  /** The names a lender filed under, with their years, where it has had more than one. */
+  function aliases({ filings }: Lender): string {
     const runs: { name: string; from: number; to: number }[] = [];
-    for (const f of lender.filings) {
+    for (const { name, year } of filings) {
       const run = runs.at(-1);
-      if (run?.name.toLowerCase() === f.name.toLowerCase()) run.to = f.year;
-      else runs.push({ name: f.name, from: f.year, to: f.year });
+      if (run?.name.toLowerCase() === name.toLowerCase()) run.to = year;
+      else runs.push({ name, from: year, to: year });
     }
-    return runs.length <= 1
-      ? []
-      : runs.map(
-          (r) =>
-            `${r.name} (${r.from === r.to ? String(r.from) : `${String(r.from)}–${String(r.to)}`})`,
-        );
+    return runs.length < 2
+      ? ""
+      : runs
+          .map(
+            ({ name, from, to }) =>
+              `${name} (${from === to ? "" : `${String(from)}–`}${String(to)})`,
+          )
+          .join(", ");
   }
 </script>
 
@@ -150,31 +147,28 @@
       role="grid"
       aria-roledescription="bump chart"
       tabindex="0"
-      aria-label="Rank by records filed, {String(first)} to {String(
-        last,
-      )}, of every lender ever in a year's top ten. Arrow keys move between years and lenders."
+      aria-label="Rank by records filed, {first} to {last}, of every lender ever in a year's top {TOP}. Arrow keys move between years and lenders."
       class="{FOCUS} touch-pan-y"
       {...pointing(
         () => (pick = undefined),
-        (e) => (pick = nearest(e.offsetX, e.offsetY)),
+        (e) => (pick = nearest(e)),
       )}
-      onfocus={() => (pick ??= { lei: ranks.lenders[0]?.lei ?? "", year: last })}
+      onfocus={() => (pick ??= start)}
       {onkeydown}
     >
-      <text x="0" y="12" class="axis-title">Rank</text>
+      <text x="0" y="12" class="axis-title">Rank by records filed (log scale)</text>
       {#each yTicks as t (t)}
         <line x1={pad.left} x2={x(last)} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
       {/each}
-      {#each years as yr (yr)}
-        <text x={x(yr)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
-          >{narrow ? `’${String(yr).slice(2)}` : yr}</text
+      {#each x.ticks(Math.min(ranks.years.length, (x(last) - x(first)) / 18)) as year (year)}
+        <text x={x(year)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
+          >{narrow ? `’${String(year).slice(2)}` : year}</text
         >
       {/each}
       <!-- Context lines first, in grey; the first and last years' top five over them, in colour. -->
       {#each ranks.lenders.toSorted((a, b) => Number(a.lead) - Number(b.lead)) as lender (lender.lei)}
-        {@const dim = picked !== undefined && picked !== lender}
-        <g opacity={dim ? 0.18 : 1}>
+        <g opacity={pick && pick.lender !== lender ? 0.18 : 1}>
           <path
             d={path(lender)}
             fill="none"
@@ -191,37 +185,37 @@
           />
         </g>
       {/each}
-      {#each labels as label (label.lender.lei)}
+      {#each labels as { lender, filing, y: at } (lender.lei)}
         <text
-          x={label.x}
-          y={label.y}
+          x={x(filing.year) + 9}
+          y={at}
           dy="0.32em"
-          class={["mark-label fill-ink", picked === label.lender && "font-semibold"]}
-          opacity={picked === undefined || picked === label.lender ? 1 : 0.35}
-          >{label.lender.label}</text
+          class={[
+            "mark-label",
+            lender.lead || pick?.lender === lender ? "fill-ink" : "fill-secondary",
+            pick?.lender === lender && "font-semibold",
+          ]}
+          opacity={pick && pick.lender !== lender ? 0.35 : 1}>{filing.name}</text
         >
       {/each}
-      {#if picked}
+      {#if pick}
+        {@const { fill } = LENDER_KINDS[pick.lender.latest.kind]}
         <!-- The picked lender on top, a dot and rank at every year it filed. -->
         <path
-          d={path(picked)}
+          d={path(pick.lender)}
           fill="none"
-          stroke={LENDER_KINDS[picked.kind].fill}
+          stroke={fill}
           stroke-width="3"
           stroke-linejoin="round"
           stroke-linecap="round"
         />
-        {#each picked.filings as f (f.year)}
-          <circle
-            cx={x(f.year)}
-            cy={y(f.rank)}
-            r={f.year === pick?.year ? 5.5 : 4}
-            fill={LENDER_KINDS[picked.kind].fill}
-          />
+        {#each pick.lender.filings as f (f.year)}
+          <circle cx={x(f.year)} cy={y(f.rank)} r={f === pick.filing ? 5.5 : 4} {fill} />
+          <!-- The last year's rank ends at its dot, clear of the names. -->
           <text
-            x={x(f.year)}
+            x={x(f.year) + (f.year === last ? 4 : 0)}
             y={y(f.rank) - 10}
-            text-anchor="middle"
+            text-anchor={f.year === last ? "end" : "middle"}
             class="mark-label fill-ink font-semibold tabular-nums"
             stroke={ink.surface}
             stroke-width="3"
@@ -231,16 +225,24 @@
       {/if}
     </svg>
   {/if}
-  <p class="sr-only" aria-live="polite">{said}</p>
-  {#if picked && pickedFiling}
-    {@const others = aliases(picked)}
-    {@const py = y(pickedFiling.rank)}
+  <p class="sr-only" aria-live="polite">
+    {#if pick}
+      {pick.lender.latest.name}, {pick.filing.year}: {ordinal(pick.filing.rank)},
+      {formatCount(pick.filing.records)} records
+    {/if}
+  </p>
+  {#if pick}
+    {@const { lender, filing } = pick}
+    {@const { name, kind } = lender.latest}
+    {@const others = aliases(lender)}
+    {@const upper = y(filing.rank) < height / 2}
+    <!-- Clear of the picked line: at the plot's far edge, or below the plot on a phone. -->
     <Tip
-      {...beside(x(pickedFiling.year), width)}
-      top={py < height / 2 ? py + 16 : undefined}
-      bottom={py < height / 2 ? undefined : height - py + 16}
-      title={picked.label}
-      sub="{LENDER_KINDS[picked.kind].label} · supervised by {AGENCIES[pickedFiling.agency]}"
+      {...beside(x(filing.year), width)}
+      top={narrow ? height : upper ? undefined : 0}
+      bottom={!narrow && upper ? pad.bottom : undefined}
+      title={name}
+      sub="{LENDER_KINDS[kind].label} · supervised by {AGENCIES[filing.agency]}"
     >
       <table>
         <thead class="text-secondary">
@@ -253,8 +255,8 @@
         </thead>
         <tbody>
           {#each ranks.years as yr (yr.year)}
-            {@const f = picked.filings.find((g) => g.year === yr.year)}
-            <tr class={yr.year === pickedFiling.year ? "font-semibold" : ""}>
+            {@const f = lender.filings.find((g) => g.year === yr.year)}
+            <tr class={f === filing ? "font-semibold" : ""}>
               <td class="pr-3">{yr.year}</td>
               {#if f}
                 <td class="pr-3 text-right">{ordinal(f.rank)}</td>
@@ -267,8 +269,8 @@
           {/each}
         </tbody>
       </table>
-      {#if others.length > 0}
-        <p class="mt-1.5 max-w-72 whitespace-normal text-secondary">Filed as {others.join(", ")}</p>
+      {#if others !== ""}
+        <p class="mt-1.5 max-w-72 whitespace-normal text-secondary">Filed as {others}</p>
       {/if}
     </Tip>
   {/if}
