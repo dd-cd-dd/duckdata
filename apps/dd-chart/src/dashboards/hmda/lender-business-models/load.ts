@@ -1,54 +1,16 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { palette } from "../../../palette";
-import { DECIDED, isAgency, loadYears, tidyName, type Agency, type Decisions } from "../data";
-
-/**
- * The dot colours: supervisors folded into four groups. The three bank regulators (FDIC, OCC, the
- * Fed) are one group, since their lenders' medians are within a few points of each other on both
- * axes. The colours are those LENDER_KINDS gives each type, and pink for the CFPB's mixed lot.
- */
-export interface Group {
-  readonly key: "hud" | "ncua" | "banks" | "cfpb";
-  readonly label: string;
-  /** Who the supervisor's lenders are, for the key and the table. */
-  readonly gloss: string;
-  readonly agencies: readonly Agency[];
-  readonly fill: string;
-}
-
-export const GROUPS: readonly Group[] = [
-  {
-    key: "hud",
-    label: "Mortgage companies (HUD)",
-    gloss: "Independent non-bank mortgage lenders, which file through HUD",
-    agencies: ["hud"],
-    fill: palette.categorical[4],
-  },
-  {
-    key: "banks",
-    label: "Banks (FDIC, OCC, Fed)",
-    gloss:
-      "Banks and thrifts under $10 billion in assets, supervised by the FDIC, the OCC or the Federal Reserve",
-    agencies: ["fdic", "occ", "frb"],
-    fill: palette.categorical[1],
-  },
-  {
-    key: "cfpb",
-    label: "The largest (CFPB)",
-    gloss:
-      "Banks and credit unions over $10 billion in assets, and a few large non-banks, which file through the CFPB",
-    agencies: ["cfpb"],
-    fill: palette.categorical[2],
-  },
-  {
-    key: "ncua",
-    label: "Credit unions (NCUA)",
-    gloss: "Credit unions under $10 billion in assets, supervised by the NCUA",
-    agencies: ["ncua"],
-    fill: palette.categorical[0],
-  },
-];
+import {
+  DECIDED,
+  isAgency,
+  isLenderKind,
+  kindSql,
+  loadLatestYear,
+  tidyName,
+  type Agency,
+  type Decisions,
+  type LenderKind,
+} from "../data";
 
 /** Lenders with fewer originations than this are left out: their shares are too noisy to place. */
 export const MIN_ORIGINATIONS = 100;
@@ -58,7 +20,7 @@ export interface Lender extends Decisions {
   readonly lei: string;
   readonly name: string;
   readonly agency: Agency;
-  readonly group: Group;
+  readonly kind: LenderKind;
   readonly originated: number;
   /** Originated loans sold to anyone within the same calendar year. */
   readonly sold: number;
@@ -68,7 +30,7 @@ export interface Lender extends Decisions {
   readonly denialRate: number;
   /** Originations that are second liens: home-equity loans and lines, mostly. */
   readonly secondLiens: number;
-  /** Decisions and denials among first-lien home-purchase applications alone. */
+  /** First-lien home-purchase applications alone, to separate product mix from strictness. */
   readonly purchase: Decisions;
 }
 
@@ -78,22 +40,15 @@ export interface Lenders {
   readonly lenders: readonly Lender[];
 }
 
-/**
- * The latest year's records counted per lender, with its name and supervisor from the filers:
- * originations, those sold within the year, decisions and denials, and the same for first-lien
- * home purchases alone, to separate product mix from strictness. Reads that year's lei,
- * action_taken, purchaser_type, lien_status and loan_purpose, counted per lender
- * before the filers are joined on.
- */
+/** The latest year's records counted per lender, then joined to its filing for its name and type. */
 export async function loadLenders(): Promise<Lenders> {
-  const latest = (await loadYears()).at(-1);
-  if (latest === undefined) throw new Error("lake.data.ffiec.hmda.filers holds no years");
-  const y = String(latest.year);
+  const year = await loadLatestYear();
   const purchase = "loan_purpose = 'home_purchase' and lien_status = 'first_lien'";
   const rows = await fetched<{
     lei: Utf8;
     name: Utf8;
     agency: Utf8;
+    kind: Utf8;
     originated: Float64;
     sold: Float64;
     denied: Float64;
@@ -104,53 +59,45 @@ export async function loadLenders(): Promise<Lenders> {
   }>(
     `with l as (
   select lei,
-    count(*) filter (where action_taken = 'originated')::double as originated,
-    count(*) filter (where action_taken = 'originated' and purchaser_type <> 'not_sold_in_year')::double as sold,
-    count(*) filter (where action_taken = 'denied')::double as denied,
-    count(*) filter (where ${DECIDED})::double as decided,
-    count(*) filter (where action_taken = 'originated' and lien_status = 'subordinate_lien')::double as second_liens,
-    count(*) filter (where action_taken = 'denied' and ${purchase})::double as purchase_denied,
-    count(*) filter (where ${DECIDED} and ${purchase})::double as purchase_decided
+    count_if(action_taken = 'originated')::double as originated,
+    count_if(action_taken = 'originated' and purchaser_type <> 'not_sold_in_year')::double as sold,
+    count_if(action_taken = 'denied')::double as denied,
+    count_if(${DECIDED})::double as decided,
+    count_if(action_taken = 'originated' and lien_status = 'subordinate_lien')::double as second_liens,
+    count_if(action_taken = 'denied' and ${purchase})::double as purchase_denied,
+    count_if(${DECIDED} and ${purchase})::double as purchase_decided
   from lake.data.ffiec.hmda.loans
-  where activity_year = ${y}
+  where activity_year = ${String(year)}
   group by lei
   having originated >= ${String(MIN_ORIGINATIONS)}
 )
-select l.lei, f.respondent_name as name, f.agency, l.* exclude (lei)
-from l join lake.data.ffiec.hmda.filers f on f.activity_year = ${y} and f.lei = l.lei
+select l.*, f.respondent_name as name, f.agency, ${kindSql("f.agency", "f.respondent_name")} as kind
+from l join lake.data.ffiec.hmda.filers f on f.activity_year = ${String(year)} and f.lei = l.lei
 order by originated desc`,
-    { by: "activity_year", values: [latest.year] },
+    { by: "activity_year", values: [year] },
   );
-  const lenders = rows.map((r): Lender => {
-    const agency = r.agency;
-    const group = isAgency(agency) ? GROUPS.find((g) => g.agencies.includes(agency)) : undefined;
-    if (!isAgency(agency) || group === undefined)
-      throw new Error(`${r.lei} has an unknown agency ${agency}`);
-    return {
-      lei: r.lei,
-      name: tidyName(r.name),
-      agency,
-      group,
-      originated: r.originated,
-      sold: r.sold,
-      denied: r.denied,
-      decided: r.decided,
-      soldShare: r.sold / r.originated,
-      denialRate: r.denied / r.decided,
-      secondLiens: r.second_liens,
-      purchase: { decided: r.purchase_decided, denied: r.purchase_denied },
-    };
-  });
-  return { year: latest.year, lenders };
+  const lenders = rows.map(
+    ({ name, agency, kind, second_liens, purchase_denied, purchase_decided, ...r }): Lender => {
+      if (!isAgency(agency) || !isLenderKind(kind))
+        throw new Error(`${r.lei} has an unknown agency ${agency} or type ${kind}`);
+      return {
+        ...r,
+        name: tidyName(name),
+        agency,
+        kind,
+        soldShare: r.sold / r.originated,
+        denialRate: r.denied / r.decided,
+        secondLiens: second_liens,
+        purchase: { decided: purchase_decided, denied: purchase_denied },
+      };
+    },
+  );
+  return { year, lenders };
 }
 
 /** The middle value of a list (0 for none). */
 export function median(values: readonly number[]): number {
   const sorted = values.toSorted((a, b) => a - b);
-  const mid = sorted.length / 2;
-  return sorted.length === 0
-    ? 0
-    : sorted.length % 2 === 1
-      ? (sorted[Math.floor(mid)] ?? 0)
-      : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+  const mid = (sorted.length - 1) / 2;
+  return ((sorted[Math.floor(mid)] ?? 0) + (sorted[Math.ceil(mid)] ?? 0)) / 2;
 }

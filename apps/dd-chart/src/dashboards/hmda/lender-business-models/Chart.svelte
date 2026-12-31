@@ -1,11 +1,11 @@
 <script lang="ts">
   import { scaleLinear, scaleSqrt } from "d3-scale";
   import { ink } from "../../../palette";
-  import { AGENCIES, formatDenialRate } from "../data";
+  import { AGENCIES, LENDER_KIND_ORDER, LENDER_KINDS, formatDenialRate } from "../data";
   import { formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { beside, pointing } from "../ui";
-  import { GROUPS, median, type Lender } from "./load";
+  import { median, type Lender } from "./load";
 
   // Largest first, so the small dots are drawn over the big ones.
   let { lenders }: { lenders: readonly Lender[] } = $props();
@@ -18,77 +18,64 @@
   const height = $derived(plotTop + (wide ? 420 : 340) + pad.bottom);
   const bottom = $derived(height - pad.bottom);
 
-  // The x axis has three parts: a column for the lenders that sold none of their loans, the open
-  // range between, and a column for those that sold all of them. A thousand lenders sit exactly on
-  // 0% or 100%; on a plain axis they would be one line of dots each, here they are spread across
-  // their column so their number shows.
+  // A thousand lenders sold exactly none or all of their loans. On a plain axis each would be one
+  // line of dots, so each gets a column to spread across, with the open range between.
   const band = $derived(wide ? 40 : 28);
   const GAP = 10;
-  const none = $derived<readonly [number, number]>([pad.left, pad.left + band]);
-  const all = $derived<readonly [number, number]>([width - pad.right - band, width - pad.right]);
-  const x = $derived(
-    scaleLinear()
-      .domain([0, 1])
-      .range([
-        pad.left + band + GAP,
-        Math.max(pad.left + band + GAP + 1, width - pad.right - band - GAP),
-      ]),
-  );
-  /** A fixed spread in [0.1, 0.9) from the lender's id, so the jitter does not move between draws. */
-  function spread(lei: string): number {
-    let hash = 2166136261;
-    for (let i = 0; i < lei.length; i++) hash = Math.imul(hash ^ lei.charCodeAt(i), 16777619);
-    return 0.1 + ((hash >>> 0) / 2 ** 32) * 0.8;
-  }
-  const cx = $derived((l: Lender) =>
-    l.sold === 0
-      ? none[0] + (none[1] - none[0]) * spread(l.lei)
-      : l.sold === l.originated
-        ? all[0] + (all[1] - all[0]) * spread(l.lei)
-        : x(l.soldShare),
-  );
-
-  const maxRate = $derived(Math.ceil(Math.max(0.1, ...lenders.map((l) => l.denialRate)) * 10) / 10);
+  const none = pad.left;
+  const all = $derived(width - pad.right - band);
+  const x = $derived(scaleLinear().range([none + band + GAP, all - GAP]));
   // Square-root: half the lenders deny under a tenth, and a linear scale would crush them together.
-  const y = $derived(scaleSqrt().domain([0, maxRate]).range([bottom, plotTop]));
-  const yTicks = $derived([0, 0.2, 0.4, 0.6, 0.8, 1].filter((t) => t <= maxRate));
-  const xTicks = [0.25, 0.5, 0.75];
+  const y = $derived(scaleSqrt().range([bottom, plotTop]));
 
-  const maxOriginated = $derived(lenders[0]?.originated ?? 1);
-  const radius = $derived((n: number) =>
-    Math.max(1.8, Math.sqrt(n / maxOriginated) * (wide ? 22 : 15)),
-  );
   const dots = $derived(
-    lenders.map((l) => ({ l, cx: cx(l), cy: y(l.denialRate), r: radius(l.originated) })),
+    lenders.map((l, i) => {
+      // Multiples of the golden ratio spread evenly, and the same way at every draw.
+      const spread = band * (0.1 + ((i * 0.618034) % 1) * 0.8);
+      return {
+        l,
+        cx: l.sold === 0 ? none + spread : l.sold === l.originated ? all + spread : x(l.soldShare),
+        cy: y(l.denialRate),
+        r: Math.max(
+          1.8,
+          Math.sqrt(l.originated / (lenders[0]?.originated ?? 1)) * (wide ? 22 : 15),
+        ),
+      };
+    }),
   );
 
-  // The marginal histogram: lenders in each column, and per 5-point bin between, stacked by group.
-  const BINS = 20;
+  // The histogram: the lenders that sold none, those in each 5-point step between, and all.
+  const STEPS = 20;
   const bins = $derived(
-    [
-      { key: "none", x0: none[0], x1: none[1], pick: (l: Lender) => l.sold === 0 },
-      ...Array.from({ length: BINS }, (_, b) => ({
-        key: String(b),
-        x0: x(b / BINS) + 1,
-        x1: x((b + 1) / BINS) - 1,
-        pick: (l: Lender) =>
-          l.sold > 0 &&
-          l.sold < l.originated &&
-          Math.min(BINS - 1, Math.floor(l.soldShare * BINS)) === b,
-      })),
-      { key: "all", x0: all[0], x1: all[1], pick: (l: Lender) => l.sold === l.originated },
-    ].map((bin) => {
-      const inBin = lenders.filter(bin.pick);
-      let lo = 0;
+    Array.from({ length: STEPS + 2 }, (_, b) => {
+      const inBin = lenders.filter(
+        (l) =>
+          b ===
+          (l.sold === 0
+            ? 0
+            : l.sold === l.originated
+              ? STEPS + 1
+              : 1 + Math.floor(l.soldShare * STEPS)),
+      );
+      const [from, to] = [(b - 1) / STEPS, b / STEPS];
+      let hi = 0;
       return {
-        ...bin,
+        ...(b === 0
+          ? { name: "Sold none", x0: none, x1: none + band }
+          : b > STEPS
+            ? { name: "Sold all", x0: all, x1: all + band }
+            : {
+                name: `Sold ${formatPercent(from)} to ${formatPercent(to)}`,
+                x0: x(from) + 1,
+                x1: x(to) - 1,
+              }),
         total: inBin.length,
         // Too few lenders for a steady median: no step drawn.
         median: inBin.length >= 10 ? median(inBin.map((l) => l.denialRate)) : undefined,
-        stack: GROUPS.map((g) => {
-          const n = inBin.filter((l) => l.group === g).length;
-          lo += n;
-          return { g, lo: lo - n, n };
+        stack: LENDER_KIND_ORDER.map((kind) => {
+          const n = inBin.filter((l) => l.kind === kind).length;
+          hi += n;
+          return { ...LENDER_KINDS[kind], n, hi };
         }),
       };
     }),
@@ -103,26 +90,28 @@
       )
       .join(""),
   );
-  const maxBin = $derived(Math.max(1, ...bins.map((b) => b.total)));
   const h = $derived(
     scaleLinear()
-      .domain([0, maxBin])
+      .domain([0, Math.max(...bins.map((b) => b.total))])
       .range([pad.top + HIST, pad.top]),
   );
 
-  // The pointer's or the keyboard's lender.
-  let at = $state.raw<Lender>();
-  const pointed = $derived(dots.find((d) => d.l === at));
+  // The pointer's or the keyboard's lender, or the pointer's bar; -1 for none.
+  let dot = $state(-1);
+  let bar = $state(-1);
+  const pointed = $derived(dots[dot]);
+  const bin = $derived(bins[bar]);
+  const clear = () => ([dot, bar] = [-1, -1]);
   function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
     const box = e.currentTarget.getBoundingClientRect();
     const [px, py] = [e.clientX - box.left, e.clientY - box.top];
-    let best: (typeof dots)[number] | undefined;
-    let bestD = Infinity;
-    for (const d of dots) {
-      const dist = Math.max(0, Math.hypot(d.cx - px, d.cy - py) - d.r);
-      if (dist <= bestD) [best, bestD] = [d, dist];
+    clear();
+    if (py < pad.top + HIST + 10) bar = bins.findLastIndex((b) => px >= b.x0);
+    let reach = 12;
+    for (const [i, d] of dots.entries()) {
+      const away = Math.max(0, Math.hypot(d.cx - px, d.cy - py) - d.r);
+      if (away <= reach) [dot, reach] = [i, away];
     }
-    at = best !== undefined && bestD <= 12 ? best.l : undefined;
   }
 </script>
 
@@ -131,16 +120,15 @@
     class="sr-only"
     type="range"
     min="0"
-    max={Math.max(0, lenders.length - 1)}
-    step="1"
-    value={at === undefined ? 0 : lenders.indexOf(at)}
+    max={lenders.length - 1}
+    value={Math.max(0, dot)}
     aria-label="Lenders, largest first: arrow keys step through them"
-    aria-valuetext={at
-      ? `${at.name}, ${formatCount(at.originated)} originated, ${formatPercent(at.soldShare)} sold, ${formatDenialRate(at)} denied`
+    aria-valuetext={pointed
+      ? `${pointed.l.name}, ${formatCount(pointed.l.originated)} originated, ${formatPercent(pointed.l.soldShare)} sold, ${formatDenialRate(pointed.l)} denied`
       : "no lender"}
-    oninput={(e) => (at = lenders[e.currentTarget.valueAsNumber])}
-    onfocus={() => (at ??= lenders[0])}
-    onblur={() => (at = undefined)}
+    oninput={(e) => (dot = e.currentTarget.valueAsNumber)}
+    onfocus={() => (dot = Math.max(0, dot))}
+    onblur={clear}
   />
   {#if width > 0}
     <svg
@@ -149,39 +137,46 @@
       role="img"
       aria-label="Each lender's share of originations sold within the year against its denial rate"
       class="block"
-      {...pointing(() => (at = undefined), point)}
+      {...pointing(clear, point)}
     >
-      {#each bins as bin (bin.key)}
-        {#each bin.stack as s (s.g.key)}
-          {#if s.n > 0}
-            <rect
-              x={bin.x0}
-              y={h(s.lo + s.n)}
-              width={Math.max(0.5, bin.x1 - bin.x0 - 1)}
-              height={h(s.lo) - h(s.lo + s.n)}
-              fill={s.g.fill}
-            />
-          {/if}
+      {#each [none, all] as left, i (i)}
+        <rect x={left} y={plotTop} width={band} height={bottom - plotTop} fill={ink.wash} />
+        <text x={left + band / 2} y={bottom + 18} text-anchor="middle" class="tick"
+          >{i === 0 ? "None" : "All"}</text
+        >
+      {/each}
+      {#if bin}
+        <rect
+          x={bin.x0}
+          y={pad.top}
+          width={bin.x1 - bin.x0}
+          height={bottom - pad.top}
+          fill={ink.wash}
+        />
+      {/if}
+      {#each bins as b, i (i)}
+        {#each b.stack as s (s.label)}
+          <rect
+            x={b.x0}
+            y={h(s.hi)}
+            width={Math.max(0.5, b.x1 - b.x0 - 1)}
+            height={h(0) - h(s.n)}
+            fill={s.fill}
+          />
         {/each}
-        {#if bin.key === "none" || bin.key === "all" || bin.key === "0" || bin.key === String(BINS - 1)}
+        {#if i < 2 || i >= STEPS}
           <text
-            x={(bin.x0 + bin.x1) / 2}
-            y={h(bin.total) - 4}
+            x={(b.x0 + b.x1) / 2}
+            y={h(b.total) - 4}
             text-anchor="middle"
             class="mark-label tabular-nums"
-            fill={ink.primary}>{formatCount(bin.total)}</text
+            fill={ink.primary}>{formatCount(b.total)}</text
           >
         {/if}
       {/each}
-      <line
-        x1={pad.left}
-        x2={width - pad.right}
-        y1={pad.top + HIST}
-        y2={pad.top + HIST}
-        stroke={ink.axis}
-      />
+      <line x1={pad.left} x2={width - pad.right} y1={h(0)} y2={h(0)} stroke={ink.axis} />
 
-      {#each yTicks as t (t)}
+      {#each [0, 0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 1] as t (t)}
         <line
           x1={pad.left}
           x2={width - pad.right}
@@ -193,19 +188,13 @@
           >{formatPercent(t)}</text
         >
       {/each}
-      {#each [none, all] as [x0, x1], i (i)}
-        <rect x={x0} y={plotTop} width={x1 - x0} height={bottom - plotTop} fill={ink.wash} />
-        <text x={(x0 + x1) / 2} y={bottom + 18} text-anchor="middle" class="tick"
-          >{i === 0 ? "None" : "All"}</text
-        >
-      {/each}
-      {#each xTicks as t (t)}
+      {#each [0.25, 0.5, 0.75] as t (t)}
         <text x={x(t)} y={bottom + 18} text-anchor="middle" class="tick">{formatPercent(t)}</text>
       {/each}
       <text x={x(0.5)} y={height - 6} text-anchor="middle" class="axis-title"
         >Share of loans sold within the year</text
       >
-      <text x="0" y={plotTop - 14} class="axis-title">Denial rate</text>
+      <text x="0" y={plotTop - 14} class="axis-title">Denial rate (square-root scale)</text>
       <text x="0" y="12" class="axis-title">Lenders</text>
 
       {#each dots as d (d.l.lei)}
@@ -213,28 +202,15 @@
           cx={d.cx}
           cy={d.cy}
           r={d.r}
-          fill={d.l.group.fill}
+          fill={LENDER_KINDS[d.l.kind].fill}
           stroke={ink.surface}
           stroke-width={d.r > 4 ? 1 : 0.5}
         />
       {/each}
-      <!-- A gap in the background's colour, to stand clear of the dots. -->
-      <path
-        d={steps}
-        fill="none"
-        stroke={ink.surface}
-        stroke-width="5"
-        stroke-linecap="round"
-        pointer-events="none"
-      />
-      <path
-        d={steps}
-        fill="none"
-        stroke={ink.primary}
-        stroke-width="2"
-        stroke-linecap="round"
-        pointer-events="none"
-      />
+      <!-- First a gap in the background's colour, to stand clear of the dots. -->
+      {#each [{ stroke: ink.surface, w: 5 }, { stroke: ink.primary, w: 2 }] as { stroke, w } (w)}
+        <path d={steps} fill="none" {stroke} stroke-width={w} stroke-linecap="round" />
+      {/each}
       {#if pointed}
         <circle
           cx={pointed.cx}
@@ -243,7 +219,6 @@
           fill="none"
           stroke={ink.primary}
           stroke-width="2"
-          pointer-events="none"
         />
       {/if}
     </svg>
@@ -251,23 +226,37 @@
       {@const l = pointed.l}
       <Tip
         {...beside(pointed.cx, width, pointed.r + 8)}
-        top={pointed.cy > plotTop + 170 ? pointed.cy - 160 : pointed.cy + 14}
+        {...pointed.cy > (plotTop + bottom) / 2
+          ? { bottom: height - pointed.cy + 14 }
+          : { top: pointed.cy + 14 }}
         title={l.name}
-        sub="Supervised by {AGENCIES[l.agency]}"
+        sub="{LENDER_KINDS[l.kind].label}, supervised by {AGENCIES[l.agency]}"
         facts={[
-          { label: "Originated", value: formatCount(l.originated) },
+          { label: "Loans made", value: formatCount(l.originated) },
           { label: "Sold within the year", value: formatPercent(l.soldShare), strong: true },
           { label: "Denial rate", value: formatDenialRate(l), strong: true },
           { label: "Denied", value: `${formatCount(l.denied)} of ${formatCount(l.decided)}` },
           { label: "Second-lien share", value: formatPercent(l.secondLiens / l.originated) },
           ...(l.purchase.decided >= 20
-            ? [
-                {
-                  label: "First-lien purchase denial rate",
-                  value: formatDenialRate(l.purchase),
-                },
-              ]
+            ? [{ label: "First-lien purchase denial rate", value: formatDenialRate(l.purchase) }]
             : []),
+        ]}
+      />
+    {:else if bin}
+      <Tip
+        {...beside((bin.x0 + bin.x1) / 2, width, 24)}
+        top={plotTop}
+        title={bin.name}
+        facts={[
+          { label: "Lenders", value: formatCount(bin.total), strong: true },
+          ...bin.stack.map((s) => ({
+            label: s.plural,
+            value: formatCount(s.n),
+            colour: s.fill,
+          })),
+          ...(bin.median === undefined
+            ? []
+            : [{ label: "Median denial rate", value: formatPercent(bin.median, 1), strong: true }]),
         ]}
       />
     {/if}
