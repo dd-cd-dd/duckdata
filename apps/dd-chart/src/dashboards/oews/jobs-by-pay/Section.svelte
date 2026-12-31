@@ -23,7 +23,10 @@
   {/snippet}
   {#snippet table(pay: Pay)}
     <thead>
-      <tr><th>Occupation</th><th class="text-left!">Group</th><th>Jobs</th><th>Median pay</th></tr>
+      <tr>
+        <th>Occupation</th><th class="text-left!">Group</th><th>Jobs</th>
+        <th>10th percentile pay</th><th>Median pay</th><th>90th percentile pay</th>
+      </tr>
     </thead>
     <tbody>
       {#each pay.occupations as o (o.code)}
@@ -31,7 +34,9 @@
           <td>{o.name}</td>
           <td class="text-left! whitespace-nowrap text-secondary">{o.family.label}</td>
           <td>{formatCount(o.jobs)}</td>
+          <td>{formatDollars(o.p10)}</td>
           <td>{formatDollars(o.median)}</td>
+          <td>{formatDollars(o.p90)}</td>
         </tr>
       {/each}
     </tbody>
