@@ -3,78 +3,65 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { fade } from "svelte/transition";
   import { Chart, Layer, Tooltip, type ChartState } from "layerchart";
-  import { above, kindLine } from "../hierarchy";
-  import { HATCH, INK } from "../palette";
+  import { kindLine } from "../hierarchy";
+  import { HATCH, hoverFill, INK } from "../palette";
   import Tip from "../Tip.svelte";
   import { nodeFacts, TIP } from "../ui";
   import {
+    action,
     columnLabels,
     describe,
     LABEL_MIN,
     layout,
-    named,
     nullShare,
     onDisk,
     type Band,
-    type Icicle,
     type Node,
     type Target,
   } from "./model";
 
   let {
-    icicle,
+    root,
     focus,
     width,
     height,
     compact,
-    selectedColumn,
+    selectedKey,
     highlightKey,
-    cursorKey,
-    onopen,
-    onup,
-    onselect,
+    cursorKey = $bindable(),
+    onact,
     onsubject,
     onrelease,
-    oncursor,
   }: {
-    icicle: Icicle;
+    /** The icicle's root */
+    root: Node;
     /** The page's focus, as an icicle node */
     focus: Node;
     width: number;
     height: number;
     /** Datasets take the width and tables shrink to a strip (see isCompact) */
     compact: boolean;
-    /** column_id of the selected column of the focused table */
-    selectedColumn: number | undefined;
+    /** The selected column of the focused table */
+    selectedKey: string | undefined;
     /** Band lit from outside the chart (a hovered listing row or rail entry) */
     highlightKey: string | undefined;
     /** The band holding the chart's one tab stop */
     cursorKey: string;
-    onopen: (id: string) => void;
-    /** Go up from the focus: above(focus) */
-    onup: () => void;
-    onselect: (columnId: number) => void;
-    /** The band the reader points at or moves to, and its top on the chart for the notes rail */
-    onsubject: (key: string, y: number) => void;
+    onact: (target: Target) => void;
+    /** What the reader points at or moves to, and its band's top on the chart for the notes rail */
+    onsubject: (target: Target, y: number) => void;
     /** The pointer left the chart other than towards the notes rail on its right */
     onrelease: () => void;
-    oncursor: (key: string) => void;
   } = $props();
 
   let group = $state<HTMLElement>();
   /** The chart's state, for the keyboard's tooltip (handed over by the chart's first layer) */
   let chart: ChartState<Target> | undefined;
-  const bands = $derived(layout(icicle, focus, width, height, compact));
-  const nodeBands = $derived(bands.filter((b) => b.level !== "column"));
-  const columnBands = $derived(bands.filter((b) => b.level === "column"));
+  const bands = $derived(layout(root, focus, width, height, compact));
   const visible = $derived(bands.filter((b) => b.visible));
   // The tab stop: the cursor while it is on the chart, else the focus band, else the first lane's top.
-  const tabKey = $derived(
-    (
-      visible.find((b) => b.key === cursorKey) ??
-      visible.find((b) => b.isFocus) ??
-      [...visible].sort((a, b) => a.x - b.x || a.y - b.y)[0]
-    )?.key ?? "",
+  const tabStop = $derived(
+    visible.find((b) => b.target.key === cursorKey) ?? visible.find((b) => b.isFocus) ?? visible[0],
   );
 
   /**
@@ -100,12 +87,10 @@
   /** After a zoom or a move, put DOM focus and the tooltip on the tab stop (keyboard use only). */
   async function settle() {
     await tick();
-    const band = visible.find((b) => b.key === tabKey);
-    const el = group?.querySelector<HTMLElement>(`[data-key="${CSS.escape(tabKey)}"]`);
-    if (band === undefined || el === undefined || el === null) return;
-    el.focus();
-    onsubject(band.target.key, Math.max(0, band.y));
-    show(band);
+    if (tabStop === undefined) return;
+    group?.querySelector<HTMLElement>("[tabindex='0']")?.focus();
+    onsubject(tabStop.target, Math.max(0, tabStop.y));
+    show(tabStop);
   }
 
   // A view change made while the keyboard is on the chart (Enter, the arrows, the page's Esc, the
@@ -113,80 +98,38 @@
   // held focus may leave the chart, then settled on the new tab stop.
   let seen = "";
   $effect.pre(() => {
-    const key = `${focus.data.id}#${String(selectedColumn)}`;
-    if (key === seen) return;
-    seen = key;
-    const active = document.activeElement;
-    if (
-      active instanceof HTMLElement &&
-      group?.contains(active) &&
-      active.matches(":focus-visible")
-    )
-      void settle();
+    const view = `${focus.data.id}#${selectedKey ?? ""}`;
+    if (view !== seen && group?.querySelector(":focus-visible")) void settle();
+    seen = view;
   });
-
-  function activate(band: Band) {
-    const t = band.target;
-    if (t.kind === "column") onselect(t.column.id);
-    else if (band.isFocus) onup();
-    else onopen(t.node.data.id);
-  }
 
   function onkey(e: KeyboardEvent, band: Band) {
     const t = band.target;
-    const lane = visible.filter((b) => b.lane === band.lane).sort((a, b) => a.y - b.y);
-    const i = lane.findIndex((b) => b.key === band.key);
-    const parentBand =
-      t.kind === "column"
-        ? visible.find((b) => b.isFocus)
-        : visible.find((b) => b.target.kind === "node" && b.target.node === t.node.parent);
-    const children = visible
-      .filter((b) =>
-        band.isFocus
-          ? b.lane === band.lane + 1
-          : b.target.kind === "node" && t.kind === "node" && b.target.node.parent === t.node,
-      )
-      .sort((a, b) => a.y - b.y);
-    let to: Band | undefined;
-    switch (e.key) {
-      case "ArrowUp":
-        to = lane[i - 1];
-        break;
-      case "ArrowDown":
-        to = lane[i + 1];
-        break;
-      case "Home":
-        to = lane[0];
-        break;
-      case "End":
-        to = lane.at(-1);
-        break;
-      case "ArrowRight":
-        if (t.kind === "column") break;
-        to = children[0];
-        if (to === undefined && !band.isFocus) onopen(t.node.data.id);
-        break;
-      case "ArrowLeft":
-        if (band.isFocus) onup();
-        else to = parentBand;
-        break;
-      default:
-        return;
-    }
+    const lane = visible.filter((b) => b.lane === band.lane);
+    const i = lane.indexOf(band);
+    const steps: Partial<Record<string, Band | undefined>> = {
+      ArrowUp: lane[i - 1],
+      ArrowDown: lane[i + 1],
+      Home: lane[0],
+      End: lane.at(-1),
+      ArrowLeft: visible.find((b) => b.target.kind === "node" && b.target.node === band.parent),
+      ArrowRight: visible.find((b) => t.kind === "node" && b.parent === t.node),
+    };
+    // With Alt the arrows are the browser's Back and Forward.
+    if (e.altKey || !(e.key in steps)) return;
     e.preventDefault();
+    const to = steps[e.key];
     if (to !== undefined) {
-      oncursor(to.key);
+      cursorKey = to.target.key;
       void settle();
-    }
+    } else if (t.kind === "node" && e.key === (band.isFocus ? "ArrowLeft" : "ArrowRight")) onact(t);
   }
 
   // The focused table's largest column on disk: column bands draw a line to scale against it.
   const maxColumnBytes = $derived(
-    Math.max(0, ...columnBands.map(({ target: t }) => (t.kind === "column" ? t.column.bytes : 0))),
+    focus.data.level === "table" ? Math.max(...focus.data.columns.map((c) => c.bytes)) : 0,
   );
-  const labels = $derived(columnLabels(columnBands, width, height));
-  /** Labels sit on a patch of the column's colour, so they read across the lines and rings they cross */
-  const labelFill = $derived(columnBands[0]?.fill ?? INK.light);
+  const fading = $derived({ duration: prefersReducedMotion.current ? 0 : 150 });
 </script>
 
 <div style:height="{height}px" class="font-chart relative">
@@ -210,31 +153,35 @@
             if (e.clientX < e.currentTarget.getBoundingClientRect().right - 1) onrelease();
           }}
         >
-          {#snippet bandButton(band: Band)}
+          {#each bands as band (band.target.key)}
             {@const t = band.target}
+            {@const { paint, level } = t.node.data}
             <!-- The 1 px gap that parts the bands, which those too thin for it go without. -->
             {@const inset = band.h >= 2 ? 1 : 0}
             {@const w = Math.max(band.w - inset, 0)}
             {@const h = Math.max(band.h - inset, 0)}
             <!-- Schema names fit a 12 px band; a table or column its 13 px line, and none in the narrow strip. -->
             {@const labelled =
-              t.kind === "node" && t.node.data.level !== "table"
+              t.kind === "node" && level !== "table"
                 ? h >= 12 && w >= 32
                 : band.h >= LABEL_MIN && w >= 64}
+            <!-- A focus below the raw layer has no layer band in view, so it carries the hatch itself. -->
+            {@const hatched = paint.raw && t.kind === "node" && (level === "layer" || band.isFocus)}
             {@const thin = h < 4}
             <!-- A column band of one short line: its name and storage line share 13 to 19 px, so the
                  name sits on a 12 px line at the band's top, clear of a 1 px storage line. -->
             {@const tight = t.kind === "column" && band.h < 20}
             <!-- A stripe a few pixels tall cannot show a paler colour: it turns white instead. -->
-            {@const hover = thin ? INK.light : band.hover}
-            {@const selected = t.kind === "column" && t.column.id === selectedColumn}
+            {@const hover = thin ? INK.light : hoverFill(paint.fill)}
+            {@const selected = t.key === selectedKey}
+            <!-- An outline would fill a thin band and read as a long storage line: it turns white too. -->
+            {@const filled = selected && band.h < LABEL_MIN}
             <button
               type="button"
-              data-key={band.key}
-              tabindex={band.key === tabKey ? 0 : -1}
+              tabindex={band === tabStop ? 0 : -1}
               inert={!band.visible}
               aria-hidden={band.visible ? undefined : "true"}
-              aria-label={describe(band, selected)}
+              aria-label="{describe(t)}. Press to {action(t, focus, selectedKey)}."
               aria-pressed={t.kind === "column" ? selected : undefined}
               class={[
                 "group on-fill absolute flex cursor-pointer gap-2 overflow-hidden mark-label px-1.5 text-left leading-[13px] font-medium whitespace-nowrap text-ink",
@@ -244,30 +191,31 @@
                   : "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink",
                 "motion-safe:transition-[left,top,width,height] motion-safe:duration-[450ms] motion-safe:ease-[cubic-bezier(0.33,1,0.68,1)]",
                 h >= 32 ? "items-start pt-1" : tight ? "items-start" : "items-center",
-                selected && "outline-2 -outline-offset-2 outline-ink",
+                selected && !filled && "outline-2 -outline-offset-2 outline-ink",
               ]}
               style:left="{band.x}px"
               style:top="{band.y}px"
               style:width="{w}px"
               style:height="{h}px"
-              style:--fill={band.key === highlightKey ? hover : band.fill}
+              style:--fill={filled ? INK.light : t.key === highlightKey ? hover : paint.fill}
               style:--hover={hover}
-              style:background-image={band.hatched ? HATCH.css : undefined}
+              style:background-image={hatched ? HATCH.css : undefined}
               onclick={() => {
                 // Every band moves from under the tooltip: drop it until the pointer moves again.
                 context.tooltip.hide();
-                activate(band);
+                onact(t);
               }}
               onkeydown={(e) => {
                 onkey(e, band);
               }}
               onpointermove={(e) => {
                 context.tooltip.show(e, t);
-                onsubject(t.key, Math.max(0, band.y));
+                onsubject(t, Math.max(0, band.y));
               }}
               onpointerleave={() => {
                 context.tooltip.hide();
               }}
+              transition:fade={fading}
             >
               {#if t.kind === "column" && maxColumnBytes > 0}
                 <span
@@ -315,23 +263,15 @@
                 {/if}
               {/if}
             </button>
-          {/snippet}
-          {#each nodeBands as band (band.key)}
-            {@render bandButton(band)}
-          {/each}
-          {#each columnBands as band (band.key)}
-            <div transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}>
-              {@render bandButton(band)}
-            </div>
           {/each}
           <!-- The largest columns of a table too wide to name every column (see columnLabels). -->
-          {#each labels as label (label.key)}
+          {#each columnLabels(bands, width, height) as label (label.key)}
             <span
               class="on-fill pointer-events-none absolute rounded-[2px] mark-label px-0.5 leading-[14px] whitespace-nowrap text-ink"
               style:left="{label.x}px"
               style:top="{label.y}px"
-              style:background-color={labelFill}
-              transition:fade={{ duration: prefersReducedMotion.current ? 0 : 150 }}
+              style:background-color={focus.data.paint.fill}
+              transition:fade={fading}
               aria-hidden="true">{label.name}</span
             >
           {/each}
@@ -340,20 +280,21 @@
 
       <Tooltip.Root classes={TIP}>
         {#snippet children({ data }: { data: Target })}
+          {@const hint = `Click to ${action(data, focus, selectedKey)}`}
           {#if data.kind === "column"}
             {@const c = data.column}
             {@const table = data.table}
             <Tip
               title={c.name}
               paint={table.paint}
-              sub="{c.type} · column {data.index + 1} of {table.columns.length} in {table.id}"
+              sub="{c.type} · column {c.ordinal} of {table.columns.length} in {table.id}"
               comment={c.comment}
               facts={[
                 { label: "Nulls", value: nullShare(c) },
                 { label: "On disk", value: onDisk(c, table) },
               ]}
               strong="On disk"
-              hint={c.id === selectedColumn ? "Click to deselect" : "Click to select"}
+              {hint}
             />
           {:else}
             {@const n = data.node.data}
@@ -364,13 +305,7 @@
               comment={n.comment.headline}
               facts={nodeFacts(n)}
               strong="Columns"
-              hint={data.node !== focus
-                ? n.level === "table"
-                  ? "Click to select this table"
-                  : `Click to open ${n.id}`
-                : n.id === ""
-                  ? ""
-                  : `Click to go up to ${named(above(n))}`}
+              {hint}
             />
           {/if}
         {/snippet}
