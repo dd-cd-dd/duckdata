@@ -543,6 +543,7 @@ def whole(source: str, builds: Mapping[KnownDatasetName, Build]) -> App:
     )
     sub.command(
         build,
+        step={"name": f"{__name__}.{source}_build"},  # DBOS wants another for each source
         name="build",
         help=f"Build the tables of lake.data.{source} from lake.raw.{source}, of the datasets "
         f"named or of all: {', '.join(of)}. Run from the repo root, on a migrated lake that has "

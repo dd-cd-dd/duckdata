@@ -28,7 +28,7 @@ SOURCED_AT: Final = "dd_sourced_at"
 LINEAGE: Final = (EFFECTIVE_DATE, AS_AT_DATE, SOURCED_AT)
 """In column order, as every raw and data table ends; see docs/dev/ARCHITECTURE.md#lineage."""
 
-_UNITS: Final[Mapping[KnownDatasetName, tuple[str, ...]]] = {
+_UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "bls.oews": (),
     "bls.ces": (),
     "bls.sae": (),
@@ -36,12 +36,17 @@ _UNITS: Final[Mapping[KnownDatasetName, tuple[str, ...]]] = {
     "fanniemae.sflp": ("filename",),
     "ffiec.hmda": ("filename",),
     "fred.catalog": (),
+    "fred.series.release": ("series_id",),
+    "fred.series.series": ("id",),
+    "fred.series.tags": ("series_id",),
     "gleif.golden_copy": (),
     "gleif.code_lists": (),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
-"""The key of ``unit_key`` for a dataset whose tables, any documents apart, all have the same."""
+"""The key of ``unit_key`` of a dataset's raw tables, any documents apart; of one table, named
+``<source>.<dataset>.<table>``, where it is another than its dataset's or they have none in common.
+"""
 _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
     {
         "fred.catalog",
@@ -67,16 +72,13 @@ def unit_key(name: str, /) -> tuple[str, ...] | None:
     match loc.layer, loc.dataset, loc.table:
         case "raw", str(), "documents":  # of any dataset (dd_scrape._documents)
             return ("document_id",)
-        case "raw", "fred.series", "series":
-            return ("id",)
-        case "raw", "fred.series", "release" | "tags":
-            return ("series_id",)
         case ("data", _, str()) | ("raw", "fred.series", "observations"):
             return None
-        case "raw", str() as dataset, str() if dataset in _UNITS:
-            return _UNITS[dataset]
-        case _:
-            raise ValueError(f"{name}: not a lake table whose unit is known")
+        case "raw", str() as dataset, str() as leaf:
+            for key in (f"{dataset}.{leaf}", dataset):
+                if key in _UNITS:
+                    return _UNITS[key]
+    raise ValueError(f"{name}: not a lake table whose unit is known")
 
 
 def _only(name: str, unit: Mapping[str, str | tuple[str, ...]]) -> str:

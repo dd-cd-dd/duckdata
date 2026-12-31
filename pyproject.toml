@@ -97,7 +97,9 @@ extend-select = [
     "FBT", "COM", "DTZ", "FURB", "ERA", "D", "N", "ISC", "PERF", "TRY", "PGH", "ARG", "SLF",
     "TID", "ICN", "LOG", "PT", "T10", "S", "BLE", "FLY", "RSE", "A",
 ]
-ignore = ["PLR2004", "PLR0912", "PLR0913", "COM812", "ISC001", "TRY003", "D401"]
+# S314 (use defusedxml): since 2.4.1 the expat Python is built with refuses entities that expand without
+# end, and xml.etree opens no external one (tried on expat 2.9.0, 2026-12-31).
+ignore = ["PLR2004", "PLR0912", "PLR0913", "COM812", "ISC001", "TRY003", "D401", "S314"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
