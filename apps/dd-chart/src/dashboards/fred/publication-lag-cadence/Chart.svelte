@@ -250,7 +250,12 @@
     {#if at !== undefined}
       <Tip x={at.cx} y={at.cy} gap={at.r + 8} {width} {height}>
         <div class="space-y-2">
-          {#each stack as { g } (g)}
+          <!-- Bubbles on one spot often share their timing: it heads those it holds for. -->
+          {#each stack as { g }, i (g)}
+            {@const before = stack[i - 1]}
+            {#if before === undefined || timing(before.g) !== timing(g)}
+              <p>{timing(g)}</p>
+            {/if}
             <div>
               <p class="flex items-start gap-1.5 font-semibold">
                 <span
@@ -260,7 +265,6 @@
                 {g.release}
               </p>
               <p class="text-secondary">{count(g)}</p>
-              <p>{timing(g)}</p>
               {#if stack.length === 1}
                 <p class="mt-1 text-secondary">
                   e.g. <span class="font-mono text-ink">{g.exampleId}</span>
