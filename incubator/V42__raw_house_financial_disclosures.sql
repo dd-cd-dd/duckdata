@@ -95,8 +95,10 @@ One row per code, such as ST for stocks: a PDF prints it in brackets after an as
 comment on table lake.raw.house.financial_disclosures.documents_missing is
 'Filings whose PDF the Clerk does not serve, though an index or a search lists it
 
-One row per PDF and time it was found missing; dd_as_at_date is when it was asked for
-A row of documents with a later dd_sourced_at means that it has been served since';
+One row when a PDF is first found missing; dd_as_at_date is when it was asked for
+Found missing again, it has another only if documents has landed a version since
+A PDF in documents was served at some time and stays valid, whatever the dates here:
+only a filing without a row in documents has no PDF';
 
 -- The rest is dd_scrape._documents.DDL. A document_id is the PDF's address without public_disc/ and .pdf:
 -- ptr-pdfs/2024/20024612.

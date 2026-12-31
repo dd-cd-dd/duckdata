@@ -70,6 +70,15 @@ House `FilingType` codes, matched to the search labels: `O` original report, `A`
 
 Senate filter codes: `report_types` 7 annual, 11 PTR, 10 extension, 14 blind trust, 15 other; `filer_types` 1 Senator, 4 candidate, 5 former Senator.
 
+### House lineage columns
+
+| Column | Index | Searches and asset codes | PDFs |
+|---|---|---|---|
+| `dd_effective_date` | `FilingDate` | The day of the answer | The index's `FilingDate` |
+| `dd_as_at_date` | The ZIP's `Last-Modified` | The answer's `Date` | The PDF's `Last-Modified`; for one not there, the `Date` of the 404 |
+
+Where no filing date is known (711 index rows, and the 990 PDFs only a search names) or it lies in the future, `dd_effective_date` is 31 December of the folder's year, or the day of the listing if that is earlier. That is an upper bound: such a PDF was often uploaded before it, and `dd_as_at_date` then says so. [ptr-pdfs/2013/2001355](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2013/2001355.pdf) is effective 2013-12-31 but was last modified 2013-03-20.
+
 ### Policy
 
 [5 U.S.C. 13107(c)](https://www.law.cornell.edu/uscode/text/5/13107), for House and Senate reports alike: no commercial (news media excepted), credit-rating or fundraising use.
@@ -96,7 +105,7 @@ Senate filter codes: `report_types` 7 annual, 11 PTR, 10 extension, 14 blind tru
 - **Scans**: 14,192 House index rows (34%) have 7-digit IDs and need OCR. In two samples, 301 PDFs in all, every 7-digit ID was images only and every 4 or 8-digit ID had text. All filings to 2012 have 7 digits. For PTRs the share fell from 60% in 2014 to 14% in 2026.
 - **E-filed PDFs**: text extracts with `pdftotext -layout`, but transactions are laid out, not tagged: asset names wrap over lines and small-caps labels are garbled. `Filing Status` reads like `FILINg STATuS` in samples from 2015 to 2021 and `F S` from 2022 on.
 - **Volume**: about 43,300 House PDFs, some 12 hours at one request a second and 5 to 6 GB, or 0.1 to 0.6 GB a year (estimated from the samples: 16 KB to 5.0 MB, means 124 and 143 KB). Senate size: unverified.
-- **Dead links**: some 4-digit House `W` filings return 404: 9 of 132 tried, in 2018, 2019, 2024 and 2026. Longer IDs: none of 240.
+- **Dead links**: some 4-digit House `W` filings return 404: 9 of 132 tried, in 2018, 2019, 2024 and 2026. Longer IDs: two 8-digit ones that start with 5, of 2016 and 2017. Of the 557 House rows that only the index has, all 36 that are not type `W` (`X`, `D`, `C`, `G`) return 404, and 4 of 45 `W` tried.
 - **Dirty fields**: 711 House rows have no `FilingDate`, 659 of them type `W`; one 2013 row is dated 3013; 495 rows have no `StateDst`.
 - **Keys**: `DocID` is not unique. 19 rows are exact duplicates, and 9110829 is listed under five years. Join the index to the search on folder year and `DocID`. For 8-digit IDs the first digit follows the type: 1 reports and amendments, 2 PTRs, 3 extensions, 4 FEC non-filers (six `G` and `E` rows also start with 4 or 5).
 
@@ -110,6 +119,7 @@ Index and search figures observed 2026-12-31; PDF samples, dead links and volume
 | When reports come | Annual reports are due May 15, with extensions of [at most 90 days](https://www.law.cornell.edu/uscode/text/5/13103), so into mid-August. PTRs come all year |
 | Publication lag | Legal limit: 30 days from filing, or from May 15 for reports due then. House index: newest `FilingDate` is the day before the build. The search can be ahead: on 2026-12-31 it had a PTR the ZIP lacked, so poll it for new filings. House PDFs: e-filed 0 to 1 day after `FilingDate`, scans a median of 2 to 3 days and up to 43 (samples from 2014 on, by `Last-Modified`, 2026-12-20) |
 | Late additions | Old House years still grow: the 2025 index gained 977 rows between 2026-02-06 and 2026-12-18 |
-| Revised in place | Rarely in the House index: one row (its `Prefix`) changed across five dated copies of the 2016, 2025 and 2026 files. In both chambers an amendment is a new filing beside the original. Whether a PDF is ever replaced under the same `DocID` is unverified |
+| Revised in place | Rarely in the House index: one row (its `Prefix`) changed across five dated copies of the 2016, 2025 and 2026 files. In both chambers an amendment is a new filing beside the original. A House PDF can be replaced under the same `DocID`, years later: [10040701](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2020/10040701.pdf), filed 2021-08-11, was made again on 2025-10-08 by its own metadata and its `Last-Modified` |
+| Finding replaced House PDFs | `--if-changed` never asks again for a PDF the lake holds. `just scrape --from-scratch house financial_disclosures financial-pdfs/2020` asks again for a folder's year, at 40 PDFs a minute, and lands only PDFs whose bytes changed. Go through the folders and years in turn |
 | Removed | House: no `DocID` dropped out in those comparisons, the oldest from 2020-08-04. Senate: taken down 6 years after a Senator leaves, 1 year after a candidacy ends |
 | Vintages | None published |

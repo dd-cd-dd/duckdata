@@ -14,10 +14,12 @@ import re
 import shutil
 import time
 import zipfile
-from collections.abc import Callable, Iterator, Mapping
+from collections import Counter
+from collections.abc import Callable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from functools import partial
+from itertools import groupby
 from pathlib import Path
 from threading import Lock
 from typing import Final, Literal, NamedTuple
@@ -29,6 +31,7 @@ import polars as pl
 from loguru import logger
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
+from dd_flock import lakes
 from dd_flock.staging import transaction
 from dd_scrape._documents import Document, held_documents, land_documents
 from dd_scrape._lineage import LINEAGE_SCHEMA, stamp
@@ -135,7 +138,7 @@ class Listing(NamedTuple):
     tables: Mapping[Listed, pl.DataFrame]
     """Each table's rows with their effective and as-at dates."""
     documents: pl.DataFrame
-    """The ``document_id`` of every PDF named and its effective date, in the order of the ids."""
+    """The ``document_id`` of every PDF named and its effective date, the newest folder first."""
 
 
 def _index(year: int, path: Path, as_at: datetime) -> pl.DataFrame:
@@ -298,7 +301,12 @@ def _read(kept: Path) -> Listing:
                 )
             )
         )
-        .sort("document_id")
+        .sort(
+            pl.col("document_id").str.extract(r"/(\d{4})/"),
+            pl.col("document_id").str.extract(r"^(\w+)"),  # of a year, the PTRs first
+            "document_id",
+            descending=[True, True, False],
+        )
     )
     return Listing(
         {
@@ -467,13 +475,20 @@ def _land_missing(run: Run, noted: pl.DataFrame) -> list[Landed]:
 def scrape(chosen: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     """Land the listing, then the PDFs whose ids begin with one of ``chosen``, or all for none.
 
-    ``if-changed`` leaves out the PDFs the lake holds; ``from-scratch`` asks for them again, and
-    lands those whose bytes have changed. Those found missing before are asked for in either.
+    ``if-changed`` leaves out the PDFs the lake holds, so it does not see that the Clerk has
+    replaced one; ``from-scratch`` asks for them again, and lands those whose bytes have changed.
+    Those found missing before are asked for in either. With ``chosen``, which is how to ask again
+    a year at a time, the listing lands only where it has changed, whatever the mode.
+
+    A year of a folder is committed before the next is begun, and the newest year comes first.
     """
+    if chosen:
+        with open_lake() as con:  # from-scratch has not made sure of what _land compares
+            lakes.require(con, f"lake.raw.{NAME}")
     gone: Path = run.dir(NAME) / "missing"
     session: niquests.Session = _session(gone)
     listing: Listing = _list(run, session)
-    done: list[Landed] = _land(run, mode, listing)
+    done: list[Landed] = _land(run, "if-changed" if chosen else mode, listing)
     wanted: list[tuple[str, date]] = [
         (document_id, effective)
         for document_id, effective in listing.documents.iter_rows()
@@ -509,13 +524,19 @@ def scrape(chosen: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     if mode == "if-changed":
         leave |= held_documents(NAME).keys()
 
-    def documents() -> Iterator[Document]:
-        for document_id, effective in wanted:
-            if document_id not in leave:
-                yield Document(document_id, f"{SITE}/public_disc/{document_id}.pdf", effective)
-
-    done += land_documents(run, NAME, documents(), session, workers=2)
-    return done + _land_missing(run, noted())
+    done += _land_missing(run, noted())  # by the part of this run that was stopped
+    for _, year in groupby(wanted, key=lambda listed: listed[0].rpartition("/")[0]):
+        if documents := [
+            Document(document_id, f"{SITE}/public_disc/{document_id}.pdf", effective)
+            for document_id, effective in year
+            if document_id not in leave
+        ]:
+            done += land_documents(run, NAME, documents, session, workers=2)
+            done += _land_missing(run, noted())
+    rows: Counter[str] = Counter()
+    for target, added in done:
+        rows[target] += added
+    return [Landed(target, added) for target, added in rows.items()]
 
 
 def _token(token: str) -> str:
@@ -532,11 +553,13 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 DATASET: Final = Dataset(
     "the House's Financial Disclosure Reports: every filing listed since 2008 and its PDF (about "
-    "43,300 PDFs, 6 GB, 18 h; a daily --if-changed some minutes)",
+    "43,300 PDFs, 6 GB, 18 h; a daily --if-changed some minutes). --if-changed does not ask again "
+    "for a PDF the lake holds, and the Clerk may replace one years after it was filed: "
+    "--from-scratch with a folder's year asks for that year's again and lands those that changed",
     tasks,
     Subset(
         "PDFs, by folder, year or number (ptr-pdfs, financial-pdfs/2013, "
-        "ptr-pdfs/2024/20024612); what is listed lands whole",
+        "ptr-pdfs/2024/20024612); the lists of filings are read whole, and land if changed",
         _token,
     ),
     clean=False,

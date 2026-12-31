@@ -175,22 +175,24 @@ def test_a_later_run_lands_what_changed_alone(lake: Lake, site: Site, sent: Sent
         ("Poe", "Ed"),
         ("Roe", "Al"),
     ]
-    # a PDF that is held is asked for again only from scratch, here one alone
-    assert scraped(4, "from-scratch", "ptr-pdfs/2009")["documents"] == 1
+    # a PDF that is held is asked for again only from scratch; the listing has not changed
+    site[f"{PTR}/2009/20000001.pdf"] = (200, b"%PDF-1.4 replaced again")
+    assert scraped(4, "if-changed") == {}
+    assert scraped(5, "from-scratch", "ptr-pdfs/2009") == {"documents": 1}
 
 
 def test_a_stopped_run_goes_on_from_the_listing_and_the_pdfs_it_has(
     lake: Lake, site: Site, sent: Sent
 ) -> None:
-    held = site[f"{PTR}/2009/20000001.pdf"]
-    site[f"{PTR}/2009/20000001.pdf"] = (403, b"")
+    held = site[f"{FD}/2008/8135597.pdf"]  # the last asked for
+    site[f"{FD}/2008/8135597.pdf"] = (403, b"")
     with pytest.raises(niquests.exceptions.HTTPError):
         scraped(1, "from-scratch")
     sent.clear()
-    site[f"{PTR}/2009/20000001.pdf"] = held
-    assert scraped(1, "from-scratch") == {"documents": 3, "documents_missing": 1}
+    site[f"{FD}/2008/8135597.pdf"] = held
+    assert scraped(1, "from-scratch") == {"documents": 1}  # the other years had landed
     assert [url for _, url, _ in sent] == [
-        f"https://disclosures-clerk.house.gov{PTR}/2009/20000001.pdf"
+        f"https://disclosures-clerk.house.gov{FD}/2008/8135597.pdf"
     ]
     assert lake(f"select count(distinct dd_sourced_at) from {RAW}.documents").item() == 1  # noqa: S608
 
