@@ -6,7 +6,13 @@
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
-  import { COLOUR, MISSING_QUARTER_LABEL, quarterStart, quarterYear, toDate } from "../data";
+  import {
+    COLOUR,
+    MISSING_QUARTER,
+    MISSING_QUARTER_LABEL,
+    quarterStart,
+    quarterYear,
+  } from "../data";
   import {
     formatCount,
     formatDay,
@@ -27,79 +33,42 @@
   let { model }: { model: Changes } = $props();
 
   const LINE = 14;
+  const FROM_FIRST = "from first returns";
+  const SEASON = "Same quarter, other years";
   let width = $state(0);
-  /**
-   * Under about 11 px a quarter: polling days on two lines, every other year named, and the notes
-   * under the falls on two lines where they must be.
-   */
+  /** Under about 11 px a quarter: labels on two lines, every other year named. */
   const tight = $derived(width < 580);
 
+  const first = $derived(model.changes[0]?.quarter ?? 0);
+  const last = $derived(model.changes.at(-1)?.quarter ?? 0);
+  /** Every quarter from the first change to the last, those without one too. */
+  const slots = $derived(Array.from({ length: last - first + 1 }, (_, i) => first + i));
   /** The same band the chart is given, so the bars stand where its pointer expects them. */
   const band = () => scaleBand<number>().paddingInner(0.3).paddingOuter(0.4);
   /** A narrow chart writes the label of the unpublished quarter under the years, clear of the bars. */
   const padding = $derived({ left: 40, right: 4, top: tight ? 40 : 26, bottom: tight ? 42 : 24 });
   const lowest = $derived(Math.min(0, ...model.changes.map((c) => c.change)));
   const highest = $derived(Math.max(0, ...model.changes.map((c) => c.change)));
-  /**
-   * A gridline every 20 points within the data. The domain runs on past it: above for the label of
-   * the tallest bar, below for the labels of the falls and the notes under them, which take a
-   * second line where the chart is narrow.
-   */
+  /** Past the data by the label of the tallest bar, and by those of the falls and the notes under them. */
   const yDomain = $derived<[number, number]>([
     Math.floor((lowest - (tight ? 0.27 : 0.18)) * 20) / 20,
     Math.ceil(highest * 5 + 0.5) / 5,
   ]);
-  const yTicks = $derived(
-    Array.from({ length: 16 }, (_, i) => (i - 5) / 5).filter((t) => t >= lowest && t <= highest),
-  );
-  /** A change to one decimal, for the tooltip: "+85.9%", "−27.0%". */
-  const signed = (fraction: number): string => `${formatSigned(fraction * 100, 1)}%`;
 
-  /** The years on the axis, each with its first and last quarter among the slots. */
-  const years = $derived(
-    [...new Set(model.slots.map(quarterYear))].map((year) => {
-      const own = model.slots.filter((q) => quarterYear(q) === year);
-      return { year, first: own[0] ?? 0, last: own.at(-1) ?? 0 };
-    }),
-  );
-  /** Where a day falls among the slots, as a quarter and the share of it gone by. */
-  const dayAt = (day: number): { quarter: number; gone: number } => {
-    const date = toDate(day);
-    const quarter = date.getUTCFullYear() * 4 + Math.floor(date.getUTCMonth() / 3);
-    const start = quarterStart(quarter);
-    return { quarter, gone: (day - start) / (quarterStart(quarter + 1) - start) };
-  };
-
-  /** The bars of an election whose fall can only be measured from first returns: outlined. */
-  const outlined = $derived(
-    new Set(model.elections.flatMap((e) => (e.campaign.fromFirst ? [e.campaign, e.after] : []))),
-  );
-  /** The bars the title is about, each with its value written at its end. */
+  /** The bars of the election measured from first returns, outlined; the others have their value written. */
+  const outlined = $derived(model.elections.filter((e) => e.campaign.fromFirst));
   const valued = $derived(
     model.elections.flatMap((e) => (e.campaign.fromFirst ? [] : [e.campaign, e.after])),
   );
   /** The largest fall with no election behind it: the counter-example, said on the chart. */
   const counter = $derived(
     model.changes
-      .filter((c) => c.role === "other" && !c.fromFirst && c.change < 0)
+      .filter((c) => c.role === "other" && c.change < 0)
       .toSorted((a, b) => a.change - b.change)[0],
   );
-  const counterText = $derived(
-    counter === undefined
-      ? []
-      : tight
-        ? [
-            `${formatQuarter(counter.quarter)}: ${formatPercentWhole(counter.change)},`,
-            "no election",
-          ]
-        : [`${formatQuarter(counter.quarter)}: ${formatPercentWhole(counter.change)}, no election`],
-  );
-  const FROM_FIRST = "from first returns";
-  /** The elections whose two bars are outlined, for the key: "2015". */
-  const outlinedYears = $derived(
-    model.elections.filter((e) => e.campaign.fromFirst).map((e) => quarterYear(e.campaign.quarter)),
-  );
 
+  /** A change to one decimal, for the tooltip: "+85.9%", "−27.0%". */
+  const signed = (fraction: number): string => `${formatSigned(fraction * 100, 1)}%`;
   /** What the tooltip says of a bar: what the quarter is to an election, and at most five rows. */
   const tip = (c: Change): { sub?: string; rows: { label: string; value: string }[] } => {
     const rows = [
@@ -112,27 +81,16 @@
     ];
     const election = model.elections.find((e) => e.campaign === c || e.after === c);
     if (election === undefined) return { rows };
-    /** Where the firms with a return in all three quarters ended: not always all the firms of the bar. */
-    const level = {
-      label: "Level after, of level before campaign",
-      value: `${formatPercent(election.level.share)} (${plural(election.level.firms, "firm")})`,
+    const { campaign, low, high } = election;
+    if (campaign === c) rows.push({ label: SEASON, value: `${signed(low)} to ${signed(high)}` });
+    rows.push({
+      label: "After vs before campaign",
+      value: `${formatPercent(campaign.level)} (${plural(campaign.stayed, "firm")})`,
+    });
+    return {
+      sub: `${campaign === c ? "campaign quarter" : "quarter after the campaign"}${c.fromFirst ? `, ${FROM_FIRST}` : ""}`,
+      rows,
     };
-    return election.campaign === c
-      ? {
-          sub: `campaign quarter${c.fromFirst ? `, ${FROM_FIRST}` : ""}`,
-          rows: [
-            ...rows,
-            {
-              label: "Same quarter, other years",
-              value: `${signed(election.season.low.change)} to ${signed(election.season.high.change)}`,
-            },
-            level,
-          ],
-        }
-      : {
-          sub: "quarter after the campaign",
-          rows: [...rows, level],
-        };
   };
 </script>
 
@@ -141,17 +99,16 @@
     label="What a bar and a line are"
     items={[
       {
-        label: "Election quarters",
+        label: "Campaign quarter and the next",
         colour: COLOUR.named,
-        gloss: `The quarter most of a general election campaign fell in, and the quarter after it${outlinedYears.map((year) => `. Outlined: the ${String(year)} election, whose fall can only be measured from first returns`).join("")}`,
+        gloss: `Outlined: ${outlined.map((e) => quarterYear(e.campaign.quarter)).join()}, measured from first returns`,
       },
       { label: "Other quarters", colour: COLOUR.context },
       {
-        label: "Seasonal range",
+        label: SEASON,
         colour: COLOUR.reference,
         mark: "line",
-        gloss:
-          "From the largest fall to the largest rise in the same calendar quarter of the other years; campaign quarters and the quarters after them left out",
+        gloss: "Largest fall to largest rise; election quarters left out",
       },
     ]}
   />
@@ -162,8 +119,8 @@
       bind:clientWidth={width}
       role="img"
       aria-label="Bars of the change in clients named from one quarter to the next among the same firms, {formatQuarters(
-        model.slots[0] ?? 0,
-        model.slots.at(-1) ?? 0,
+        first,
+        last,
       )}, with the quarters of {formatCount(
         model.elections.length,
       )} general election campaigns and the quarters after them picked out; the table view has every figure."
@@ -172,100 +129,78 @@
         data={[...model.changes]}
         x="quarter"
         xScale={band()}
-        xDomain={[...model.slots]}
+        xDomain={slots}
         y="change"
         {yDomain}
         {padding}
         tooltipContext={{ mode: "band" }}
       >
         {#snippet children({ context })}
-          {@const xs = band()
-            .domain([...model.slots])
-            .range([0, context.width])}
+          {@const xs = band().domain(slots).range([0, context.width])}
           {@const ys = scaleLinear().domain(yDomain).range([context.height, 0])}
           {@const bw = xs.bandwidth()}
           {@const gutter = xs.step() - bw}
           {@const left = (q: number): number => (xs(q) ?? 0) - gutter / 2}
           {@const hovered = model.changes.find((c) => c === context.tooltip.data)}
-          {@const row = context.height - 6 - (counterText.length - 1) * LINE}
-          {@const gapLabelY = tight ? context.height + 35 : 12}
-          {@const gapEnd = left(model.gap.at(-1) ?? 0) + xs.step()}
-          {@const gapLabelEnd = tight ? gapEnd : left(model.gap[0] ?? 0) - 6}
+          {@const row = context.height - 6 - (tight ? LINE : 0)}
           <Svg>
             <Axis
               placement="left"
               grid
               tickMarks={false}
-              ticks={yTicks}
+              ticks={scaleLinear().domain([lowest, highest]).ticks(6)}
               format={(v: number) => formatPercentWhole(v, true)}
               classes={{ tickLabel: "tick" }}
             />
 
             <!-- The years: a mark where each begins, its name under its quarters. -->
-            {#each years as y (y.year)}
-              {#if y.first !== model.slots[0]}
+            {#each slots.filter((q) => q === first || q % 4 === 0) as q (q)}
+              {@const year = quarterYear(q)}
+              {#if q !== first}
                 <line
-                  x1={left(y.first)}
-                  x2={left(y.first)}
+                  x1={left(q)}
+                  x2={left(q)}
                   y1={context.height}
                   y2={context.height + 5}
                   stroke={ink.axis}
                 />
               {/if}
-              {#if !tight || y.year % 2 === 1}
+              {#if !tight || (quarterYear(last) - year) % 2 === 0}
                 <text
-                  x={(left(y.first) + left(y.last) + xs.step()) / 2}
+                  x={(left(q) + left(Math.min(last, year * 4 + 3)) + xs.step()) / 2}
                   y={context.height + 17}
                   text-anchor="middle"
-                  class="tick">{y.year}</text
+                  class="tick">{year}</text
                 >
               {/if}
             {/each}
 
-            <!-- The slots with nothing to compare: the unpublished quarter and the one after it. -->
-            {#if model.gap.length > 0}
-              {@const from = left(model.gap[0] ?? 0)}
-              <!-- The label ends at the hatch: beside it, or under the years where the chart is
-                   narrow and a label in the plot would lie across another election's rule. -->
-              <MissingQuarter
-                x={from}
-                width={gapEnd - from}
-                height={context.height}
-                labelX={gapLabelEnd}
-                labelY={gapLabelY}
-                anchor="end"
-              />
-              {#if !tight}
-                <text
-                  x={gapLabelEnd}
-                  y={gapLabelY + LINE}
-                  text-anchor="end"
-                  class="mark-label"
-                  fill={ink.secondary}
-                  stroke={ink.surface}
-                  stroke-width="3"
-                  stroke-linejoin="round"
-                  paint-order="stroke">no comparison</text
-                >
-              {/if}
-            {/if}
+            <!-- The unpublished quarter and the one after it, which has nothing to be compared with. The
+                 label ends at the hatch: beside it, or under the years where the chart is narrow. -->
+            <MissingQuarter
+              x={left(MISSING_QUARTER)}
+              width={2 * xs.step()}
+              height={context.height}
+              label={false}
+            />
+            <Annotation
+              x={left(MISSING_QUARTER) + (tight ? 2 * xs.step() : -6)}
+              y={tight ? context.height + 35 : 12}
+              text={tight ? MISSING_QUARTER_LABEL : [MISSING_QUARTER_LABEL, "no comparison"]}
+              anchor="end"
+            />
 
-            <!-- Polling days, each where it falls in its quarter: typed in, not read from the data.
-                 The rule runs down to zero, and gives way to the label of the gap where it meets it. -->
+            <!-- Polling days, each where it falls in its quarter or just after. -->
             {#each model.elections as e (e.day)}
-              {@const at = dayAt(e.day)}
-              {@const x = left(at.quarter) + at.gone * xs.step()}
+              {@const q = e.campaign.quarter}
+              {@const gone = (e.day - quarterStart(q)) / (quarterStart(q + 1) - quarterStart(q))}
+              {@const x = left(q) + gone * xs.step()}
               {@const day = formatDay(e.day)}
-              {@const meets =
-                !tight &&
-                model.gap.length > 0 &&
-                x < gapLabelEnd + 4 &&
-                x > gapLabelEnd - textWidth(MISSING_QUARTER_LABEL) - 4}
-              <path
-                d="M{x},-5V{meets
-                  ? `${String(gapLabelY - 13)}M${String(x)},${String(gapLabelY + LINE + 6)}V`
-                  : ''}{ys(0)}"
-                fill="none"
+              <line
+                x1={x}
+                x2={x}
+                y1="-5"
+                y2={ys(0)}
                 stroke={COLOUR.reference}
                 stroke-dasharray="2 3"
               />
@@ -280,9 +215,8 @@
               {/each}
             {/each}
 
-            <!-- An election's bars measured from first returns are hollow: the same quarters, on thinner ground. -->
             {#each model.changes as c (c.quarter)}
-              {@const hollow = outlined.has(c)}
+              {@const hollow = outlined.some((e) => e.campaign === c || e.after === c)}
               {@const inset = hollow ? 0.75 : 0}
               <rect
                 x={(xs(c.quarter) ?? 0) + inset}
@@ -297,24 +231,22 @@
             {/each}
             <line x1="0" x2={context.width} y1={ys(0)} y2={ys(0)} stroke={ink.axis} />
 
-            <!-- Beside each campaign's bar, how far the same calendar quarter has moved in the other
-                 years: capped where the gap between bars has room for caps, and where it has not a
-                 bracket whose ends reach across the bar, so it cannot be taken for a day's rule. -->
+            <!-- Beside each campaign's bar, the same calendar quarter in other years: capped, or where
+                 the gap between bars has no room for caps, with ends that reach across the bar, so
+                 it cannot be taken for a polling day. -->
             {#each model.elections as e (e.day)}
               {@const x = left(e.campaign.quarter)}
-              {@const cap = Math.min(2.5, gutter / 2 - 0.75)}
-              {@const [from, to] = cap < 2 ? [x, x + gutter / 2 + bw] : [x - cap, x + cap]}
-              {@const [top, bottom] = [ys(e.season.high.change), ys(e.season.low.change)]}
+              {@const [from, to] = gutter < 5.5 ? [x, x + gutter / 2 + bw] : [x - 2.5, x + 2.5]}
               <path
-                d="M{from},{top}H{to}M{x},{top}V{bottom}M{from},{bottom}H{to}"
+                d="M{from},{ys(e.high)}H{to}M{x},{ys(e.high)}V{ys(e.low)}M{from},{ys(e.low)}H{to}"
                 fill="none"
                 stroke={COLOUR.reference}
                 stroke-width={tight ? 1 : 1.5}
               />
             {/each}
 
-            <!-- The six bars of the title: the value at the bar's end, from its left edge on, so a
-                 fall's runs under the rise beside it and a rise's stands clear of the polling day. -->
+            <!-- The value at the bar's end, from its left edge on, so a fall's runs under the rise
+                 beside it and a rise's stands clear of the polling day. -->
             {#each valued as c (c.quarter)}
               <text
                 x={(xs(c.quarter) ?? 0) + 1}
@@ -329,25 +261,24 @@
             {/each}
 
             <!-- Two notes in a row under the falls, each led to its bar. -->
-            {#each model.elections.filter((e) => e.campaign.fromFirst) as e (e.day)}
-              {@const x = xs(e.campaign.quarter) ?? 0}
+            {#each outlined as { campaign } (campaign.quarter)}
+              {@const x = xs(campaign.quarter) ?? 0}
               <Annotation
                 {x}
                 y={row}
                 text={FROM_FIRST}
-                to={{ x: x + bw / 2, y: ys(Math.min(0, e.campaign.change)) }}
+                to={{ x: x + bw / 2, y: ys(Math.min(0, campaign.change)) }}
               />
             {/each}
             {#if counter !== undefined}
-              {@const x = xs(counter.quarter) ?? 0}
-              {@const taken = model.elections.some((e) => e.campaign.fromFirst)
-                ? (xs(model.slots[0] ?? 0) ?? 0) + textWidth(FROM_FIRST) + 12
-                : 0}
+              {@const right = (xs(counter.quarter) ?? 0) + bw}
+              {@const fall = `${formatQuarter(counter.quarter)}: ${formatPercentWhole(counter.change)},`}
+              {@const text = tight ? [fall, "no election"] : [`${fall} no election`]}
               <Annotation
-                x={Math.max(taken, x + bw - Math.max(...counterText.map(textWidth)))}
+                x={Math.max(textWidth(FROM_FIRST) + 16, right - Math.max(...text.map(textWidth)))}
                 y={row}
-                text={counterText}
-                to={{ x: x + bw / 2, y: ys(counter.change) }}
+                {text}
+                to={{ x: right - bw / 2, y: ys(counter.change) }}
               />
             {/if}
           </Svg>

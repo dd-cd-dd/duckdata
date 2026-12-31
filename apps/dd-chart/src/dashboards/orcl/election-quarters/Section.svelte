@@ -1,11 +1,11 @@
 <script lang="ts">
   // The one chart of change, not level: each quarter against the one before among the same firms,
-  // with the general elections marked. The polling days are typed in (ELECTIONS of data.ts).
-  import { ELECTIONS, MISSING_QUARTER, quarterStart, quarterYear } from "../data";
+  // with the general elections marked.
+  import { ELECTIONS, quarterYear } from "../data";
   import {
+    capital,
     formatCount,
-    formatDay,
-    formatPercent,
+    formatPercentWhole,
     formatQuarter,
     formatSigned,
     inWords,
@@ -15,70 +15,18 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { loadChanges, type Change, type Changes } from "./load";
-
-  const load = loadChanges();
-
-  /** A change to one decimal with its sign, and as a size alone: "−15.6%", "15.6%". */
-  const signed = (fraction: number): string => `${formatSigned(fraction * 100, 1)}%`;
-  const size = (fraction: number, digits = 1): string => formatPercent(Math.abs(fraction), digits);
-  const year = (c: Change): string => String(quarterYear(c.quarter));
+  import { loadChanges, type Changes } from "./load";
 
   /** The campaigns measured like every other quarter, and how many of them fell. */
-  const finding = (read: Changes): string => {
-    const campaigns = read.elections
-      .filter((e) => !e.campaign.fromFirst)
-      .map((e) => e.campaign.change);
-    const falls = campaigns.filter((c) => c < 0).map(Math.abs);
+  const finding = ({ elections }: Changes): string => {
+    const campaigns = elections.map((e) => e.campaign).filter((c) => !c.fromFirst);
+    const falls = campaigns.map((c) => -c.change).filter((fall) => fall > 0);
     const which =
       falls.length === campaigns.length ? "the last" : `${inWords(falls.length)} of the last`;
-    return `In ${which} ${inWords(campaigns.length)} election campaign quarters the same firms named ${formatPercent(Math.min(...falls), 0)} to ${formatPercent(Math.max(...falls), 0)} fewer clients`;
+    return `In ${which} ${inWords(campaigns.length)} election campaign quarters the same firms named ${formatPercentWhole(Math.min(...falls))} to ${formatPercentWhole(Math.max(...falls))} fewer clients`;
   };
-  /** The rebound is said only while one election alone left the same firms well above where they began. */
-  const note = (read: Changes): string => {
-    const timing =
-      "The link is one of timing: a return carries no dates or subjects, so the data cannot say why.";
-    const above = read.elections.filter((e) => e.level.share >= 1.15);
-    const [only] = above;
-    return only === undefined || above.length > 1
-      ? timing
-      : `${timing} The rises are mostly rebound: only after ${year(only.campaign)} did the same firms end well above the level before, at ${formatPercent(only.level.share, 0)} of it.`;
-  };
-
-  /** The table's word for a bar of an election: which it is, and its polling day. */
-  const role = (model: Changes, c: Change): string => {
-    const election = model.elections.find((e) => e.campaign === c || e.after === c);
-    return election === undefined
-      ? ""
-      : c.role === "campaign"
-        ? `campaign, polling day ${formatDay(election.day)}${c.fromFirst ? ", from first returns" : ""}`
-        : "after the campaign";
-  };
-
-  /**
-   * What the title, deck and note have no room for. Above the table: the method and the typed-in
-   * days. Under it: what is not drawn and why, and the checks on the falls.
-   */
-  function words(model: Changes): string[] {
-    const falls = model.changes.toSorted((a, b) => a.change - b.change);
-    const first = model.elections.filter((e) => e.campaign.fromFirst);
-    const late = model.elections.filter((e) => e.day >= quarterStart(e.campaign.quarter + 1));
-    const seasons = [
-      ...new Map(model.elections.map((e) => [e.campaign.quarter % 4, e.season])).entries(),
-    ].toSorted(([a], [b]) => a - b);
-    const counter = falls.find((c) => c.role === "other" && !c.fromFirst && c.change < 0);
-    return [
-      "Each firm's distinct client names on its returns for a quarter are set against its own count the quarter before; a bar is the sum now over the sum before, less one, among the firms with a return in both. Policy Connect is left out, as are three misdated lists of 2015 Q4 and every pair of returns whose earlier one is the firm's first.",
-      `The election days are ${typedIn(ELECTIONS)}, not read from the register: ${ELECTIONS.from} (${listed(ELECTIONS.days.map((e) => formatDay(e.day)))}).`,
-      `The campaign quarter is the one most of the campaign fell in${late.map((e) => `; in ${year(e.campaign)} polling day fell ${inWords(e.day - quarterStart(e.campaign.quarter + 1) + 1)} days into the quarter after the campaign's`).join("")}.${first.map((e) => ` ${formatQuarter(e.campaign.quarter)} is the one exception to leaving out first returns: every earlier return is a first, so the ${year(e.campaign)} fall rests on ${formatCount(e.campaign.firms)} firms' first returns, and that election's two bars are outlined.`).join("")}${model.gap.length === 0 ? "" : ` ${listed(model.gap.map(formatQuarter))} ${model.gap.length === 1 ? "has" : "have"} no bar: ${formatQuarter(MISSING_QUARTER)} was not published, so there is nothing to compare.`}`,
-      `${model.elections.every((e) => e.campaign.change < e.season.low.change) ? "Each campaign fall is the largest for its calendar quarter" : "The same calendar quarter in the other years"}: ${listed(seasons.map(([q, s], i) => `the other Q${String(q + 1)}s ${i === 0 ? "run " : ""}from ${signed(s.low.change)} (${year(s.low)}) to ${signed(s.high.change)} (${year(s.high)})`))}; campaign quarters and the quarters after them are in neither range.${counter === undefined ? "" : ` ${formatQuarter(counter.quarter)} fell ${size(counter.change)} with no election, the ${["", "second ", "third ", "fourth ", "fifth "][falls.indexOf(counter)] ?? ""}largest fall of the ${formatCount(falls.length)}; the five largest are ${listed(falls.slice(0, 5).map((c) => formatQuarter(c.quarter)))}.`}`,
-      ...model.files.map(
-        (f) =>
-          `The ${formatQuarter(f.quarter)} fall is also in the Registrar's quarterly file for that quarter, which keeps an earlier state of the returns: ${formatCount(f.now)} declarations against ${formatCount(f.before)} in the file for ${formatQuarter(f.quarter - 1)}, Policy Connect included, so it is not a later rewrite.`,
-      ),
-      `Firms with a return in the quarter before the campaign, the campaign quarter and the one after stood afterwards at ${listed(model.elections.map((e) => formatPercent(e.level.share, 0)))} of the level before (${listed(model.elections.map((e) => `${formatCount(e.level.firms)} firms in ${year(e.campaign)}`))}).`,
-    ];
-  }
+  const note = ({ elections }: Changes): string =>
+    `The link is one of timing: a return carries no dates or subjects, so the data cannot say why. Part of each rise is rebound: after the elections of ${listed(elections.map((e) => String(quarterYear(e.campaign.quarter))))} the same firms stood at ${listed(elections.map((e) => formatPercentWhole(e.campaign.level)))} of their level before the campaign.`;
 </script>
 
 <Frame
@@ -86,7 +34,7 @@
   title="Clients named in election quarters, by the same firms from one quarter to the next"
   {finding}
   deck="Change in clients named from one quarter to the next among firms with a return in both; Policy Connect and each firm's first return left out."
-  {load}
+  load={loadChanges()}
   what="quarters to compare"
   height="360px"
   {note}
@@ -94,27 +42,33 @@
   {#snippet children(model: Changes)}
     <Chart {model} />
   {/snippet}
-  {#snippet table(model: Changes)}
-    <TableView summary="{formatCount(model.changes.length)} quarters" caption={words(model)}>
+  {#snippet table({ changes }: Changes)}
+    <TableView
+      summary="{formatCount(changes.length)} quarters"
+      caption={[
+        "Each firm's distinct client names are set against its own count the quarter before, and both are summed over the firms compared. Three misdated lists of 2015 Q4 are left out too. In 2015 Q2 every earlier return was a firm's first, so that change is measured from first returns.",
+        `Polling days are ${typedIn(ELECTIONS)}, not read from the register. The campaign quarter is the one most of the campaign fell in.`,
+      ]}
+    >
       <thead>
         <tr>
           <th>Quarter</th>
-          <th class="text-left">Election</th>
-          <th>Firms compared</th>
-          <th>Clients named before</th>
-          <th>Now</th>
           <th>Change</th>
+          <th>Clients before</th>
+          <th>Now</th>
+          <th>Firms compared</th>
+          <th class="text-left">Election</th>
         </tr>
       </thead>
       <tbody>
-        {#each model.changes as c (c.quarter)}
+        {#each changes as c (c.quarter)}
           <tr>
             <td class="whitespace-nowrap">{formatQuarter(c.quarter)}</td>
-            <td class="text-left">{role(model, c)}</td>
-            <td>{formatCount(c.firms)}</td>
+            <td>{formatSigned(c.change * 100, 1)}%</td>
             <td>{formatCount(c.before)}</td>
             <td>{formatCount(c.now)}</td>
-            <td>{signed(c.change)}</td>
+            <td>{formatCount(c.firms)}</td>
+            <td class="text-left">{c.role === "other" ? "" : capital(c.role)}</td>
           </tr>
         {/each}
       </tbody>
