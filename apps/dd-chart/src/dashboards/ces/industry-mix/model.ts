@@ -1,5 +1,4 @@
-import { ink } from "../../../palette";
-import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, sectorGroup, shortName } from "../data";
+import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, shortName } from "../data";
 import { formatJobs, formatPercent } from "../format";
 
 /** Share of all nonfarm jobs, or the number of jobs. */
@@ -8,79 +7,50 @@ export type Measure = "share" | "jobs";
 /** One of the 11 supersectors, with a value for every year of `Mix.years`. */
 export interface Sector {
   readonly code: string;
-  readonly name: string;
   readonly short: string;
-  /** Colour for the two sectors the story is about, grey for the rest. */
-  readonly color: string;
+  /** One of the two sectors the story is about, drawn in its page-wide colour; the rest are grey. */
   readonly highlight: boolean;
   readonly jobs: readonly number[];
   /** jobs / the sum of the 11 sectors that year. */
   readonly share: readonly number[];
-  /** 1 = the most jobs that year. */
-  readonly rank: readonly number[];
-}
-
-/** The first year `by` had more jobs than manufacturing; each did so once and stayed ahead. */
-interface Overtake {
-  readonly year: number;
-  readonly by: Sector;
 }
 
 export interface Mix {
-  /** Every year from the first to the last, consecutive. */
   readonly years: readonly number[];
   readonly sectors: readonly Sector[];
   /** The sum of the 11 sectors each year: total nonfarm, to within each average's rounding. */
   readonly totals: readonly number[];
   readonly manufacturing: Sector;
-  /** In year order. */
-  readonly overtakes: readonly Overtake[];
+  /** The first year `by` had more jobs than manufacturing; each did so once and stayed ahead. */
+  readonly overtakes: readonly { readonly year: number; readonly by: Sector }[];
 }
 
-/** The factory and the clinic, in their page-wide colours. */
-const HIGHLIGHT: readonly string[] = [MANUFACTURING, EDUCATION_HEALTH];
-
-/**
- * The 11 supersectors' annual jobs, 1939 on: the one level whose jobs sum to total nonfarm. Shares
- * are of the sum of the 11, since each annual average is rounded on its own.
- */
+/** The 11 supersectors' annual jobs, 1939 on: the one level whose jobs sum to total nonfarm. */
 export async function loadMix(): Promise<Mix> {
+  // In order of industry, then year.
   const rows = (await loadAnnual()).filter((r) => r.level === 2);
-  const first = Math.min(...rows.map((r) => r.year));
-  const last = Math.max(...rows.map((r) => r.year));
-  const years = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-  const byCode = new Map<string, { name: string; jobs: (number | undefined)[] }>();
-  for (const row of rows) {
-    const sector = byCode.get(row.code) ?? { name: row.name, jobs: years.map(() => undefined) };
-    sector.jobs[row.year - first] = row.jobs;
-    byCode.set(row.code, sector);
-  }
-  const raw = [...byCode].map(([code, { name, jobs }]) => {
-    const full = jobs.filter((v) => v !== undefined);
-    if (full.length !== years.length)
-      throw new Error(`${name} has ${String(full.length)} of ${String(years.length)} years`);
-    return { code, name, jobs: full };
-  });
-  const totals = years.map((_, i) => raw.reduce((sum, s) => sum + (s.jobs[i] ?? 0), 0));
-  const ranks = years.map((_, i) =>
-    raw.map((s) => s.jobs[i] ?? 0).map((v, _, all) => 1 + all.filter((w) => w > v).length),
+  const years = [...new Set(rows.map((r) => r.year))];
+  const totals = years.map((year) =>
+    rows.reduce((sum, r) => (r.year === year ? sum + r.jobs : sum), 0),
   );
-  const sectors: Sector[] = raw.map((s, k) => ({
-    ...s,
-    short: shortName(s.code, s.name),
-    color: HIGHLIGHT.includes(s.code) ? sectorGroup(s.code).colour : ink.axis,
-    highlight: HIGHLIGHT.includes(s.code),
-    share: s.jobs.map((v, i) => v / (totals[i] ?? 1)),
-    rank: ranks.map((r) => r[k] ?? 0),
-  }));
+  const sectors = [...new Set(rows.map((r) => r.code))].map((code): Sector => {
+    const own = rows.filter((r) => r.code === code);
+    if (own.length !== years.length)
+      throw new Error(`${code} has ${String(own.length)} of ${String(years.length)} years`);
+    return {
+      code,
+      short: shortName(code, own[0]?.name ?? code),
+      highlight: code === MANUFACTURING || code === EDUCATION_HEALTH,
+      jobs: own.map((r) => r.jobs),
+      share: own.map((r, i) => r.jobs / (totals[i] ?? 1)),
+    };
+  });
   const manufacturing = sectors.find((s) => s.code === MANUFACTURING);
   if (manufacturing === undefined) throw new Error("No manufacturing row in the supersectors");
-  const overtakes = sectors
-    .flatMap((by) => {
-      const i = years.findIndex((_, i) => (by.jobs[i] ?? 0) > (manufacturing.jobs[i] ?? 0));
-      return by === manufacturing || i <= 0 ? [] : [{ year: years[i] ?? 0, by }];
-    })
-    .toSorted((a, b) => a.year - b.year);
+  const overtakes = sectors.flatMap((by) => {
+    const i = by.jobs.findIndex((jobs, i) => jobs > (manufacturing.jobs[i] ?? 0));
+    return i > 0 ? [{ year: years[i] ?? 0, by }] : [];
+  });
   return { years, sectors, totals, manufacturing, overtakes };
 }
 

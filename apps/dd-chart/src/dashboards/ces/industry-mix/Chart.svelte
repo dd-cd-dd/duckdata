@@ -2,6 +2,8 @@
   import { TEXT, chartFont } from "../../../font";
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
+  import { sectorGroup } from "../data";
+  import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
   import { formatValue, type Measure, type Mix, type Sector } from "./model";
 
@@ -24,7 +26,7 @@
 
   const first = $derived(mix.years[0] ?? 0);
   const last = $derived(mix.years.at(-1) ?? 0);
-  const value = (s: Sector, i: number): number => (measure === "share" ? s.share : s.jobs)[i] ?? 0;
+  const value = (s: Sector, i: number): number => s[measure][i] ?? 0;
   const x = $derived(
     scaleLinear()
       .domain([first, last])
@@ -32,31 +34,21 @@
   );
   const y = $derived(
     scaleLinear()
-      .domain([
-        0,
-        Math.max(...mix.sectors.flatMap((s) => (measure === "share" ? s.share : s.jobs))),
-      ])
+      .domain([0, Math.max(...mix.sectors.flatMap((s) => s[measure]))])
       .nice()
       .range([height - pad.bottom, pad.top]),
   );
-  const yTicks = $derived(y.ticks(5));
-  const xTicks = $derived(x.ticks(narrow ? 5 : 9).filter((t) => Number.isInteger(t)));
   const tick = (v: number): string =>
-    measure === "share"
-      ? `${String(Math.round(v * 100))}%`
-      : v === 0
-        ? "0"
-        : formatValue(v, "jobs").replace(/\.0+(?=[KM])/, "");
+    measure === "share" ? formatPercent(v, 0) : formatValue(v, "jobs").replace(/\.0+(?=[KM])/, "");
 
   // The year and the sector the pointer or keyboard is on; either may be unset.
   let year = $state<number>();
   let focused = $state<string>();
   const at = $derived(year === undefined ? mix.years.length - 1 : year - first);
 
-  const path = (s: Sector): string =>
-    mix.years
-      .map((yr, i) => `${i === 0 ? "M" : "L"}${x(yr).toFixed(1)},${y(value(s, i)).toFixed(1)}`)
-      .join("");
+  const rows = $derived(mix.sectors.toSorted((a, b) => value(b, at) - value(a, at)));
+  const colour = (s: Sector): string =>
+    s.highlight ? sectorGroup(s.code).colour : s.code === focused ? ink.tinted : ink.axis;
   // Grey under colour, and whatever is focused on top of both.
   const drawn = $derived(
     mix.sectors.toSorted(
@@ -85,57 +77,42 @@
     return placed;
   });
 
-  // A dot on manufacturing for every overtake.
-  const dots = $derived(
-    mix.overtakes.map((o) => ({
-      year: o.year,
-      x: x(o.year),
-      y: y(value(mix.manufacturing, o.year - first)),
-    })),
-  );
+  function point(e: PointerEvent & { currentTarget: SVGRectElement }) {
+    // The box is the plot's, which starts at the left margin.
+    const box = e.currentTarget.getBoundingClientRect();
+    year = Math.min(last, Math.max(first, Math.round(x.invert(e.clientX - box.left + pad.left))));
+    const away = (s: Sector): number => Math.abs(y(value(s, at)) - (e.clientY - box.top));
+    focused = mix.sectors.reduce((best, s) => (away(s) < away(best) ? s : best)).code;
+  }
 
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const px = e.clientX - box.left;
-    const py = e.clientY - box.top;
-    year = Math.min(last, Math.max(first, Math.round(x.invert(px))));
-    const i = year - first;
-    focused = mix.sectors.reduce((best, s) =>
-      Math.abs(y(value(s, i)) - py) < Math.abs(y(value(best, i)) - py) ? s : best,
-    ).code;
+  function clear() {
+    year = undefined;
+    focused = undefined;
   }
 
   function key(e: KeyboardEvent) {
-    const ranked = mix.sectors.toSorted((a, b) => value(b, at) - value(a, at));
-    const k = ranked.findIndex((s) => s.code === focused);
-    if (e.key === "ArrowLeft" || e.key === "ArrowRight")
-      year = Math.min(last, Math.max(first, (year ?? last) + (e.key === "ArrowLeft" ? -1 : 1)));
+    if (e.key === "ArrowLeft") year = Math.max(first, (year ?? last) - 1);
+    else if (e.key === "ArrowRight") year = Math.min(last, (year ?? last) + 1);
     else if (e.key === "Home") year = first;
     else if (e.key === "End") year = last;
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") {
       year ??= last;
-      const next =
-        k < 0 ? 0 : Math.min(ranked.length - 1, Math.max(0, k + (e.key === "ArrowUp" ? -1 : 1)));
-      focused = ranked[next]?.code;
-    } else if (e.key === "Escape") {
-      year = undefined;
-      focused = undefined;
-    } else return;
+      const next = rows.findIndex((s) => s.code === focused) + (e.key === "ArrowUp" ? -1 : 1);
+      focused = rows[Math.min(rows.length - 1, Math.max(0, next))]?.code;
+    } else if (e.key === "Escape") clear();
+    else return;
     e.preventDefault();
   }
 
-  const rows = $derived(mix.sectors.toSorted((a, b) => value(b, at) - value(a, at)));
   const valueText = $derived.by(() => {
     const s = mix.sectors.find((s) => s.code === focused) ?? mix.manufacturing;
-    return `${String(first + at)}: ${s.name} ${formatValue(value(s, at), measure)}, ${String(s.rank[at] ?? 0)} of ${String(mix.sectors.length)}`;
+    return `${String(first + at)}: ${s.short} ${formatValue(value(s, at), measure)}, ${String(rows.indexOf(s) + 1)} of ${String(rows.length)}`;
   });
 </script>
 
 <!-- A year slider for the keyboard: left and right step the years, up and down the sectors. -->
 <div
-  class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+  class="font-chart relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
   style:height="{height}px"
   bind:clientWidth={width}
   tabindex="0"
@@ -146,17 +123,14 @@
   aria-valuenow={first + at}
   aria-valuetext={valueText}
   onkeydown={key}
-  onblur={() => {
-    year = undefined;
-    focused = undefined;
-  }}
+  onblur={clear}
 >
   {#if width > 0}
     <svg {width} {height} class="block overflow-visible select-none" aria-hidden="true">
       <text x="0" y="12" class="axis-title"
         >{measure === "share" ? "Share of nonfarm jobs" : "Nonfarm jobs"}</text
       >
-      {#each yTicks as t (t)}
+      {#each y.ticks(5) as t (t)}
         <line
           x1={pad.left}
           x2={width - pad.right}
@@ -166,7 +140,7 @@
         />
         <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{tick(t)}</text>
       {/each}
-      {#each xTicks as t (t)}
+      {#each x.ticks(narrow ? 5 : 9) as t (t)}
         <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick">{t}</text>
       {/each}
 
@@ -176,31 +150,31 @@
 
       {#each drawn as s (s.code)}
         {@const on = s.code === focused}
-        <g opacity={focused === undefined || on ? 1 : s.highlight ? 0.45 : 0.6}>
-          <path
-            d={path(s)}
-            fill="none"
-            stroke={on && !s.highlight ? ink.tinted : s.color}
-            stroke-width={s.highlight ? 2.5 : on ? 2 : 1.5}
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-        </g>
+        <path
+          d="M{mix.years.map((yr, i) => `${String(x(yr))},${String(y(value(s, i)))}`).join('L')}"
+          fill="none"
+          stroke={colour(s)}
+          stroke-width={s.highlight ? 2.5 : on ? 2 : 1.5}
+          stroke-linejoin="round"
+          stroke-linecap="round"
+          opacity={focused === undefined || on ? 1 : s.highlight ? 0.45 : 0.6}
+        />
       {/each}
 
-      {#each dots as d (d.year)}
-        <circle cx={d.x} cy={d.y} r="4" fill={mix.manufacturing.color} />
+      <!-- A dot on manufacturing for every overtake. -->
+      {#each mix.overtakes as o (o.by.code)}
+        <circle
+          cx={x(o.year)}
+          cy={y(value(mix.manufacturing, o.year - first))}
+          r="4"
+          fill={colour(mix.manufacturing)}
+        />
       {/each}
 
       {#if year !== undefined}
         {#each mix.sectors as s (s.code)}
           {#if s.code === focused || s.highlight}
-            <circle
-              cx={x(year)}
-              cy={y(value(s, at))}
-              r="4"
-              fill={s.code === focused && !s.highlight ? ink.tinted : s.color}
-            />
+            <circle cx={x(year)} cy={y(value(s, at))} r="4" fill={colour(s)} />
           {/if}
         {/each}
       {/if}
@@ -226,7 +200,7 @@
               x2={end + 29}
               y1={l.at}
               y2={l.at}
-              stroke={on && !l.s.highlight ? ink.tinted : l.s.color}
+              stroke={colour(l.s)}
               stroke-width="2.5"
               stroke-linecap="round"
             />
@@ -242,7 +216,6 @@
             ]}
           >
             {l.s.short}
-            <title>{l.s.name}</title>
           </text>
         </g>
       {/each}
@@ -254,10 +227,11 @@
         {height}
         fill="transparent"
         role="presentation"
+        onpointerdown={point}
         onpointermove={point}
-        onpointerleave={() => {
-          year = undefined;
-          focused = undefined;
+        onpointerleave={(e) => {
+          // A finger lifting also leaves; its tip stays until a tap elsewhere.
+          if (e.pointerType === "mouse") clear();
         }}
       />
     </svg>
@@ -267,7 +241,7 @@
         title="{year} · {formatValue(mix.totals[at] ?? 0, 'jobs')} nonfarm jobs"
         note={mix.overtakes
           .filter((o) => o.year === year)
-          .map((o) => `${o.by.name} passes manufacturing.`)
+          .map((o) => `${o.by.short} passes manufacturing.`)
           .join(" ")}
         at={{ x: x(year), within: width, top: pad.top }}
       >
@@ -277,7 +251,7 @@
             <li class={["flex items-center gap-1.5", on && "font-semibold"]}>
               <span
                 class={["inline-block w-2.5 shrink-0", s.highlight ? "h-[3px]" : "h-0.5"]}
-                style:background-color={on && !s.highlight ? ink.tinted : s.color}
+                style:background-color={colour(s)}
               ></span>
               <span class="w-10 shrink-0 text-right tabular-nums"
                 >{formatValue(value(s, at), measure)}</span
