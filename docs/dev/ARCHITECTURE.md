@@ -68,6 +68,8 @@ Three commands work on the lake's layers, a dataset at a time ([runbook](scrape-
 - `just pull` downloads the lake files, raw or clean, that are published and not on this machine.
 
 A dataset with no clean tables has a `raw` schema only: no empty `data` schema is created for it.
+A dataset's files that are documents, such as PDFs, are in the lake as they are served, in its raw table `documents`;
+their text is in the clean tables `documents` and `pages` ([patterns](extraction-patterns.md#documents)).
 A data schema may be named for what it holds rather than mirror its raw path: HMDA's clean tables are
 `duckdata.data.ffiec.hmda`, built from `duckdata.raw.ffiec.hmda`.
 
@@ -379,10 +381,12 @@ list on its site.
 Raw tables only gain rows: a scrape adds what it got beside what the lake holds and deletes nothing. These words
 have one meaning here and in the other docs.
 
-- A **unit** is what is landed whole and read whole: a source file, a whole crawled table, or one FRED series.
+- A **unit** is what is landed whole and read whole: a source file, a whole crawled table, a document, or one FRED
+  series.
 - A **landing** is a unit's rows of one `dd_sourced_at`. It commits whole, in one transaction, or not at all, and a
   unit lands once per run.
-- A **crawl** is a scrape of a whole dataset page by page. All its tables land in one transaction.
+- A **crawl** is a scrape of a whole dataset page by page. All its tables land in one transaction, but for `documents`,
+  whose documents land after the rest, in batches.
 - The **current** landing of a unit is the one readers take, whole. Older ones stay, told apart by the lineage columns.
 
 | Raw tables | Unit | Current landing |
@@ -391,6 +395,7 @@ have one meaning here and in the other docs.
 | `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | A `filename` | The same |
 | `fred.catalog`, `orcl.rcl`, `ukec.pef`, `gleif.code_lists` | The table; of `gleif.code_lists`, one list | The greatest `dd_sourced_at`, in each table on its own |
 | `fred.series`: `series`, `release`, `tags` | A series (`id` or `series_id`) | The greatest `dd_sourced_at` |
+| `documents`, of any dataset | A `document_id` | The greatest `dd_sourced_at` |
 | `fred.series.observations` | The row | None: readers take the last `dd_sourced_at` of each `series_id`, `date` and `realtime_start` |
 
 A file is dated by its upload, so an older upload that lands after a newer one is held but not current. A crawl's
@@ -429,7 +434,9 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 ([the table](scrape-and-build-runbook.md#datasets)).
 
 - **`--from-scratch`** lands everything asked for. It opens no data file the lake held before, so none need be on this
-  machine. What the lake holds already lands again, as the newer landing that readers take. (`fred.series` leaves out
+  machine. What the lake holds already lands again, as the newer landing that readers take. Documents are the
+  exception: in either mode one lands only when it is new or its `sha256` has changed, and the files of `documents`
+  must be on this machine. (`fred.series` leaves out
   a series that a run started later has landed: when an old run is resumed, or two runs overlap. The next
   `--if-changed` lands what FRED has updated since.)
 - **`--if-changed`** leaves out what the lake holds already, as well as the source lets it tell. It needs all the

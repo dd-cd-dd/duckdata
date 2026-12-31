@@ -44,6 +44,8 @@ its [sourcing file](../sourcing/); the lake side of a sink is in [lake-patterns.
 | Every download kept gzipped under `.cache/raw/<source>/<dataset>/<run>/<file>_<as-at>.gz`, the gzip header stamped with `Last-Modified` | Used | The path states two lineage values, and the same body always gives the same bytes. Level 1; level 0 for a body already compressed (level 1 took 2.3 s of 11 s to save 3% of an `.xlsx`). `gleif.golden_copy` keeps its three zips as sent, `<kind>_<publish>.zip`: each is read once, as a stream, straight from the zip |
 | A failed file is logged and skipped, the command exits 1, and a rerun is the retry | Used | The run prints the command for what is left: from scratch it names the files, with `--if-changed` it is the same command again |
 | The first failure stops the run, nothing skipped, for a source whose limits are unknown | Used | A 4xx (429, 403, 401, an edge's 400) is never retried and no further request is sent; the command printed names the quarters left (Fannie Mae SFLP) |
+| A host that refuses our network asked through `us-proxy`, by an adapter mounted for it (`dd_scrape._proxy.mount`) | Used | The session asks for the source's own URL and only the connection goes to the proxy, so cookies, relative redirects and logged URLs are as if the host had been asked itself, and no URL a scraper sees holds the token. `US_PROXY` unset, the host is asked directly. Checked 2026-12-31 on three pages of two Senate hosts: `200`, a relative `302` followed, the host's cookies kept |
+| The proxy's address joined to the URL by the scraper (`through`) | Used (`fanniemae.sflp`), not for more | Enough for one GET whose answer is JSON. A session then files cookies under the proxy's host, loses those of `Domain=.senate.gov`, and follows a relative redirect to the proxy's root |
 
 ## Crawling an API
 
@@ -127,6 +129,21 @@ Salesforce Visualforce site); the measurements are in its [sourcing file](../sou
 | A process pool for the page reads | Not done | 31 s against a crawl of 24 min; a pool would also pickle every row back |
 | An HTML parser dependency (lxml, selectolax) | Not done | The standard library reads the run in 31 s and has types; a dependency would buy speed the crawl makes irrelevant |
 | Every file of the run reached from the search's ids, and a file no list reaches an error | Used | A missing file and a stray one are both a run that is not what the lake would claim. Checked offline: a missing earlier list, a missing later page, a stray client file and a renamed heading each stopped the landing with the file or id named, the lake untouched |
+
+## Documents
+
+For a dataset whose index lists files to keep as served, such as PDFs (`dd_scrape._documents`). The measurements are of
+2026-12-31, on a test lake, from a local server.
+
+| Pattern | Status | Why, and what was observed |
+|---|---|---|
+| The files kept in the lake, in the dataset's own table `documents`: a row per part of at most 4 MiB, with the whole file's `sha256` and `bytes` | Used | A published lake file may have 25 MiB and a scan can have more. 1 KB, 30 MiB and 200 MiB landed as 15 files, the largest 18.0 MiB, and 1 GiB as 64 of 16 MiB; put together again, each had its hash. The row groups are capped too ([storage](lake-patterns.md#storage)) |
+| A row per file, its bytes whole | Rejected | One value cannot be split over two files: 200 MiB landed as one file of 200 MiB |
+| A document as the unit of a landing (`document_id`), landed only when new or when its `sha256` differs | Used | A run adds what has changed, not the archive again, in either mode. The last read is current, so a source that goes back to an older file is followed. The same bytes under a new `Last-Modified` land nothing |
+| Transactions of 512 MiB or 5,000 documents, the index landed before them in its own | Used | A crawl of hours keeps what it has. Killed after 302 of 702 documents had landed, `--resume` asked for the 369 not in the cache and landed the other 400, all under one `dd_sourced_at`. An index row whose document is not there shows what is missing |
+| The index and all its documents in one transaction | Rejected | Nothing would be kept of a crawl cut short, and the transaction would stay open for hours |
+| Parts read from the cache as a stream into the insert (a polars IO source), a batch of 4 MiB at a time | Used | 700 documents, 3.2 GB, at 1.0 GB peak RSS; one of 1 GiB at 0.8 GB |
+| `--resume --cache` of a crawl made elsewhere | Used | It lands in a lake that lacks it without a request, with the same rows and lineage: a crawl tried on a private lake is not asked of the source twice |
 
 ## Reading
 
