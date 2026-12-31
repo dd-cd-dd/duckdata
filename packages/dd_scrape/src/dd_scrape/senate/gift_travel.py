@@ -40,7 +40,7 @@ from dd_scrape._run import (
     landed,
     refused,
 )
-from duckdata import LINEAGE, claim, current, open_lake
+from duckdata import LINEAGE, SOURCED_AT, claim, open_lake
 from duckdata.registry import table
 
 MEDIA: Final = "https://giftrule-disclosure.senate.gov/media"
@@ -48,6 +48,7 @@ INDEX: Final = f"{MEDIA}/giftruledownloads/giftruledata.zip"
 MEMBER: Final = "giftrule.xml"
 """The one file in the ZIP."""
 FILINGS: Final = table("raw", "senate.gift_travel", "filings")
+DOCUMENTS: Final = table("raw", "senate.gift_travel", "documents")
 LEVELS: Final[tuple[tuple[str, Mapping[str, str]], ...]] = (
     ("GiftRule", {}),
     ("dbo.filer", {"LastName": "last_name", "FirstName": "first_name"}),
@@ -83,11 +84,24 @@ SESSION: Final = niquests.Session(
 )
 
 
+def missing(e: BaseException) -> bool:
+    """The host has no such file (any more)."""
+    return (
+        isinstance(e, niquests.exceptions.HTTPError)
+        and e.response is not None
+        and e.response.status_code in (404, 410)
+    )
+
+
 @retry(
     stop=stop_after_attempt(4),
     wait=wait_exponential_jitter(multiplier=5, max=120),
     retry=retry_if_exception(
-        lambda e: isinstance(e, niquests.exceptions.RequestException) and not refused(e)
+        lambda e: (
+            isinstance(e, niquests.exceptions.RequestException)
+            and not refused(e)
+            and not missing(e)
+        )
     ),
     reraise=True,
 )
@@ -105,21 +119,31 @@ def download(into: Path) -> RawFile:
     return RawFile(part.replace(into / f"giftruledata_{as_at:{RUN_STAMP}}.zip"), as_at)
 
 
-def dated(into: Path, held: Mapping[str, str]) -> dict[str, datetime]:
-    """When each of the PDFs ``held``, id to address, was last modified at the source.
+def dated(into: Path, urls: Mapping[str, str]) -> dict[str, datetime]:
+    """When the source last modified each PDF of ``urls``, id to address; a missing one is left out.
 
-    A request each, kept in ``into`` once all are answered: a resumed run asks for none again.
+    A request each, its answer kept in ``into`` as it comes: a resumed run asks for the others only.
     """
     path: Path = into / "last_modified.tsv"
-    if not path.exists():
-        lines: list[str] = [f"{i}\t{ask('HEAD', url)[1]:{RUN_STAMP}}\n" for i, url in held.items()]
-        part: Path = path.with_suffix(".part")
-        part.write_text("".join(lines))
-        part.replace(path)
-    return {
+    dates: dict[str, datetime] = {
         document_id: datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC)
-        for document_id, stamped in map(str.split, path.read_text().splitlines())
+        for document_id, stamped in map(
+            str.split, path.read_text().splitlines() if path.exists() else ()
+        )
     }
+    for document_id, url in urls.items():
+        if document_id in dates:
+            continue
+        try:
+            _, dates[document_id] = ask("HEAD", url)
+        except niquests.exceptions.HTTPError as e:
+            if not missing(e):
+                raise
+            logger.warning(f"{url}: not there, though the index lists it")
+        else:
+            with path.open("a") as f:
+                f.write(f"{document_id}\t{dates[document_id]:{RUN_STAMP}}\n")
+    return dates
 
 
 def read(path: Path) -> pl.DataFrame:
@@ -177,8 +201,8 @@ def read(path: Path) -> pl.DataFrame:
         ).sort("date_received", "document_id")
     except pl.exceptions.PolarsError as e:
         raise ValueError(f"{path}: {e}") from e
-    if missing := filings.filter(pl.col("document_id").is_null())["doc_url"].to_list():
-        raise ValueError(f"{path}: {missing[:3]} are not PDFs of {MEDIA}")
+    if strays := filings.filter(pl.col("document_id").is_null())["doc_url"].to_list():
+        raise ValueError(f"{path}: {strays[:3]} are not PDFs of {MEDIA}")
     if filings.is_empty() or filings["document_id"].n_unique() != filings.height:
         raise ValueError(f"{path}: {filings.height} filings, some twice or none")
     return filings
@@ -187,11 +211,11 @@ def read(path: Path) -> pl.DataFrame:
 def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     """Land the index, then the PDFs the lake lacks: those ``asked`` for by id, or all.
 
-    ``if-changed`` leaves the index out where its rows are those of the current landing and there
-    is no PDF to ask for. A PDF held is asked for again where the index dates it, by
-    ``transaction_date``, after the file the lake holds, as the Senate puts a file up on that day.
-    ``from-scratch`` also asks the host for the date of every PDF held: the few files changed
-    later than their ``transaction_date`` show only there.
+    ``if-changed`` leaves the index out where its rows are those of the landing before this run,
+    unless there is a PDF to read. The host is asked for the date of a PDF held, which is read again
+    if that has moved, where its filing has changed or has a ``transaction_date`` after the file
+    held: the Senate puts a file up on that day. ``from-scratch`` asks for the date of every PDF
+    held: the few files changed later than their ``transaction_date`` show only there.
     """
     into: Path = run.dir("senate.gift_travel")
     if cached := sorted(into.glob("giftruledata_*.zip")):  # the index this run is of
@@ -203,41 +227,65 @@ def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     if unknown := {*asked} - {*filings["document_id"]}:
         raise ValueError(f"the index lists no {', '.join(sorted(unknown))}")
     held = held_documents("senate.gift_travel")
+    with open_lake() as con:
+        was = pl.DataFrame(
+            con.sql(
+                f"select * exclude ({', '.join(LINEAGE)}) from {FILINGS} where {SOURCED_AT} = "  # noqa: S608
+                f"(select max({SOURCED_AT}) from {FILINGS} where {SOURCED_AT} < ?)",
+                params=[run.sourced_at],
+            )
+        )
+        ours: frozenset[tuple[object, ...]] = frozenset(  # landed by this run before it was resumed
+            con.execute(
+                f"select distinct document_id from {DOCUMENTS} where {SOURCED_AT} = ?",  # noqa: S608
+                [run.sourced_at],
+            ).fetchall()
+        )
+    new = filings.join(was, on=filings.columns, how="anti")
+    gone = was.join(filings, on="document_id", how="anti")
+    logger.info(f"{FILINGS}: {new.height:,} filings new or changed, {gone.height:,} gone")
+
+    def land() -> list[Landed]:
+        if landed(FILINGS, run):  # a resumed run may have landed its index already
+            return []
+        frame: pl.LazyFrame = stamp(
+            filings.lazy(),
+            effective_date=pl.col("date_received"),
+            as_at=index.as_at,
+            sourced_at=run.sourced_at,
+        )
+        with open_lake("write") as con, transaction(con):
+            claim(con, FILINGS, run.sourced_at)
+            return [insert(con, FILINGS, frame, filings.height)]
+
+    news: bool = mode == "from-scratch" or not (new.is_empty() and gone.is_empty())
+    done: list[Landed] = land() if news else []
     wanted: pl.DataFrame = filings.filter(pl.col("document_id").is_in(asked)) if asked else filings
-    urls: dict[str, str] = dict(wanted.select("document_id", "doc_url").iter_rows())
-    known = {i: url for i, url in urls.items() if i in held} if mode == "from-scratch" else {}
-    modified: dict[str, datetime] = dated(into, known)
+    changed: frozenset[str] = frozenset(new["document_id"])
+    dates: dict[str, datetime] = dated(
+        into,
+        {
+            document_id: url
+            for document_id, url, posted in wanted.select(
+                "document_id", "doc_url", "transaction_date"
+            ).iter_rows()
+            if (have := held.get(document_id)) is not None
+            and (document_id,) not in ours
+            and (mode == "from-scratch" or document_id in changed or have.as_at.date() < posted)
+        },
+    )
     todo: list[Document] = [
-        Document(document_id, urls[document_id], received)
-        for document_id, received, posted in wanted.select(
-            "document_id", "date_received", "transaction_date"
+        Document(document_id, url, received)
+        for document_id, url, received in wanted.select(
+            "document_id", "doc_url", "date_received"
         ).iter_rows()
         if (have := held.get(document_id)) is None
-        or have.as_at.date() < posted
-        or modified.get(document_id, have.as_at) != have.as_at
+        or dates.get(document_id, have.as_at) != have.as_at
     ]
-    done: list[Landed] = []
-    if not landed(FILINGS, run):  # a resumed run may have landed its index already
-        news: bool = True
-        if mode == "if-changed":
-            with open_lake() as con:
-                was = pl.DataFrame(
-                    con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(FILINGS)}")  # noqa: S608
-                )
-            new = filings.join(was, on=filings.columns, how="anti")
-            gone = was.join(filings, on="document_id", how="anti")
-            news = not (new.is_empty() and gone.is_empty())
-            logger.info(f"{FILINGS}: {new.height:,} filings new or changed, {gone.height:,} gone")
-        if news or todo:
-            frame: pl.LazyFrame = stamp(
-                filings.lazy(),
-                effective_date=pl.col("date_received"),
-                as_at=index.as_at,
-                sourced_at=run.sourced_at,
-            )
-            with open_lake("write") as con, transaction(con):
-                claim(con, FILINGS, run.sourced_at)
-                done.append(insert(con, FILINGS, frame, filings.height))
+    if not news:  # the index lands again only for a PDF that is there: one may stay missing
+        if not any(d.id in dates or dated(into, {d.id: d.url}).get(d.id) for d in todo):
+            return []
+        done = land()
     logger.info(f"{len(todo):,} of {filings.height:,} PDFs to read, {len(held):,} held")
     before: int = len([*into.glob("documents/*.gz")])
     done += land_documents(run, "senate.gift_travel", todo, SESSION, workers=WORKERS)

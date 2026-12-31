@@ -143,6 +143,36 @@ def test_a_pdf_replaced_under_its_old_date_is_read_again_from_scratch(
     assert contents.rows() == [(b"01/06/2023",), (b"revised",)]
 
 
+def test_a_held_pdf_that_is_gone_stops_nothing(lake: Lake, site: Site) -> None:
+    site(1, a="01/06/2023")
+    scrape((), run(1), "from-scratch")
+    sent = site(8, 404, a="01/06/2023", b="01/06/2023")
+    scrape((), run(8), "from-scratch")
+    assert [method for method, url, _ in sent if url.endswith("/a.pdf")] == ["HEAD"]
+    assert lake(f"from {FILINGS} where day(dd_sourced_at) = 8").height == 2
+    assert lake(f"select document_id from {DOCUMENTS}").rows() == [("2023/a",)]  # noqa: S608
+
+
+def test_an_index_lands_once_though_a_pdf_stays_missing(lake: Lake, site: Site) -> None:
+    site(1, 404, a="01/06/2023")
+    scrape((), run(1), "from-scratch")
+    assert scrape((), run(8), "if-changed") == []
+    site(9, a="01/06/2023")
+    assert [table for table, _ in scrape((), run(9), "if-changed")] == [FILINGS, DOCUMENTS]
+
+
+def test_a_filing_dated_after_its_file_is_read_once(lake: Lake, site: Site) -> None:
+    site(1, a="01/06/2023")
+    scrape((), run(1), "from-scratch")
+    sent = site(8, a="01/09/2023")
+    gift_travel.SESSION.mount(
+        f"{MEDIA}/2023/a.pdf",
+        Canned(200, {"Last-Modified": "Fri, 06 Jan 2023 20:01:02 GMT"}, b"", sent),
+    )
+    assert [table for table, _ in scrape((), run(8), "if-changed")] == [FILINGS]
+    assert scrape((), run(9), "if-changed") == []
+
+
 def test_a_run_refused_its_pdfs_goes_on_from_its_own_index(lake: Lake, site: Site) -> None:
     site(1, 403, a="01/06/2023")
     with pytest.raises(niquests.exceptions.HTTPError):

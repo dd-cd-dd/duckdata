@@ -56,7 +56,7 @@ UTF-8 with a byte order mark. Everything is an attribute, and there is no text b
 ```
 
 - **No id but the address.** The token of a PDF, 17 to 22 characters, is the only key of a filing. Neither filers nor offices have one.
-- **A filer is a name:** no name has two `dbo.filer` elements, so two people of one name would be one filer. 50 filers have more than one office.
+- **A filer is a name:** no name has two `dbo.filer` elements, so two people of one name would be one filer. 49 filers have more than one office. One has two `dbo.Office` elements for the same one, which `filings` does not show.
 - **Every value is always there,** and dates are always `MM/DD/YYYY`.
 - **Amendments are not marked.** They are filings of their own, with a cover sheet as first page ([one](https://giftrule-disclosure.senate.gov/media/2023/c47K9ikWrUeuqPlRpr8Dnw.pdf)). 84 trips, taken as one traveller, office and pair of dates, have more than one filing.
 - **`ReportingYear`** is the year of `TransactionDate`, and the year in the PDF's address. Two filings of 2024 were received in 2023.
@@ -81,11 +81,12 @@ order by f.date_received;
 
 - **The index first, whole,** in one transaction. A landing is the Senate's index as it was at one time: a filing that an earlier landing lists and a later one does not has been dropped by the Senate, so the landings together are the only history there is.
 - **Then the PDFs,** oldest receipt first, as those are the next to go. Each lands once, and stays when its filing is dropped.
-- **`--if-changed`** downloads the index and compares its rows with the current landing. It lands only if they differ or a PDF is missing in the lake. It then reads the PDFs not held, and those with a `TransactionDate` after the file held.
-- **`--from-scratch`** lands the index in any case. It also asks for the date of every PDF held, a request each, and reads again those that were changed: about 35 minutes for all.
-- **`--resume`** goes on with the index and the PDFs that the run has in its cache.
+- **`--if-changed`** downloads the index and compares its rows with those last landed. It lands if they differ, or if a PDF that the lake lacks is there to read. It then reads the PDFs not held. Of those held it asks for the date where the filing has changed or has a `TransactionDate` after the file held, and reads again those with another date.
+- **`--from-scratch`** lands the index in any case. It also asks for the date of every PDF held, a request each, and reads again those with another date: about 35 minutes for all.
+- **`--resume`** goes on with the index, the dates and the PDFs that the run has in its cache. To replay a run's cache into another lake, resume it in the mode it was run in: an `--if-changed` run that had nothing to land then lands nothing.
 - **Ids limit a run to those PDFs.** The index lands whole all the same.
-- **The index is rebuilt while a long run reads its PDFs.** The run stays with the one it began with. It asks for the date of the index again at the end, and warns if there is a later one: `--if-changed` lands that. A PDF gone meanwhile (404) is logged, and its row in `filings` has no document.
+- **The index is rebuilt while a long run reads its PDFs.** The run stays with the one it began with. It asks for the date of the index again at the end, and warns if there is a later one: `--if-changed` lands that.
+- **A PDF that is not there (404) is logged** and ends no run. If the lake holds it, it stays. If not, its row in `filings` has no document, and each later run asks for it again without landing the index for it.
 
 The source states no totals to check against.
 
