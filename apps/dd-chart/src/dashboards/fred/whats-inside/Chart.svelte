@@ -3,7 +3,7 @@
   import { formatCount, formatShare, textWidth } from "../format";
   import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
-  import { MEASURES, type Band, type Inside } from "./load";
+  import { MEASURES, type Inside } from "./load";
 
   let { inside }: { inside: Inside } = $props();
 
@@ -11,67 +11,49 @@
   const LABEL = 24;
   const BAR = 34;
   const RIBBON = 44;
-  const height = MEASURES.length * (LABEL + BAR) + (MEASURES.length - 1) * RIBBON;
-  const barTop = (i: number): number => i * (LABEL + BAR + RIBBON) + LABEL;
+  const height = MEASURES.length * (LABEL + BAR + RIBBON) - RIBBON;
 
-  interface Segment {
-    readonly band: Band;
-    readonly x0: number;
-    readonly x1: number;
-    readonly share: number;
-    /** The share, or "" when it does not fit inside. */
-    readonly pct: string;
-  }
-
-  // Each bar lays the bands end to end at their share of the measure's total; a 2px gap of page
-  // parts neighbours, so a segment draws from x0 to x1 - 2.
+  // Each bar lays the bands end to end at their share of the measure's total, 2px of page between
+  // neighbours. A sliver is never under 1px, so it is still there to hover.
   const bars = $derived(
     MEASURES.map((m, i) => {
       const total = inside.totals[m.id];
-      let at = 0;
-      const segments = inside.bands.map((band): Segment => {
-        const share = total > 0 ? band.counts[m.id] / total : 0;
-        const x0 = at * width;
-        at += share;
-        const x1 = at * width;
-        const pct = formatShare(band.counts[m.id], total);
+      let end = 0;
+      const segments = inside.bands.map((band) => {
+        const x0 = end;
+        end += (band[m.id] / total) * width;
+        const share = formatShare(band[m.id], total);
         return {
           band,
           x0,
-          x1,
-          share,
-          pct: textWidth(pct) <= x1 - x0 - 10 ? pct : "",
+          x1: band[m.id] > 0 ? Math.max(x0 + 1, end - 2) : x0,
+          /** The share, or "" when it does not fit inside. */
+          label: textWidth(share) <= end - x0 - 10 ? share : "",
         };
       });
-      return { m, i, top: barTop(i), total, segments };
+      return { m, top: i * (LABEL + BAR + RIBBON) + LABEL, total, segments };
     }),
   );
-
-  function ribbon(a: Segment, b: Segment, y0: number, y1: number): string {
-    const ym = (y0 + y1) / 2;
-    const [a0, a1, b0, b1] = [a.x0, Math.max(a.x0, a.x1 - 2), b.x0, Math.max(b.x0, b.x1 - 2)];
-    return `M${String(a0)},${String(y0)}L${String(a1)},${String(y0)}C${String(a1)},${String(ym)} ${String(b1)},${String(ym)} ${String(b1)},${String(y1)}L${String(b0)},${String(y1)}C${String(b0)},${String(ym)} ${String(a0)},${String(ym)} ${String(a0)},${String(y0)}Z`;
-  }
 
   // What the pointer or keyboard is on: a band, with where to put its tooltip.
   let at = $state<{ readonly band: number; readonly x: number; readonly y: number }>();
   const band = $derived(at === undefined ? undefined : inside.bands[at.band]);
-  /** The band a legend entry is pointed at or focused on: lit like a hovered one, no tooltip. */
+  /** The band whose legend entry is pointed at: lit like a hovered one, no tooltip. */
   let lit = $state<number>();
   const on = $derived(at?.band ?? lit);
 
   function point(x: number, y: number, target: EventTarget | null) {
-    const band = target instanceof SVGElement ? target.dataset["band"] : undefined;
-    at = band === undefined ? undefined : { band: Number(band), x, y };
+    const k = target instanceof SVGElement ? target.dataset["band"] : undefined;
+    at = k === undefined ? undefined : { band: Number(k), x, y };
   }
 
   function key(e: KeyboardEvent) {
-    const n = inside.bands.length;
-    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
     if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp"].includes(e.key)) {
-      const next = at === undefined ? (step > 0 ? 0 : n - 1) : (at.band + step + n) % n;
+      const n = inside.bands.length;
+      const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : -1;
+      const next = ((at?.band ?? Math.min(-step, 0)) + step + n) % n;
       const seg = bars[0]?.segments[next];
-      at = { band: next, x: seg ? (seg.x0 + seg.x1) / 2 : 0, y: barTop(0) + BAR };
+      at = { band: next, x: seg ? (seg.x0 + seg.x1) / 2 : 0, y: LABEL + BAR };
     } else if (e.key === "Escape") at = undefined;
     else return;
     e.preventDefault();
@@ -80,12 +62,12 @@
   const valueText = $derived(
     band === undefined
       ? "Releases; arrow keys step through them"
-      : `${band.name}: ${MEASURES.map((m) => `${m.label} ${formatShare(band.counts[m.id], inside.totals[m.id])}`).join(", ")}`,
+      : `${band.name}: ${MEASURES.map((m) => `${m.label} ${formatShare(band[m.id], inside.totals[m.id])}`).join(", ")}`,
   );
 </script>
 
 <ul class="font-chart mb-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="Releases">
-  {#each inside.bands as b, k (b.key)}
+  {#each inside.bands as b, k (b.name)}
     <li
       class="inline-flex cursor-default items-center gap-1.5 transition-opacity"
       class:opacity-40={on !== undefined && on !== k}
@@ -115,63 +97,43 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
-      {#each bars as bar (bar.m.id)}
-        {@const next = bars[bar.i + 1]}
-        {#if next}
-          {#each bar.segments as s, k (s.band.key)}
-            {@const t = next.segments[k]}
-            {#if t && (s.share > 0 || t.share > 0)}
-              <path
-                d={ribbon(s, t, bar.top + BAR, next.top)}
-                fill={s.band.color}
-                fill-opacity={on === undefined ? 0.45 : on === k ? 0.75 : 0.1}
-                data-band={k}
-              />
-            {/if}
-          {/each}
-        {/if}
-        <text
-          x={0}
-          y={bar.top - 7}
-          class="axis-title stroke-surface stroke-[3px] [paint-order:stroke]"
-        >
-          {bar.m.label}
-          <tspan class="tick" dx="4">{formatCount(bar.total)} {bar.m.note}</tspan>
-        </text>
-        {#each bar.segments as s, k (s.band.key)}
-          {#if s.x1 - s.x0 > 4}
-            <rect
-              x={s.x0}
-              y={bar.top}
-              width={s.x1 - s.x0 - 2}
-              height={BAR}
-              rx="2"
-              fill={s.band.color}
-              opacity={on === undefined || on === k ? 1 : 0.3}
-              data-band={k}
-            />
-            {#if s.pct !== ""}
-              <text
-                x={s.x0 + 4}
-                y={bar.top + BAR / 2}
-                dy="0.34em"
-                fill={palette.marker_color}
-                class="mark-label pointer-events-none tabular-nums"
-                opacity={on === undefined || on === k ? 1 : 0.4}>{s.pct}</text
-              >
-            {/if}
-          {:else if s.share > 0}
-            <!-- A sliver, never under 1 px, so it is still there to hover. -->
-            <rect
-              x={s.x0}
-              y={bar.top}
-              width={Math.max(1, s.x1 - s.x0 - 2)}
-              height={BAR}
-              fill={s.band.color}
-              opacity={on === undefined || on === k ? 1 : 0.3}
+      {#each bars as { m, top, total, segments }, i (m.id)}
+        {#each segments as a, k (a.band.name)}
+          {@const b = bars[i + 1]?.segments[k]}
+          {#if b}
+            {@const [y0, y1] = [top + BAR, top + BAR + LABEL + RIBBON]}
+            {@const mid = (y0 + y1) / 2}
+            <path
+              d={`M${[a.x0, y0].join()}H${String(a.x1)}C${[a.x1, mid, b.x1, mid, b.x1, y1].join()}H${String(b.x0)}C${[b.x0, mid, a.x0, mid, a.x0, y0].join()}Z`}
+              fill={a.band.color}
+              fill-opacity={on === undefined ? 0.45 : on === k ? 0.75 : 0.1}
               data-band={k}
             />
           {/if}
+        {/each}
+        <text x={0} y={top - 7} class="axis-title stroke-surface stroke-[3px] [paint-order:stroke]">
+          {m.label}
+          <tspan class="tick" dx="4">{formatCount(total)} {m.note}</tspan>
+        </text>
+        {#each segments as { band, x0, x1, label }, k (band.name)}
+          <g opacity={on === undefined || on === k ? 1 : 0.3}>
+            <rect
+              x={x0}
+              y={top}
+              width={x1 - x0}
+              height={BAR}
+              rx="2"
+              fill={band.color}
+              data-band={k}
+            />
+            <text
+              x={x0 + 4}
+              y={top + BAR / 2}
+              dy="0.34em"
+              fill={palette.marker_color}
+              class="mark-label pointer-events-none tabular-nums">{label}</text
+            >
+          </g>
         {/each}
       {/each}
     </svg>
@@ -185,40 +147,25 @@
           ></span>
           {band.name}
         </p>
-        {#if band.releases.length > 1}
-          <p class="text-secondary">
-            None holds more than {formatShare(band.peak, 1)} of any count; the table view lists them.
-          </p>
-        {/if}
         <table class="mt-1.5 w-full tabular-nums">
           <tbody>
             {#each MEASURES as m (m.id)}
               <tr>
                 <td class="pr-2 text-secondary">{m.label}</td>
-                <td class="pr-2 text-right">{formatCount(band.counts[m.id])}</td>
+                <td class="pr-2 text-right">{formatCount(band[m.id])}</td>
                 <td class="w-10 text-right font-semibold"
-                  >{formatShare(band.counts[m.id], inside.totals[m.id])}</td
+                  >{formatShare(band[m.id], inside.totals[m.id])}</td
                 >
               </tr>
             {/each}
-            {#if band.counts.values > 0}
-              <tr class="border-t border-hairline">
-                <td class="pt-0.5 pr-2 text-secondary">Versions per value</td>
-                <td class="pt-0.5 pr-2 text-right"
-                  >{(band.counts.versions / band.counts.values).toFixed(1)}</td
-                >
-                <td></td>
-              </tr>
-            {/if}
+            <tr class="border-t border-hairline">
+              <td class="pt-0.5 pr-2 text-secondary">Versions per value</td>
+              <td class="pt-0.5 pr-2 text-right">{(band.versions / band.values).toFixed(1)}</td>
+              <td></td>
+            </tr>
           </tbody>
         </table>
-        {#if band.releases.length === 1 && band.releases[0]}
-          {@const top = band.releases[0].top}
-          <p class="mt-1.5 text-secondary">
-            Most viewed: <span class="font-mono text-ink">{top.id}</span>, popularity {top.popularity},
-            {top.title}.
-          </p>
-        {/if}
+        <p class="mt-1.5 text-secondary">{band.detail}</p>
       </Tip>
     {/if}
   {/if}
@@ -226,7 +173,7 @@
 
 <style>
   path,
-  rect {
+  g {
     transition:
       fill-opacity 120ms,
       opacity 120ms;

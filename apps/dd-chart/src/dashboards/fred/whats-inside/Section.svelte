@@ -33,10 +33,8 @@
           <td>{r.name}</td>
           {#each MEASURES as m (m.id)}
             <td class="whitespace-nowrap"
-              >{formatCount(r.counts[m.id])}
-              <span class="text-secondary"
-                >({formatShare(r.counts[m.id], inside.totals[m.id])})</span
-              ></td
+              >{formatCount(r[m.id])}
+              <span class="text-secondary">({formatShare(r[m.id], inside.totals[m.id])})</span></td
             >
           {/each}
         </tr>
