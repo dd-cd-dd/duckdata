@@ -149,7 +149,10 @@
         : [...lines, word];
     }, []);
 
-  /** The three largest penalties, each named left of its dot where the words fit there, else right of it. */
+  /**
+   * The three largest penalties, each named left of its dot in full or, where only that fits, by
+   * name alone, as its height says the sum; else right of it.
+   */
   const labels = $derived(
     dots
       .toSorted((a, b) => (b.p.amount ?? 0) - (a.p.amount ?? 0))
@@ -157,9 +160,10 @@
       .map((d) => {
         const text = `${d.p.short} ${formatGbp(d.p.amount ?? 0)}`;
         const [before, after] = [d.cx - R - 6, d.cx + R + 6];
-        return textWidth(text) <= before - LEFT - 2
-          ? { d, lines: [text], x: before, anchor: "end" }
-          : { d, lines: wrap(text, right - after), x: after, anchor: "start" };
+        const fitting = [text, d.p.short].find((t) => textWidth(t) <= before - LEFT - 2);
+        return fitting === undefined
+          ? { d, lines: wrap(text, right - after), x: after, anchor: "start" }
+          : { d, lines: [fitting], x: before, anchor: "end" };
       }),
   );
   /** The first dot of the usual sum, which "ten at £150" points at. */
@@ -313,7 +317,7 @@
             >{formatGbp(MAX_PENALTY_GBP.pounds)}</text
           >
           <text x={right} y={TOP + 15} text-anchor="end" class="mark-label" fill={ink.primary}
-            >maximum in law: {formatGbp(MAX_PENALTY_GBP.pounds)}</text
+            >maximum in law</text
           >
 
           <text x={LEFT - 7} y={NO_SUM} dy="0.32em" text-anchor="end" class="tick">no sum</text>
