@@ -131,7 +131,6 @@
     const s = mix.sectors.find((s) => s.code === focused) ?? mix.manufacturing;
     return `${String(first + at)}: ${s.name} ${formatValue(value(s, at), measure)}, ${String(s.rank[at] ?? 0)} of ${String(mix.sectors.length)}`;
   });
-  const tipLeft = $derived(year !== undefined && x(year) > (width - pad.right) / 2);
 </script>
 
 <!-- A year slider for the keyboard: left and right step the years, up and down the sectors. -->
@@ -270,9 +269,7 @@
           .filter((o) => o.year === year)
           .map((o) => `${o.by.name} passes manufacturing.`)
           .join(" ")}
-        at={tipLeft
-          ? { top: pad.top, right: width - x(year) + 12 }
-          : { top: pad.top, left: x(year) + 12 }}
+        at={{ x: x(year), within: width, top: pad.top }}
       >
         <ol class="mt-1 space-y-px">
           {#each rows as s (s.code)}

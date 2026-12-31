@@ -348,12 +348,11 @@
       />
       {#if shown}
         <!-- At the pointer on the tracks; at the trough for the strip, the table and the keyboard. -->
-        {@const swatch = colour(shown)}
         {@const x = pointer?.x ?? pad.left + tx(shown.trough.month - shown.peak.month)}
         {@const y = pointer?.y ?? top + ty(shown.depth)}
         <Tip
           title={shown.label}
-          {...swatch === undefined ? {} : { swatch }}
+          swatch={colour(shown)}
           facts={[
             {
               label: "Peak",
@@ -385,7 +384,8 @@
               : []),
           ]}
           at={{
-            left: x + 268 > width ? Math.max(0, x - 268) : x + 12,
+            x,
+            within: width,
             top: y + 150 > trackH ? Math.max(0, y - 150) : y + 12,
           }}
         />

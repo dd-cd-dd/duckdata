@@ -346,10 +346,11 @@
               },
             ]}
         note={m !== undefined && s.rest ? `${s.name} less its sectors shown here.` : undefined}
-        width="w-72"
+        width={288}
         at={{
+          x: tip.col < 6 ? labelWidth : width - swingWidth,
+          within: width,
           top: tip.y + ROW + 6,
-          ...(tip.col < 6 ? { left: labelWidth + 8 } : { right: swingWidth + 8 }),
         }}
       />
     {/if}

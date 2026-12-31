@@ -294,14 +294,8 @@
             value: `${String(ind.shrinking)} of ${String(ind.change.size)}`,
           },
         ]}
-        width="w-72"
-        at={{
-          left: Math.min(
-            Math.max(0, cell.x + col + 8 - (cell.x > width / 2 ? 288 + col + 16 : 0)),
-            width - 288,
-          ),
-          top: cell.line.y + ROW + 6,
-        }}
+        width={288}
+        at={{ x: cell.x + col / 2, within: width, top: cell.line.y + ROW + 6 }}
       />
     {:else if bar !== undefined}
       {@const year = growth.years[bar]}
@@ -310,12 +304,8 @@
         <Tip
           title={String(year)}
           note="{b.shrank} of {b.of} industries shrank ({formatPercent(b.shrank / b.of, 0)})"
-          width="w-[200px]"
-          at={{
-            left:
-              bar > growth.years.length / 2 ? label + bar * col - 206 : label + (bar + 1) * col + 6,
-            top: 0,
-          }}
+          width={200}
+          at={{ x: label + (bar + 0.5) * col, within: width, top: 0 }}
         />
       {/if}
     {/if}

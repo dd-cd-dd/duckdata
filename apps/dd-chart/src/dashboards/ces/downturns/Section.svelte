@@ -45,8 +45,7 @@
           `${String(span(e))}${e.regained ? "" : "+"}`,
         ],
       }))}
-      {active}
-      onhover={(key: string | undefined) => (active = key ?? "")}
+      bind:active
     />
   {/snippet}
 </Frame>

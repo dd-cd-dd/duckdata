@@ -1,11 +1,4 @@
-import {
-  GOVERNMENT,
-  loadAnnual,
-  pearson,
-  sectorGroup,
-  type AnnualRow,
-  type SectorGroup,
-} from "../data";
+import { GOVERNMENT, loadAnnual, sectorGroup, type AnnualRow, type SectorGroup } from "../data";
 import { TEXT } from "../../../font";
 import { formatDollars, formatHours, formatJobs, formatPercent, formatChange } from "../format";
 
@@ -205,6 +198,20 @@ export interface Pair {
 }
 
 export const pairKey = (p: { readonly x: Measure; readonly y: Measure }): string => `${p.x}|${p.y}`;
+
+/** Pearson's r of [x, y, weight] triples; 0 when either side has no spread. */
+function pearson(points: readonly (readonly [number, number, number])[]): number {
+  const w = points.reduce((s, [, , wi]) => s + wi, 0);
+  const mx = points.reduce((s, [x, , wi]) => s + wi * x, 0) / w;
+  const my = points.reduce((s, [, y, wi]) => s + wi * y, 0) / w;
+  let [sxy, sxx, syy] = [0, 0, 0];
+  for (const [x, y, wi] of points) {
+    sxy += wi * (x - mx) * (y - my);
+    sxx += wi * (x - mx) ** 2;
+    syy += wi * (y - my) ** 2;
+  }
+  return sxx > 0 && syy > 0 ? sxy / Math.sqrt(sxx * syy) : 0;
+}
 
 /**
  * Every pair of measures with its correlation, strongest (by the jobs-weighted r) first. Pay and

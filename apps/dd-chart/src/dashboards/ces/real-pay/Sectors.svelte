@@ -164,7 +164,7 @@
                 data.to.hours / data.from.hours - 1,
                 0,
               )}. Pay in 1982–84 dollars."
-              width="w-80"
+              width={320}
             />
           {/snippet}
         </Tooltip.Root>

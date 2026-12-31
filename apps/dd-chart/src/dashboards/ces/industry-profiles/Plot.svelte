@@ -193,7 +193,7 @@
       swatch={i.group.colour}
       sub={i.sector}
       facts={facts.map((f) => ({ ...f, strong: f.key === x || f.key === y }))}
-      width="w-72"
+      width={288}
     />
   {/snippet}
 </Tooltip.Root>

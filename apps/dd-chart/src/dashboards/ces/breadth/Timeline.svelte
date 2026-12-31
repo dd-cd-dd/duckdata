@@ -148,7 +148,6 @@
     {/if}
   </svg>
   {#if at}
-    {@const flip = x(at.t) > width / 2}
     <Tip
       title="{formatMonth(at.month)}{at.preliminary ? ' (preliminary)' : ''}"
       facts={[
@@ -162,8 +161,8 @@
           value: formatJobsChange(at.change[span]),
         },
       ]}
-      width="w-52"
-      at={flip ? { top: 4, right: width - x(at.t) + 10 } : { top: 4, left: x(at.t) + 10 }}
+      width={208}
+      at={{ x: x(at.t), within: width, top: 4 }}
     />
   {/if}
 </div>

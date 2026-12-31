@@ -148,7 +148,7 @@
         },
         { label: "Due to the mix", value: formatPoints(total - fixed, true) },
       ]}
-      at={{ top: 8, left: cx > width / 2 ? cx - 268 : cx + 12 }}
+      at={{ x: cx, within: width, top: 8 }}
     />
   {/if}
 </div>

@@ -263,9 +263,10 @@
           strong: i === last,
         };
       })}
-      width="w-72"
+      width={288}
       at={{
-        left: tip[0] > width / 2 ? Math.max(0, tip[0] - 300) : tip[0] + 12,
+        x: tip[0],
+        within: width,
         top: Math.max(0, Math.min(height - 110, tip[1] + 12)),
       }}
     />

@@ -320,8 +320,8 @@
             ? [{ label: "Response rate", value: describe(hovered.rates.rr) }]
             : []),
         ]}
-        width="w-60"
-        at={cx > width / 2 ? { top: 16, right: width - cx + 12 } : { top: 16, left: cx + 12 }}
+        width={240}
+        at={{ x: cx, within: width, top: 16 }}
       />
     {/if}
   {/if}

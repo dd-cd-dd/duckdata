@@ -1,5 +1,5 @@
 import { ink } from "../../../palette";
-import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, sectorColour, shortName } from "../data";
+import { EDUCATION_HEALTH, MANUFACTURING, loadAnnual, sectorGroup, shortName } from "../data";
 import { formatJobs, formatPercent } from "../format";
 
 /** Share of all nonfarm jobs, or the number of jobs. */
@@ -68,7 +68,7 @@ export async function loadMix(): Promise<Mix> {
   const sectors: Sector[] = raw.map((s, k) => ({
     ...s,
     short: shortName(s.code, s.name),
-    color: HIGHLIGHT.includes(s.code) ? sectorColour(s.code) : ink.axis,
+    color: HIGHLIGHT.includes(s.code) ? sectorGroup(s.code).colour : ink.axis,
     highlight: HIGHLIGHT.includes(s.code),
     share: s.jobs.map((v, i) => v / (totals[i] ?? 1)),
     rank: ranks.map((r) => r[k] ?? 0),

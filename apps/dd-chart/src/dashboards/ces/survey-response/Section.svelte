@@ -33,7 +33,7 @@
   title="The first jobs number rests on less of the sample than in 2015"
   deck="Share of the survey's sample collected by the first print and by each revision, 12-month averages. The thin line is each month's first print."
   {load}
-  what="collection_rates"
+  what="the survey's collection rates"
   height="430px"
 >
   {#snippet children(survey: Survey)}

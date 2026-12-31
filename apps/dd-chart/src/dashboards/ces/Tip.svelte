@@ -1,6 +1,6 @@
 <script module lang="ts">
   /** One row of a tooltip: "Fall" · "−6.3% · 8.70M". */
-  export interface Fact {
+  interface Fact {
     readonly label: string;
     readonly value: string;
     readonly strong?: boolean;
@@ -14,9 +14,9 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // The one tooltip body, white on any background: a title, what it is, its facts, then a note. Given
-  // `at`, it is its own box placed in the chart's relative container; without, it fills a LayerChart
-  // Tooltip.Root.
+  // The one tooltip body: a title, what it is, its facts, then a note. Given `at`, it is its own box in
+  // the chart's relative container, beside `at.x` on the side with more room and never past the edges
+  // of a container `at.within` px wide; without, it fills a LayerChart Tooltip.Root.
   let {
     title,
     swatch,
@@ -24,21 +24,21 @@
     facts = [],
     note,
     at,
-    width = "w-64",
+    width = 256,
     children,
   }: {
     title: string;
-    swatch?: string;
+    swatch?: string | undefined;
     sub?: string | undefined;
     facts?: readonly Fact[];
     note?: string | undefined;
     at?: {
-      readonly left?: number;
-      readonly right?: number;
+      readonly x: number;
+      readonly within: number;
       readonly top?: number;
       readonly bottom?: number;
     };
-    width?: string;
+    width?: number;
     children?: Snippet;
   } = $props();
 </script>
@@ -68,17 +68,17 @@
 
 {#if at}
   <div
-    class={[
-      "on-white pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs shadow-sm",
-      width,
-    ]}
-    style:left={at.left === undefined ? undefined : `${String(at.left)}px`}
-    style:right={at.right === undefined ? undefined : `${String(at.right)}px`}
+    class="on-white pointer-events-none absolute z-10 max-w-full rounded border border-hairline px-2.5 py-2 text-xs shadow-sm"
+    style:width="{width}px"
+    style:left="{Math.max(
+      0,
+      Math.min(at.within - width, at.x > at.within / 2 ? at.x - 12 - width : at.x + 12),
+    )}px"
     style:top={at.top === undefined ? undefined : `${String(at.top)}px`}
     style:bottom={at.bottom === undefined ? undefined : `${String(at.bottom)}px`}
   >
     {@render body()}
   </div>
 {:else}
-  <div class={["whitespace-normal", width]}>{@render body()}</div>
+  <div class="whitespace-normal" style:width="{width}px">{@render body()}</div>
 {/if}

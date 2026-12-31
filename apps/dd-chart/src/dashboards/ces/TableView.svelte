@@ -1,13 +1,12 @@
 <script lang="ts">
   // A chart's data as a table, closed until asked for. The first `text` columns are text, the
-  // rest numbers. Given `onhover`, a row under the pointer is reported by key and `active` is lit.
+  // rest numbers. `active` is the key of the lit row, the one under the pointer, or "".
   let {
     summary,
     columns,
     rows,
     text = 1,
-    active,
-    onhover,
+    active = $bindable(""),
   }: {
     /** "13 downturns": the summary reads "Table view (13 downturns)". */
     summary: string;
@@ -19,7 +18,6 @@
     }[];
     text?: number;
     active?: string;
-    onhover?: (key: string | undefined) => void;
   } = $props();
 </script>
 
@@ -45,14 +43,10 @@
             class={[
               "border-b border-hairline",
               row.strong && "font-semibold",
-              active === row.key ? "bg-track" : "hover:bg-wash",
+              active === row.key && "bg-track",
             ]}
-            onpointerenter={() => {
-              onhover?.(row.key);
-            }}
-            onpointerleave={() => {
-              onhover?.(undefined);
-            }}
+            onpointerenter={() => (active = row.key)}
+            onpointerleave={() => (active = "")}
           >
             {#each row.cells as cell, i (i)}
               <td

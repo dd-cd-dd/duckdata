@@ -145,8 +145,11 @@
       note={at.change[span] < scale.lo || at.change[span] > scale.hi
         ? "Off the scale: beyond every month outside 2020–21."
         : undefined}
-      width="w-52"
-      at={corner ? { bottom: bottom + 4, right: right + 4 } : { top: top + 4, left: x0 + 6 }}
+      width={208}
+      at={{
+        within: width,
+        ...(corner ? { x: width - right, bottom: bottom + 4 } : { x: x0, top: top + 4 }),
+      }}
     />
   {/if}
 </div>
