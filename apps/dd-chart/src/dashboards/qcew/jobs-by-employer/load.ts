@@ -12,32 +12,16 @@ export const NAMES: Readonly<Record<Employer, string>> = {
   all: "All employers",
 };
 
-/** Months either side of the centred 12-month mean. */
-export const HALF = 6;
-
-/** One employer's jobs in every month from the first, and its centred 12-month mean. */
-interface Series {
-  /** Jobs in the pay period including the 12th of each month, not seasonally adjusted. */
-  readonly jobs: readonly number[];
-  /** The 2×12 centred moving average for months HALF to length − HALF − 1. */
-  readonly trend: readonly number[];
-}
-
-/** A run of months, inclusive, as indexes from `Jobs.first`. */
-interface Spell {
-  readonly from: number;
-  readonly to: number;
-}
-
 export interface Jobs {
-  /** The first month, counted from January of year 0; index i is month first + i. */
+  /** The first month, a January, counted from January of year 0; index i is month first + i. */
   readonly first: number;
   readonly length: number;
   /** Index of the first preliminary month; `length` when none is. */
   readonly preliminary: number;
-  readonly series: Readonly<Record<Employer, Series>>;
-  /** Spells of two months or more in which private employers had fewer jobs than a year before. */
-  readonly downturns: readonly Spell[];
+  /** Jobs in the pay period including the 12th of each month, not seasonally adjusted. */
+  readonly series: Readonly<Record<Employer, readonly number[]>>;
+  /** Runs of months, inclusive, in which private employers had fewer jobs than a year before. */
+  readonly downturns: readonly { readonly from: number; readonly to: number }[];
   /** Federal government's highest month in each census year (years ending in 0). */
   readonly census: readonly number[];
 }
@@ -47,50 +31,43 @@ export async function loadJobs(): Promise<Jobs> {
   const rows = (await loadQuarterly()).filter(
     (r) => r.level === "total" || r.level === "ownership_total",
   );
-  const start = Math.min(...rows.map((r) => r.quarter));
-  const length = (Math.max(...rows.map((r) => r.quarter)) - start + 1) * 3;
-  const series = (employer: Employer): Series => {
-    const own = rows.filter((r) => r.ownership === employer);
-    if (own.length * 3 !== length || own.some((r, q) => r.quarter !== start + q))
-      throw new Error(`${employer} does not cover every quarter of national_quarterly`);
-    const jobs = own.flatMap((r) => r.jobs);
-    const trend = jobs.slice(HALF, length - HALF).map((_, k) => {
-      const around = jobs.slice(k, k + 2 * HALF + 1);
-      const ends = (around[0] ?? 0) + (around[2 * HALF] ?? 0);
-      return (around.reduce((a, b) => a + b, 0) - ends / 2) / (2 * HALF);
-    });
-    return { jobs, trend };
-  };
-  const s = {
-    private: series("private"),
-    local: series("local"),
-    state: series("state"),
-    federal: series("federal"),
-    all: series("all"),
-  };
+  const quarters = rows.map((r) => r.quarter);
+  const start = Math.min(...quarters);
   const first = start * 3;
-  const months = Array.from({ length }, (_, i) => first + i);
+  const length = (Math.max(...quarters) - start + 1) * 3;
+  const months = (employer: Employer) => {
+    const jobs = rows.filter((r) => r.ownership === employer).flatMap((r) => r.jobs);
+    if (jobs.length !== length)
+      throw new Error(`${employer} does not cover every quarter of national_quarterly`);
+    return jobs;
+  };
+  const series = {
+    private: months("private"),
+    local: months("local"),
+    state: months("state"),
+    federal: months("federal"),
+    all: months("all"),
+  };
 
-  const downturns: Spell[] = [];
-  s.private.jobs.forEach((v, i) => {
+  const downturns: { from: number; to: number }[] = [];
+  series.private.forEach((v, i, jobs) => {
+    if (v >= (jobs[i - 12] ?? 0)) return;
     const last = downturns.at(-1);
-    if (!(v < (s.private.jobs[i - 12] ?? -Infinity))) return;
-    if (last?.to === i - 1) downturns[downturns.length - 1] = { from: last.from, to: i };
+    if (last?.to === i - 1) last.to = i;
     else downturns.push({ from: i, to: i });
   });
-  const census = months.flatMap((m, jan) => {
-    if (m % 12 !== 0 || Math.floor(m / 12) % 10 !== 0 || jan + 11 >= length) return [];
-    const year = s.federal.jobs.slice(jan, jan + 12);
+  const census = series.federal.flatMap((_, jan, jobs) => {
+    if ((first + jan) % 120 !== 0 || jan + 12 > length) return [];
+    const year = jobs.slice(jan, jan + 12);
     return [jan + year.indexOf(Math.max(...year))];
   });
-  if (census.length === 0) throw new Error("The series are too short to hold a census year");
   const preliminary = rows.filter((r) => r.preliminary).map((r) => (r.quarter - start) * 3);
   return {
     first,
     length,
     preliminary: Math.min(length, ...preliminary),
-    series: s,
-    downturns: downturns.filter((d) => d.to > d.from),
+    series,
+    downturns,
     census,
   };
 }
