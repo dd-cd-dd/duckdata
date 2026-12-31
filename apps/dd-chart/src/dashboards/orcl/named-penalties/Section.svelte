@@ -7,9 +7,9 @@
     capital,
     formatCount,
     formatDay,
+    formatFinancialYear,
     formatGbp,
     inWords,
-    listed,
     plural,
     typedIn,
   } from "../format";
@@ -20,29 +20,21 @@
 
   const load = loadEnforcement();
 
-  const CASH = "Pounds collected are cash received in the year, not sums imposed.";
-  const note = (e: Enforcement): string =>
-    e.silent === undefined
-      ? CASH
-      : `From ${e.silent.years[0].label} no statement names a firm${e.silent.website === undefined ? "" : `: ${inWords(e.silent.website.years.length)} say the details are on the Registrar's website, which this data does not hold`}. ${CASH}`;
-  /**
-   * What the picture leaves out or cannot hold. Above the table: what the rows are, the statement
-   * that is not held and the fact typed in. Under it: the pounds and the notices year by year.
-   */
-  function words(e: Enforcement): string[] {
-    const top = e.years.reduce((a, y) => (y.collected > a.collected ? y : a));
-    const unheld = e.years.filter((y) => !y.ownStatement);
-    const unpriced = e.penalties.filter((p) => p.amount === undefined).length;
+  const collected = "Pounds collected are cash received in the year, not sums imposed.";
+  function note({ years }: Enforcement): string {
+    const silent = years.filter((y) => y.silent);
+    const website = silent.filter((y) => y.website).length;
+    if (silent[0] === undefined) return collected;
+    return `From ${formatFinancialYear(silent[0].year)} no statement names a firm${website === 0 ? "" : `: ${inWords(website)} say the details are on the Registrar's website, which this data does not hold`}. ${collected}`;
+  }
+  function caption({ penalties, years }: Enforcement): string[] {
+    const pounds = penalties.reduce((sum, p) => sum + (p.amount ?? 0), 0);
+    const unpriced = penalties.filter((p) => p.amount === undefined).length;
+    const firms = new Set(penalties.map((p) => p.firm)).size;
     return [
-      `The ${plural(e.penalties.length, "penalty", "penalties")} that a statement of accounts names, on ${plural(e.firms, "firm")}, each with the page of the statement's PDF. ${capital(inWords(e.usualReason.times))} were for: ${e.usualReason.reason}. Together they come to ${formatGbp(e.namedPounds)}${unpriced === 0 ? "" : `, with ${inWords(unpriced)} sum not given`}; ${top.label} alone collected ${formatGbp(top.collected)}.`,
-      `${unheld.map((y) => `The ${y.label} statement is not held: its pounds are from the ${y.statedIn} statement, and nothing could name its penalties. `).join("")}The maximum of ${formatGbp(MAX_PENALTY_GBP.pounds)} is ${typedIn(MAX_PENALTY_GBP)}, from ${MAX_PENALTY_GBP.from}.`,
-      `Pounds collected in penalties by financial year: ${e.years.map((y) => `${y.label} ${formatGbp(y.collected)}`).join(", ")}.`,
-      `Notices of intention to issue a penalty by financial year, which are not drawn (a notice is a step before a penalty, not one): ${e.years.map((y) => `${y.label} ${y.notices === undefined ? "not stated" : formatCount(y.notices)}`).join(", ")}${e.silent === undefined ? "" : `; ${formatCount(e.silent.notices)} in the ${inWords(e.silent.years.length)} years from ${e.silent.years[0].label}`}.`,
-      ...(e.silent?.website === undefined
-        ? []
-        : [
-            `The statements of ${listed(e.silent.website.years.map((y) => y.label))} say: “${e.silent.website.sentence}”`,
-          ]),
+      `The ${plural(penalties.length, "penalty", "penalties")} that a statement of accounts names, on ${plural(firms, "firm")}, come to ${formatGbp(pounds)}${unpriced === 0 ? "" : `, with ${inWords(unpriced)} sum not given`}. The page is that of the statement's PDF.`,
+      `Pounds collected in each financial year, and in brackets the notices of intention to issue a penalty, the step before one: ${years.map((y) => `${formatFinancialYear(y.year)} ${formatGbp(y.collected)} (${y.notices === undefined ? "not stated" : formatCount(y.notices)})`).join(", ")}.`,
+      `The maximum of ${formatGbp(MAX_PENALTY_GBP.pounds)} is ${typedIn(MAX_PENALTY_GBP)}, from ${MAX_PENALTY_GBP.from}.`,
     ];
   }
 </script>
@@ -64,7 +56,7 @@
   {#snippet table(e: Enforcement)}
     <TableView
       summary={plural(e.penalties.length, "named penalty", "named penalties")}
-      caption={words(e)}
+      caption={caption(e)}
     >
       <thead>
         <tr>
