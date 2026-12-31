@@ -1,55 +1,51 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
+import { scaleLinear } from "d3-scale";
 import { query } from "../../../access";
 import { ink, palette } from "../../../palette";
-import { MANUFACTURING, PRIVATE, loadMonthly } from "../data";
+import { loadMonthly } from "../data";
+import { formatMonth } from "../format";
 
 /** The months a diffusion index compares: 1, 3 and 6 are seasonally adjusted, 12 is not. */
 export type Span = 1 | 3 | 6 | 12;
 export const SPANS: readonly Span[] = [1, 3, 6, 12];
-/** The two industry sets BLS publishes diffusion indexes for; manufacturing sits inside total private. */
-export type Industry = typeof PRIVATE | typeof MANUFACTURING;
-export const INDUSTRY_NAMES: Readonly<Record<Industry, string>> = {
-  [PRIVATE]: "Total private",
-  [MANUFACTURING]: "Manufacturing",
-};
-/** How a month is drawn: the 2020-21 pandemic swing, the narrow growth from 2024 on, or the rest. */
-export type Period = "pandemic" | "recent" | "other";
-export const RECENT_FROM = 2024;
+/** The plain-words span: "1-month", "12-month". */
+export const spanLabel = (span: Span): string => `${String(span)}-month`;
+/** What `change` holds for a span: "Jobs added a month, 3-month average". */
+export const changeLabel = (span: Span): string =>
+  `Jobs added a month${span === 1 ? "" : `, ${spanLabel(span)} average`}`;
 
-/** Colour is the period, the same in both panels. 2020-21 is blue as in the downturns above, where orange is 2007-14. */
-export const PAINT: Readonly<Record<Period, string>> = {
-  pandemic: palette.categorical[0],
-  recent: palette.categorical[2],
-  other: ink.mixed,
-};
+/** Colour is the period, the same in both panels, in the order the dots are drawn: grey underneath. */
+export const PERIODS = {
+  other: { label: "Other months", paint: ink.mixed },
+  // Blue as in the downturns above, where orange is 2007-14.
+  pandemic: { label: "2020–21", paint: palette.categorical[0] },
+  recent: { label: "Last 3 years", paint: palette.categorical[3] },
+} as const;
+
 /** Both panels share the index's vertical scale, so a month sits at one height in each. */
-export const PLOT = { top: 8, bottom: 44, height: 320 } as const;
+export const HEIGHT = 320;
+export const y = scaleLinear()
+  .domain([0, 100])
+  .range([HEIGHT - 44, 8]);
 
 export interface Month {
+  readonly industry: string;
   /** Months since January of year 0. */
   readonly month: number;
   readonly year: number;
-  /** Fractional year at the month's middle, the time axis. */
-  readonly t: number;
-  readonly period: Period;
+  /** "Nov 2026 (preliminary)". */
+  readonly name: string;
+  readonly period: keyof typeof PERIODS;
   /** One of the two newest months, which the next two releases revise. */
   readonly preliminary: boolean;
   /** Diffusion index by span, 0-100: the percent of industries adding jobs plus half of those unchanged. */
   readonly index: Readonly<Record<Span, number>>;
-  /**
-   * Average monthly change in the industry set's jobs over the span ending this month: adjusted
-   * employment for 1, 3 and 6 months, unadjusted for 12, to match the index.
-   */
+  /** Average monthly change in the industry's jobs over the span, adjusted where the index is. */
   readonly change: Readonly<Record<Span, number>>;
 }
 
-export type Breadth = Readonly<Record<Industry, readonly Month[]>>;
-
-/**
- * Every diffusion row (both industry sets, all four spans, 20 KB) beside the jobs change over the
- * same span from the shared monthly read; a month whose span reaches before 1990 is dropped.
- */
-export async function loadBreadth(): Promise<Breadth> {
+/** Every month's diffusion indexes, for total private and for manufacturing, beside its change in jobs. */
+export async function loadBreadth(): Promise<readonly Month[]> {
   const [jobs, rows] = await Promise.all([
     loadMonthly(),
     query<{
@@ -64,63 +60,29 @@ export async function loadBreadth(): Promise<Breadth> {
   preliminary, diffusion_index_1_month as d1, diffusion_index_3_month as d3,
   diffusion_index_6_month as d6, diffusion_index_12_month as d12
 from lake.data.bls.ces.diffusion
-order by industry, date`),
+order by date`),
   ]);
-  const level = new Map(
-    jobs.map((r) => [`${r.code} ${String(r.adjusted)} ${String(r.month)}`, r.jobs]),
-  );
-  const breadth: Record<Industry, Month[]> = { [PRIVATE]: [], [MANUFACTURING]: [] };
-  for (const r of rows) {
-    const industry =
-      r.industry === PRIVATE || r.industry === MANUFACTURING ? r.industry : undefined;
-    if (industry === undefined) continue;
-    const at = (adjusted: boolean, back: number) =>
-      level.get(`${industry} ${String(adjusted)} ${String(r.month - back)}`);
-    const [now, now12] = [at(true, 0), at(false, 0)];
-    const [b1, b3, b6, b12] = [at(true, 1), at(true, 3), at(true, 6), at(false, 12)];
-    if (
-      now === undefined ||
-      now12 === undefined ||
-      b1 === undefined ||
-      b3 === undefined ||
-      b6 === undefined ||
-      b12 === undefined
-    )
-      continue;
-    const year = Math.floor(r.month / 12);
-    breadth[industry].push({
-      month: r.month,
+  const levels = new Map(jobs.map((r) => [[r.code, r.adjusted, r.month].join(), r.jobs]));
+  const newest = rows.at(-1)?.month ?? 0;
+  return rows.map(({ industry, month, preliminary, d1, d3, d6, d12 }) => {
+    const year = Math.floor(month / 12);
+    const change = (span: Span) => {
+      const now = levels.get([industry, span !== 12, month].join());
+      const before = levels.get([industry, span !== 12, month - span].join());
+      if (now === undefined || before === undefined)
+        throw new Error(`no jobs for ${industry} over the ${spanLabel(span)} span`);
+      return (now - before) / span;
+    };
+    return {
+      industry,
+      month,
       year,
-      t: (r.month + 0.5) / 12,
+      name: `${formatMonth(month)}${preliminary ? " (preliminary)" : ""}`,
       period:
-        year >= RECENT_FROM ? "recent" : year === 2020 || year === 2021 ? "pandemic" : "other",
-      preliminary: r.preliminary,
-      index: { 1: r.d1, 3: r.d3, 6: r.d6, 12: r.d12 },
-      change: { 1: now - b1, 3: (now - b3) / 3, 6: (now - b6) / 6, 12: (now12 - b12) / 12 },
-    });
-  }
-  if (breadth[PRIVATE].length === 0 || breadth[MANUFACTURING].length === 0)
-    throw new Error("lake.data.bls.ces.diffusion returned no months for one of its industry sets");
-  return breadth;
-}
-
-/** The plain-words span: "1-month", "12-month". */
-export const spanLabel = (span: Span): string => `${String(span)}-month`;
-
-export interface Scale {
-  /** The x domain: every month outside the pandemic swing, padded. */
-  readonly lo: number;
-  readonly hi: number;
-}
-
-/** The scatter's x range for one industry and span. */
-export function scaleOf(months: readonly Month[], span: Span): Scale {
-  const steady = months.filter((m) => m.period !== "pandemic");
-  const xs = steady.map((m) => m.change[span]);
-  const [min, max] = [Math.min(...xs), Math.max(...xs)];
-  const pad = (max - min) * 0.04;
-  return {
-    lo: min - pad,
-    hi: max + pad,
-  };
+        year === 2020 || year === 2021 ? "pandemic" : month > newest - 36 ? "recent" : "other",
+      preliminary,
+      index: { 1: d1, 3: d3, 6: d6, 12: d12 },
+      change: { 1: change(1), 3: change(3), 6: change(6), 12: change(12) },
+    };
+  });
 }
