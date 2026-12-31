@@ -7,19 +7,13 @@
 
   const load = loadSectors();
   let side = $state<Side>("government");
-
-  const WHO: Readonly<Record<Side, string>> = {
-    government: "government",
-    federal: "federal government",
-    state: "state government",
-    local: "local government",
-  };
+  const who = $derived(side === "government" ? side : `${side} government`);
 </script>
 
 <Frame
   title="Government's pay advantage shrinks as pay rises"
   deck={(may: string) =>
-    `What ${WHO[side]} pays the median worker in each occupation against private employers, ${may}: green is more, blue less. Dots are sized by public jobs; the heavy line is the typical occupation.`}
+    `Median pay, ${who} against private employers, ${may}: green is more, blue less. Dots are occupations with 1,000 or more jobs on each side, sized by public jobs, and hollow if off the scale; the heavy line is the typical gap.`}
   {load}
   reading="public and private pay for every occupation"
   height="h-[508px] md:h-[544px]"
@@ -28,10 +22,9 @@
 >
   {#snippet children(sectors: Readonly<Record<Side, Sector>>)}
     <Choice label="Public side" options={SIDES} bind:value={side} />
-    <Chart {sectors} {side} who={WHO[side]} />
+    <Chart {sectors} {side} {who} />
   {/snippet}
   {#snippet table(sectors: Readonly<Record<Side, Sector>>)}
-    {@const sector = sectors[side]}
     <thead>
       <tr>
         <th>Occupation</th>
@@ -43,7 +36,7 @@
       </tr>
     </thead>
     <tbody>
-      {#each sector.occupations.toSorted((a, b) => b.ratio - a.ratio) as o (o.code)}
+      {#each sectors[side].occupations.toSorted((a, b) => b.ratio - a.ratio) as o (o.code)}
         <tr>
           <td>{o.name}</td>
           <td>{formatDollars(o.privateMedian)}</td>

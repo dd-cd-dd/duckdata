@@ -5,7 +5,7 @@
   import { LESS, MORE } from "../data";
   import { formatChange, formatDollars, formatJobs, formatK, textWidth } from "../format";
   import Tip from "../Tip.svelte";
-  import { FRAME, NAMED, SIDES, type Occupation, type Sector, type Side } from "./load";
+  import { SIDES, type Sector, type Side } from "./load";
 
   let {
     sectors,
@@ -20,18 +20,22 @@
 
   const sector = $derived(sectors[side]);
   const occupations = $derived(sector.occupations);
+  const Who = $derived(who.charAt(0).toUpperCase() + who.slice(1));
 
   let width = $state(0);
   const narrow = $derived(width < 720);
   const height = $derived(narrow ? 420 : 480);
   const pad = { top: 26, right: 14, bottom: 44, left: 50 } as const;
 
-  // Both frames hold still across sides. Gaps run −50% to +100% bar a dozen occupations of a few
-  // thousand jobs, which sit on the edge (FRAME), so the slope through the middle has room.
+  // Both frames hold still across sides. The few gaps beyond FRAME sit on its edge as hollow dots,
+  // so the slope through the middle has room.
+  const FRAME = [0.45, 2.25] as const;
+  const every = $derived(Object.values(sectors).flatMap((s) => s.occupations));
+  const pays = $derived(every.map((o) => o.privateMedian));
   const x = $derived(
     scaleLog()
-      .domain([30_000, 450_000])
-      .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
+      .domain([Math.min(...pays) / 1.05, Math.max(...pays) * 1.05])
+      .range([pad.left, width - pad.right]),
   );
   const y = $derived(
     scaleLog()
@@ -39,15 +43,11 @@
       .range([height - pad.bottom, pad.top])
       .clamp(true),
   );
-  const maxJobs = $derived(
-    Math.max(...SIDES.flatMap((o) => sectors[o.value].occupations.map((p) => p.publicJobs))),
-  );
   const r = $derived(
     scaleSqrt()
-      .domain([0, maxJobs])
+      .domain([0, Math.max(...every.map((o) => o.publicJobs))])
       .range([0, narrow ? 15 : 20]),
   );
-  const radius = (o: Occupation): number => Math.max(1.6, r(o.publicJobs));
 
   const X_TICKS = [50e3, 100e3, 200e3, 400e3];
   const Y_TICKS = [0.5, 1, 1.5, 2];
@@ -55,7 +55,17 @@
   // Largest first, so a small dot is never hidden under a big one.
   const dots = $derived(
     occupations
-      .map((o) => ({ o, cx: x(o.privateMedian), cy: y(o.ratio), r: radius(o) }))
+      .map((o) => {
+        const beyond = o.ratio < FRAME[0] || o.ratio > FRAME[1];
+        return {
+          o,
+          beyond,
+          cx: x(o.privateMedian),
+          cy: y(o.ratio),
+          r: Math.max(beyond ? 3 : 1.6, r(o.publicJobs)),
+          color: o.ratio === 1 ? ink.mixed : o.ratio > 1 ? MORE : LESS,
+        };
+      })
       .toSorted((a, b) => b.r - a.r),
   );
 
@@ -66,93 +76,82 @@
       .map((p, i) => `${i === 0 ? "M" : "L"}${x(p.pay).toFixed(1)},${y(p.ratio).toFixed(1)}`)
       .join("");
   const others = $derived(
-    SIDES.filter((o) => o.value !== side && o.value !== "government").flatMap((o) => {
-      const s = sectors[o.value];
-      const [end, own] = [s.trend.at(-1), sector.trend.at(-1)];
-      if (end === undefined) return [];
+    SIDES.filter((o) => o.value !== side && o.value !== "government").flatMap(({ value }) => {
+      const [end, own] = [sectors[value].trend.at(-1), sector.trend.at(-1)];
+      if (end === undefined || own === undefined) return [];
       const [ex, ey] = [x(end.pay), y(end.ratio)];
       // A name that would land on the black line's end goes below it, or past it on a phone.
-      const onOwn = own !== undefined && Math.abs(y(own.ratio) - ey) < 12 && x(own.pay) > ex;
+      const onOwn = Math.abs(y(own.ratio) - ey) < 12 && x(own.pay) > ex;
       return [
         {
-          side: o.value,
-          d: path(s),
-          x: onOwn && narrow ? x(own.pay) : ex,
+          d: path(sectors[value]),
+          text: value,
+          x: 4 + (onOwn && narrow ? x(own.pay) : ex),
           y: onOwn && !narrow ? ey + 14 : ey,
+          fill: "fill-secondary",
         },
       ];
     }),
   );
 
-  // Direct labels for the NAMED occupations on this side, in NAMED's order; one that would overlap
-  // a label already placed, or run off the plot, is left to the tooltip.
+  // Big public employers, named on every side so that they can be followed from one to the next, in
+  // priority order: a name that would overlap one already placed is left to the tooltip.
+  const NAMED = [
+    ["33-2011", "Firefighters"],
+    ["33-3051", "Police officers"],
+    ["25-2021", "Elementary teachers"],
+    ["29-1141", "Registered nurses"],
+  ] as const;
   const labels = $derived.by(() => {
-    const byCode = new Map(occupations.map((o) => [o.code, o]));
-    // The grey lines' labels are placed first.
-    const placed: { x0: number; x1: number; y0: number; y1: number }[] = [
-      ...others.map((o) => ({
-        x0: o.x,
-        x1: o.x + 4 + textWidth(o.side, TEXT.markLabel),
-        y0: o.y - 7,
-        y1: o.y + 7,
-      })),
-    ];
-    const out: { o: Occupation; text: string; x: number; y: number; anchor: "start" | "end" }[] =
-      [];
+    const placed: { text: string; x: number; y: number; fill: string }[] = [...others];
     for (const [code, text] of NAMED) {
-      const o = byCode.get(code);
-      if (o === undefined || (narrow && out.length >= 3)) continue;
-      const [cx, cy, rr] = [x(o.privateMedian), y(o.ratio), radius(o)];
-      const w = textWidth(text, TEXT.markLabel);
-      const right = cx + rr + 3 + w <= width - pad.right;
-      const lx = right ? cx + rr + 3 : cx - rr - 3;
-      const box = { x0: right ? lx : lx - w, x1: right ? lx + w : lx, y0: cy - 7, y1: cy + 7 };
-      if (
-        box.x0 < pad.left ||
-        placed.some((b) => b.x0 < box.x1 && box.x0 < b.x1 && b.y0 < box.y1 && box.y0 < b.y1)
-      )
-        continue;
-      placed.push(box);
-      out.push({ o, text, x: lx, y: cy, anchor: right ? "start" : "end" });
+      const d = dots.find((dot) => dot.o.code === code);
+      if (d === undefined) continue;
+      const from = d.cx + d.r + 3;
+      const to = from + textWidth(text, TEXT.markLabel);
+      const clear = placed.every(
+        (l) =>
+          Math.abs(l.y - d.cy) >= 14 ||
+          l.x >= to ||
+          l.x + textWidth(l.text, TEXT.markLabel) <= from,
+      );
+      if (clear && to <= width - pad.right)
+        placed.push({ text, x: from, y: d.cy, fill: "fill-ink" });
     }
-    return out;
+    return placed;
   });
 
-  // The occupation under the pointer (nearest dot edge within 24px) or the keyboard.
-  // Held by code, so the same occupation stays pointed at when the side changes, if it is there.
+  // The occupation under the pointer (nearest dot edge within 24px, the smallest where dots
+  // overlap) or the keyboard. Held by code, so it stays pointed at when the side changes.
   let pointed = $state("");
-  const at = $derived(occupations.find((o) => o.code === pointed));
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
-    let best: { o: Occupation; d: number } | undefined;
+  const at = $derived(dots.find((d) => d.o.code === pointed));
+  function point(e: PointerEvent & { currentTarget: Element }) {
+    const box = e.currentTarget.getBoundingClientRect();
+    let nearest = 24;
+    pointed = "";
     for (const d of dots) {
-      const gap = Math.max(0, Math.hypot(d.cx - px, d.cy - py) - d.r);
-      if (gap <= 24 && (best === undefined || gap < best.d)) best = { o: d.o, d: gap };
+      const gap = Math.hypot(d.cx - e.clientX + box.left, d.cy - e.clientY + box.top) - d.r;
+      if (gap > nearest) continue;
+      nearest = Math.max(0, gap);
+      pointed = d.o.code;
     }
-    pointed = best?.o.code ?? "";
   }
   function key(e: KeyboardEvent) {
-    const list = occupations;
-    const i = at === undefined ? -1 : list.indexOf(at);
-    if (e.key === "ArrowRight" || e.key === "ArrowUp")
-      pointed = list[Math.min(list.length - 1, i + 1)]?.code ?? "";
-    else if (e.key === "ArrowLeft" || e.key === "ArrowDown")
-      pointed = list[Math.max(0, i < 0 ? 0 : i - 1)]?.code ?? "";
-    else if (e.key === "Home") pointed = list[0]?.code ?? "";
-    else if (e.key === "End") pointed = list.at(-1)?.code ?? "";
-    else if (e.key === "Escape") pointed = "";
-    else return;
+    const i = occupations.findIndex((o) => o.code === pointed);
+    const last = occupations.length - 1;
+    const to = new Map([
+      ["ArrowRight", i + 1],
+      ["ArrowUp", i + 1],
+      ["ArrowLeft", i - 1],
+      ["ArrowDown", i - 1],
+      ["Home", 0],
+      ["End", last],
+    ]).get(e.key);
+    if (e.key === "Escape") pointed = "";
+    if (to === undefined) return;
+    pointed = occupations[Math.min(last, Math.max(0, to))]?.code ?? "";
     e.preventDefault();
   }
-
-  const tip = $derived(
-    at === undefined
-      ? undefined
-      : { o: at, cx: x(at.privateMedian), cy: y(at.ratio), r: radius(at) },
-  );
 </script>
 
 <div
@@ -164,10 +163,10 @@
   aria-label="Occupations by private median pay and {who}'s pay against it"
   aria-valuemin={0}
   aria-valuemax={occupations.length - 1}
-  aria-valuenow={at === undefined ? 0 : occupations.indexOf(at)}
+  aria-valuenow={at === undefined ? 0 : occupations.indexOf(at.o)}
   aria-valuetext={at === undefined
     ? "Left and right step through occupations by private pay"
-    : `${at.name}: ${who} median ${formatDollars(at.publicMedian)}, private ${formatDollars(at.privateMedian)}, ${formatChange(at.ratio)}`}
+    : `${at.o.name}: ${who} median ${formatDollars(at.o.publicMedian)}, private ${formatDollars(at.o.privateMedian)}, ${formatChange(at.o.ratio)}`}
   onkeydown={key}
   onblur={() => (pointed = "")}
 >
@@ -177,8 +176,12 @@
       {height}
       class="block select-none"
       aria-hidden="true"
+      onpointerdown={point}
       onpointermove={point}
-      onpointerleave={() => (pointed = "")}
+      onpointercancel={() => (pointed = "")}
+      onpointerleave={(e) => {
+        if (e.pointerType === "mouse") pointed = "";
+      }}
     >
       {#each Y_TICKS as t (t)}
         <line
@@ -198,9 +201,7 @@
           >{formatK(t)}</text
         >
       {/each}
-      <text x="0" y="12" class="axis-title"
-        >{who.charAt(0).toUpperCase() + who.slice(1)} pay against private</text
-      >
+      <text x="0" y="12" class="axis-title">{Who} pay against private</text>
       <text
         x={(pad.left + width - pad.right) / 2}
         y={height - 5}
@@ -212,22 +213,15 @@
           cx={d.cx}
           cy={d.cy}
           r={d.r}
-          fill={d.o.ratio === 1 ? ink.mixed : d.o.ratio > 1 ? MORE : LESS}
-          stroke={ink.surface}
-          stroke-width={d.r < 2.5 ? 0.5 : 0.75}
-          opacity={at === undefined || at === d.o ? 1 : 0.5}
+          fill={d.beyond ? ink.surface : d.color}
+          stroke={d.beyond ? d.color : ink.surface}
+          stroke-width={d.beyond ? 1.5 : 0.75}
+          opacity={at === undefined || at === d ? 1 : 0.5}
         />
       {/each}
 
-      {#each others as o (o.side)}
+      {#each others as o (o.text)}
         <path d={o.d} fill="none" stroke={ink.mixed} stroke-width="1.5" stroke-linejoin="round" />
-        <text
-          x={o.x + 4}
-          y={o.y}
-          dy="0.32em"
-          class="mark-label fill-secondary stroke-surface stroke-[3px] [paint-order:stroke]"
-          >{o.side}</text
-        >
       {/each}
       <path
         d={path(sector)}
@@ -237,39 +231,37 @@
         stroke-linejoin="round"
         stroke-linecap="round"
       />
-      {#each labels as l (l.o.code)}
+      {#each labels as l (l.text)}
         <text
           x={l.x}
           y={l.y}
           dy="0.32em"
-          text-anchor={l.anchor}
-          class="mark-label fill-ink stroke-surface stroke-[3px] [paint-order:stroke]"
+          class={["mark-label stroke-surface stroke-[3px] [paint-order:stroke]", l.fill]}
           >{l.text}</text
         >
       {/each}
-
-      {#if tip}
+      {#if at}
         <circle
-          cx={tip.cx}
-          cy={tip.cy}
-          r={tip.r + 1.5}
+          cx={at.cx}
+          cy={at.cy}
+          r={at.r + 1.5}
           fill="none"
           stroke={ink.primary}
           stroke-width="1.5"
         />
       {/if}
     </svg>
-    {#if tip}
-      {@const below = tip.cy < height / 2}
+    {#if at}
+      {@const below = at.cy < height / 2}
       <Tip
-        left={tip.cx > width / 2 ? tip.cx - tip.r - 266 : tip.cx + tip.r + 10}
-        top={below ? tip.cy : undefined}
-        bottom={below ? undefined : height - tip.cy}
+        left={at.cx - 128}
+        top={below ? at.cy + at.r + 8 : undefined}
+        bottom={below ? undefined : height - at.cy + at.r + 8}
       >
-        <p class="font-semibold">{tip.o.name}</p>
+        <p class="font-semibold">{at.o.name}</p>
         <p class="mt-1">
-          <span class="font-semibold tabular-nums">{formatChange(tip.o.ratio)}</span>
-          <span class="text-secondary">{who} against private, median pay</span>
+          <span class="font-semibold tabular-nums">{formatChange(at.o.ratio)}</span>
+          <span class="text-secondary">against private</span>
         </p>
         <table class="mt-1 w-full tabular-nums">
           <thead class="text-secondary">
@@ -281,14 +273,14 @@
           </thead>
           <tbody>
             <tr>
-              <td>{SIDES.find((o) => o.value === side)?.label ?? who}</td>
-              <td class="text-right">{formatDollars(tip.o.publicMedian)}</td>
-              <td class="text-right">{formatJobs(tip.o.publicJobs)}</td>
+              <td>{Who}</td>
+              <td class="text-right">{formatDollars(at.o.publicMedian)}</td>
+              <td class="text-right">{formatJobs(at.o.publicJobs)}</td>
             </tr>
             <tr>
               <td>Private</td>
-              <td class="text-right">{formatDollars(tip.o.privateMedian)}</td>
-              <td class="text-right">{formatJobs(tip.o.privateJobs)}</td>
+              <td class="text-right">{formatDollars(at.o.privateMedian)}</td>
+              <td class="text-right">{formatJobs(at.o.privateJobs)}</td>
             </tr>
           </tbody>
         </table>

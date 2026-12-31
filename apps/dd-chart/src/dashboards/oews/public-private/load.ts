@@ -1,14 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
+import { query, type Row } from "../../../access";
 import { loadYear, median } from "../data";
-/** Fewer jobs than this on either side makes a ratio of two noisy medians. */
-const MIN_JOBS = 1_000;
-
-/**
- * The ratios the chart's frame shows, −55% to +125%; the dozen occupations beyond (none with more
- * than a few thousand public jobs) sit on its edge, so the slope through the middle has room.
- */
-export const FRAME = [0.45, 2.25] as const;
 
 /** The public side of the comparison: government is the sum of the other three, never added to them. */
 export type Side = "government" | "federal" | "state" | "local";
@@ -19,108 +11,62 @@ export const SIDES: readonly { readonly value: Side; readonly label: string }[] 
   { value: "local", label: "Local" },
 ];
 
-/**
- * Occupations named on the chart when present on the side and clear of other labels, in priority
- * order: big public employers, the same set on every side so a label can be followed from one to
- * the next.
- */
-export const NAMED: ReadonlyMap<string, string> = new Map([
-  ["33-2011", "Firefighters"],
-  ["33-3051", "Police officers"],
-  ["25-2021", "Elementary teachers"],
-  ["29-1141", "Registered nurses"],
-]);
-
-export interface Occupation {
-  readonly code: string;
-  readonly name: string;
-  readonly publicJobs: number;
-  readonly privateJobs: number;
-  /** Annual median wages, nominal USD. */
-  readonly publicMedian: number;
-  readonly privateMedian: number;
+/** A detailed occupation on one public side; medians are annual pay in nominal USD. */
+type Columns = Readonly<{
+  side: Utf8;
+  code: Utf8;
+  name: Utf8;
+  publicJobs: Float64;
+  privateJobs: Float64;
+  publicMedian: Float64;
+  privateMedian: Float64;
   /** publicMedian / privateMedian: 1.25 is government paying 25% more. */
-  readonly ratio: number;
-}
-
-/** The median occupation's ratio among those paid within a window of `pay` in the private sector. */
-export interface TrendPoint {
-  readonly pay: number;
-  readonly ratio: number;
-}
+  ratio: Float64;
+}>;
 
 export interface Sector {
-  readonly side: Side;
-  /** Paired detailed occupations with MIN_JOBS or more on both sides, by private median. */
-  readonly occupations: readonly Occupation[];
-  readonly trend: readonly TrendPoint[];
+  /** By private median, lowest first. */
+  readonly occupations: readonly Row<Columns>[];
+  /** The median ratio among occupations paid about `pay` by private employers. */
+  readonly trend: readonly { readonly pay: number; readonly ratio: number }[];
 }
 
 /**
- * The trend is a running median of ln(ratio) over occupations whose private median is within
- * ±WINDOW in ln (about ±22%), evaluated at STEPS points; a point with fewer than MIN_IN_WINDOW
- * occupations is not drawn, so the sparse ends do not swing on a handful of dots.
+ * The trend takes occupations within ±WINDOW in ln(pay), about ±22%, at STEPS + 1 points. A point
+ * with fewer than MIN_IN_WINDOW is not drawn, so the sparse ends do not swing on a handful of dots.
  */
 const WINDOW = 0.2;
 const STEPS = 80;
 const MIN_IN_WINDOW = 12;
 
 /**
- * Every detailed occupation's latest median annual pay in each public sector, paired with its private
- * median, from the all-industries rows. One read of one ~1 MB file, five columns; occupations with
- * no annual median on either side (hourly-only ones such as actors) are not paired.
+ * Every detailed occupation's median pay on each public side against its private median, in the
+ * latest May. Fewer than 1,000 jobs on either side would make it a ratio of two noisy medians.
  */
 export async function loadSectors(): Promise<Readonly<Record<Side, Sector>>> {
   const year = String(await loadYear());
-  const rows = await query<{
-    side: Utf8;
-    code: Utf8;
-    name: Utf8;
-    publicJobs: Float64;
-    publicMedian: Float64;
-    privateJobs: Float64;
-    privateMedian: Float64;
-  }>(`with o as (
-  select ownership, occupation_code, occupation_name, employment, annual_median_wage
-  from lake.data.bls.oews.national_ownership
-  where year = ${year} and naics_code = '000000' and occupation_group = 'detailed'
-    and employment is not null and annual_median_wage is not null
-)
-select pub.ownership as side, occupation_code as code, pub.occupation_name as name,
-  pub.employment::double as "publicJobs", pub.annual_median_wage as "publicMedian",
-  pri.employment::double as "privateJobs", pri.annual_median_wage as "privateMedian"
-from o as pub join o as pri using (occupation_code)
-where pri.ownership = 'private' and pub.ownership <> 'private'`);
+  const rows = await query<Columns>(`
+select p.ownership as side, occupation_code as code, p.occupation_name as name,
+  p.employment::double as "publicJobs", q.employment::double as "privateJobs",
+  p.annual_median_wage as "publicMedian", q.annual_median_wage as "privateMedian",
+  p.annual_median_wage / q.annual_median_wage as ratio
+from lake.data.bls.oews.national_ownership p
+  join lake.data.bls.oews.national_ownership q using (year, naics_code, occupation_code)
+where year = ${year} and naics_code = '000000' and p.occupation_group = 'detailed'
+  and p.ownership <> 'private' and q.ownership = 'private'
+  and p.employment >= 1000 and q.employment >= 1000 and ratio is not null
+order by q.annual_median_wage`);
 
   const sector = (side: Side): Sector => {
-    const mine = rows.filter((r) => r.side === side);
-    const occupations = mine
-      .filter((r) => r.publicJobs >= MIN_JOBS && r.privateJobs >= MIN_JOBS)
-      .map((r): Occupation => ({
-        code: r.code,
-        name: r.name,
-        publicJobs: r.publicJobs,
-        privateJobs: r.privateJobs,
-        publicMedian: r.publicMedian,
-        privateMedian: r.privateMedian,
-        ratio: r.publicMedian / r.privateMedian,
-      }))
-      .toSorted((a, b) => a.privateMedian - b.privateMedian);
-
-    const logs = occupations.map((o) => ({ x: Math.log(o.privateMedian), y: Math.log(o.ratio) }));
-    const [lo, hi] = [logs[0]?.x ?? 0, logs.at(-1)?.x ?? 0];
-    const trend: TrendPoint[] = [];
-    for (let i = 0; i <= STEPS; i++) {
-      const x = lo + ((hi - lo) * i) / STEPS;
-      const near = logs.filter((p) => Math.abs(p.x - x) <= WINDOW).map((p) => p.y);
-      if (near.length >= MIN_IN_WINDOW)
-        trend.push({ pay: Math.exp(x), ratio: Math.exp(median(near)) });
-    }
-    return {
-      side,
-      occupations,
-      trend,
-    };
+    const occupations = rows.filter((r) => r.side === side);
+    const lowest = occupations[0]?.privateMedian ?? 1;
+    const highest = occupations.at(-1)?.privateMedian ?? 1;
+    const trend = Array.from({ length: STEPS + 1 }, (_, i) => {
+      const pay = lowest * (highest / lowest) ** (i / STEPS);
+      const near = occupations.filter((o) => Math.abs(Math.log(o.privateMedian / pay)) <= WINDOW);
+      return { pay, ratio: median(near.map((o) => o.ratio)), n: near.length };
+    }).filter((p) => p.n >= MIN_IN_WINDOW);
+    return { occupations, trend };
   };
   return {
     government: sector("government"),
