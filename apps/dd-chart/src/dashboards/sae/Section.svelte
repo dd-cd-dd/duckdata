@@ -1,8 +1,8 @@
 <script lang="ts" generics="T">
   import type { Snippet } from "svelte";
 
-  // Every section: one figure with its title, then a grey box the chart's height while `load` runs,
-  // and once it resolves a deck saying what data it shows, the chart and its data as a table, closed
+  // Every section: one figure with its title; while `load` runs, a grey box as tall as what follows;
+  // once it resolves, a deck saying what data it shows, the chart and its data as a table, closed
   // until asked for; or what could not be read.
   let {
     title,
@@ -20,7 +20,7 @@
     load: Promise<T>;
     /** What is being read: "state jobs" makes "Reading state jobs…". */
     reading: string;
-    /** Tailwind height classes for the placeholder. */
+    /** Tailwind height classes for the grey box, for the deck, the chart and the summary under it. */
     height: string;
     /** The controls, the key and the chart. */
     children: Snippet<[T]>;

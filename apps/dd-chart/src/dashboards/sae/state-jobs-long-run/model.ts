@@ -2,7 +2,7 @@ import { POSTAL, regionColour, regionOf, type Region } from "../areas";
 import { TOTAL, loadStates } from "../data";
 import { groupBy } from "../stats";
 
-export interface Point {
+interface Point {
   readonly year: number;
   readonly jobs: number;
   /** 1 for the unit with the most jobs that year, among the `units` that year. */
@@ -22,7 +22,7 @@ export interface StateSeries {
 }
 
 /** The year in which `state` went ahead of the first year's leader for good, and the leader's jobs. */
-export interface Passing {
+interface Passing {
   readonly state: StateSeries;
   readonly year: number;
   readonly jobs: number;

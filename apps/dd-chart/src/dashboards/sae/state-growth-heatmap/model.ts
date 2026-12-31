@@ -3,7 +3,7 @@ import { groupBy, median, ward } from "../stats";
 import { diverging, type Ends } from "../ui";
 
 /** One state in one year that follows a published year. */
-export interface Cell extends AreaRow {
+interface Cell extends AreaRow {
   /** Jobs added since the year before (negative for jobs lost). */
   readonly change: number;
   /** Jobs this year over last year, less one: 0.021 is 2.1% growth. */
@@ -11,7 +11,7 @@ export interface Cell extends AreaRow {
 }
 
 /** One state's row: its cells by year, absent where BLS publishes no year or no year before it. */
-export interface State {
+interface State {
   readonly fips: string;
   readonly name: string;
   readonly cells: ReadonlyMap<number, Cell>;
@@ -20,7 +20,7 @@ export interface State {
 }
 
 /** What every state did in one year. */
-export interface Year {
+interface Year {
   readonly year: number;
   /** Its cells, fastest-growing first. */
   readonly ranked: readonly Cell[];

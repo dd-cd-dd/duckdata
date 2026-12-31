@@ -12,7 +12,7 @@
     `Each dot is a metro: the industry group's share of its jobs in ${String(data.year)}, on a log scale. The heavy line is the median metro; the grey band runs from the lowest to the highest state.`}
   load={loadSpecialisation()}
   reading="metro and state employment"
-  height="h-[1090px]"
+  height="h-[1710px] sm:h-[1260px] lg:h-[1135px]"
   summary={(data: Specialisation) => `${String(data.metros.length)} metros`}
 >
   {#snippet children(data: Specialisation)}

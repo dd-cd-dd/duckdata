@@ -8,7 +8,7 @@ export interface Point extends Pay {
   readonly code: string;
 }
 
-export interface Industry {
+interface Industry {
   readonly code: string;
   readonly label: string;
   /** Its states, best paid per hour first. */

@@ -10,10 +10,10 @@
 <Section
   title="In 2009 and 2020 every state lost jobs"
   deck={({ years }: Heatmap) =>
-    `Annual-average nonfarm jobs, change on the year before, ${String(years[0]?.year)}–${String(years.at(-1)?.year)}. DC, Puerto Rico and the Virgin Islands count as states. Rows that rose and fell together sit together.`}
+    `Annual-average nonfarm jobs, change on the year before, ${String(years[0]?.year)} to ${String(years.at(-1)?.year)}. DC, Puerto Rico and the Virgin Islands count as states. Rows that rose and fell together sit together.`}
   load={loadHeatmap()}
   reading="state employment"
-  height="h-[740px]"
+  height="h-[880px] lg:h-[820px]"
   summary={(heatmap: Heatmap) => `${String(heatmap.years.length)} years`}
 >
   {#snippet children(heatmap: Heatmap)}

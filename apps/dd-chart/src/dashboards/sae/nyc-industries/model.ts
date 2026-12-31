@@ -5,7 +5,7 @@ import { SECTORS, isSector, type Sector } from "../data";
 import { formatChange, formatMultiple } from "../format";
 import { groupBy } from "../stats";
 
-export interface Group {
+interface Group {
   readonly name: string;
   readonly colour: string;
   /** Jobs in the latest year over jobs in the first, as for a Part. */
@@ -15,7 +15,7 @@ export interface Group {
 /**
  * The ten supersectors in five groups, each of sectors that fared alike or do a similar kind of
  * work. Four take the palette's first four colours; the last, which as a whole ended near the jobs
- * it began with, is grey behind them.
+ * it began with, is grey.
  */
 const GROUPS: readonly (Omit<Group, "growth"> & { readonly sectors: readonly Sector[] })[] = [
   {

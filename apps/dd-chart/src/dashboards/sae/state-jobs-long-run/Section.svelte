@@ -18,7 +18,7 @@
     `Annual average nonfarm jobs, ${String(data.firstYear)} to ${String(data.lastYear)}, on a log scale, so equal slopes are equal growth. Dots mark the year a state passed New York.`}
   load={loadStateJobs()}
   reading="state jobs"
-  height="h-[490px] sm:h-[590px]"
+  height="h-[585px] sm:h-[620px]"
   summary={(data: StateJobs) => `${String(data.states.length)} states and territories`}
 >
   {#snippet children(data: StateJobs)}

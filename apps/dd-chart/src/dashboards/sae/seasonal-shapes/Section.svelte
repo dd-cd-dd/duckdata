@@ -15,7 +15,7 @@
     `Jobs above or below their seasonally adjusted level, averaged over ${String(firstYear)} to ${String(lastYear)}. Each block is metros with similar years, named for its two biggest swings (highest month less lowest).`}
   load={loadSeasons()}
   reading="five years of metro employment"
-  height="h-[980px]"
+  height="h-[1080px]"
   summary={(seasons: Seasons) => `${String(seasons.shapes.flat().length)} metros`}
 >
   {#snippet children(seasons: Seasons)}

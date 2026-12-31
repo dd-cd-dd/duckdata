@@ -13,7 +13,7 @@
     "The diffusion index: the share of states (with DC) and of metros with more jobs than a year earlier, an unchanged one counting half. Below 50, more are losing jobs than gaining."}
   load={loadSpells()}
   reading="the diffusion index"
-  height="h-[390px] sm:h-[450px]"
+  height="h-[500px]"
   summary={(data: Diffusion) => `${String(data.spells.length)} spells under 50`}
 >
   {#snippet children(data: Diffusion)}

@@ -2,8 +2,8 @@
   // One dot per metro, in one of two views. "size": jobs on a log x, hourly pay on a log y, so the
   // trend is a straight line and a dot's height above or below it is the same percentage anywhere.
   // "trend": that percentage on x, one swarm per region, so the regions' offsets read side by side.
-  import { TEXT } from "../../../font";
   import { scaleLinear, scaleLog } from "d3-scale";
+  import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
   import { regionColour } from "../areas";
   import { formatChange, formatCompact, formatCount, formatDollars, formatHours } from "../format";

@@ -152,7 +152,9 @@
         ]}
       >
         {#if here.first.filled}
-          <p class="mt-1 text-secondary">Early years are the total less the other nine sectors.</p>
+          <p class="mt-1 text-secondary">
+            Early years are the total less the other nine industry groups.
+          </p>
         {/if}
       </Tip>
     {/if}

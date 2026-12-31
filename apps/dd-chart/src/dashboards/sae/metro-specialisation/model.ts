@@ -19,12 +19,12 @@ export interface Area {
 }
 
 /** One area's share of its jobs in a strip's supersector. */
-export interface Dot {
+interface Dot {
   readonly area: Area;
   readonly share: number;
 }
 
-export interface Strip {
+interface Strip {
   readonly sector: Sector;
   readonly label: string;
   readonly median: number;

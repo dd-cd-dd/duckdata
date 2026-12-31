@@ -13,7 +13,7 @@
     `Each dot is a state's private-sector average in ${String(data.year)}; grey dots are the other industries. Panels run from the lowest median pay to the highest. BLS does not publish every state in every industry.`}
   load={loadScatter()}
   reading="state hours and earnings"
-  height="h-[700px] lg:h-[900px]"
+  height="h-[1175px] lg:h-[955px]"
   summary={(scatter: Scatter) => `${String(scatter.industries.length)} industries`}
 >
   {#snippet children(scatter: Scatter)}

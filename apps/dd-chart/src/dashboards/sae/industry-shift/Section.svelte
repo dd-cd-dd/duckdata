@@ -16,10 +16,10 @@
   deck={(shift: Shift) =>
     `How each industry group's share of a state's jobs changed from ${String(shift.firstYear)} to ${String(shift.lastYear)}. The heavy line is the 50 states and DC together.`}
   load={loadShift()}
-  reading="state jobs by sector"
-  height="h-[1150px] lg:h-[490px]"
+  reading="state jobs by industry"
+  height="h-[1245px] lg:h-[520px]"
   summary={(shift: Shift) =>
-    `${String(shift.panels.length)} sectors; shares are for the 50 states and DC`}
+    `${String(shift.panels.length)} industry groups; shares are for the 50 states and DC`}
 >
   {#snippet children(shift: Shift)}
     <label class="flex items-center gap-2 text-sm">
@@ -45,7 +45,7 @@
     </div>
   {/snippet}
   {#snippet head(shift: Shift)}
-    <th class={TABLE.th}>Sector</th>
+    <th class={TABLE.th}>Industry group</th>
     <th class={TABLE.thNum}>{shift.firstYear}</th>
     <th class={TABLE.thNum}>{shift.lastYear}</th>
     <th class={TABLE.thNum}>Change</th>

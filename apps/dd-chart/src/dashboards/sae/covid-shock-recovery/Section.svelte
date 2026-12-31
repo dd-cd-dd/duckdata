@@ -11,7 +11,7 @@
   deck={() => "Each dot is a US metro, sized by its jobs in February 2020. Seasonally adjusted."}
   load={loadShock()}
   reading="metro jobs"
-  height="h-[460px]"
+  height="h-[815px] md:h-[520px]"
   summary={(data: Shock) => `${String(data.metros.length)} metros`}
 >
   {#snippet children(data: Shock)}

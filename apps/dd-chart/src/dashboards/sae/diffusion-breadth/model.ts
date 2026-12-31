@@ -1,7 +1,7 @@
 import { loadDiffusion, type Month } from "../data";
 
 /** A run of months with the 12-month states index under 50. */
-export interface Spell {
+interface Spell {
   readonly from: Month;
   to: Month;
   /** Months under 50 inside the spell. */

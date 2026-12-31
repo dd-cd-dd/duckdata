@@ -18,7 +18,7 @@
     `Each dot is an industry's jobs in ${String(data.first)} (across) and ${String(data.last)} (up), on log scales. Above the solid line it grew; above the City line, faster than the city. A ring is the rest of a broader industry.`}
   load={loadNycIndustries()}
   reading="New York City's industries"
-  height="h-[700px] lg:h-[740px]"
+  height="h-[800px]"
   summary={(data: NycIndustries) => `${String(data.parts.length)} industries`}
 >
   {#snippet children(data: NycIndustries)}

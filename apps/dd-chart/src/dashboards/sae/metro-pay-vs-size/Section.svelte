@@ -24,10 +24,10 @@
   deck={(data: PayVsSize) =>
     view === "size"
       ? `Metros in ${String(data.year)} by jobs and private-sector hourly pay, on log scales. The line is the trend without Puerto Rico.`
-      : `Each metro’s private-sector hourly pay in ${String(data.year)} against the trend for its number of jobs. The trend leaves out Puerto Rico.`}
+      : `Each metro's private-sector hourly pay in ${String(data.year)} against the trend for its number of jobs. The trend leaves out Puerto Rico.`}
   load={loadPayVsSize()}
   reading="metro jobs and pay"
-  height="h-[480px] sm:h-[560px]"
+  height="h-[625px] sm:h-[590px]"
   summary={(data: PayVsSize) => `${formatCount(data.metros.length)} metros`}
 >
   {#snippet children(data: PayVsSize)}
