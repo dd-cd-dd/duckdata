@@ -1,5 +1,5 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query, type Row } from "../../../access";
+import { fetched, type Row } from "../../../access";
 import { loadYear, median } from "../data";
 
 /** The public side of the comparison: government is the sum of the other three, never added to them. */
@@ -44,18 +44,20 @@ const MIN_IN_WINDOW = 12;
  * latest May. Fewer than 1,000 jobs on either side would make it a ratio of two noisy medians.
  */
 export async function loadSectors(): Promise<Readonly<Record<Side, Sector>>> {
-  const year = String(await loadYear());
-  const rows = await query<Columns>(`
-select p.ownership as side, occupation_code as code, p.occupation_name as name,
+  const year = await loadYear();
+  const rows = await fetched<Columns>(
+    `select p.ownership as side, occupation_code as code, p.occupation_name as name,
   p.employment::double as "publicJobs", q.employment::double as "privateJobs",
   p.annual_median_wage as "publicMedian", q.annual_median_wage as "privateMedian",
   p.annual_median_wage / q.annual_median_wage as ratio
 from lake.data.bls.oews.national_ownership p
   join lake.data.bls.oews.national_ownership q using (year, naics_code, occupation_code)
-where year = ${year} and naics_code = '000000' and p.occupation_group = 'detailed'
+where year = ${String(year)} and naics_code = '000000' and p.occupation_group = 'detailed'
   and p.ownership <> 'private' and q.ownership = 'private'
   and p.employment >= 1000 and q.employment >= 1000 and ratio is not null
-order by q.annual_median_wage`);
+order by q.annual_median_wage`,
+    { by: "year", values: [year] },
+  );
 
   const sector = (side: Side): Sector => {
     const occupations = rows.filter((r) => r.side === side);

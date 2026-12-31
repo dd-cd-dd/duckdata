@@ -21,7 +21,7 @@
     ["62", "Health"],
     ["71", "Arts"],
     ["72", "Hotels, food"],
-    ["99", "Government"],
+    ["99", "Public admin"],
   ]);
   /** Shares at or above this are printed in their cell. */
   const PRINTED = 0.1;

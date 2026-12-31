@@ -99,7 +99,7 @@
         x={(pad.left + width - pad.right) / 2}
         y={height - 5}
         text-anchor="middle"
-        class="axis-title">Typical annual pay</text
+        class="axis-title">Typical annual pay (log scale)</text
       >
 
       {#each premium.sectors as s, i (s.code)}

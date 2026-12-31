@@ -17,8 +17,7 @@
 
 <Frame
   title="How much does pay vary inside an occupation?"
-  deck={(may: string) =>
-    `Annual pay of each occupation's jobs in ${may}, highest median first, on a log scale.`}
+  deck={(may: string) => `Annual pay of each occupation's jobs in ${may}, highest median first.`}
   {load}
   reading="wages by occupation"
   height="h-[690px] md:h-[592px]"

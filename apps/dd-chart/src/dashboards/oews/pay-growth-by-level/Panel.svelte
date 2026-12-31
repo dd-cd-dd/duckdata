@@ -182,7 +182,7 @@
 </script>
 
 <figure class="min-w-0 space-y-1">
-  <figcaption class="axis-title">{title}, {period.from}–{period.to}</figcaption>
+  <figcaption class="axis-title">{title}, {period.from}–{period.to} (log scale)</figcaption>
   <div bind:clientWidth={width} style:height="{height}px" class="relative">
     {#if width > 0}
       <svg
@@ -203,7 +203,7 @@
             <text x={xs(t)} y={plotH + 16} text-anchor="middle" class="tick">{formatK(t)}</text>
           {/each}
           <text x={plotW / 2} y={plotH + 38} text-anchor="middle" class="axis-title"
-            >Median annual pay in {period.from}</text
+            >Median annual pay in {period.from} (log scale)</text
           >
           {#each yTicks as t (t)}
             <line

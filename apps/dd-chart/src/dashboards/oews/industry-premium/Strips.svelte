@@ -70,7 +70,7 @@
         x={(pad.left + width - pad.right) / 2}
         y={height - 5}
         text-anchor="middle"
-        class="axis-title">Pay against the national median</text
+        class="axis-title">Pay against the national median (log scale)</text
       >
 
       {#each premium.jobs as job, j (job.code)}

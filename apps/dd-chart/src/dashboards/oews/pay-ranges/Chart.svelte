@@ -90,7 +90,7 @@
     <div style:height="{AXIS}px"></div>
     <div bind:this={plot} bind:clientWidth={width}>
       <svg {width} height={AXIS} class="block overflow-visible" aria-hidden="true">
-        <text x="0" y="12" class="axis-title">Annual pay</text>
+        <text x="0" y="12" class="axis-title">Annual pay (log scale)</text>
         {#each ticks as t (t)}
           <text x={x(t)} y={AXIS - 7} text-anchor="middle" class="tick">{formatK(t)}</text>
         {/each}

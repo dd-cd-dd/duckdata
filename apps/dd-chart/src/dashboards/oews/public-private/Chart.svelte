@@ -201,12 +201,12 @@
           >{formatK(t)}</text
         >
       {/each}
-      <text x="0" y="12" class="axis-title">{Who} pay against private</text>
+      <text x="0" y="12" class="axis-title">{Who} pay against private (log scale)</text>
       <text
         x={(pad.left + width - pad.right) / 2}
         y={height - 5}
         text-anchor="middle"
-        class="axis-title">Private employers' median annual pay</text
+        class="axis-title">Private median annual pay (log scale)</text
       >
       {#each dots as d (d.o.code)}
         <circle
