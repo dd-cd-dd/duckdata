@@ -6,6 +6,7 @@
   import HmdaLendersByParent from "./hmda-lenders-by-parent/Section.svelte";
   import InsideAGroup from "./inside-a-group/Section.svelte";
   import KindsOfEntity from "./kinds-of-entity/Section.svelte";
+  import OneEntity from "./one-entity/Section.svelte";
   import OrclClientsInGleif from "./orcl-clients-in-gleif/Section.svelte";
   import WhatsInside from "./whats-inside/Section.svelte";
   import WhereEntitiesAre from "./where-entities-are/Section.svelte";
@@ -31,6 +32,7 @@
       charts: [
         { name: "What is said, and how often", Section: WhatsInside },
         { name: "Every entity, by kind or by tie", Section: EveryEntity },
+        { name: "Look up one entity", Section: OneEntity },
       ],
     },
     {
