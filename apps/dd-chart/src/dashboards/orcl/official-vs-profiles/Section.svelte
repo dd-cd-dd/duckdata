@@ -8,76 +8,26 @@
     formatDay,
     formatPercent,
     formatQuarter,
-    formatQuarters,
     formatSigned,
-    listed,
     plural,
   } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { loadRegister, type FileCheck, type Register, type RegisterFile } from "./load";
+  import { loadRegister, type Register } from "./load";
 
-  const load = loadRegister();
-
-  /** A register file in the caption: its count, then which file and the day of its newest record. */
-  const fileWords = (f: RegisterFile, i: number): string =>
-    `${formatCount(f.names)}${i === 0 ? " firms" : ""} (${f.edition.toLowerCase().includes("current") ? "the current register" : `the ${String(f.year)} file`}, newest record ${formatDay(f.newest)})`;
-
-  /** A register file made within days of a count, set against the data's line of that day by name. */
-  const checkWords = (c: FileCheck): string => {
-    const named = [
-      `${formatCount(c.onLine)} are on the data's line that day`,
-      ...(c.fileOnly > 0
-        ? [`${formatCount(c.fileOnly)} are named only by the Registrar's files`]
-        : []),
-      ...(c.ceased > 0 ? [`${formatCount(c.ceased)} have a ceasing day on or before it`] : []),
-    ];
-    const why = [
-      ...(c.rejoined > 0 ? [`${formatCount(c.rejoined)} with a note of rejoining`] : []),
-      ...(c.madeLater > 0 ? [`${formatCount(c.madeLater)} with a record made after that day`] : []),
-    ];
-    return `Of the ${formatCount(c.file.names)} firms the ${String(c.file.year)} file names, against the count of ${formatCount(c.year.count)} for ${formatDay(c.year.day)}, ${listed(named)}; the line holds ${plural(c.unnamed, "firm")} the file does not name${why.length > 0 ? `, ${listed(why)}` : ""}.`;
-  };
-
-  /**
-   * What the title, deck and note have no room for. Above the table: the method, what the gap is
-   * and the one borrowed count. Under it: the register files set against the line by name, how the
-   * line can run high, and who left.
-   */
-  function words(register: Register): string[] {
-    const { ceasing, checks, fileOnly, files, leavers, years } = register;
-    const borrowed = years.filter((y) => !y.ownStatement);
-    const over = years.filter((y) => y.missing < 0);
-    return [
-      `A firm is on the data's line at a 31 March when its registration day is that day or earlier and it has no ceasing day or a later one. ${plural(ceasing.firms, "firm has", "firms have")} a ceasing day, the earliest ${formatDay(ceasing.earliest)}${ceasing.ahead.length > 0 ? `; ${listed(ceasing.ahead.map((f) => `${f.name}'s is ${formatDay(f.day)}`))}, after the day the register was read, so it counts as still registered` : ""}.`,
-      `The gap is a difference of two counts, not a list of firms. ${plural(fileOnly.firms, "firm is", "firms are")} named only by the Registrar's files, have no dates and are on neither line${fileOnly.given === undefined ? "" : `; the quarterly files give back ${plural(fileOnly.given.declarations, "declaration")} of ${formatCount(fileOnly.given.firms)} of them, for ${formatQuarters(fileOnly.given.from, fileOnly.given.to)}`}.`,
-      ...borrowed.map(
+  /** The method, what the gap is and is not, the borrowed counts, and who left. */
+  const caption = ({ ceasing, fileOnly, leavers, years }: Register): string[] => [
+    `A firm is on the data's line at a 31 March when its registration day is that day or earlier and it has no ceasing day or a later one. ${plural(ceasing.firms, "firm has", "firms have")} a ceasing day, the earliest ${formatDay(ceasing.earliest)}. ${plural(fileOnly, "firm is", "firms are")} named only by the Registrar's files, have no dates and are on neither line.`,
+    "The gap is a difference of two counts, not a list of firms. The data's line can run high: a firm that left and rejoined can keep its first registration day and is then counted through its absence.",
+    ...years
+      .filter((y) => !y.ownStatement)
+      .map(
         (y) =>
           `The count of ${formatCount(y.count)} for ${formatDay(y.day)} is read from the ${y.statedIn} statement, so its point is hollow.`,
       ),
-      ...(files.length > 0
-        ? [`The yearly register files name ${listed(files.map(fileWords))}.`]
-        : []),
-      ...(checks.length > 0
-        ? [
-            [
-              `${plural(checks.length, "register file was", "register files were")} made in the days before a count, and there the firms can be told by name.`,
-              ...checks.map(checkWords),
-            ].join(" "),
-          ]
-        : []),
-      [
-        "The data's line can run high, so the gap can understate the firms missing: a firm that left and rejoined can keep its first registration day and is then counted through its absence (its notes say when), and a registration day can be earlier than the day the firm's record was made.",
-        ...(over.length > 0
-          ? [
-              `At 31 March ${listed(over.map((y) => String(y.year)))} the data shows ${listed(over.map((y) => formatCount(-y.missing)))} more than the count.`,
-            ]
-          : []),
-      ].join(" "),
-      `Of the ${plural(leavers.filed, "firm")} with a return for ${formatQuarter(leavers.quarter)}, ${formatCount(leavers.left)} have left the register: ${listed(leavers.bands.map((b) => `${formatCount(b.left)} of ${formatCount(b.filed)} ${b.label}`))}.`,
-    ];
-  }
+    `Of the ${plural(leavers.all.filed, "firm")} with a return for ${formatQuarter(leavers.quarter)}, ${formatCount(leavers.all.left)} have left the register: ${formatCount(leavers.small.left)} of ${formatCount(leavers.small.filed)} that named one client or none, ${formatCount(leavers.middling.left)} of ${formatCount(leavers.middling.filed)} that named two to five and ${formatCount(leavers.large.left)} of ${formatCount(leavers.large.filed)} that named six or more.`,
+  ];
 </script>
 
 <Frame
@@ -86,22 +36,22 @@
   finding={({ widest, last }: Register) =>
     `The register held ${formatCount(widest.count)} firms in ${String(widest.year)} and ${formatCount(last.count)} in ${String(last.year)}; for ${String(widest.year)} the data shows only ${formatCount(widest.shown)}`}
   deck="Firms on the register each 31 March: the Registrar's own count, from the statements of accounts, against the firms the data still shows as registered that day."
-  {load}
+  load={loadRegister()}
   what="the Registrar's counts and the firms"
   height="360px"
   note={({ ceasing, leavers }: Register) =>
-    `Before ${String(toDate(ceasing.earliest).getUTCFullYear())} the gap is firms that left and were removed with their returns, so counts over time taken from the returns start too low. Of ${formatCount(leavers.left)} firms that filed for ${formatQuarter(leavers.quarter)} and have since left, ${formatCount(leavers.small)} named one client or none on it, against ${formatCount(leavers.smallFiled)} of all ${formatCount(leavers.filed)}.`}
+    `Before ${String(toDate(ceasing.earliest).getUTCFullYear())} the gap is firms that left and were removed with their returns, so counts over time taken from the returns start too low. Of ${formatCount(leavers.all.left)} firms that filed for ${formatQuarter(leavers.quarter)} and have since left, ${formatCount(leavers.small.left)} named one client or none on it, against ${formatCount(leavers.small.filed)} of all ${formatCount(leavers.all.filed)}.`}
 >
   {#snippet children(register: Register)}
     <Chart {register} />
   {/snippet}
   {#snippet table(register: Register)}
-    <TableView summary="{register.years.length} years" caption={words(register)}>
+    <TableView summary="{register.years.length} years" caption={caption(register)}>
       <thead>
         <tr>
           <th>31 March</th>
           <th>The Registrar's count</th>
-          <th>Firms the data shows</th>
+          <th>Firms the data still shows</th>
           <th>Short of the count</th>
           <th>Share short</th>
         </tr>
