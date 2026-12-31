@@ -25,6 +25,7 @@ from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from dd_scrape.gleif import code_lists, golden_copy
 from dd_scrape.orcl import rcl
+from dd_scrape.senate import lobbying_disclosures as senate_lobbying_disclosures
 from dd_scrape.ukec import pef
 from duckdata import SOURCED_AT, open_lake, tables
 from duckdata.registry import KnownDatasetName, SourceName, table
@@ -41,6 +42,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "fred.series": series.DATASET,
     "gleif.golden_copy": golden_copy.DATASET,
     "gleif.code_lists": code_lists.DATASET,
+    "senate.lobbying_disclosures": senate_lobbying_disclosures.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }

@@ -41,6 +41,13 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "fred.series.tags": ("series_id",),
     "gleif.golden_copy": (),
     "gleif.code_lists": (),
+    "senate.lobbying_disclosures": ("filing_uuid",),
+    "senate.lobbying_disclosures.registrants": ("id",),
+    "senate.lobbying_disclosures.clients": ("id",),
+    "senate.lobbying_disclosures.lobbyists": ("id",),
+    "senate.lobbying_disclosures.constants": ("list",),
+    "senate.lobbying_disclosures.listings": ("listing",),
+    "senate.lobbying_disclosures.unlisted": ("endpoint", "id"),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
@@ -52,6 +59,7 @@ _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
         "fred.catalog",
         "fred.series",
         "gleif.code_lists",
+        "senate.lobbying_disclosures",
         "orcl.rcl",
         "ukec.pef",
     }
