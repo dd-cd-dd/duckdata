@@ -153,8 +153,8 @@ def _sign(request: niquests.PreparedRequest | niquests.Response) -> None:
 SITE: Final = niquests.Session(
     headers={"User-Agent": "dd-scrape/0.1.0"}, timeout=60, hooks={"pre_request": [_paced(2.0)]}
 )
-"""At a request a second the site's gateway (Akamai) refused some after the first 40 to 70, two or
-three on end; at one in 1.7 s it refused none of 300."""
+"""The site's gateway (Akamai) answers some requests with a 403, for some seconds on end: 12 of some
+390 requests a second apart, 13 of some 780 two seconds apart (2026-12-31)."""
 _proxy.mount(SITE, "efdsearch.senate.gov")
 FILES: Final = niquests.Session(
     headers={"User-Agent": "dd-scrape/0.1.0"},
@@ -187,7 +187,7 @@ def _agree() -> None:
 
 
 def _again(e: BaseException) -> bool:
-    """Worth asking for again, after a pause: a 403 too, by which the gateway slows us down."""
+    """Worth asking for again, after a pause: a 403 too, as the gateway's pass."""
     if isinstance(e, niquests.exceptions.HTTPError):
         status: int = (e.response.status_code or 0) if e.response is not None else 0
         return status in (403, 408, 429) or status >= 500
@@ -691,8 +691,8 @@ def _tasks(subset: tuple[str, ...]) -> list[Task]:
 
 DATASET: Final = Dataset(
     "Senators' and Senate candidates' financial disclosure reports: the list, each report's page, "
-    "and the page images and attachments (the list about 270 requests, 6 min; every page and file "
-    "some 4 h)",
+    "and the page images and attachments (the list 310 requests, 11 min; every page and file "
+    "some 5 h)",
     _tasks,
     Subset("`list`, the list alone, or ids of reports to open besides it", _named),
     clean=False,
