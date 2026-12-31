@@ -17,6 +17,8 @@ export const TABLE = {
   relationships: `${GLEIF}.lei_relationships`,
   /** Why an entity names no parent: one row per LEI and level. 6,581,284 rows. */
   exceptions: `${GLEIF}.lei_reporting_exceptions`,
+  /** Since when a relationship has held, and the accounts that show it. 871,417 rows. */
+  relationship_periods: `${GLEIF}.lei_relationship_periods`,
   /** Registered and headquarters addresses, and others. 7,359,833 rows. */
   addresses: `${GLEIF}.lei_addresses`,
   /** What happened to an entity. 1,398,589 rows. */
