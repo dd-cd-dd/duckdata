@@ -1,6 +1,7 @@
 import type { Bool, Int32, Utf8 } from "apache-arrow";
+import { query } from "../../../access";
 import {
-  TABLE,
+  RCL,
   TEST_ENTRY,
   daySql,
   loadFirms,
@@ -8,7 +9,6 @@ import {
   once,
   quarterSql,
   read,
-  readAny,
   sqlText,
   toDate,
 } from "../data";
@@ -144,27 +144,27 @@ export const loadRegister = once(async (): Promise<Register> => {
     read<{ year: Int32; day: Int32; count: Int32; stated_in: Utf8; own_statement: Bool }>(
       `select year(year_end)::int as year, ${daySql("year_end")} as day, registrants::int as count,
   stated_in, stated_in = financial_year as own_statement
-from ${TABLE.accounts_years}
+from ${RCL}.accounts_years
 order by year_end`,
       "statements of accounts",
     ),
     // Every record of every register file: a firm is named once in each file that holds it.
-    readAny<{ edition: Utf8; year: Int32; firm: Utf8; made: Int32 }>(
+    query<{ edition: Utf8; year: Int32; firm: Utf8; made: Int32 }>(
       `select edition, register_year::int as year, registrant_id as firm,
   ${daySql("record_created_at::date")} as made
-from ${TABLE.register_editions}
+from ${RCL}.register_editions
 order by year, edition`,
     ),
     // The firms whose notes, free text of the Registrar's office, tell of rejoining the register.
-    readAny<{ firm: Utf8 }>(
+    query<{ firm: Utf8 }>(
       `select registrant_id as firm
-from ${TABLE.registrants}
+from ${RCL}.registrants
 where regexp_matches(notes, '(?i)rejoin|re-?regist')`,
     ),
-    readAny<{ firms: Int32; declarations: Int32; from_quarter: Int32; to_quarter: Int32 }>(
+    query<{ firms: Int32; declarations: Int32; from_quarter: Int32; to_quarter: Int32 }>(
       `select count(distinct registrant_id)::int as firms, count(*)::int as declarations,
   ${quarterSql("min(quarter_start)")} as from_quarter, ${quarterSql("max(quarter_start)")} as to_quarter
-from ${TABLE.quarterly_file_clients}
+from ${RCL}.quarterly_file_clients
 where return_shows = 'no_profile' and registrant_id <> ${sqlText(TEST_ENTRY)}
 having count(*) > 0`,
     ),
@@ -174,7 +174,7 @@ having count(*) > 0`,
   // ceased by it. A firm that only a bulk file names has neither day, so it is on neither line.
   const all = [...firms.values()];
   const dated = all.flatMap((f) =>
-    f.status === "no_profile" || f.registered === undefined
+    f.fileOnly || f.registered === undefined
       ? []
       : [{ id: f.id, registered: f.registered, ceased: f.ceased }],
   );
@@ -222,7 +222,7 @@ having count(*) > 0`,
         file,
         year,
         onLine: line.length - unnamed.length,
-        fileOnly: [...named].filter((id) => firms.get(id)?.status === "no_profile").length,
+        fileOnly: [...named].filter((id) => firms.get(id)?.fileOnly === true).length,
         ceased: dated.filter(
           (f) => named.has(f.id) && f.ceased !== undefined && f.ceased <= year.day,
         ).length,
@@ -260,7 +260,7 @@ having count(*) > 0`,
       ahead: ceased.filter((f) => !f.left).map((f) => ({ name: f.short, day: f.day })),
     },
     fileOnly: {
-      firms: all.filter((f) => f.status === "no_profile" && f.id !== TEST_ENTRY).length,
+      firms: all.filter((f) => f.fileOnly && f.id !== TEST_ENTRY).length,
       given: given && {
         firms: given.firms,
         declarations: given.declarations,

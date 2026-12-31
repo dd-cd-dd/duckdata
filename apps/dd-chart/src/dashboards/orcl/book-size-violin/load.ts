@@ -1,5 +1,5 @@
 import {
-  LAST_QUARTER,
+  lastQuarter,
   loadFirms,
   loadReturns,
   once,
@@ -130,7 +130,7 @@ const GROUPS = [
     label: "2024 to 2026",
     short: "2024-26",
     from: 2024,
-    to: quarterYear(LAST_QUARTER),
+    to: Infinity,
   },
 ] as const;
 
@@ -209,7 +209,8 @@ export const loadBooks = once(async (): Promise<Books> => {
   };
   const year = (id: string): number => toDate(registered(id)).getUTCFullYear();
 
-  const latest = lists(returns, LAST_QUARTER);
+  const now = lastQuarter(returns);
+  const latest = lists(returns, now);
   const filers = [...latest].map(([id, clients]): Filer & { readonly year: number } => {
     const firm = firms.get(id);
     return {
@@ -254,7 +255,7 @@ export const loadBooks = once(async (): Promise<Books> => {
     .filter((c) => c > 0)
     .toSorted((a, b) => a - b);
   const blank = new Set(
-    returns.filter((r) => r.quarter === LAST_QUARTER && !latest.has(r.firm)).map((r) => r.firm),
+    returns.filter((r) => r.quarter === now && !latest.has(r.firm)).map((r) => r.firm),
   ).size;
 
   // A first return is for the quarter of registration or the one before it. A firm with an older
@@ -269,8 +270,8 @@ export const loadBooks = once(async (): Promise<Books> => {
 
   // The same quarter of earlier years, to see whether the newest group's short lists are those of
   // new firms in any year, and how the lists of the oldest group's survivors have moved.
-  const lastYear = quarterYear(LAST_QUARTER);
-  const quarter = quarterNumber(LAST_QUARTER);
+  const lastYear = quarterYear(now);
+  const quarter = quarterNumber(now);
   const named = (y: number, keep: (firm: string) => boolean): number[] =>
     [...lists(returns, y * 4 + quarter - 1)]
       .filter(([firm, clients]) => clients > 0 && keep(firm))
@@ -288,7 +289,7 @@ export const loadBooks = once(async (): Promise<Books> => {
   const every = years(oldest.from + 1, lastYear).map((y) => median(named(y, () => true)));
 
   return {
-    quarter: LAST_QUARTER,
+    quarter: now,
     groups,
     overall: {
       naming: sizes.length,

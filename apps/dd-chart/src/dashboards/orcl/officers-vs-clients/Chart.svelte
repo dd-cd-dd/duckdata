@@ -11,8 +11,8 @@
   import { Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
-  import { COLOUR, LATEST_FOUR, POLICY_CONNECT, logTicks } from "../data";
-  import { firmShort, formatCount, formatPercentWhole, formatQuarters, textWidth } from "../format";
+  import { COLOUR, POLICY_CONNECT, logTicks } from "../data";
+  import { firmShort, formatCount, formatPercentWhole, textWidth } from "../format";
   import Key from "../Key.svelte";
   import { ROOT } from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
@@ -310,7 +310,6 @@
   /** "all 44" for the tooltip's count of nil returns. */
   const nilText = (f: Firm): string =>
     f.nil === 0 ? "none" : f.nil === f.returns ? `all ${formatCount(f.nil)}` : formatCount(f.nil);
-  const period = formatQuarters(LATEST_FOUR[0], LATEST_FOUR[3]);
 </script>
 
 <div class="font-chart space-y-3">
@@ -321,13 +320,13 @@
         label: "Named clients",
         colour: COLOUR.named,
         mark: "dot",
-        gloss: `A firm with a client name on a return for ${period}`,
+        gloss: `A firm with a client name on a return for ${data.period}`,
       },
       {
         label: "Nil returns only",
         colour: COLOUR.nil,
         mark: "square",
-        gloss: `A firm whose returns for ${period} are all nil: ${formatCount(data.none.firms)} firms, ${formatCount(data.none.allFour)} of them with all four returns`,
+        gloss: `A firm whose returns for ${data.period} are all nil: ${formatCount(data.none.firms)} firms, ${formatCount(data.none.allFour)} of them with all four returns`,
       },
       {
         label: "Median of its band",

@@ -1,37 +1,22 @@
 <script lang="ts">
   // Chart 6: the page's time series by quarter, and the one firm every count of client names must
-  // set apart. Policy Connect's declarations and all other firms', as counts or as shares of the
-  // quarter. Every figure in the words comes from what the chart draws (words.ts).
+  // set apart. Policy Connect's declarations and all other firms', as counts or as shares.
   import { formatCount, formatPercent, formatQuarter, plural } from "../format";
   import Frame from "../Frame.svelte";
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadRegister, type Register, type Show } from "./load";
-  import { DECK, NOTE, UNREAD, title, words } from "./words";
+  import { DECK, NOTE, finding, words } from "./words";
 
   const load = loadRegister();
-  /**
-   * The register once read, for the title. `Frame` reports a failure; here it only takes the
-   * figures out of the title, so no finding stands over a chart that is not there.
-   */
-  let read = $state.raw<Register>();
-  let failed = $state(false);
-  load.then(
-    (register) => {
-      read = register;
-    },
-    () => {
-      failed = true;
-    },
-  );
   let show = $state<Show>("declarations");
 </script>
 
 <Frame
-  kind="notable"
   position={6}
-  title={failed ? UNREAD : title(read)}
+  title="Policy Connect's share of client declarations by quarter"
+  {finding}
   deck={DECK}
   {load}
   what="declarations by quarter"
@@ -54,7 +39,7 @@
   {#snippet table(register: Register)}
     <TableView
       summary={plural(register.quarters.filter((q) => !q.missing).length, "quarter")}
-      {...words(register)}
+      caption={words(register)}
     >
       <thead>
         <tr>

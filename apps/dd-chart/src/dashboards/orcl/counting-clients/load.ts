@@ -1,16 +1,15 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import {
   POLICY_CONNECT,
-  TABLE,
+  RCL,
   TEST_ENTRY,
   foldedNameSql,
   once,
   quarterSql,
   read,
   sqlText,
-  type Status,
 } from "../data";
-import { formatCount, formatQuarter, formatQuarters, plural } from "../format";
+import { formatCount, formatQuarter, formatQuarters, inWords, plural } from "../format";
 
 // What "a client" counts: the declarations on the returns counted five ways, the same declarations
 // as two other tables hold them, and one company's spellings up close. A client has no identifier,
@@ -21,11 +20,7 @@ const EXAMPLE = "pfizer";
 /** The 'Funded by' box is rare before the first of these years and common from the second. */
 const FUNDED = { before: 2020, since: 2022 } as const;
 /** `registrants.status` of a firm that only a file names: it has no page of its own. */
-const NO_PAGE = "no_profile" satisfies Status;
-
-const NUMBERS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
-/** A small count in words, as a sentence wants it: "four". */
-export const inWords = (n: number): string => NUMBERS[n] ?? formatCount(n);
+const NO_PAGE = "no_profile";
 
 /** One mark of the ladder. */
 export interface Count {
@@ -125,10 +120,10 @@ export interface Counting {
 const DECLARATIONS = `d as (
   select registrant_id, client_name, client_name_as_listed, funded_by, ${quarterSql()} as q,
     ${foldedNameSql("client_name")} as folded
-  from ${TABLE.return_clients}
+  from ${RCL}.return_clients
 )`;
 /** The quarters to compare the three tables in: a fragment of a file would make every other firm look missing. */
-const WHOLE = `select quarter_start from ${TABLE.quarterly_file_clients} group by quarter_start having not bool_or(partial_file)`;
+const WHOLE = `select quarter_start from ${RCL}.quarterly_file_clients group by quarter_start having not bool_or(partial_file)`;
 const held = (table: string, mark: string): string =>
   `select registrant_id, quarter_start, client_name, ${mark} from ${table} where quarter_start in (${WHOLE})`;
 
@@ -169,8 +164,8 @@ select count(*)::int as declarations,
   count(funded_by)::int as funded,
   (select count(*) from per_name where quarters = 1)::int as one_quarter,
   (select count(*) from per_name where firms > 1)::int as shared,
-  (select count(*) from ${TABLE.clients})::int as records,
-  (select count(*) from ${TABLE.client_page_registrants})::int as pages
+  (select count(*) from ${RCL}.clients)::int as records,
+  (select count(*) from ${RCL}.client_page_registrants)::int as pages
 from d cross join latest`,
       "declarations",
     ),
@@ -187,10 +182,10 @@ from d cross join latest`,
     }>(
       `with f as (
   select *, registrant_id in (
-    select registrant_id from ${TABLE.registrants}
+    select registrant_id from ${RCL}.registrants
     where status = ${sqlText(NO_PAGE)} and registrant_id <> ${sqlText(TEST_ENTRY)}
   ) as no_page
-  from ${TABLE.quarterly_file_clients}
+  from ${RCL}.quarterly_file_clients
 )
 select count(*)::int as declarations, count(distinct quarter_start)::int as files,
   min(${quarterSql()})::int as first_quarter, max(${quarterSql()})::int as last_quarter,
@@ -221,9 +216,9 @@ order by declarations desc, name`,
     ),
     read<{ quarters: Int32; found: Int32; agreed: Int32 }>(
       `with u as (
-  ${held(TABLE.return_clients, "1 as r, 0 as p, 0 as f")}
-  union all ${held(TABLE.client_page_registrants, "0, 1, 0")}
-  union all ${held(TABLE.quarterly_file_clients, "0, 0, 1")}
+  ${held(`${RCL}.return_clients`, "1 as r, 0 as p, 0 as f")}
+  union all ${held(`${RCL}.client_page_registrants`, "0, 1, 0")}
+  union all ${held(`${RCL}.quarterly_file_clients`, "0, 0, 1")}
 ), k as (
   select registrant_id, quarter_start, client_name, max(r) + max(p) + max(f) as tables
   from u group by registrant_id, quarter_start, client_name
@@ -235,7 +230,7 @@ from k`,
     ),
     read<{ year: Int32; funded: Int32 }>(
       `select year::int as year, count(funded_by)::int as funded
-from ${TABLE.return_clients} group by year order by year`,
+from ${RCL}.return_clients group by year order by year`,
       "declarations by year",
     ),
   ]);
@@ -243,7 +238,7 @@ from ${TABLE.return_clients} group by year order by year`,
   const [f] = files;
   const [a] = agreement;
   if (c === undefined || f === undefined || a === undefined)
-    throw new Error(`No declarations in ${TABLE.return_clients}`);
+    throw new Error(`No declarations in ${RCL}.return_clients`);
 
   const latest = formatQuarter(c.last_quarter);
   const rungs: readonly Count[] = [

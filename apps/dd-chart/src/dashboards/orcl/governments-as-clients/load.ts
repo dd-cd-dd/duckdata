@@ -1,15 +1,17 @@
 import type { Int32, Utf8 } from "apache-arrow";
+import { query } from "../../../access";
 import {
-  LAST_QUARTER,
   MISSING_QUARTER,
   NOT_MISDATED,
-  TABLE,
+  RCL,
   dayOf,
+  groupBy,
+  lastQuarter,
   loadFirms,
+  loadReturns,
   once,
   quarterSql,
   read,
-  readAny,
   sqlText,
   type TypedIn,
 } from "../data";
@@ -154,12 +156,6 @@ export const GOVERNMENT_NAMES = {
   }[];
 };
 
-/**
- * What the reading finds in the data as read on 30 Dec 2026: the numbers in the title, deck and
- * note until the data is in, after which they are counted from it.
- */
-export const AS_READ = { governments: 19, foreign: 15, names: 33 } as const;
-
 /** One firm's quarters with one government: a line from its first to its last. */
 export interface Span {
   /** The firm's id, which is what a return belongs to: two firms share a short name. */
@@ -219,6 +215,8 @@ export interface Elsewhere {
 }
 
 export interface Governments {
+  /** The last quarter with a return: the end of the axis. */
+  readonly lastQuarter: number;
   /** Those a return names: by group, then by the first quarter named, then by name. */
   readonly rows: readonly Government[];
   /** How many rows each group has. */
@@ -246,13 +244,6 @@ export interface Governments {
   readonly run: { readonly row: number; readonly since: number } | undefined;
 }
 
-/** Map.groupBy, which the ES2023 target lacks: members in input order, keys in first-seen order. */
-const groupBy = <T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> => {
-  const groups = new Map<K, T[]>();
-  for (const item of items) groups.set(key(item), [...(groups.get(key(item)) ?? []), item]);
-  return groups;
-};
-
 const isSource = (text: string): text is Elsewhere["source"] => text === "file" || text === "page";
 
 /** The governments named on returns, and what else the data holds of them, from three reads. */
@@ -263,8 +254,9 @@ export const loadGovernments = once(async (): Promise<Governments> => {
   // As plain strings, to ask of a name read from the data which of the two lists has it.
   const lookalike: readonly string[] = GOVERNMENT_NAMES.lookalikes;
   const placeOnly: readonly string[] = GOVERNMENT_NAMES.placesOnly;
-  const [firms, named, others, unread] = await Promise.all([
+  const [firms, returns, named, others, unread] = await Promise.all([
     loadFirms(),
+    loadReturns(),
     // `among` counts a return's client names before the reading narrows them to one.
     read<{
       government: Int32;
@@ -278,7 +270,7 @@ export const loadGovernments = once(async (): Promise<Governments> => {
 sized as (
   select registrant_id, quarter_start, client_name, client_name_as_listed,
     count(*) over (partition by registrant_id, quarter_start, return_no)::int as among
-  from ${TABLE.return_clients}
+  from ${RCL}.return_clients
   where ${NOT_MISDATED}
 )
 select r.government::int as government, ${quarterSql("c.quarter_start")} as quarter,
@@ -290,21 +282,21 @@ order by government, quarter, firm`,
     ),
     // The same declarations as the files and the client pages hold them, where no return of the
     // same firm names the government for the quarter. Read for the caption only, never added.
-    readAny<{ government: Int32; quarter: Int32; source: Utf8; firm: Utf8; typed: Utf8 }>(
+    query<{ government: Int32; quarter: Int32; source: Utf8; firm: Utf8; typed: Utf8 }>(
       `${reading},
 on_return as (
   select distinct r.government, c.quarter_start, c.registrant_id
-  from ${TABLE.return_clients} as c
+  from ${RCL}.return_clients as c
   inner join reading as r using (client_name)
 ),
 elsewhere as (
   select r.government, f.quarter_start, 'file' as source, f.registrant_id,
     f.client_name_as_listed as typed
-  from ${TABLE.quarterly_file_clients} as f
+  from ${RCL}.quarterly_file_clients as f
   inner join reading as r using (client_name)
   union all
   select r.government, p.quarter_start, 'page', p.registrant_id, p.client_name
-  from ${TABLE.client_page_registrants} as p
+  from ${RCL}.client_page_registrants as p
   inner join reading as r using (client_name)
 )
 select distinct on (government, quarter_start, registrant_id)
@@ -313,8 +305,8 @@ from elsewhere
 anti join on_return using (government, quarter_start, registrant_id)
 order by government, quarter_start, registrant_id, source`,
     ),
-    readAny<{ name: Utf8 }>(
-      `select distinct client_name as name from ${TABLE.return_clients}
+    query<{ name: Utf8 }>(
+      `select distinct client_name as name from ${RCL}.return_clients
 where client_name in (${[...lookalike, ...placeOnly].map(sqlText).join(", ")})
 order by name`,
     ),
@@ -384,19 +376,21 @@ order by name`,
 
   // How far back from the last quarter each government is on a return without a break; the quarter
   // that was never published breaks no run.
+  const now = lastQuarter(returns);
   const runs = rows
     .map((_, row) => {
       const on = new Set(declared.filter((d) => d.row === row).map((d) => d.quarter));
-      let since = LAST_QUARTER + 1;
+      let since = now + 1;
       while (on.has(since - 1) || (since - 1 === MISSING_QUARTER && on.has(since - 2))) since -= 1;
       return { row, since };
     })
-    .filter((r) => LAST_QUARTER - r.since + 1 >= 4)
+    .filter((r) => now - r.since + 1 >= 4)
     .toSorted((a, b) => a.since - b.since);
 
   const count = (group: Group): number => rows.filter((g) => g.group === group).length;
   const bare = named.filter((r) => r.name === nameOf(r.government));
   return {
+    lastQuarter: now,
     rows,
     groups: {
       foreign: count("foreign"),

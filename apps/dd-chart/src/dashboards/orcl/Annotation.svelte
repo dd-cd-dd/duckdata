@@ -3,10 +3,8 @@
   import { ink } from "../../palette";
   import { textWidth } from "./format";
 
-  // A phrase that points at a mark, in the page's one style: 12 px text and a hairline leader from
-  // the text to the mark, or a bracket where it speaks of a span. At most three a chart; value
-  // labels, a name beside a dot, a series' end label and the label of a reference rule are not
-  // annotations and are plain `mark-label` text. An SVG group for inside a chart's <Svg>.
+  // A phrase that points at a mark: text and a hairline leader to it, or a bracket where it speaks
+  // of a span. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y,

@@ -1,15 +1,13 @@
 import {
-  FIRST_QUARTER,
-  LAST_QUARTER,
   loadFirms,
   loadReturns,
   once,
   quarterYear,
+  readDay,
   toDate,
   type Outcome,
   type Return,
 } from "../data";
-import { formatCount, formatPercentWhole, formatQuarter } from "../format";
 
 /** The outcomes in the order the strip stacks them, from the axis up. */
 export const STACK: readonly Outcome[] = ["clients", "nil", "blank"];
@@ -110,57 +108,9 @@ export interface Grid {
     readonly low: { readonly year: number; readonly share: number };
     readonly high: { readonly year: number; readonly share: number };
   };
-  /** Firms here that have left the register. */
+  /** Firms here that have left the register, and the day it was read. */
   readonly left: number;
-}
-
-/** The figures the section's title, deck and note state. */
-export interface Stated {
-  readonly returns: number;
-  readonly firms: number;
-  /** The first and the last quarter with a return. */
-  readonly from: number;
-  readonly to: number;
-  /** "Three in ten": nil returns in tenths of all returns, rounded. */
-  readonly nilTenths: number;
-  /** The band of more than half nil: its firms, and its share of all nil returns. */
-  readonly mostlyNil: { readonly firms: number; readonly ofNil: number };
-  /** First returns for the quarter before registration, and first returns that say nil. */
-  readonly firstBefore: number;
-  readonly firstNil: number;
-}
-
-/**
- * Those figures as counted on the data of 21 Dec 2026: held only until the read is in, which then
- * states them itself (`stated`), as a return is rewritten in place and a new quarter adds a column.
- */
-export const STATED: Stated = {
-  returns: 6_599,
-  firms: 304,
-  from: FIRST_QUARTER,
-  to: LAST_QUARTER,
-  nilTenths: 3,
-  mostlyNil: { firms: 93, ofNil: 0.69 },
-  firstBefore: 179,
-  firstNil: 187,
-};
-
-/** The same figures from what the chart draws. */
-export function stated(grid: Grid): Stated {
-  const mostlyNil = grid.bands.find((band) => band.id === 3);
-  return {
-    returns: grid.returns,
-    firms: grid.rows.length,
-    from: grid.from,
-    to: grid.to,
-    nilTenths: Math.round((grid.counts.nil / grid.returns) * 10),
-    mostlyNil: {
-      firms: mostlyNil?.firms ?? 0,
-      ofNil: grid.counts.nil === 0 ? 0 : (mostlyNil?.nil ?? 0) / grid.counts.nil,
-    },
-    firstBefore: grid.first.before,
-    firstNil: grid.first.nil,
-  };
+  readonly readOn: number;
 }
 
 /** The quarter a day falls in. */
@@ -276,7 +226,7 @@ export const loadGrid = once(async (): Promise<Grid> => {
   const [low, high] = [shares[0], shares.at(-1)];
   if (low === undefined || high === undefined) throw new Error("No year with a return");
 
-  const grid: Grid = {
+  return {
     rows,
     bands,
     from,
@@ -298,29 +248,6 @@ export const loadGrid = once(async (): Promise<Grid> => {
     ),
     nilByYear: { low, high },
     left: rows.filter((row) => row.left !== undefined).length,
+    readOn: readDay(firms),
   };
-
-  // In development only: the console says when the figures held for the time before the read
-  // have fallen behind the data. The page states the data's own either way.
-  if (import.meta.env.DEV) {
-    const now = stated(grid);
-    const said = (s: Stated): readonly (readonly [what: string, value: string])[] => [
-      ["returns", formatCount(s.returns)],
-      ["firms", formatCount(s.firms)],
-      ["from", formatQuarter(s.from)],
-      ["to", formatQuarter(s.to)],
-      ["nilTenths", formatCount(s.nilTenths)],
-      ["mostlyNil.firms", formatCount(s.mostlyNil.firms)],
-      ["mostlyNil.ofNil", formatPercentWhole(s.mostlyNil.ofNil)],
-      ["firstBefore", formatCount(s.firstBefore)],
-      ["firstNil", formatCount(s.firstNil)],
-    ];
-    const found = said(now);
-    const behind = said(STATED).flatMap(([what, held], i) =>
-      held === found[i]?.[1] ? [] : [`${what}: held ${held}, now ${found[i]?.[1] ?? "nothing"}`],
-    );
-    if (behind.length > 0)
-      console.warn(`firm-quarter-grid/load.ts: STATED is behind the data (${behind.join("; ")})`);
-  }
-  return grid;
 });

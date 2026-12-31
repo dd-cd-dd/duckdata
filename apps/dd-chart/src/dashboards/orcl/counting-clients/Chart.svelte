@@ -7,10 +7,10 @@
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
   import { COLOUR } from "../data";
-  import { formatCount, formatPercent, plural, textWidth } from "../format";
+  import { capital, formatCount, formatPercent, inWords, plural, textWidth } from "../format";
   import Tip from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
-  import { inWords, span, timesSmaller, type Count, type Counting } from "./load";
+  import { span, timesSmaller, type Count, type Counting } from "./load";
 
   let { counting }: { counting: Counting } = $props();
 
@@ -25,7 +25,6 @@
   /** Semibold text is this much wider than `textWidth` measures. */
   const BOLD = 1.07;
   const bold = (text: string): number => textWidth(text) * BOLD;
-  const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
   /**
    * `words` in lines no wider than `width` px, the first of them `taken` px shorter, for what stands

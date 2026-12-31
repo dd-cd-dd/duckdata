@@ -1,11 +1,11 @@
 import type { Bool, Int32, Utf8 } from "apache-arrow";
 import {
-  LAST_QUARTER,
   MISSING_QUARTER,
   POLICY_CONNECT,
-  TABLE,
+  RCL,
   TENURE,
   foldedNameSql,
+  lastQuarter,
   loadFirms,
   loadReturns,
   once,
@@ -85,14 +85,14 @@ export const splitOf = (tiles: readonly Tile[]): readonly number[] =>
  * return and for how many quarters the firm has named it. Two reads beside the page's shared ones.
  */
 export const loadQuarter: () => Promise<Quarter> = once(async () => {
-  const quarter = LAST_QUARTER;
+  const returns = await loadReturns();
+  const quarter = lastQuarter(returns);
   const named = `select registrant_id as firm, client_name as name, ${foldedNameSql("client_name")} as folded,
     ${quarterSql()} as quarter
-  from ${TABLE.return_clients}
+  from ${RCL}.return_clients
   where quarter_start <= ${quarterDate(quarter)}`;
-  const [firms, returns, rows, history] = await Promise.all([
+  const [firms, rows, history] = await Promise.all([
     loadFirms(),
-    loadReturns(),
     // A declaration of the quarter with its pair's past: the same firm and exactly the same name.
     read<{
       firm: Utf8;
@@ -117,7 +117,7 @@ began as (select firm, min(quarter)::int as began from named group by all)
 select n.firm, n.name, coalesce(trim(c.funded_by), '') as funded_by, e.quarters, e.since, e.previous,
   e.across, s.since_folded, b.began
 from named as n
-join ${TABLE.return_clients} as c
+join ${RCL}.return_clients as c
   on c.registrant_id = n.firm and c.client_name = n.name and c.quarter_start = ${quarterDate(quarter)}
 join exact as e on e.firm = n.firm and e.name = n.name
 join spelt as s on s.firm = n.firm and s.folded = n.folded

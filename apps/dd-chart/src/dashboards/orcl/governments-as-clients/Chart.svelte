@@ -10,7 +10,6 @@
   import {
     COLOUR,
     FIRST_QUARTER,
-    LAST_QUARTER,
     MISSING_QUARTER,
     MISSING_QUARTER_LABEL,
     quarterYear,
@@ -54,7 +53,8 @@
     (g.spans.length === 1 ? g.spans[0]?.short : undefined) ?? plural(g.spans.length, "firm");
   const widest = (texts: readonly string[]): number =>
     Math.ceil(Math.max(0, ...texts.map(textWidth)));
-  const xDomain: [number, number] = [FIRST_QUARTER, LAST_QUARTER + 1];
+  const last = $derived(governments.lastQuarter);
+  const xDomain = $derived<[number, number]>([FIRST_QUARTER, last + 1]);
   const stacked = $derived(width < STACKED_UNDER);
 
   /**
@@ -67,7 +67,7 @@
     // The counts are set in tabular figures, a little wider than measured.
     const right = stacked ? 3 : widest(rowsOf.map(summary)) + 16;
     const plot = Math.max(0, width - left - right);
-    const slot = plot / (LAST_QUARTER - FIRST_QUARTER + 1);
+    const slot = plot / (last - FIRST_QUARTER + 1);
     // Stacked, a name stands close under the dots of the row above: smaller dots keep clear of it.
     const r = Math.max(2.2, Math.min(stacked ? 3 : 3.75, slot * 0.4));
     /** How far apart two firms' lines for one government run where their spans overlap. */
@@ -207,10 +207,10 @@
 
   /** A year under the middle of its quarters: every one where the names fit side by side, else every `every`th. */
   const years = $derived.by(() => {
-    const [from, to] = [quarterYear(FIRST_QUARTER), quarterYear(LAST_QUARTER)];
+    const [from, to] = [quarterYear(FIRST_QUARTER), quarterYear(last)];
     const every = Math.max(1, Math.ceil((textWidth("2000") + 8) / Math.max(1, slot * 4)));
     return Array.from({ length: to - from + 1 }, (_, i) => from + i).map((year) => {
-      const [a, b] = [Math.max(FIRST_QUARTER, year * 4), Math.min(LAST_QUARTER + 1, year * 4 + 4)];
+      const [a, b] = [Math.max(FIRST_QUARTER, year * 4), Math.min(last + 1, year * 4 + 4)];
       return {
         year,
         starts: year * 4,
@@ -356,7 +356,7 @@
   aria-activedescendant={active === undefined ? undefined : `${uid}-dot-${String(active)}`}
   aria-label="{rowsOf.length} governments named as clients on returns, a row each in three groups, with a dot for every quarter a firm names it, {formatQuarters(
     FIRST_QUARTER,
-    LAST_QUARTER,
+    last,
   )}; {MISSING_QUARTER_LABEL}. The arrow keys move between the dots and the rows; the table view has every declaration."
   tabindex="0"
   {onpointerdown}

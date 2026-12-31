@@ -1,6 +1,7 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
-import { TABLE, dayOf, daySql, financialYearOfDay, once, read, readAny, sqlText } from "../data";
-import { firmShort, formatCount } from "../format";
+import { query } from "../../../access";
+import { RCL, dayOf, daySql, financialYearOfDay, once, read, sqlText } from "../data";
+import { firmShort } from "../format";
 
 // Enforcement as the Registrar's statements of accounts print it, the only record of it in the
 // data: the penalties that name a firm (civil_penalties, each with its page and the statement's own
@@ -80,11 +81,6 @@ export interface Enforcement {
   readonly silent: Silent | undefined;
 }
 
-/** A small count in words, as a sentence or a label wants it: "ten", "16". */
-export const inWords = (n: number): string =>
-  ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"][n] ??
-  formatCount(n);
-
 /** The sentence of four statements, however the PDF's lines break it. */
 const WEBSITE = "details of all civil penalties are published".replaceAll(" ", "\\s+");
 
@@ -104,8 +100,8 @@ export const loadEnforcement = once(async (): Promise<Enforcement> => {
       `select p.firm_name as firm, ${daySql("p.issued_on")} as day, p.financial_year as statement,
   year(y.year_end)::int as stated, p.page_no::int as page,
   coalesce(p.amount_gbp::double, 'nan') as amount, p.reason, p.quote
-from ${TABLE.civil_penalties} p
-join ${TABLE.accounts_years} y on y.financial_year = p.financial_year
+from ${RCL}.civil_penalties p
+join ${RCL}.accounts_years y on y.financial_year = p.financial_year
 order by p.issued_on, p.firm_name`,
       "named penalties",
     ),
@@ -120,14 +116,14 @@ order by p.issued_on, p.firm_name`,
       `select year(year_end)::int as year, financial_year as label, stated_in,
   ${daySql("year_end")} as end_day, penalties_collected_gbp::int as collected,
   coalesce(notices_of_intention::double, 'nan') as notices
-from ${TABLE.accounts_years}
+from ${RCL}.accounts_years
 order by year_end`,
       "statements of accounts",
     ),
-    readAny<{ label: Utf8; sentence: Utf8 }>(
+    query<{ label: Utf8; sentence: Utf8 }>(
       `select financial_year as label,
   any_value(regexp_replace(trim(regexp_extract(page_text, ${sqlText(`[^.]*${WEBSITE}[^.]*\\.`)}, 0, 'i')), '\\s+', ' ', 'g')) as sentence
-from ${TABLE.accounts_pages}
+from ${RCL}.accounts_pages
 where regexp_matches(page_text, ${sqlText(WEBSITE)}, 'i')
 group by financial_year
 order by financial_year`,

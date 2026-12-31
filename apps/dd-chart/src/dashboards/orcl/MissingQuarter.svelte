@@ -2,9 +2,8 @@
   import { ink } from "../../palette";
   import { MISSING_QUARTER_LABEL } from "./data";
 
-  // 2023 Q2, which no firm's page shows: the page's one hatch, and its one label. An SVG group for
-  // inside a chart's <Svg>, over the span of the quarter (and of whatever else cannot be drawn for
-  // want of it: the quarter after, in a chart of changes). Hatching means nothing else on the page.
+  // The quarter no firm's page shows: the page's one hatch, over whatever cannot be drawn for want
+  // of it. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y = 0,
@@ -20,7 +19,7 @@
     y?: number;
     width: number;
     height: number;
-    /** Whether "2023 Q2: not published" is written: once a chart, where two boxes are drawn. */
+    /** Whether its label is written: once a chart, where two boxes are drawn. */
     label?: boolean;
     /** Where the label's baseline starts, ends or is centred: 6 px above the box's middle unless given. */
     labelX?: number;
@@ -28,7 +27,6 @@
     anchor?: "start" | "middle" | "end";
   } = $props();
 
-  /** Names this hatch apart from every other on the page. */
   const hatch = $props.id();
 </script>
 
@@ -46,7 +44,6 @@
   </defs>
   <rect {x} {y} width={Math.max(0, width)} height={Math.max(0, height)} fill="url(#{hatch})" />
   {#if label}
-    <!-- Knocked out of whatever is behind it, as it may sit inside the plot. -->
     <text
       x={labelX ?? x + width / 2}
       y={labelY ?? y - 6}

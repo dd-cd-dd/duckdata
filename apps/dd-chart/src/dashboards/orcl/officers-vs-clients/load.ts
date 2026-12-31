@@ -1,14 +1,6 @@
 import type { Int32, Utf8 } from "apache-arrow";
-import {
-  CRAWL_DAY,
-  IN_LATEST_FOUR,
-  LATEST_FOUR,
-  TABLE,
-  loadFirms,
-  loadReturns,
-  once,
-  read,
-} from "../data";
+import { RCL, groupBy, lastQuarter, loadFirms, loadReturns, once, read } from "../data";
+import { formatQuarters } from "../format";
 
 /** A long list of officers: the rule the chart's box is drawn by. */
 export const MANY = 100;
@@ -59,6 +51,8 @@ export interface Filed {
 }
 
 export interface OfficersVsClients {
+  /** The last four quarters with returns, as words. */
+  readonly period: string;
   /** Most officers first, then most client names. */
   readonly firms: readonly Firm[];
   /** The same firms, those with the same two counts together: they share a place on the chart. */
@@ -99,13 +93,6 @@ export interface OfficersVsClients {
 
 /** The bands of officers the medians are taken over: `from`, each running to the next. */
 const BANDS = [1, 2, 3, 4, 6, 16, MANY] as const;
-
-/** `rows` by `key`, each group in the order its rows came. */
-const groupBy = <T>(rows: readonly T[], key: (row: T) => string): Map<string, T[]> => {
-  const groups = new Map<string, T[]>();
-  for (const row of rows) groups.set(key(row), [...(groups.get(key(row)) ?? []), row]);
-  return groups;
-};
 
 const median = (values: readonly number[]): number => {
   const sorted = values.toSorted((a, b) => a - b);
@@ -149,22 +136,23 @@ export const loadOfficersVsClients = once(async (): Promise<OfficersVsClients> =
     read<{ firm: Utf8; officers: Int32; partners: Int32 }>(
       `select registrant_id as firm, count(*)::int as officers,
   count(*) filter (where officer_role ilike '%par%ner%')::int as partners
-from ${TABLE.officers} group by all`,
+from ${RCL}.officers group by all`,
       "officers",
     ),
     // A firm and a client name on any of its returns for the four quarters, once each.
     read<{ firm: Utf8; name: Utf8 }>(
       `select distinct registrant_id as firm, client_name as name
-from ${TABLE.return_clients} where ${IN_LATEST_FOUR}`,
+from ${RCL}.return_clients 
+where quarter_start > (select max(quarter_start) from ${RCL}.returns) - interval 1 year`,
       "client names on the last four returns",
     ),
   ]);
   const officers = new Map(listed.map((row) => [row.firm, row]));
   const names = groupBy(pairs, (pair) => pair.firm);
-  const latest: ReadonlySet<number> = new Set(LATEST_FOUR);
+  const last = lastQuarter(returns);
   const firms = [...groupBy(returns, (r) => r.firm)]
     .flatMap(([id, own]): Firm[] => {
-      const quarters = new Set(own.filter((r) => latest.has(r.quarter)).map((r) => r.quarter));
+      const quarters = new Set(own.map((r) => r.quarter).filter((quarter) => quarter > last - 4));
       const profile = profiles.get(id);
       if (quarters.size === 0 || profile === undefined) return [];
       return [
@@ -179,7 +167,7 @@ from ${TABLE.return_clients} where ${IN_LATEST_FOUR}`,
           quarters: quarters.size,
           returns: own.length,
           nil: own.filter((r) => r.outcome === "nil").length,
-          years: (CRAWL_DAY - (profile.registered ?? CRAWL_DAY)) / 365.25,
+          years: (profile.readOn - (profile.registered ?? profile.readOn)) / 365.25,
         },
       ];
     })
@@ -218,6 +206,7 @@ from ${TABLE.return_clients} where ${IN_LATEST_FOUR}`,
   const none = firms.filter((f) => f.names === 0);
   const under = firms.filter((f) => f.officers < MANY);
   return {
+    period: formatQuarters(last - 3, last),
     firms,
     cells: [...groupBy(firms, (f) => `${String(f.officers)}:${String(f.names)}`).values()],
     bands,

@@ -1,8 +1,5 @@
 <script module lang="ts">
-  /**
-   * The `classes` of a LayerChart `Tooltip.Root`, so its box is this one: solid white with black ink.
-   * LayerChart's own background is 90% opaque at best, and none at all in the production build.
-   */
+  /** The `classes` of a LayerChart `Tooltip.Root`, so its box is this one: LayerChart's own has no background in the production build. */
   export const ROOT = {
     container: "on-white bg-surface! text-ink text-xs border border-hairline",
   } as const;
@@ -11,10 +8,8 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  // The one tooltip of a chart that places its own: beside the point (x, y) it describes, `gap` px to
-  // its right where it fits, else to its left, its middle level with the point but kept inside the
-  // chart's box. Its parent is the chart's `relative` box, `width` by `height` px. A LayerChart chart
-  // uses `Tooltip.Root classes={ROOT}` instead.
+  // The tooltip of a chart that places its own: `gap` px right of the point (x, y) where it fits,
+  // else left of it, and kept inside its parent, the chart's `relative` box of `width` by `height` px.
   let {
     x,
     y,

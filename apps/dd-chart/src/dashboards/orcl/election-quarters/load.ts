@@ -1,14 +1,6 @@
 import type { Bool, Int32 } from "apache-arrow";
-import {
-  ELECTIONS,
-  NOT_MISDATED,
-  NOT_POLICY_CONNECT,
-  TABLE,
-  once,
-  quarterSql,
-  read,
-  readAny,
-} from "../data";
+import { query } from "../../../access";
+import { ELECTIONS, NOT_MISDATED, POLICY_CONNECT, RCL, once, quarterSql, read } from "../data";
 
 /** What a quarter is to a general election: that of its campaign, the one after it, or neither. */
 export type Role = "campaign" | "after" | "other";
@@ -101,8 +93,8 @@ export const loadChanges = once(async (): Promise<Changes> => {
     }>(
       `with firm as (
   select registrant_id, ${quarterSql()} as quarter, count(distinct client_name)::int as clients
-  from ${TABLE.returns} left join ${TABLE.return_clients} using (registrant_id, quarter_start, return_no)
-  where ${NOT_POLICY_CONNECT} and ${NOT_MISDATED}
+  from ${RCL}.returns left join ${RCL}.return_clients using (registrant_id, quarter_start, return_no)
+  where registrant_id <> '${POLICY_CONNECT.id}' and ${NOT_MISDATED}
   group by all
 ), chain as (
   select quarter, clients as now, lag(clients) over w as before, lead(clients) over w as next,
@@ -125,9 +117,9 @@ having sum(before) > 0
 order by quarter`,
       "quarters to compare",
     ),
-    readAny<{ quarter: Int32; declarations: Int32 }>(
+    query<{ quarter: Int32; declarations: Int32 }>(
       `select ${quarterSql()} as quarter, count(*)::int as declarations
-from ${TABLE.quarterly_file_clients}
+from ${RCL}.quarterly_file_clients
 where not partial_file
 group by all`,
     ),

@@ -18,13 +18,14 @@
     formatFinancialYearShort,
     formatGbp,
     formatGbpThousands,
+    inWords,
     textWidth,
   } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows, { type TipRow } from "../TipRows.svelte";
   import { dodge } from "./dodge";
-  import { inWords, type Enforcement, type Penalty, type Year } from "./load";
+  import type { Enforcement, Penalty, Year } from "./load";
 
   let { enforcement }: { enforcement: Enforcement } = $props();
 

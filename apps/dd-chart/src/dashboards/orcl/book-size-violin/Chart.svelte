@@ -8,7 +8,7 @@
   // squares and its caption share one centre line.
   import { scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
-  import { COLOUR, LOG_TICKS, POLICY_CONNECT, logTicks, tint } from "../data";
+  import { COLOUR, POLICY_CONNECT, logTicks, tint } from "../data";
   import { formatCount, formatDay, formatQuarter, plural, textWidth } from "../format";
   import Annotation from "../Annotation.svelte";
   import Key, { type KeyItem } from "../Key.svelte";
@@ -69,7 +69,7 @@
   /** The width of the bar over a group's middle half: thinner than a dot, so it shows between rows. */
   const bar = $derived(narrow ? 1.5 : 2);
   const plotH = $derived(narrow ? 258 : 310);
-  const top = $derived(LOG_TICKS.find((t) => t >= books.overall.largest) ?? 1000);
+  const top = $derived(logTicks(1000).find((t) => t >= books.overall.largest) ?? 1000);
   const y = $derived(
     scaleLog()
       .domain([1, top])
