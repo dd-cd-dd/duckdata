@@ -34,7 +34,7 @@ By the rule 14,192 of 42,343 index rows are scans:
 - **Encrypted, with no password.** The files forbid copying, and tools that heed that return nothing; `pdftotext`, `qpdf` and pypdfium2 read them. Some PTRs are not encrypted.
 - **Small capitals are lost.** Headings and labels lose letters or change case, by the program that made the PDF:
 
-| Meant | To 2021 | From 2022 |
+| Meant | To March 2022 | From April 2022 |
 |---|---|---|
 | Filing Status: New | `FILING STaTUS: New` | `F S : New` |
 | Subholding Of | `SUBHoLDING oF` | `S O :` |
@@ -52,12 +52,12 @@ By the rule 14,192 of 42,343 index rows are scans:
 1. **Head:** `Filing ID #10073174`, equal to `doc_id`.
 2. **Filer:** Name, Status (Member, Former Member, Congressional Candidate), State/District.
 3. **Filing:** Filing Type (Annual Report, Amendment Report, Candidate Report, New Filer Report, Terminated Filer Report), Filing Year, Filing Date, and for candidates Period Covered. The only place that states the period.
-4. **[Schedules](schedules_and_value_bands.md)** A to I or A to J, each with its table or "None disclosed." Under an asset come D (description), L (location) and C (comments).
+4. **[Schedules](schedules_and_value_bands.md)** A to I, or A, C to F and J, each with its table or "None disclosed." Under an asset come D (description), L (location) and C (comments).
 5. **Investment vehicles:** name, owner, location.
 6. **Three questions:** public offerings, trusts, exemption.
 7. **Certification** and "Digitally Signed: name, date".
 
-E-filed ones run to 51 pages in the sample, scans to 253. The [e-filing manual](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm) explains each field from the filer's side.
+E-filed ones run to 51 pages in the sample, scans to 253. Of e-filed ones, all of this is read into [tables, one per schedule](clean_tables.md#how-the-schedules-are-read). The [e-filing manual](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm) explains each field from the filer's side.
 
 ## A trade report
 

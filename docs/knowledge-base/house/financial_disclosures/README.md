@@ -6,16 +6,16 @@ What Members of the US House, former Members and candidates for it file about th
 |---|---|
 | Unit | A filing: one report, amendment, trade report or notice of one person, with one PDF |
 | Producer | The filers declare; the [Clerk of the House](https://disclosures-clerk.house.gov/FinancialDisclosure) receives and publishes; the [Committee on Ethics](https://ethics.house.gov/financial-disclosure/) sets the forms and reviews them, under [title I of the Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13104) |
-| Tables | Clean, in `duckdata.data.house.financial_disclosures`: `filings`, `ptr_transactions`, `ptr_reports`, `documents`, `pages`, `asset_types`; start with `filings`, or for trades with `ptr_transactions`. Raw: six in `duckdata.raw.house.financial_disclosures` |
+| Tables | Clean, in `duckdata.data.house.financial_disclosures`: `filings`, `ptr_transactions`, `ptr_reports`, `schedule_reports`, a table for each schedule from `schedule_a_assets` to `schedule_j_compensation`, `investment_vehicles`, `documents`, `pages`, `asset_types`; start with `filings`, for trades with `ptr_transactions`, or for wealth with `schedule_a_assets`. Raw: six in `duckdata.raw.house.financial_disclosures` |
 | Time span | Filings the Clerk files under 2008 to 2026, trade reports from 2012. The first report is of calendar year 2007 |
 | Size | 43,314 filings: 42,343 rows in the yearly index, 42,776 in the two searches. About 9,500 trade reports |
 | Frequency and lag | The index is rebuilt on weekdays. Annual reports are due May 15, or by mid-August with an extension; trades within 45 days |
 | Revised | By a new filing beside the old one. The PDF of a filing is rarely replaced |
-| Not in it | Reports of staff, exact amounts, any identifier of a person or a company, the contents of the annual reports as data: they are in the PDFs only |
+| Not in it | Reports of staff, exact amounts, any identifier of a person or a company, the contents of the scans as data |
 
 ## Quirks
 
-1. **The lists hold no money.** Name, seat, type and date are data; assets, trades and amounts are in the PDFs. The trades of the e-filed trade reports are read out of them into [`ptr_transactions`](clean_tables.md#how-the-trades-are-read); for all else, [how to read them](reading_the_pdfs.md).
+1. **The lists hold no money.** Name, seat, type and date are data; assets, trades and amounts are in the PDFs. Those filed online are read into tables: trade reports into [`ptr_transactions`](clean_tables.md#how-the-trades-are-read), annual, candidate and like reports into [one for each schedule](clean_tables.md#how-the-schedules-are-read). For all else, [how to read them](reading_the_pdfs.md).
 2. **A third of the PDFs are scans** without text, all of those filed to 2012 among them. A 7-digit `doc_id` is a scan, a 4 or 8-digit one has text. [Scans](reading_the_pdfs.md#scans-and-text).
 3. **Amounts are bands.** The lowest band of a trade, $1,001 to $15,000, holds five in six trades of 2026. For a spouse's or child's own assets the top band is "over $1,000,000". [Bands](schedules_and_value_bands.md#value-bands).
 4. **`year` changes meaning.** To 2012 it is the year of filing; from 2014 an annual report carries the year it covers. 2013 holds both rounds, so twice the reports. [The year](coverage_and_gaps.md#what-year-means).

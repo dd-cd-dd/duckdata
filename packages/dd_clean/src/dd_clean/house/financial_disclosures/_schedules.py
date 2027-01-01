@@ -445,7 +445,7 @@ def _vehicles(
 ) -> tuple[list[Vehicle], list[str]]:
     """The investment vehicles listed below the schedules, and what is out of place.
 
-    They stand in one grey box, which the program to 2021 cuts at the end of a page, and the other
+    They stand in one grey box, which the program to 2022 cuts at the end of a page, and the other
     draws whole on each page it is seen on: so the space between two lines is known over the end
     of a page too.
     """
@@ -739,7 +739,7 @@ def _answers(
 ) -> dict[Question, frozenset[bool]]:
     """What is ticked below each of the questions on exclusions: one answer if all is well.
 
-    The program to 2021 draws buttons that the end of a page cuts on the next page again.
+    The program to 2022 draws buttons that the end of a page cuts on the next page again.
     """
     answers: dict[Question, frozenset[bool]] = {}
     asked: Question | None = None

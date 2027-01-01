@@ -3,7 +3,7 @@
 ``pages.page_text`` runs the cells of a table together, and of a tick in a box it says nothing. Here
 a page is its runs of text (``Run``), its boxes (``Mark``) and its shaded cells (``Shade``) with
 where they stand, so that what reads a form goes by its columns and rows. Two programs have drawn
-the forms, one to 2021 and one since.
+the forms, one to 2022 and one since.
 """
 
 import logging
@@ -100,7 +100,7 @@ def _fonts(resources: object) -> dict[str, Font]:
 def _letters(font: Font, shown: bytes) -> tuple[str, float]:
     """The text of a string drawn in ``font``, and its width where a point of size is 1,000.
 
-    The program to 2021 says ``g`` of some capitals, as in ``(gE)``: where the number of the glyph
+    The program to 2022 says ``g`` of some capitals, as in ``(gE)``: where the number of the glyph
     says the other case of the same letter, the glyph is what a reader sees.
     """
     codes: str = font.decode(shown)
@@ -198,7 +198,7 @@ def _page(page: pypdf.PageObject, page_no: int) -> Form:
                     raise ValueError(f"page {page_no}: text in no font")
                 top, left = place(tm[4], tm[5])
                 for begins, text, ends in _strings(font, size * abs(tm[0] * cm[0]), left, shown):
-                    if "Marlett" in font.name:  # a box to 2021: gfedc, b its tick; nmlkj and i
+                    if "Marlett" in font.name:  # a box to 2022: gfedc, b its tick; nmlkj and i
                         drawn.extend(
                             Mark(page_no, top, begins, c in "bi") for c in text if c in "cbji"
                         )

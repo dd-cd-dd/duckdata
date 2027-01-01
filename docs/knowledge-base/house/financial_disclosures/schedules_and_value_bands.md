@@ -1,6 +1,6 @@
 # Schedules, value bands and codes
 
-What the reports of types [`O`, `A`, `T`, `H` and `C`](filing_types.md#reports) hold. All of it is in the PDFs only. The source, unless another is linked, is the [guide for calendar year 2025](https://ethics.house.gov/wp-content/uploads/2026/07/7-8-2026-2025-Published-Instruction-Guide.pdf); layouts are those of [Form A](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Financial-Disclosure-Form-A-1.pdf) and [Form B](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Financial-Disclosure-Form-B-1.pdf).
+What the reports of types [`O`, `A`, `T`, `H` and `C`](filing_types.md#reports) hold. Those filed online are read into [tables, one per schedule](clean_tables.md#how-the-schedules-are-read); scans are not. The source, unless another is linked, is the [guide for calendar year 2025](https://ethics.house.gov/wp-content/uploads/2026/07/7-8-2026-2025-Published-Instruction-Guide.pdf); layouts are those of [Form A](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Financial-Disclosure-Form-A-1.pdf) and [Form B](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Financial-Disclosure-Form-B-1.pdf).
 
 ## The schedules
 
@@ -115,7 +115,7 @@ E-filed PDFs print a two-character code in brackets after an asset, such as `App
 | Other | `TR` trusts, `EQ` excepted or blind trusts, `DO` debts owed to the filer, `OT` other |
 
 - **The filer picks the code.** On the PTRs of 2026: `ST` 6,710, `GS` 419, `CS` 72, `OT` 66, `OI` 32, `OP` 31, `HN` 27, then `PS`, `VA`, `OL`, `CT`, `AB` and `RS` with 27 in all.
-- **Codes begin in 2018.** Of 48 e-filed reports read from 2014 to 2023, none filed to 2018-02-06 has a code and nearly all with assets from 2018-05-15 have. Scans have none.
+- **Codes begin in 2018.** Of 595 e-filed reports read from folder years 2013 to 2024, none filed to 2018-04-15 has a code and all with assets from 2018-04-22 have. Scans have none.
 - **The list is today's.** It has no dates; a code it once had and dropped would be missing.
 
 ## Thresholds by year
