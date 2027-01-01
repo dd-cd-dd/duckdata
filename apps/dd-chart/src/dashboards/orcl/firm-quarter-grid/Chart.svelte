@@ -36,12 +36,7 @@
         "The firm declared that it made no communications which meet the definition of consultant lobbying in the quarter",
     },
     { ...OUTCOMES.blank, gloss: "The return has neither clients nor the nil sentence" },
-    {
-      label: "No return",
-      colour: ink.axis,
-      mark: "empty",
-      gloss: "The firm shows no return for the quarter; the data does not say why",
-    },
+    { label: "No return", colour: ink.axis, mark: "empty" },
   ];
 
   /** The height of the strip, the space between two bands, and the lines of a band's label. */

@@ -56,7 +56,9 @@
       if (show === "share") return [];
       if (q.quarter === POLICY_CONNECT.from) {
         const before = quarters[i - 1]?.policyConnect ?? 0;
-        return [{ q, i, text: `${formatCount(before)} to ${formatCount(q.policyConnect)} names` }];
+        return [
+          { q, i, text: `from ${formatCount(before)} to ${formatCount(q.policyConnect)} names` },
+        ];
       }
       return q.quarter === ELECTIONS.days.at(-1)?.campaign
         ? [{ q, i, text: "election quarter" }]

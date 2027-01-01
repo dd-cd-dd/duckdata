@@ -43,8 +43,6 @@ export interface Quarter {
   /** The firms that filed a nil return, by name. */
   readonly nil: readonly Firm[];
   readonly declarations: number;
-  /** The different client names among them. */
-  readonly names: number;
 }
 
 /** How many of `tiles` fall in each step of `TENURE`. */
@@ -95,6 +93,5 @@ order by quarters desc, lower(name), name`,
       .toSorted((a, b) => b.tiles.length - a.tiles.length),
     nil: [...firms.values()].filter((f) => nil.has(f.id) && !byFirm.has(f.id)),
     declarations: rows.length,
-    names: byName.size,
   };
 });

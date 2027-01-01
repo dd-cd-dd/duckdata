@@ -168,7 +168,7 @@
             style:top="{layout.block}px"
             style:line-height="{HEAD - 3}px"
           >
-            <span class="font-semibold">Firms naming 1 to {SMALL}</span>
+            <span class="font-semibold">Firms naming 1 to {SMALL}:</span>
             <span class="text-secondary">
               {plural(small.length, "firm")}, {plural(small.flatMap((l) => l.tiles).length, "name")}
             </span>

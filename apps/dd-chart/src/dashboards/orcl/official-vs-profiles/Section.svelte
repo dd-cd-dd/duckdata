@@ -39,8 +39,8 @@
   load={loadRegister()}
   what="the Registrar's counts and the firms"
   height="360px"
-  note={({ ceasing, leavers }: Register) =>
-    `Before ${String(toDate(ceasing.earliest).getUTCFullYear())} the gap is firms that left and were removed with their returns, so counts over time taken from the returns start too low. Of ${formatCount(leavers.all.left)} firms that filed for ${formatQuarter(leavers.quarter)} and have since left, ${formatCount(leavers.small.left)} named one client or none on it, against ${formatCount(leavers.small.filed)} of all ${formatCount(leavers.all.filed)}.`}
+  note={({ ceasing }: Register) =>
+    `Before ${String(toDate(ceasing.earliest).getUTCFullYear())} the gap is firms that left and were removed with their returns, so counts over time taken from the returns start too low.`}
 >
   {#snippet children(register: Register)}
     <Chart {register} />

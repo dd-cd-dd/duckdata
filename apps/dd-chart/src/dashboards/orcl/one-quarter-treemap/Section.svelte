@@ -15,8 +15,7 @@
   title="One quarter in full: every client name on a return for the latest quarter"
   finding={(q: Quarter) =>
     `One quarter in full: for ${formatQuarter(q.quarter)}, ${plural(q.lists.length, "firm")} named clients ${formatCount(q.declarations)} times, ${formatCount(splitOf(q.lists.flatMap((l) => l.tiles))[0]?.count ?? 0)} for the first time`}
-  deck={(q: Quarter) =>
-    `Every client name on a return for ${formatQuarter(q.quarter)} (${formatCount(q.names)} different names): a tile is one name on one firm's return, a box is a firm, and a darker tile has been named by that firm for longer.`}
+  deck="A tile is one client name on one firm's return, a box is a firm, and a darker tile has been named by that firm for longer."
   {load}
   what="declarations for the latest quarter"
   height="640px"

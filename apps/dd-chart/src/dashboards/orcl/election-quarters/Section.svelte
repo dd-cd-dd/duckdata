@@ -26,7 +26,7 @@
     return `In ${which} ${inWords(campaigns.length)} election campaign quarters the same firms named ${formatPercentWhole(Math.min(...falls))} to ${formatPercentWhole(Math.max(...falls))} fewer clients`;
   };
   const note = ({ elections }: Changes): string =>
-    `The link is one of timing: a return carries no dates or subjects, so the data cannot say why. Part of each rise is rebound: after the elections of ${listed(elections.map((e) => String(quarterYear(e.campaign.quarter))))} the same firms stood at ${listed(elections.map((e) => formatPercentWhole(e.campaign.level)))} of their level before the campaign.`;
+    `The link is one of timing: a return carries no dates or subjects, so the data cannot say why. Each rise is at least partly rebound: after the elections of ${listed(elections.map((e) => String(quarterYear(e.campaign.quarter))))} the same firms stood at ${listed(elections.map((e) => formatPercentWhole(e.campaign.level)))} of their level before the campaign.`;
 </script>
 
 <Frame

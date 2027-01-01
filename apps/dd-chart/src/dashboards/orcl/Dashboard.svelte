@@ -69,7 +69,7 @@
       </h1>
       <p class="max-w-4xl text-sm">
         Firms paid to lobby UK ministers and permanent secretaries on someone else's behalf must
-        register and, every quarter, name their clients or file a nil return: a declaration that no
+        register and, every quarter, name their clients or file a nil return, which says that no
         communication of theirs met the Act's definition of lobbying. This page reads everything
         they declared{#await covers then text}{text}{/await}. A declaration says that a firm lobbied
         for a client in a quarter, or was paid to: not whom it lobbied, on what or for what fee.

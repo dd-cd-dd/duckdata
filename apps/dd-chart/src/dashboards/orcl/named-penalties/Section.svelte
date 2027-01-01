@@ -24,8 +24,8 @@
   function note({ years }: Enforcement): string {
     const silent = years.filter((y) => y.silent);
     const website = silent.filter((y) => y.website).length;
-    if (silent[0] === undefined) return collected;
-    return `From ${formatFinancialYear(silent[0].year)} no statement names a firm${website === 0 ? "" : `: ${inWords(website)} say the details are on the Registrar's website, which this data does not hold`}. ${collected}`;
+    if (silent[0] === undefined || website === 0) return collected;
+    return `${capital(inWords(website))} of the ${inWords(silent.length)} statements from ${formatFinancialYear(silent[0].year)} on say that details of penalties are on the Registrar's website, which this data does not hold. ${collected}`;
   }
   function caption({ penalties, years }: Enforcement): string[] {
     const pounds = penalties.reduce((sum, p) => sum + (p.amount ?? 0), 0);

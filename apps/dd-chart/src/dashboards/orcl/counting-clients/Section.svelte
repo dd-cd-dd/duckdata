@@ -18,7 +18,7 @@
   finding={(c: Counting) =>
     `How many clients? From ${formatCount(c.namesLatest)} to ${formatCount(c.declarations)}, depending on what is counted`}
   deck={(c: Counting) =>
-    `The clients named on returns from ${formatQuarters(c.first, c.last)}, counted five ways on one scale, beside the ${spellings(c)} of one company; Policy Connect included.`}
+    `The clients named on returns from ${formatQuarters(c.first, c.last)}, counted five ways, beside the ${spellings(c)} of one company; Policy Connect included.`}
   {load}
   what="client names"
   height="360px"

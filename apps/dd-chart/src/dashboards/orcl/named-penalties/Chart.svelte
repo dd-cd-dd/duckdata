@@ -274,11 +274,7 @@
         mark: "ring",
         gloss: "A penalty the statement names without its sum, under the axis at its day",
       },
-      {
-        label: "Pounds collected",
-        colour: COLOUR.context,
-        gloss: "Pounds received in penalties in the financial year, whenever they were imposed",
-      },
+      { label: "Pounds collected", colour: COLOUR.context },
     ]}
   />
   <div
