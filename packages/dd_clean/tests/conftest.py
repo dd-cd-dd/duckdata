@@ -19,9 +19,9 @@ import pytest
 from pdfs import pdf
 from seed_house_financial_disclosures import RAW as RAW_HOUSE_FINANCIAL_DISCLOSURES
 from seed_house_gift_travel import RAW as RAW_HOUSE_GIFT_TRAVEL
+from seed_house_lobbying_disclosures import RAW as RAW_HOUSE_LOBBYING_DISCLOSURES
 from seed_senate_financial_disclosures import RAW as RAW_SENATE_FINANCIAL_DISCLOSURES
 from seed_senate_gift_travel import RAW as RAW_SENATE_GIFT_TRAVEL
-from seed_house_lobbying_disclosures import RAW as RAW_HOUSE_LOBBYING_DISCLOSURES
 
 from dd_clean._lake import Declared
 from dd_clean.orcl.rcl._raw import RAW as RCL
