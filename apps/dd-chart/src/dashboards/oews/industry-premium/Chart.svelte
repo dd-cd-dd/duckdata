@@ -30,7 +30,7 @@
   const pays = $derived(premium.sectors.flatMap((s) => [s.mix, s.paid]));
   const x = $derived(
     scaleLog()
-      .domain([Math.min(...pays) * 0.94, Math.max(...pays) * 1.04])
+      .domain([Math.min(...pays) * 0.94, Math.max(...pays) * 1.06])
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
   const ticks = $derived(
@@ -88,8 +88,24 @@
 >
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
+      <!-- The green and blue are about as light as a dark figure, so the marks are on white. -->
+      <rect
+        class="on-white"
+        x={pad.left}
+        y={pad.top}
+        width={Math.max(0, width - pad.right - pad.left)}
+        height={height - pad.bottom - pad.top}
+        fill={ink.surface}
+      />
       {#each ticks as t (t)}
-        <line x1={x(t)} x2={x(t)} y1={pad.top - 4} y2={height - pad.bottom} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={x(t)}
+          x2={x(t)}
+          y1={pad.top}
+          y2={height - pad.bottom}
+          stroke={ink.hairline}
+        />
         <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
           >{formatK(t)}</text
         >
@@ -114,13 +130,17 @@
             if (e.pointerType === "mouse") pick(-1);
           }}
         >
-          <rect
-            x={0}
-            y={y - ROW / 2}
-            {width}
-            height={ROW}
-            fill={i === at ? ink.wash : "transparent"}
-          />
+          <!-- The picked row's wash, mixed for the figure and again for the field on it. -->
+          {#each [{ on: "", from: 0, to: width }, { on: "on-white", from: pad.left, to: width - pad.right }] as { on, from, to } (on)}
+            <rect
+              class={on}
+              x={from}
+              y={y - ROW / 2}
+              width={Math.max(0, to - from)}
+              height={ROW}
+              fill={i === at ? ink.wash : "transparent"}
+            />
+          {/each}
           <text
             x={pad.left - 12}
             {y}
@@ -128,16 +148,18 @@
             text-anchor="end"
             class={["tick", i === at && "fill-ink font-semibold"]}>{s.name}</text
           >
-          <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
-          <circle
-            cx={x(s.mix)}
-            cy={y}
-            r="4"
-            fill={ink.hollow}
-            stroke={ink.primary}
-            stroke-width="1.5"
-          />
-          <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
+          <g class="on-white">
+            <line x1={x(s.mix)} x2={x(s.paid)} y1={y} y2={y} stroke={color} stroke-width="2" />
+            <circle
+              cx={x(s.mix)}
+              cy={y}
+              r="4"
+              fill={ink.hollow}
+              stroke={ink.primary}
+              stroke-width="1.5"
+            />
+            <circle cx={x(s.paid)} cy={y} r="5" fill={color} />
+          </g>
           <text
             x={width - 4}
             {y}

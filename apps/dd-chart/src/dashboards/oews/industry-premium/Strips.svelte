@@ -13,7 +13,12 @@
   // sectors at its ends, or of the one under the pointer.
   const STRIP = 62;
   const DOTS = 26;
-  const pad = $derived({ top: 4, right: 48, bottom: 44, left: narrow ? 16 : 236 });
+  // On a phone the names are in the field, which is then the whole width with a margin inside it.
+  const pad = $derived(
+    narrow
+      ? { top: 12, right: 12, bottom: 44, left: 12, margin: 12 }
+      : { top: 4, right: 48, bottom: 44, left: 236, margin: 0 },
+  );
   const height = $derived(pad.top + premium.jobs.length * STRIP + pad.bottom);
 
   // Every strip shares one axis: a sector's median for the occupation over its national median.
@@ -53,11 +58,20 @@
 <div class="font-chart relative" style:height="{height}px" bind:clientWidth={width}>
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
+      <rect
+        class="on-white"
+        x={pad.left - pad.margin}
+        y={pad.top - pad.margin}
+        width={Math.max(0, width - pad.right - pad.left + 2 * pad.margin)}
+        height={height - pad.bottom - pad.top + pad.margin}
+        fill={ink.surface}
+      />
       {#each ticks as t (t)}
         <line
+          class="on-white"
           x1={x(t)}
           x2={x(t)}
-          y1={pad.top}
+          y1={pad.top - pad.margin}
           y2={height - pad.bottom}
           stroke={t === 1 ? ink.axis : ink.hairline}
           stroke-width={t === 1 ? 1.5 : 1}
@@ -83,44 +97,48 @@
           y={narrow ? top + 10 : y}
           dy={narrow ? "0" : "0.32em"}
           text-anchor={narrow ? "start" : "end"}
-          class="mark-label fill-ink stroke-surface stroke-[3px] [paint-order:stroke]"
-          >{job.name} <tspan class="fill-secondary">{formatK(job.national)}</tspan></text
+          class={[
+            "mark-label fill-ink stroke-surface stroke-[3px] [paint-order:stroke]",
+            narrow && "on-white",
+          ]}>{job.name} <tspan class="fill-secondary">{formatK(job.national)}</tspan></text
         >
-        {#each job.sectors as s (s.code)}
-          {#if s.code !== pointed}
-            <circle
-              cx={x(s.ratio)}
-              cy={y}
-              r="4.5"
-              fill={premiumColor(s.ratio)}
-              stroke={ink.surface}
-              stroke-width="0.75"
-              opacity={pointed === "" ? 1 : 0.4}
-            />
+        <g class="on-white">
+          {#each job.sectors as s (s.code)}
+            {#if s.code !== pointed}
+              <circle
+                cx={x(s.ratio)}
+                cy={y}
+                r="4.5"
+                fill={premiumColor(s.ratio)}
+                stroke={ink.surface}
+                stroke-width="0.75"
+                opacity={pointed === "" ? 1 : 0.4}
+              />
+            {/if}
+          {/each}
+          {#if here}
+            {@const cx = x(here.ratio)}
+            <circle {cx} cy={y} r="6" fill={ink.primary} />
+            <text
+              x={cx}
+              y={y + DOTS / 2 + 8}
+              text-anchor={cx < width / 3 ? "start" : cx > (2 * width) / 3 ? "end" : "middle"}
+              class="mark-label fill-ink tabular-nums"
+              >{sectorName(here.code)}
+              {formatK(here.median)}, {formatChange(here.ratio)}</text
+            >
+          {:else if pointed === "" && end}
+            <text x={end.low.x} y={y + DOTS / 2 + 8} class="mark-label fill-secondary"
+              >{end.low.text}</text
+            >
+            <text
+              x={end.high.x}
+              y={y + DOTS / 2 + 8}
+              text-anchor="end"
+              class="mark-label fill-secondary">{end.high.text}</text
+            >
           {/if}
-        {/each}
-        {#if here}
-          {@const cx = x(here.ratio)}
-          <circle {cx} cy={y} r="6" fill={ink.primary} />
-          <text
-            x={cx}
-            y={y + DOTS / 2 + 8}
-            text-anchor={cx < width / 3 ? "start" : cx > (2 * width) / 3 ? "end" : "middle"}
-            class="mark-label fill-ink tabular-nums"
-            >{sectorName(here.code)}
-            {formatK(here.median)}, {formatChange(here.ratio)}</text
-          >
-        {:else if pointed === "" && end}
-          <text x={end.low.x} y={y + DOTS / 2 + 8} class="mark-label fill-secondary"
-            >{end.low.text}</text
-          >
-          <text
-            x={end.high.x}
-            y={y + DOTS / 2 + 8}
-            text-anchor="end"
-            class="mark-label fill-secondary">{end.high.text}</text
-          >
-        {/if}
+        </g>
         <rect
           x={0}
           y={top + 12}

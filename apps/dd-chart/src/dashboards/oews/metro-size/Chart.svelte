@@ -17,6 +17,8 @@
   let width = $state(0);
   const height = $derived(width < 640 ? 420 : 480);
   const pad = { top: 24, right: 104, bottom: 44, left: 46 } as const;
+  /** Inside the field's sides, so the dot of the largest area is whole on it. */
+  const INSET = 8;
 
   const x = $derived(
     scaleLog()
@@ -25,7 +27,7 @@
         Math.max(...size.areas.map((a) => a.jobs)),
       ])
       .nice()
-      .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
+      .range([pad.left + INSET, Math.max(pad.left + INSET + 1, width - pad.right - INSET)]),
   );
   const y = $derived(
     scaleLog()
@@ -109,17 +111,40 @@
         if (e.pointerType === "mouse") pointed = "";
       }}
     >
+      <!-- The middle shades of the ramp are as light as a dark figure, so the plot is on white. -->
+      <rect
+        class="on-white"
+        x={pad.left}
+        y={pad.top}
+        width={Math.max(0, width - pad.right - pad.left)}
+        height={height - pad.bottom - pad.top}
+        fill={ink.surface}
+      />
       {#each yTicks as t (t)}
         <text x={pad.left - 6} y={y(t)} dy="0.32em" text-anchor="end" class="tick"
           >{formatK(t)}</text
         >
-        <line x1={pad.left} x2={width - pad.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={pad.left}
+          x2={width - pad.right}
+          y1={y(t)}
+          y2={y(t)}
+          stroke={ink.hairline}
+        />
       {/each}
       {#each x.ticks(3) as t (t)}
         <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
           >{formatJobs(t)}</text
         >
-        <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={x(t)}
+          x2={x(t)}
+          y1={pad.top}
+          y2={height - pad.bottom}
+          stroke={ink.hairline}
+        />
       {/each}
       <text x="0" y="12" class="axis-title">Annual pay (log scale)</text>
       <text
@@ -129,7 +154,7 @@
         class="axis-title">Jobs in the area (log scale)</text
       >
 
-      <g opacity={active === undefined ? 1 : 0.35}>
+      <g class="on-white" opacity={active === undefined ? 1 : 0.35}>
         {#each drawn as a (a.code)}
           {#each LEVELS as l (l.id)}
             <circle
@@ -148,6 +173,7 @@
         {@const [lo, hi] = size.span}
         {#each [{ stroke: ink.surface, w: 5 }, { stroke: f.color, w: 2 }] as { stroke, w } (w)}
           <line
+            class="on-white"
             x1={x(lo)}
             x2={x(hi)}
             y1={y(f.pay(lo))}
@@ -165,34 +191,36 @@
         </text>
       {/each}
 
-      {#each named as a (a.code)}
-        {#if a !== active}
-          <text
-            x={x(a.jobs)}
-            y={y(a.p90) - 7}
-            text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
-            class="mark-label fill-ink"
-            stroke={ink.surface}
-            stroke-width="3"
-            paint-order="stroke">{a.name.split(/[-,]/)[0]}</text
-          >
-        {/if}
-      {/each}
-
-      {#if active !== undefined}
-        {@const cx = x(active.jobs)}
-        <line x1={cx} x2={cx} y1={y(active.p10)} y2={y(active.p90)} stroke={ink.primary} />
-        {#each LEVELS as l (l.id)}
-          <circle
-            {cx}
-            cy={y(active[l.id])}
-            r="5"
-            fill={active.nonmetro ? ink.surface : color(active, l)}
-            stroke={active.nonmetro ? color(active, l) : ink.surface}
-            stroke-width="2"
-          />
+      <g class="on-white">
+        {#each named as a (a.code)}
+          {#if a !== active}
+            <text
+              x={x(a.jobs)}
+              y={y(a.p90) - 7}
+              text-anchor={x(a.jobs) > width - pad.right - 60 ? "end" : "middle"}
+              class="mark-label fill-ink"
+              stroke={ink.surface}
+              stroke-width="3"
+              paint-order="stroke">{a.name.split(/[-,]/)[0]}</text
+            >
+          {/if}
         {/each}
-      {/if}
+
+        {#if active !== undefined}
+          {@const cx = x(active.jobs)}
+          <line x1={cx} x2={cx} y1={y(active.p10)} y2={y(active.p90)} stroke={ink.primary} />
+          {#each LEVELS as l (l.id)}
+            <circle
+              {cx}
+              cy={y(active[l.id])}
+              r="5"
+              fill={active.nonmetro ? ink.surface : color(active, l)}
+              stroke={active.nonmetro ? color(active, l) : ink.surface}
+              stroke-width="2"
+            />
+          {/each}
+        {/if}
+      </g>
     </svg>
 
     {#if active !== undefined}

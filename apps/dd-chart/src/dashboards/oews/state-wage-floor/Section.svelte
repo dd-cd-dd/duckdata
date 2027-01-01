@@ -21,7 +21,9 @@
     <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
       {#each [["Highest", MORE], ["Lowest", LESS]] as const as [end, color] (end)}
         <li class="inline-flex items-center gap-1.5">
-          <span class="inline-block h-0.5 w-4" style:background-color={color}></span>
+          <span class="on-white rounded-[2px] px-1 py-1.5">
+            <span class="block h-0.5 w-3" style:background-color={color}></span>
+          </span>
           {end}
           {EDGE} floors in {f.to}
         </li>

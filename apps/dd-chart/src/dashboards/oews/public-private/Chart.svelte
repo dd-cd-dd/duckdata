@@ -26,6 +26,8 @@
   const narrow = $derived(width < 720);
   const height = $derived(narrow ? 420 : 480);
   const pad = { top: 26, right: 14, bottom: 44, left: 50 } as const;
+  /** Inside the field's edges, so the dots at the scales' ends are whole on it. */
+  const INSET = 8;
 
   // Both frames hold still across sides. The few gaps beyond FRAME sit on its edge as hollow dots,
   // so the slope through the middle has room.
@@ -35,12 +37,12 @@
   const x = $derived(
     scaleLog()
       .domain([Math.min(...pays) / 1.05, Math.max(...pays) * 1.05])
-      .range([pad.left, width - pad.right]),
+      .range([pad.left + INSET, width - pad.right - INSET]),
   );
   const y = $derived(
     scaleLog()
       .domain(FRAME)
-      .range([height - pad.bottom, pad.top])
+      .range([height - pad.bottom - INSET, pad.top + INSET])
       .clamp(true),
   );
   const r = $derived(
@@ -183,8 +185,18 @@
         if (e.pointerType === "mouse") pointed = "";
       }}
     >
+      <!-- The green and blue are about as light as a dark figure, so the plot is on white. -->
+      <rect
+        class="on-white"
+        x={pad.left}
+        y={pad.top}
+        width={Math.max(0, width - pad.right - pad.left)}
+        height={height - pad.bottom - pad.top}
+        fill={ink.surface}
+      />
       {#each Y_TICKS as t (t)}
         <line
+          class="on-white"
           x1={pad.left}
           x2={width - pad.right}
           y1={y(t)}
@@ -196,7 +208,14 @@
         >
       {/each}
       {#each X_TICKS as t (t)}
-        <line x1={x(t)} x2={x(t)} y1={pad.top} y2={height - pad.bottom} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={x(t)}
+          x2={x(t)}
+          y1={pad.top}
+          y2={height - pad.bottom}
+          stroke={ink.hairline}
+        />
         <text x={x(t)} y={height - pad.bottom + 16} text-anchor="middle" class="tick"
           >{formatK(t)}</text
         >
@@ -208,48 +227,50 @@
         text-anchor="middle"
         class="axis-title">Private median annual pay (log scale)</text
       >
-      {#each dots as d (d.o.code)}
-        <circle
-          cx={d.cx}
-          cy={d.cy}
-          r={d.r}
-          fill={d.beyond ? ink.surface : d.color}
-          stroke={d.beyond ? d.color : ink.surface}
-          stroke-width={d.beyond ? 1.5 : 0.75}
-          opacity={at === undefined || at === d ? 1 : 0.5}
-        />
-      {/each}
+      <g class="on-white">
+        {#each dots as d (d.o.code)}
+          <circle
+            cx={d.cx}
+            cy={d.cy}
+            r={d.r}
+            fill={d.beyond ? ink.surface : d.color}
+            stroke={d.beyond ? d.color : ink.surface}
+            stroke-width={d.beyond ? 1.5 : 0.75}
+            opacity={at === undefined || at === d ? 1 : 0.5}
+          />
+        {/each}
 
-      {#each others as o (o.text)}
-        <path d={o.d} fill="none" stroke={ink.mixed} stroke-width="1.5" stroke-linejoin="round" />
-      {/each}
-      <path
-        d={path(sector)}
-        fill="none"
-        stroke={ink.primary}
-        stroke-width="2"
-        stroke-linejoin="round"
-        stroke-linecap="round"
-      />
-      {#each labels as l (l.text)}
-        <text
-          x={l.x}
-          y={l.y}
-          dy="0.32em"
-          class={["mark-label stroke-surface stroke-[3px] [paint-order:stroke]", l.fill]}
-          >{l.text}</text
-        >
-      {/each}
-      {#if at}
-        <circle
-          cx={at.cx}
-          cy={at.cy}
-          r={at.r + 1.5}
+        {#each others as o (o.text)}
+          <path d={o.d} fill="none" stroke={ink.mixed} stroke-width="1.5" stroke-linejoin="round" />
+        {/each}
+        <path
+          d={path(sector)}
           fill="none"
           stroke={ink.primary}
-          stroke-width="1.5"
+          stroke-width="2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
         />
-      {/if}
+        {#each labels as l (l.text)}
+          <text
+            x={l.x}
+            y={l.y}
+            dy="0.32em"
+            class={["mark-label stroke-surface stroke-[3px] [paint-order:stroke]", l.fill]}
+            >{l.text}</text
+          >
+        {/each}
+        {#if at}
+          <circle
+            cx={at.cx}
+            cy={at.cy}
+            r={at.r + 1.5}
+            fill="none"
+            stroke={ink.primary}
+            stroke-width="1.5"
+          />
+        {/if}
+      </g>
     </svg>
     {#if at}
       {@const below = at.cy < height / 2}

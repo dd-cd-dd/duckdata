@@ -21,6 +21,8 @@
   } = $props();
 
   const LINE = 14;
+  /** Inside the field's sides, so the dot of a picked first or last May is whole on it. */
+  const INSET = 5;
   const TICKS = [8, 10, 12, 14, 16, 18, 20, 25, 30, 35, 40, 50];
 
   let width = $state(0);
@@ -38,7 +40,11 @@
     const low = Math.min(...wages(measure));
     return [low / AIR, low * Math.max(...ratios) * AIR];
   });
-  const xs = $derived(scaleLinear().domain([floor.from, floor.to]).range([0, plotW]));
+  const xs = $derived(
+    scaleLinear()
+      .domain([floor.from, floor.to])
+      .range([INSET, Math.max(INSET, plotW - INSET)]),
+  );
   const ys = $derived(scaleLog().domain(domain).range([plotH, 0]));
 
   const path = (place: Place): string =>
@@ -152,32 +158,36 @@
         class="block touch-pan-y"
       >
         <g transform="translate({padding.left},{padding.top})">
+          <!-- The green and blue are about as light as a dark figure, so the lines are on white. -->
+          <rect class="on-white" width={plotW} height={plotH} fill={ink.surface} />
           {#each TICKS.filter((t) => t >= domain[0] && t <= domain[1]) as t (t)}
-            <line x1={0} x2={plotW} y1={ys(t)} y2={ys(t)} stroke={ink.hairline} />
+            <line class="on-white" x2={plotW} y1={ys(t)} y2={ys(t)} stroke={ink.hairline} />
             <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">${t}</text>
           {/each}
           <!-- Counted back from the last May: both steps also land on 2011, the first. -->
           {#each floor.nation.points.filter((p) => (floor.to - p.year) % (plotW < 300 ? 7 : 2) === 0) as { year } (year)}
             <text x={xs(year)} y={plotH + 18} text-anchor="middle" class="tick">{year}</text>
           {/each}
-          <line x1={0} x2={plotW} y1={plotH} y2={plotH} stroke={ink.axis} />
-          {#each quiet as s (s.name)}
-            <path d={path(s)} fill="none" stroke={s.color} />
-          {/each}
-          {#each named as s (s.name)}
-            <path
-              d={path(s)}
-              fill="none"
-              stroke={s.color}
-              stroke-width={s === floor.nation ? 2.5 : 2}
-            />
-          {/each}
-          {#if pointed}
-            {@const x = xs(pointed.point.year)}
-            <path d={path(pointed.place)} fill="none" stroke={pickedColor} stroke-width="2.5" />
-            <line x1={x} x2={x} y1={0} y2={plotH} stroke={ink.axis} stroke-dasharray="2 2" />
-            <circle cx={x} cy={ys(pointed.point[measure])} r="4" fill={pickedColor} />
-          {/if}
+          <g class="on-white">
+            <line x2={plotW} y1={plotH} y2={plotH} stroke={ink.axis} />
+            {#each quiet as s (s.name)}
+              <path d={path(s)} fill="none" stroke={s.color} />
+            {/each}
+            {#each named as s (s.name)}
+              <path
+                d={path(s)}
+                fill="none"
+                stroke={s.color}
+                stroke-width={s === floor.nation ? 2.5 : 2}
+              />
+            {/each}
+            {#if pointed}
+              {@const x = xs(pointed.point.year)}
+              <path d={path(pointed.place)} fill="none" stroke={pickedColor} stroke-width="2.5" />
+              <line x1={x} x2={x} y1={0} y2={plotH} stroke={ink.axis} stroke-dasharray="2 2" />
+              <circle cx={x} cy={ys(pointed.point[measure])} r="4" fill={pickedColor} />
+            {/if}
+          </g>
           {#each labels as l (l.place.name)}
             <line x1={plotW + 2} x2={plotW + 8} y1={l.y} y2={l.ly} stroke={ink.axis} />
             <text

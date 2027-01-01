@@ -16,7 +16,7 @@
     `Typical annual pay by sector in ${may}, a job-weighted average of occupation medians: what its occupations earn nationally (ring) and what the sector pays them (dot). Green is a premium, blue a discount.`}
   {load}
   reading="pay by occupation in every sector"
-  height="h-[1028px] md:h-[988px]"
+  height="h-[1036px] md:h-[988px]"
   summary={(premium: Premium) => `${String(premium.sectors.length)} sectors`}
 >
   {#snippet children(premium: Premium)}

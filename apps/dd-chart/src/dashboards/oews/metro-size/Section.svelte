@@ -26,7 +26,9 @@
     <ul class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] text-secondary">
       {#each KEY as [dot, label] (label)}
         <li class="inline-flex items-center gap-1.5">
-          <span class={["size-2 rounded-full", dot]}></span>
+          <span class="on-white grid size-4 place-items-center rounded-[2px]">
+            <span class={["size-2 rounded-full", dot]}></span>
+          </span>
           {label}
         </li>
       {/each}
