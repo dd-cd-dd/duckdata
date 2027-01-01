@@ -49,8 +49,8 @@ UNPUBLISHED: Final = {
 """The tables no publish carries, each with the reason. This is the one place to add or remove one.
 
 Such a table stays whole in the lake, where scrapes and builds read it, and is not in the published
-catalog at all: a catalog that named it would answer a read with an HTTP error. One the lake does
-not have yet may be listed. Its bytes are then only where they were landed and at the source, so
+catalog at all: a catalog that named it would answer a read with an HTTP error. Each is one that a
+migration creates. Its bytes are then only where they were landed and at the source, so
 its dataset's pages say where the source serves them. To leave a table out of one publish only, see
 ``without`` of ``dd_flock.publish``.
 """

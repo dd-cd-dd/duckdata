@@ -25,7 +25,6 @@ import dd_flock
 import duckdata
 from dd_flock import lakes, pages, staging
 from duckdata import LAKE, open_lake
-from duckdata.registry import DuckdataLocator
 
 
 @pytest.fixture(scope="module")
@@ -153,11 +152,10 @@ def test_a_misspelt_table_to_leave_out_is_refused(
         dd_flock.prepare(url, published, LAKE, "none.json", {}, without=["lake.main.bigg"])
 
 
-def test_every_registered_table_never_published_is_one_a_migration_creates() -> None:
+def test_every_table_never_published_is_one_a_migration_creates() -> None:
     made = "".join(f.read_text() for f in Path("incubator").glob("V*.sql"))
-    registered = [n for n in lakes.UNPUBLISHED if isinstance(DuckdataLocator(n).dataset, str)]
-    assert registered
-    assert not [n for n in registered if f"create table {n} (" not in made]
+    assert lakes.UNPUBLISHED
+    assert not [n for n in lakes.UNPUBLISHED if f"create table {n} (" not in made]
 
 
 @pytest.fixture
