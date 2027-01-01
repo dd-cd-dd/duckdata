@@ -28,7 +28,7 @@ export interface Place {
   readonly points: readonly Point[];
 }
 
-/** The state and May under the pointer, and the panel it was found in. */
+/** The state and May under the pointer or the keyboard, and the panel it was picked in. */
 export interface Pointed {
   readonly place: Place;
   readonly point: Point;

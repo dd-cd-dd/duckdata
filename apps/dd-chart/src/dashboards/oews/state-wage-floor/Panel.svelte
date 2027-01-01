@@ -1,6 +1,6 @@
 <script lang="ts">
   // One panel: a line per state through every May, on a log wage scale, with the nation in bold. The
-  // pointer picks the state nearest it in the May under it, and both panels draw the pick.
+  // pointer or the arrow keys pick a state and a May, and both panels draw the pick.
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange } from "../format";
@@ -70,18 +70,41 @@
     return stack.map((l) => ({ ...l, ly: l.ly - over }));
   });
 
+  const marks = (year: number): Pointed[] =>
+    floor.states.flatMap((place) => {
+      const p = at(place, year);
+      return p ? [{ place, point: p, measure }] : [];
+    });
+
+  /** The state nearest the pointer in the May under it, within 16px. */
   function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
     const box = e.currentTarget.getBoundingClientRect();
     const x = Math.min(plotW, Math.max(0, e.clientX - box.left - padding.left));
     const y = e.clientY - box.top - padding.top;
-    const year = Math.round(xs.invert(x));
-    const [nearest] = floor.states
-      .flatMap((place) => {
-        const p = at(place, year);
-        return p ? [{ place, point: p, measure, gap: Math.abs(ys(p[measure]) - y) }] : [];
-      })
-      .toSorted((a, b) => a.gap - b.gap);
-    pointed = nearest && nearest.gap <= 16 ? nearest : undefined;
+    const gap = (m: Pointed) => Math.abs(ys(m.point[measure]) - y);
+    const [nearest] = marks(Math.round(xs.invert(x))).toSorted((a, b) => gap(a) - gap(b));
+    pointed = nearest && gap(nearest) <= 16 ? nearest : undefined;
+  }
+
+  const STEPS: Readonly<Record<string, readonly [years: number, ranks: number]>> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+  /** Left and right step the May, up and down the wage rank; the first key picks the last May's top. */
+  function key(e: KeyboardEvent) {
+    const step = STEPS[e.key];
+    if (step) {
+      const year = pointed ? pointed.point.year + step[0] : floor.to;
+      const ranked = marks(Math.min(floor.to, Math.max(floor.from, year))).toSorted(
+        (a, b) => b.point[measure] - a.point[measure],
+      );
+      const rank = ranked.findIndex((m) => m.place === picked) + step[1];
+      pointed = ranked[Math.min(ranked.length - 1, Math.max(0, rank))];
+    } else if (pointed && e.key === "Escape") pointed = undefined;
+    else return;
+    e.preventDefault();
   }
 
   /** "highest", "3rd highest", "2nd lowest": counted from the nearer end, ties sharing a place. */
@@ -97,13 +120,30 @@
 
 <figure class="min-w-0 space-y-1">
   <figcaption class="axis-title">{title}</figcaption>
-  <div bind:clientWidth={width} style:height="{height}px" class="relative">
+  <div
+    bind:clientWidth={width}
+    style:height="{height}px"
+    class="relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+    tabindex="0"
+    role="slider"
+    aria-label="{title}: a line per state, {floor.from} to {floor.to}"
+    aria-valuemin={floor.from}
+    aria-valuemax={floor.to}
+    aria-valuenow={pointed?.point.year ?? floor.to}
+    aria-valuetext={pointed
+      ? `${pointed.place.name}, May ${String(pointed.point.year)}: ${formatHourly(pointed.point[measure])}, ${standing(pointed.point)} of ${String(floor.states.length)} states`
+      : "Left and right step through the years, up and down through the states by wage"}
+    onkeydown={key}
+    onblur={() => {
+      // Not when a tap in the other panel, which takes the focus, has just picked there.
+      if (pointed?.measure === measure) pointed = undefined;
+    }}
+  >
     {#if width > 0}
       <svg
         {width}
         {height}
-        role="img"
-        aria-label="{title}: a line per state, {floor.from} to {floor.to}"
+        aria-hidden="true"
         onpointermove={point}
         onpointerdown={point}
         onpointerleave={(e) => {
