@@ -1,4 +1,4 @@
-import type { Float64, Int32 } from "apache-arrow";
+import type { Float64 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { ink, palette } from "../../../palette";
 
@@ -61,8 +61,8 @@ export interface Spread {
  * exempt. Rates outside 0.5 to 20, the FIG's own warning levels, are typos and typed codes.
  */
 export async function loadSpread(year: number): Promise<Spread> {
-  const counts = await fetched<{ milli: Int32; loans: Float64 }>(
-    `select round(interest_rate * 1000)::int as milli, count(*)::double as loans
+  const counts = await fetched<{ milli: Float64; loans: Float64 }>(
+    `select round(interest_rate * 1000) as milli, count(*)::double as loans
 from lake.data.ffiec.hmda.repayment_terms
 where activity_year = ${String(year)} and loan_term_months = 360 and rate_spread_status = 'reported'
   and interest_rate between 0.5 and 20

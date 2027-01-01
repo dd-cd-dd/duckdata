@@ -39,39 +39,36 @@ export interface Neighbourhoods {
 export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
   const year = await loadLatestYear();
   const y = String(year);
+  const white = "derived_race = 'White' and derived_ethnicity = 'Not Hispanic or Latino'";
   const rows = await fetched<{
     level: Int32;
-    bin: Int32;
+    bin: Float64;
     decided: Float64;
     denied: Float64;
     white_decided: Float64;
     white_denied: Float64;
   }>(
     `with by_tract as (
-  select p.census_tract,
-         count(*) as decided,
-         count(*) filter (where l.action_taken = 'denied') as denied,
-         count(*) filter (where l.derived_race = 'White'
-           and l.derived_ethnicity = 'Not Hispanic or Latino') as white_decided,
-         count(*) filter (where l.derived_race = 'White'
-           and l.derived_ethnicity = 'Not Hispanic or Latino'
-           and l.action_taken = 'denied') as white_denied
-  from lake.data.ffiec.hmda.loans l
-  join lake.data.ffiec.hmda.subject_properties p on p.activity_year = ${y} and p.loan_id = l.loan_id
-  where l.activity_year = ${y} and ${DECIDED}
+  select census_tract,
+    count(*) as decided,
+    count_if(action_taken = 'denied') as denied,
+    count_if(${white}) as white_decided,
+    count_if(action_taken = 'denied' and ${white}) as white_denied
+  from lake.data.ffiec.hmda.loans
+  join lake.data.ffiec.hmda.subject_properties using (activity_year, loan_id)
+  where activity_year = ${y} and ${DECIDED}
   group by all
 )
-select case when t.tract_to_msa_income_percent < 50 then 0
-            when t.tract_to_msa_income_percent < 80 then 1
-            when t.tract_to_msa_income_percent < 120 then 2
-            else 3 end as level,
-       least(floor(t.minority_population_percent / 10), 9)::int as bin,
-       sum(b.decided)::double as decided, sum(b.denied)::double as denied,
-       sum(b.white_decided)::double as white_decided, sum(b.white_denied)::double as white_denied
-from by_tract b
-join lake.data.ffiec.hmda.census_tracts t
-  on t.activity_year = ${y} and t.census_tract = b.census_tract
-where t.tract_to_msa_income_percent is not null and t.minority_population_percent is not null
+select case when tract_to_msa_income_percent < 50 then 0
+    when tract_to_msa_income_percent < 80 then 1
+    when tract_to_msa_income_percent < 120 then 2
+    else 3 end as level,
+  least(floor(minority_population_percent / 10), 9) as bin,
+  sum(decided)::double as decided, sum(denied)::double as denied,
+  sum(white_decided)::double as white_decided, sum(white_denied)::double as white_denied
+from by_tract join lake.data.ffiec.hmda.census_tracts using (census_tract)
+where activity_year = ${y}
+  and tract_to_msa_income_percent is not null and minority_population_percent is not null
 group by all`,
     { by: "activity_year", values: [year] },
   );

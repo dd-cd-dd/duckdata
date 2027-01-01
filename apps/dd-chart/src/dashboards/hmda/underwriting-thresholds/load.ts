@@ -79,10 +79,10 @@ export async function loadUnderwriting(): Promise<Underwriting> {
     exact: Float64;
   }>(
     `select coalesce(debt_to_income_band, '') as band,
-  coalesce(ceil(combined_loan_to_value_ratio * 2) / 2, 0)::double as top,
+  coalesce(ceil(combined_loan_to_value_ratio * 2) / 2, 0) as top,
   count(*)::double as applications,
   count_if(denial_reasons_status = 'reported') / count(*) as denied,
-  count_if(combined_loan_to_value_ratio * 2 = ceil(combined_loan_to_value_ratio * 2))::double as exact
+  count_if(combined_loan_to_value_ratio % 0.5 = 0)::double as exact
 from lake.data.ffiec.hmda.underwriting
 where activity_year = ${String(year)}
 group by grouping sets ((debt_to_income_band), (ceil(combined_loan_to_value_ratio * 2) / 2))

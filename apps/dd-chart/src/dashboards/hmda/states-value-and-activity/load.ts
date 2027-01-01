@@ -81,8 +81,8 @@ export async function loadComparison() {
     `select state_code as code,
   count(*) filter (where activity_year = ${String(from)})::double as from_records,
   count(*) filter (where activity_year = ${String(to)})::double as to_records,
-  median(property_value_midpoint) filter (where activity_year = ${String(from)})::double as from_value,
-  median(property_value_midpoint) filter (where activity_year = ${String(to)})::double as to_value,
+  median(property_value_midpoint) filter (where activity_year = ${String(from)}) as from_value,
+  median(property_value_midpoint) filter (where activity_year = ${String(to)}) as to_value,
   to_records / from_records - 1 as change,
   regr_intercept(change, log10(from_value)) over ()
     + regr_slope(change, log10(from_value)) over () * log10(from_value) as fitted
