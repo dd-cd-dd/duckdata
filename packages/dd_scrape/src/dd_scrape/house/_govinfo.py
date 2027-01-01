@@ -4,8 +4,8 @@ GPO lists the House's documents and committee prints in the tree its browse page
 (``/wssearch/rb``), and serves of every package a MODS record, a PREMIS record with the size and
 SHA-256 of each file, and a zip of all its files, which it builds when asked. A run walks the tree
 (``listed``), reads the two records of each package whose title is of the dataset's series, lands
-the index whole (``land_index``), and then takes the PDF and the page texts from the zips, each
-file checked against GPO's own hash (``land_scans``).
+the index whole (``land_index``), and then takes the PDFs piece by piece and the page texts out of
+the zips, each file checked against GPO's own hash (``land_scans``).
 See ``docs/sourcing/house/``.
 """
 
