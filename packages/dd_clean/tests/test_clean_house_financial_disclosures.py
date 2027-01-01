@@ -5,8 +5,11 @@ from datetime import date
 from typing import Final
 
 import pytest
+from seed_house_financial_disclosures import APPLE, trade_report
 
 from dd_clean import cli
+from dd_clean.house.financial_disclosures._forms import read_form
+from dd_clean.house.financial_disclosures._trades import parse
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -48,24 +51,77 @@ def test_a_filing_says_whether_its_pdf_is_held(lake: Execute) -> None:
         f"dd_effective_date, dd_as_at_date, dd_sourced_at from {RAW}.asset_type_codes"
     )
     assert built(
-        "select doc_id, pdf_status, pdf_missing_status, text_status, page_text "
+        "select doc_id, pdf_status, pdf_missing_status, text_status, page_text ilike '%apple%' "
         "from filings left join documents using (document_id) left join pages using (document_id) "
         "order by document_id"
     ) == [
         ("8135597", "not_fetched", None, None, None),
         ("10000001", "not_fetched", None, None, None),
         ("8000", "missing", 404, None, None),
-        ("8200001", "held", None, "none", ""),
-        ("20000001", "held", None, "text", "Apple [ST]"),
+        ("8200001", "held", None, "none", False),
+        ("20000001", "held", None, "text", True),
     ]
 
 
 def test_an_undated_filing_was_there_by_the_day_its_pdf_was_made(lake: Execute) -> None:
     days = " union all ".join(
         f"select dd_effective_date from {name} where document_id = 'ptr-pdfs/2013/8200001'"  # noqa: S608
-        for name in ("filings", "documents", "pages")
+        for name in ("filings", "documents", "pages", "ptr_reports")
     )
-    assert built(days) == [(date(2013, 3, 20),)] * 3
+    assert built(days) == [(date(2013, 3, 20),)] * 4
+
+
+def test_a_trade_is_read_from_its_columns_and_the_lines_below(lake: Execute) -> None:
+    assert built(
+        "select * exclude (dd_effective_date, dd_as_at_date, dd_sourced_at) from ptr_transactions"
+    ) == [
+        (
+            "ptr-pdfs/2024/20000001", 1, 1, "Hon. Neal P. Dunn", "Member", "FL02", None, "New",
+            "SP", "spouse", "Apple Inc. - Common Stock (AAPL) [ST]", "ST",
+            "Stocks (including ADRs)", "AAPL", "S (partial)", "partial sale", date(2024, 5, 7),
+            date(2024, 5, 9), "$15,001 - $50,000", 15001, 50000, True, "Trust > IRA",
+            "Sold to pay taxes", None, None,
+        )
+    ]  # fmt: skip
+
+
+def test_a_ptr_says_how_it_was_read(lake: Execute) -> None:
+    assert built(
+        "select document_id[-7:], parse_status, transaction_count, is_amendment, filer_name, "
+        "signed_date, initial_public_offering from ptr_reports order by document_id"
+    ) == [
+        ("8200001", "unparsed_scan", 0, None, None, None, None),
+        (
+            "ptr-pdfs/2024/20000001",
+            "parsed",
+            1,
+            False,
+            "Hon. Neal P. Dunn",
+            date(2024, 6, 1),
+            False,
+        ),
+    ]
+
+
+def test_a_trade_that_amends_another_is_seen() -> None:
+    amended = APPLE._replace(
+        cells=("2000094756", *APPLE.cells[1:]), details=("Filing Status: Amended",)
+    )
+    report = parse(read_form(trade_report("7", APPLE, amended)), "7")
+    assert [(t.transaction_id, t.filing_status, t.description) for t in report.trades] == [
+        (None, "New", "Sold to pay taxes"),
+        ("2000094756", "Amended", None),
+    ]
+    assert report.problems == ()
+
+
+def test_what_cannot_be_read_is_null_and_named() -> None:
+    odd = APPLE._replace(cells=(*APPLE.cells[:4], "soon", "05/09/2024", "a lot"))
+    report = parse(read_form(trade_report("7", odd)), "8")
+    (trade,) = report.trades
+    assert (trade.transaction_date, trade.amount, trade.amount_low) == (None, "a lot", None)
+    assert [p.partition(":")[0] for p in report.problems] == ["it says it is filing 7", "page 1"]
+    assert report.problems[1].endswith("its date, amount cannot be read")
 
 
 @pytest.mark.parametrize(

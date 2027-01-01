@@ -2,8 +2,8 @@
 
 ``filings`` has a row per filing that any of the Clerk's three lists names (``_filings``),
 ``documents`` and ``pages`` the text of their PDFs (``dd_clean._documents``), ``asset_types`` the
-key to the asset codes in them. The columns:
-``incubator/V43__data_house_financial_disclosures.sql``.
+key to the asset codes in them, ``ptr_reports`` and ``ptr_transactions`` the trades in the Periodic
+Transaction Reports (``_ptrs``). The columns: V43 and V44 in ``incubator/``.
 """
 
 from typing import Final
@@ -19,6 +19,7 @@ from dd_clean.house.financial_disclosures._filings import (
     build_asset_types,
     build_filings,
 )
+from dd_clean.house.financial_disclosures._ptrs import PTR_REPORTS, PTR_TRANSACTIONS, write_ptrs
 from dd_flock.staging import transaction
 from duckdata import EFFECTIVE_DATE
 
@@ -31,14 +32,20 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
 
     A crawl still running does no harm: a PDF it has yet to ask for is ``not_fetched`` in
     ``filings`` until a later build. ``filings`` knows best when an undated PDF became available, so
-    ``documents`` and ``pages`` take their ``dd_effective_date`` from it, last.
+    the tables made from PDFs take their ``dd_effective_date`` from it, last.
     """
     rows: dict[str, int] = write_documents(con, DATASET, workers=WORKERS)
     version: int = snapshot(con)
     filings, asset_types = build_filings(con, version), build_asset_types(con, version)
     replace_together(con, [(FILINGS, filings), (ASSET_TYPES, asset_types)])
+    rows |= write_ptrs(con, snapshot(con), WORKERS)
     differs: str = f"f.document_id = d.document_id and f.{EFFECTIVE_DATE} <> d.{EFFECTIVE_DATE}"
-    for of in (documents_table(DATASET).name, pages_table(DATASET).name):
+    for of in (
+        documents_table(DATASET).name,
+        pages_table(DATASET).name,
+        PTR_REPORTS.name,
+        PTR_TRANSACTIONS.name,
+    ):
         if con.sql(f"from {of} as d semi join {FILINGS.name} as f on {differs} limit 1").fetchall():
             with transaction(con):
                 con.execute(

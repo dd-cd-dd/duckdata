@@ -14,10 +14,15 @@ def pdf(*pages: Sequence[str]) -> bytes:
         else b""
         for lines in pages
     ]
-    kids: str = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
+    return drawn(*streams)
+
+
+def drawn(*streams: bytes) -> bytes:
+    """A PDF of a page per content stream, with the font ``F1`` and, for bold, ``F2``."""
+    kids: str = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(streams)))
     objects: list[bytes] = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
+        f"<< /Type /Pages /Kids [{kids}] /Count {len(streams)} >>".encode(),
         (
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding "
             b"<< /BaseEncoding /WinAnsiEncoding /Differences [149 /uniF0B7] >> >>"
@@ -26,7 +31,8 @@ def pdf(*pages: Sequence[str]) -> bytes:
     for n, stream in enumerate(streams):
         objects += [
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * n} 0 R "
-            "/Resources << /Font << /F1 3 0 R >> >> >>".encode(),
+            "/Resources << /Font << /F1 3 0 R /F2 << /Type /Font /Subtype /Type1 "
+            "/BaseFont /Helvetica-Bold >> >> >> >>".encode(),
             f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
         ]
     body: bytes = b"%PDF-1.4\n"
