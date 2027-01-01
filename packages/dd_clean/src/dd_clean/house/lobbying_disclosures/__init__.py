@@ -35,18 +35,24 @@ _SOURCE_FILES: Final = Build(
             else 'LD-203' end as forms,
         l.row_no as list_row_no, l.name as listed_name,
         a.name as landed_name, a.url, a.last_modified as modified_at, a.bytes, a.sha256,
-        a.contents_sha256, a.files, a.unreadable_files as repaired_files,
+        a.contents_sha256, a.files,
+        a.unreadable_files - len(coalesce(lost.filing_ids, [])) as repaired_files,
+        case when a.filename is not null then coalesce(lost.filing_ids, []) end as lost_filing_ids,
         {", ".join(f"coalesce(a.{column}, l.{column}) as {column}" for column in LINEAGE)}
     from archives as a
     full join (select *, left(filename, 3) || file as source_file from listings) as l
-        on a.filename = l.source_file""",  # noqa: S608
+        on a.filename = l.source_file
+    left join (
+        select filename, list(filing_id(filename, member_name) order by all) as filing_ids
+        from lost group by filename
+    ) as lost on a.filename = lost.filename""",  # noqa: S608
 )
-_UNREAD: Final = 1_000
-"""Dates and amounts typed as none, of a few million: more is a way of typing not known."""
+_UNREAD: Final = 100
+"""Dates and amounts of a column that read as none, 9 at most so far: more is a new way to type."""
 
 
 def _repaired(con: duckdb.DuckDBPyConnection) -> dict[FormName, pl.DataFrame]:
-    """The filings of ``landed_unreadable``, a row each as ``raw_<form>`` has them, by form.
+    """The files of ``landed_unreadable`` not in ``lost``, as rows of ``raw_<form>``, by form.
 
     What the House's files are refused for is a reference to a character that XML 1.0 has no place
     for, such as ``&#x2;``, pasted into a text: they are read without it. A file that is not read
@@ -62,7 +68,7 @@ def _repaired(con: duckdb.DuckDBPyConnection) -> dict[FormName, pl.DataFrame]:
     failed: list[str] = []
     for filename, member, error, content, effective, as_at, sourced_at in con.execute(
         f"select filename, member_name, error, content, {', '.join(LINEAGE)} "  # noqa: S608
-        "from landed_unreadable order by all"
+        "from landed_unreadable anti join lost using (filename, member_name) order by all"
     ).fetchall():
         try:
             form, row = read(_REFERENCE.sub(without, content))
@@ -109,6 +115,11 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
             f"{table('raw', NAME, leaf)} at (version => {version})) as t semi join archives as a "
             f"on t.filename = a.filename and t.{SOURCED_AT} = a.{SOURCED_AT}"
         )
+    # 700739441.xml is 1,018 zero bytes
+    con.execute(
+        "create or replace temp view lost as select filename, member_name from landed_unreadable "
+        "where regexp_full_match(hex(content), '(00)*')"
+    )
     for form, repaired in _repaired(con).items():
         con.register("repaired", repaired.lazy().collect_batches(lazy=True))
         con.execute(f"create or replace temp table repaired_{form} as from repaired")
@@ -118,7 +129,10 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
             f"from landed_{form} union all by name select * replace (least({EFFECTIVE_DATE}, "
             f"day(split_part(tidy(signed_date), ' ', 1))) as {EFFECTIVE_DATE}) from repaired_{form}"
         )
-    filings: str = " union all ".join(f"select filename from raw_{f}" for f, _ in FORMS.values())  # noqa: S608
+    filings: str = " union all ".join(
+        f"select filename from {name}"  # noqa: S608
+        for name in ("lost", *(f"raw_{form}" for form, _ in FORMS.values()))
+    )
     require(
         "landings_whole",
         "a ZIP has as many filings as files.",
@@ -153,7 +167,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     )
     require(
         "texts_read",
-        f"at most {_UNREAD:,} dates or amounts of a column are typed as none.",
+        f"at most {_UNREAD} dates or amounts of a column are typed as none.",
         f"from ({typed}) where unread > {_UNREAD}",
     )
     with transaction(con):

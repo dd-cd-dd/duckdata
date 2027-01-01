@@ -4,7 +4,8 @@ create schema lake.data.house.lobbying_disclosures;
 call lake.set_option('parquet_compression', 'zstd', schema => 'data.house.lobbying_disclosures');
 
 create table lake.data.house.lobbying_disclosures.registrations (
-    filing_id bigint not null,
+    filing_id varchar not null,
+    house_document_id bigint not null,
     house_id varchar,
     senate_id varchar,
     registrant_house_id varchar,
@@ -19,10 +20,10 @@ create table lake.data.house.lobbying_disclosures.registrations (
     registration_type_name varchar not null,
     version_no bigint not null,
     is_latest boolean not null,
-    replaced_by_filing_id bigint,
+    replaced_by_filing_id varchar,
     effective_date date,
     effective_date_text varchar,
-    signed_date date not null,
+    signed_date date,
     signed_at timestamp,
     is_self_lobbying boolean,
     issue_area_codes varchar[] not null,
@@ -81,9 +82,11 @@ comment on table lake.data.house.lobbying_disclosures.registrations is
 One row per filing: a registration or an amendment of one
 is_latest is one row per registrant and client, as last registered
 Whether they still lobby is in reports: is_termination, termination_date
-Few before 2012, when the House''s files begin in earnest';
+Complete from 2013: of the years before, the House has a few only';
 comment on column lake.data.house.lobbying_disclosures.registrations.filing_id is
-'Key: the House''s document ID, also the name of its XML file';
+'Key: its ZIP and its number there, 2013_4thQuarter/300622704';
+comment on column lake.data.house.lobbying_disclosures.registrations.house_document_id is
+'The House''s number, higher the later; 20 are on two filings';
 comment on column lake.data.house.lobbying_disclosures.registrations.house_id is
 'Registrant (5 digits) and client (4), as filed; a few lack the client';
 comment on column lake.data.house.lobbying_disclosures.registrations.senate_id is
@@ -224,7 +227,8 @@ comment on column lake.data.house.lobbying_disclosures.registrations.dd_sourced_
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.reports (
-    filing_id bigint not null,
+    filing_id varchar not null,
+    house_document_id bigint not null,
     house_id varchar,
     senate_id varchar,
     registrant_house_id varchar,
@@ -243,7 +247,7 @@ create table lake.data.house.lobbying_disclosures.reports (
     is_termination boolean not null,
     version_no bigint not null,
     is_latest boolean not null,
-    replaced_by_filing_id bigint,
+    replaced_by_filing_id varchar,
     termination_date date,
     termination_date_text varchar,
     is_no_activity boolean not null,
@@ -251,7 +255,7 @@ create table lake.data.house.lobbying_disclosures.reports (
     expenses_usd double,
     expenses_method_code varchar,
     expenses_method_name varchar,
-    signed_date date not null,
+    signed_date date,
     signed_at timestamp,
     is_self_lobbying boolean,
     is_client_government_entity boolean,
@@ -311,9 +315,11 @@ One row per filing; filter is_latest, or an amended period counts twice
 income_usd is a firm''s fee, expenses_usd an organisation''s own spending
 Both null with is_no_activity false: under the form''s threshold
 Never add the two: a firm''s fee is in its client''s expenses too
-Few before 2012 Q4; half-years to 2007, then quarters';
+Complete from 2012 Q4 but for 2025 Q2, which is not offered';
 comment on column lake.data.house.lobbying_disclosures.reports.filing_id is
-'Key: the House''s document ID, also the name of its XML file';
+'Key: its ZIP and its number there, 2013_4thQuarter/300622704';
+comment on column lake.data.house.lobbying_disclosures.reports.house_document_id is
+'The House''s number, higher the later; 20 are on two filings';
 comment on column lake.data.house.lobbying_disclosures.reports.house_id is
 'Registrant (5 digits) and client (4), as filed; a few lack the client';
 comment on column lake.data.house.lobbying_disclosures.reports.senate_id is
@@ -331,7 +337,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.client_name is
 comment on column lake.data.house.lobbying_disclosures.reports.report_year is
 'Year reported on';
 comment on column lake.data.house.lobbying_disclosures.reports.report_period is
-'Q1 to Q4, or H1 and H2 to 2007';
+'Q1 to Q4; H1 and H2, half-years, to 2007';
 comment on column lake.data.house.lobbying_disclosures.reports.report_quarter is
 '1 to 4; null for a half-year';
 comment on column lake.data.house.lobbying_disclosures.reports.period_start is
@@ -472,7 +478,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.dd_sourced_at is
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.activities (
-    filing_id bigint not null,
+    filing_id varchar not null,
     activity_no bigint not null,
     house_id varchar,
     registrant_name varchar not null,
@@ -539,7 +545,7 @@ comment on column lake.data.house.lobbying_disclosures.activities.dd_sourced_at 
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.activity_lobbyists (
-    filing_id bigint not null,
+    filing_id varchar not null,
     activity_no bigint not null,
     lobbyist_no bigint not null,
     house_id varchar,
@@ -605,7 +611,7 @@ comment on column lake.data.house.lobbying_disclosures.activity_lobbyists.dd_sou
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.activity_government_entities (
-    filing_id bigint not null,
+    filing_id varchar not null,
     activity_no bigint not null,
     entity_no bigint not null,
     house_id varchar,
@@ -659,7 +665,7 @@ comment on column lake.data.house.lobbying_disclosures.activity_government_entit
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.registration_lobbyists (
-    filing_id bigint not null,
+    filing_id varchar not null,
     lobbyist_no bigint not null,
     change varchar not null,
     form varchar not null,
@@ -725,7 +731,7 @@ comment on column lake.data.house.lobbying_disclosures.registration_lobbyists.dd
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.affiliated_organizations (
-    filing_id bigint not null,
+    filing_id varchar not null,
     change varchar not null,
     organization_no bigint not null,
     form varchar not null,
@@ -800,7 +806,7 @@ comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.foreign_entities (
-    filing_id bigint not null,
+    filing_id varchar not null,
     change varchar not null,
     entity_no bigint not null,
     form varchar not null,
@@ -878,7 +884,7 @@ comment on column lake.data.house.lobbying_disclosures.foreign_entities.dd_sourc
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.convictions (
-    filing_id bigint not null,
+    filing_id varchar not null,
     conviction_no bigint not null,
     form varchar not null,
     house_id varchar,
@@ -935,7 +941,8 @@ comment on column lake.data.house.lobbying_disclosures.convictions.dd_sourced_at
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.contribution_reports (
-    filing_id bigint not null,
+    filing_id varchar not null,
+    house_document_id bigint not null,
     filer_type_code varchar not null,
     filer_type_name varchar not null,
     registrant_house_id varchar,
@@ -950,12 +957,12 @@ create table lake.data.house.lobbying_disclosures.contribution_reports (
     is_amendment boolean not null,
     version_no bigint not null,
     is_latest boolean not null,
-    replaced_by_filing_id bigint,
+    replaced_by_filing_id varchar,
     is_no_contributions boolean,
     pac_names varchar[] not null,
     comments varchar,
     is_certified boolean,
-    signed_date date not null,
+    signed_date date,
     signed_at timestamp,
     lobbyist_prefix varchar,
     lobbyist_first_name varchar,
@@ -989,7 +996,9 @@ Filter is_latest, or an amended half-year counts twice
 What was given is in contributions; most reports have none
 From 2008';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.filing_id is
-'Key: the House''s document ID, also the name of its XML file';
+'Key: its ZIP and its number there, 2013_4thQuarter/300622704';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.house_document_id is
+'The House''s number, higher the later; 20 are on two filings';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_type_code is
 'O or L';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_type_name is
@@ -1080,7 +1089,7 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.dd_s
 'Start of the scrape that landed it';
 
 create table lake.data.house.lobbying_disclosures.contributions (
-    filing_id bigint not null,
+    filing_id varchar not null,
     contribution_no bigint not null,
     registrant_house_id varchar,
     registrant_name varchar not null,
@@ -1162,6 +1171,7 @@ create table lake.data.house.lobbying_disclosures.source_files (
     contents_sha256 varchar,
     files bigint,
     repaired_files bigint,
+    lost_filing_ids varchar[],
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -1193,9 +1203,11 @@ comment on column lake.data.house.lobbying_disclosures.source_files.sha256 is
 comment on column lake.data.house.lobbying_disclosures.source_files.contents_sha256 is
 'Over its files'' names, CRCs, sizes and times';
 comment on column lake.data.house.lobbying_disclosures.source_files.files is
-'Filings in it, each a row of registrations, reports or contribution_reports';
+'Filings in it, each a row of its form''s table but for lost_filing_ids';
 comment on column lake.data.house.lobbying_disclosures.source_files.repaired_files is
-'How many of them have an xml_error';
+'How many of those rows have an xml_error';
+comment on column lake.data.house.lobbying_disclosures.source_files.lost_filing_ids is
+'Filings whose file is nothing but zero bytes, so that nothing is known';
 comment on column lake.data.house.lobbying_disclosures.source_files.dd_effective_date is
 'UTC day of dd_as_at_date';
 comment on column lake.data.house.lobbying_disclosures.source_files.dd_as_at_date is

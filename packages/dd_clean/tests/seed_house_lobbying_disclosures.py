@@ -140,9 +140,7 @@ _ZIPS: Final[Mapping[str, Mapping[str, bytes]]] = {
             signed_date="10/19/2026 4:05:06 PM",
             income="40000.0",
             alis=_BLANK
-            + _activity(
-                "TAX", "H.R. 1", "U.S. SENATE,,Treasury - Dept of", _lobbyist("Ann", "Lee")
-            ),
+            + _activity("TAX", "H.R. 1", "U.S. SENATE,,Energy, Dept of", _lobbyist("Ann", "Lee")),
         ),
         # an amendment with a character XML has no place for
         "300000003.xml": _filing(
@@ -174,8 +172,13 @@ _ZIPS: Final[Mapping[str, Mapping[str, bytes]]] = {
             no_contributions="true",
             pacs="<pac><name>Smith &amp; Lee PAC</name></pac>",
         ),
+        "700000003.xml": bytes(9),
     },
 }
+
+
+def _unreadable(content: bytes) -> bool:
+    return b"&#x2;" in content or not any(content)
 
 
 def _landed() -> Mapping[str, pl.DataFrame]:
@@ -186,7 +189,7 @@ def _landed() -> Mapping[str, pl.DataFrame]:
     for filename, files in _ZIPS.items():
         for member, content in files.items():
             row: dict[str, object] = {"filename": filename, "member_name": member}
-            if b"&#x2;" in content:
+            if _unreadable(content):
                 error = "reference to invalid character number: line 1, column 9"
                 unreadable.append(row | {"error": error, "content": content} | _LINEAGE)
             else:
@@ -202,7 +205,7 @@ def _landed() -> Mapping[str, pl.DataFrame]:
                 "sha256": sha256(filename.encode()).hexdigest(),
                 "contents_sha256": sha256(filename.encode()).hexdigest(),
                 "files": len(files),
-                "unreadable_files": sum(b"&#x2;" in content for content in files.values()),
+                "unreadable_files": sum(map(_unreadable, files.values())),
             }
             | _LINEAGE
         )

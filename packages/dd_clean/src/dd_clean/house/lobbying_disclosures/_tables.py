@@ -107,6 +107,10 @@ MACROS: Final = rf"""
 create or replace temp macro tidy(sent) as
     nullif(regexp_replace(sent, '^[\s\pZ\p{{Cf}}]+|[\s\pZ\p{{Cf}}]+$', '', 'g'), '');
 
+-- LD/2013_4thQuarter_XML.zip, 300622704.xml: 2013_4thQuarter/300622704
+create or replace temp macro filing_id(filename, member_name) as
+    filename[4:-9] || '/' || member_name[:-5];
+
 -- a date typed month first, whatever is between its numbers, or as 2020-02-10; null if no day
 create or replace temp macro numbers(sent) as regexp_extract(
     tidy(sent), '^(\d{{1,2}})[-/. ]+(\d{{1,2}})[-/. ]+(\d{{4}}|\d{{2}})$', ['m', 'd', 'y']
@@ -125,7 +129,7 @@ create or replace temp macro money(sent) as
 create or replace temp macro number(sent) as case when tidy(sent) is not null
     then coalesce(money(sent), error('no number: ' || sent)) end;
 create or replace temp macro ticked(sent) as case
-    when lower(tidy(sent)) in ('y', 'yes', 'true') then true
+    when lower(tidy(sent)) in ('y', 'yes', 'true', 'on') then true
     when lower(tidy(sent)) in ('n', 'no', 'false', 'off') then false
     when tidy(sent) is not null then error('neither yes nor no: ' || sent) end;
 create or replace temp macro full_name(first, middle, last, suffix) as
@@ -139,6 +143,10 @@ create or replace temp macro areas(codes) as
     list_filter(list_transform(codes, lambda c: tidy(c)), lambda c: c is not null);
 create or replace temp macro area_names(codes) as
     list_transform(areas(codes), lambda c: area_name(c));
+
+-- the names of a few filings have a comma of their own: Energy, Dept of
+create or replace temp macro bodies(sent) as
+    string_split(replace(coalesce(sent, ''), ', Dept of', ' - Dept of'), ',');
 
 -- of a report's type: Q1 is the first quarter, 1A 1T 1@ the same, MM and YY the two half-years
 create or replace temp macro period(code) as case
@@ -155,8 +163,10 @@ create or replace temp macro ends(year, period) as
 
 _CARRIED: Final = ", ".join(LINEAGE)
 _FILING: Final = r"""
-        regexp_extract(member_name, '^([1-9]\d*)\.xml$', 1)::bigint as filing_id,
+        filing_id(filename, member_name) as filing_id,
+        regexp_extract(member_name, '^(\d+)\.xml$', 1)::bigint as house_document_id,
         filename as source_file"""
+"""The House gave a few numbers to two filings, and has a few filings in two ZIPs."""
 _SIGNED: Final = """
         day(split_part(tidy(signed_date), ' ', 1)) as signed_date,
         try_strptime(tidy(signed_date), '%m/%d/%Y %I:%M:%S %p') as signed_at"""
@@ -164,6 +174,8 @@ _VERSION: Final = """
         row_number() over versions as version_no,
         lead(filing_id) over versions is null as is_latest,
         lead(filing_id) over versions as replaced_by_filing_id"""
+_FILED: Final = "house_document_id, dd_as_at_date, source_file"
+"""The order filings were made in, also where a file states the day alone: the House counts up."""
 _CLIENT: Final = """
         house_id, case when house_id is null or length(house_id) < 9 then lower(client_name) end"""
 """Who lobbies for whom: the House's number, with the client's name where that has no client."""
@@ -315,7 +327,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(affiliated_url) as affiliated_url, {_FORM_ENDS}
             from raw_registrations
         )
-        window versions as (partition by {_CLIENT} order by filing_id)""",  # noqa: S608
+        window versions as (partition by {_CLIENT} order by {_FILED})""",  # noqa: S608
     ),
     "reports": Build(
         ("filing_id",),
@@ -366,7 +378,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 area_names(updates_inactive_alis) as removed_issue_area_names, {_FORM_ENDS}
             from raw_reports
         )
-        window versions as (partition by {_CLIENT}, report_year, report_period order by filing_id)
+        window versions as (partition by {_CLIENT}, report_year, report_period order by {_FILED})
         """,  # noqa: S608
     ),
     "activity_lobbyists": Build(
@@ -399,7 +411,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 select filing_id, activity_no, tidy(a.issue_area_code) as issue_area_code,
                     list_filter(list_concat(
                         list_transform(
-                            string_split(coalesce(a.federal_agencies, ''), ','),
+                            bodies(a.federal_agencies),
                             lambda n: struct_pack(
                                 name := tidy(regexp_replace(n, '[\\s\\pZ]+', ' ', 'g')),
                                 typed := false
@@ -565,7 +577,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         window versions as (
             partition by filer_type_code, registrant_house_id, lower(lobbyist_name), report_year,
                 report_period
-            order by filing_id
+            order by {_FILED}
         )""",  # noqa: S608
     ),
     "contributions": Build(

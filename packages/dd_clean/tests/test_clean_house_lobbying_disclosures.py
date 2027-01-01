@@ -28,11 +28,20 @@ def built(sql: str) -> list[tuple[object, ...]]:
 
 def test_the_last_filing_of_a_period_counts_though_its_file_is_broken(lake: Execute) -> None:
     assert built(
-        "select filing_id, report_type_name, income_usd, is_latest, replaced_by_filing_id, "
+        "select house_document_id, report_type_name, income_usd, is_latest, replaced_by_filing_id, "
         "client_senate_id, xml_error is null, signed_at::varchar "
-        "from reports where report_year = 2026 order by filing_id"
+        "from reports where report_year = 2026 order by house_document_id"
     ) == [
-        (300000002, "Report", 4e4, False, 300000003, "12", True, "2026-10-19 16:05:06"),
+        (
+            300000002,
+            "Report",
+            4e4,
+            False,
+            "2026_3rdQuarter/300000003",
+            "12",
+            True,
+            "2026-10-19 16:05:06",
+        ),
         (300000003, "Amendment", 5e4, True, None, "12", False, "2026-10-20 16:05:06"),
     ]
 
@@ -65,13 +74,14 @@ def test_a_blank_line_of_the_form_is_no_row(lake: Execute) -> None:
 
 def test_each_body_contacted_is_a_row(lake: Execute) -> None:
     assert built(
-        "select filing_id, entity_no, entity_name, is_free_text from activity_government_entities "
+        "select split_part(filing_id, '/', 2)::int, entity_no, entity_name, is_free_text "
+        "from activity_government_entities "
         "order by all"
     ) == [
         (200000001, 1, "U.S. HOUSE OF REPRESENTATIVES", False),
         (200000001, 2, "Labor, and its regions", True),
         (300000002, 1, "U.S. SENATE", False),
-        (300000002, 2, "Treasury - Dept of", False),
+        (300000002, 2, "Energy - Dept of", False),
         (300000003, 1, "U.S. SENATE", False),
     ]
 
@@ -102,3 +112,14 @@ def test_filings_that_are_lost_leave_the_tables_as_they_were(
         cli.app(["house", "build", "lobbying_disclosures"])
     assert says in "".join([*logs, str(stopped.value)])
     assert found("select filing_id, income_usd from reports order by all") == before
+
+
+def test_a_zip_says_which_filings_it_has_lost(lake: Execute) -> None:
+    assert built(
+        "select source_file, files, repaired_files, lost_filing_ids from source_files "
+        "where files is null or files > 1 order by all"
+    ) == [
+        ("LC/2026_MidYear_XML.zip", 3, 0, ["2026_MidYear/700000003"]),
+        ("LC/2026_YearEnd_XML.zip", None, None, None),
+        ("LD/2026_3rdQuarter_XML.zip", 3, 1, []),
+    ]
