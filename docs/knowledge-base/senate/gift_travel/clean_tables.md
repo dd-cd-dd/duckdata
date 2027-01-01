@@ -77,7 +77,7 @@ just scrape --if-changed senate gift_travel
 just build senate gift_travel
 ```
 
-A build first reads the PDFs that landed since the last one, a transaction per GiB of them, then builds `trip_documents` and `filings` whole. It can run while a crawl does: `pdf_held` is false for what has not landed. Killed, it goes on where it stopped. Reading 1 GiB of PDFs took 20 to 30 seconds with two processes, so all 91 GB take about 40 minutes, once; a build with no new PDF takes seconds.
+A build first reads the PDFs that landed since the last one, a transaction per GiB of them, then builds `trip_documents` and `filings` whole. It can run while a crawl does: `pdf_held` is false for what has not landed. Killed, it goes on where it stopped. With two processes all 91 GB took 29 minutes on 2027-01-01, once; a build with no new PDF takes seconds.
 
 `filings` reads every landing of the index at one snapshot of the lake, where other builds read the current landing alone.
 
