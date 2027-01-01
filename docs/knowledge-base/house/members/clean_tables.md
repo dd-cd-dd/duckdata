@@ -6,9 +6,9 @@ Why `duckdata.data.house.members` has its 25 tables, how to find a person by nam
 
 | Question | Table | Rows |
 |---|---|---:|
-| **Who is this name, in this State, on this day?** | `name_keys` | 18,026* |
-| Who is this Bioguide ID? | `persons` | 2,684* |
-| Who sat in which Congress and chamber, and when? | `terms` | 18,026* |
+| **Who is this name, in this State, on this day?** | `name_keys` | 18,580* |
+| Who is this Bioguide ID? | `persons` | 2,755* |
+| Who sat in which Congress and chamber, and when? | `terms` | 18,580* |
 | Who holds which seat today? Which are vacant? | `current_members` | 441 |
 | Who sits on which House committee today? | `committee_assignments`, `committees` | 2,506 and 136 |
 | Who was elected to the 119th and 120th Congress? | `members_elect`, `member_lists` | 882 and 3 |
@@ -18,8 +18,8 @@ Why `duckdata.data.house.members` has its 25 tables, how to find a person by nam
 | Which editions and sections has it? | `directory_editions`, `directory_sections` | 239 and 15,024 |
 | Who voted how in the roll calls read? | `roll_calls`, `roll_call_votes` | 438 and 189,332 |
 | Whom does an issue of the Congressional Record name? | `record_issues`, `record_members` | 405 and 234,331 |
-| Who was on the committee of a hearing, and what was it on? | `hearings` | 4,095* |
-| | `hearing_members`, `hearing_committees`, `hearing_references` | 95,780*, 4,192*, 6,097* |
+| Who was on the committee of a hearing, and what was it on? | `hearings` | 4,595* |
+| | `hearing_members`, `hearing_committees`, `hearing_references` | 112,515*, 4,708*, 6,882* |
 | What does a file say? | `documents`, `pages`, `passages` | 264, 30,943, 121,661 |
 
 Each thing a source publishes has a table of its own, so no table blends two accounts. Three are made of all of them: `persons`, `terms` and `name_keys`. They cover **both chambers**, as one identifier does.
@@ -77,7 +77,7 @@ The fourth has no row: two Donald Paynes of New Jersey, father and son, fit that
 
 In the Congressional Record, 1994 to 2026, surname, State, chamber and day alone find 229,170 of 233,470 names, three of them wrong: the Record of a day goes on naming who has died, and by then the successor of the same name sits.
 
-**How often a name is not enough.** Of the 9,351 combinations of Congress, State and surname since 1993, in either chamber:
+**How often a name is not enough.** Of the 9,348 combinations of Congress, State and surname since 1993, in either chamber:
 
 | Two people at the same time for one | Combinations | Pairs of people |
 |---|---:|---|
@@ -87,7 +87,7 @@ In the Congressional Record, 1994 to 2026, surname, State, chamber and day alone
 | Congress, State, surname, no chamber | 97 | Brothers, fathers and sons, and the merely alike |
 | and first name, no chamber | 2 | Also Robert Menendez, father and son (NJ), in the 118th |
 
-Without the State, 466 of 8,785 surnames in a chamber and Congress are of several people. `same_name_in_state` tells on each row whether the surname alone is enough: where it is 0, it is.
+Without the State, 466 of 8,782 surnames in a chamber and Congress are of several people. `same_name_in_state` tells on each row whether the surname alone is enough: where it is 0, it is.
 
 **What to watch**
 
@@ -152,13 +152,13 @@ where b.last_name = 'RAYBURN';
 - **A vacancy is a row** with `is_vacant`, without a Member, with the predecessor. Nobody is filled in.
 - **Committees** merge the Clerk's list with the Clerk's sheet, both by code; the build refuses if they name another committee.
 - **Names** are split as the source splits them. `nickname` and `suffix` are taken out of first and middle names where they are in quotation marks or brackets.
-- **A vote before 2003** gets its ID by the steps above within its Congress: `bioguide_id_from` is `name`. 63,702 of 65,808 do; 2,106 stay null, of which 2,057 are of the 101st and 102nd Congress, whose Members are not all known by ID.
+- **A vote before 2003** gets its ID by the steps above within its Congress: `bioguide_id_from` is `name`. 63,736* of 65,808 do; 2,072* stay null, of which 2,023* are of the 101st and 102nd Congress, whose Members are not all known by ID.
 
 ### Biographies
 
 The [Biographical Directory of 2005](documents.md) is the one list of everybody since 1774 with dates, and it has no Bioguide IDs. The build cuts its 2,225 pages at each heading in capitals that is followed by an office, and reads birth, death and every span of service with its days.
 
-An ID is then tied to a biography if **one** person known by ID served for that State in a Congress the biography covers, under that surname: first those whose first names agree, then, among people nobody else claims, by surname alone. 1,783* of 12,184 biographies get one. Nobody gets one by likeness alone, so no ID is a guess across States or times.
+An ID is then tied to a biography if **one** person known by ID served for that State in a Congress the biography covers, under that surname: first those whose first names agree, then, among people nobody else claims, by surname alone. 1,854* of 12,184 biographies get one. Nobody gets one by likeness alone, so no ID is a guess across States or times.
 
 Known slips: a birth with a year alone has no `born_date` (the words are in `born`); ten spans have a misprinted first day; a span that ends with a change of party ends the span, not the service. Where the book and the later Congressional Directory give another birthday, 12 of 713, `persons` has the book's.
 
@@ -182,14 +182,16 @@ Known slips: a birth with a year alone has no `born_date` (the words are in `bor
 
 GPO's hearings name some people wrongly: a later Member of the same name, or a later Senator as one while still in the House. So a hearing counts only if the person was 24 at the start of that Congress and no stated service says otherwise. So does the Record, unless it names the person on two days or more.
 
+`party` is that of the last day a source tells one. Of two for the same day it is the Biographical Directory's: the Senate's chronology prints W. Warren Barbour (1931) and Samuel Nicholson as Democrats, who were elected as Republicans. Where only hearings tell one and they contradict each other, `party` is null and `parties` has both: Strom Thurmond in the 94th to 97th Congress, Arlen Specter in the 97th. **Before 1993, do not trust a party that only `hearing` tells** of somebody who changed: GPO has Thurmond as a Democrat in the 102nd.
+
 ### Coverage of `terms`
 
 | Congresses | Years | House | Senate |
 |---|---|---|---|
 | 1st to 83rd | 1789 to 1954 | Who also served later, or has a page at the Senate | The same |
-| 84th to 93rd | 1955 to 1974 | Growing from 39 to 273 | 44 to 95 |
-| 94th to 97th | 1975 to 1982 | 366 to 432, nearly all | All |
-| 98th to 102nd | 1983 to 1992 | 364 to 390 of about 440 | All |
+| 84th to 93rd | 1955 to 1974 | Growing from 59 to 345* | 46 to 101* |
+| 94th to 97th | 1975 to 1982 | 444 to 397*, nearly all | All |
+| 98th to 102nd | 1983 to 1992 | 365 to 391* of about 440 | All |
 | 103rd to 119th | 1993 to 2026 | All, delegates included | All |
 
 The reason is that [no first-party list of every ID is open to us](bioguide_ids.md#coverage-by-period). Who lacks one is in `biographies`, with name, State and days.
@@ -224,8 +226,8 @@ It reads raw tables of `senate.members` too, so that dataset must have landed. B
 | `directory_granules` | `directory_sections` | 15,024 to 15,024 |
 | `directory_members` | `directory_members` | 11,646 to 11,646 |
 | `roll_calls`, `roll_call_members` | `roll_calls`, `roll_call_votes` | 438 and 189,332, each to the same |
-| `gpo_records` | `hearings`, `record_issues`, and by `extension` `hearing_committees`, `hearing_references` | 4,500* to 4,095* and 405 |
-| `gpo_record_members` | `hearing_members`, `record_members` | 330,111* to 95,780* and 234,331 |
+| `gpo_records` | `hearings`, `record_issues`, and by `extension` `hearing_committees`, `hearing_references` | 5,000* to 4,595* and 405 |
+| `gpo_record_members` | `hearing_members`, `record_members` | 346,846* to 112,515* and 234,331 |
 | `documents` | `documents`, `pages`, `passages`; read into `biographies`, `biography_service`, `service_tenures` | 264 files |
 
 An edition of the Directory, a biography and a tenure each have the `document_id` of their file. A file's text is in `pages` if `text_status` is `text` or `partial`, and in `passages`, 50 lines a row, if it is `not_pdf`.

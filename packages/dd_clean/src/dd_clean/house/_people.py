@@ -30,25 +30,23 @@ _SERVICE: Final = re.compile(
 _TOLD: Final = f"""
 create or replace temp table w_told as
 with clerk as (
-    select m.*, f.congress_num::smallint as congress, strptime(f.publish_date,
-        '%B %d, %Y')::date as day
+    select m.*, f.congress_num::smallint as congress,
+        strptime(f.publish_date, '%B %d, %Y')::date as day
     from h_members as m join h_member_files as f using (filename) where filename = '{CLERKS}'
 )
 select bioguide_id, congress, 'house' as chamber, state_postal_code as state,
     statedistrict[3:]::smallint as district, party, day as seen_date,
-    strptime(sworn_date, '%Y%m%d')::date as start_date, null::date as end_date,
-        'clerk' as told_by, 2 as rank,
-    concat_ws(', ', lastname, tidy(concat_ws(' ', firstname, middlename)), nullif(suffix,
-        '')) as name, {CARRIED}
+    strptime(sworn_date, '%Y%m%d')::date as start_date, null::date as end_date, 'clerk' as told_by,
+    2 as rank,
+    concat_ws(', ', lastname, tidy(concat_ws(' ', firstname, middlename)), nullif(suffix, ''))
+        as name, {CARRIED}
 from clerk where bioguide_id <> ''
 union all by name
 select predecessor_memindex as bioguide_id, congress, 'house' as chamber,
-    state_postal_code as state,
-    statedistrict[3:]::smallint as district, predecessor_party as party,
+    state_postal_code as state, statedistrict[3:]::smallint as district, predecessor_party as party,
     strptime(predecessor_vacate_date, '%Y%m%d')::date as end_date, 'clerk' as told_by, 2 as rank,
     concat_ws(', ', predecessor_lastname, tidy(concat_ws(' ', predecessor_firstname,
-        predecessor_middlename)))
-        as name, {CARRIED}
+        predecessor_middlename))) as name, {CARRIED}
 from clerk where predecessor_memindex <> '' and strptime(predecessor_vacate_date,
     '%Y%m%d') > congress_start(congress)
 union all by name
@@ -56,39 +54,36 @@ select bioguide_id, congress, 'house' as chamber, state, party[1] as party,
     case when congress = congress_of(since_date) then since_date
         when congress > congress_of(since_date) then congress_start(congress) end as start_date,
     case when congress >= congress_of(since_date) and congress < max(congress) over ()
-        then congress_start(congress + 1) end as end_date,
-    'terms of service' as told_by, 1 as rank, {CARRIED}
+        then congress_start(congress + 1) end as end_date, 'terms of service' as told_by, 1 as rank,
+    {CARRIED}
 from (select *, unnest(congresses) as congress from w_tenure) where bioguide_id is not null
 union all by name
-select m.bioguide_id, e.congress::smallint as congress, case m.chamber when 'S' then 'senate'
-    else 'house' end as chamber,
-    m.state, try_cast(m.district as smallint) as district, m.party[1] as party,
-        e.date_issued::date as seen_date,
-    'directory' as told_by, 9 as rank, coalesce(m.name_last_first, m.name_parsed) as name,
-    m.dd_effective_date, m.dd_as_at_date, m.dd_sourced_at
+select m.bioguide_id, e.congress::smallint as congress,
+    case m.chamber when 'S' then 'senate' else 'house' end as chamber, m.state,
+    try_cast(m.district as smallint) as district, m.party[1] as party,
+    e.date_issued::date as seen_date, 'directory' as told_by, 9 as rank,
+    coalesce(m.name_last_first, m.name_parsed) as name, m.dd_effective_date, m.dd_as_at_date,
+    m.dd_sourced_at
 from h_directory_members as m join h_directory_editions as e using (package_id)
     where m.bioguide_id is not null
 union all by name
 select m.name_id as bioguide_id, r.congress::smallint as congress, 'house' as chamber,
-    nullif(m.state, 'XX') as state,
-    m.party[1] as party, strptime(r.action_date, '%d-%b-%Y')::date as seen_date,
-        'roll call' as told_by, 9 as rank,
+    nullif(m.state, 'XX') as state, m.party[1] as party,
+    strptime(r.action_date, '%d-%b-%Y')::date as seen_date, 'roll call' as told_by, 9 as rank,
     m.dd_effective_date, m.dd_as_at_date, m.dd_sourced_at
 from h_roll_call_members as m join h_roll_calls as r using (filename) where m.name_id is not null
 union all by name
-select m.bioguide_id, r.congress::smallint as congress, case m.chamber when 'S' then 'senate'
-    else 'house' end as chamber,
-    m.state, m.party[1] as party, case r.collection when 'CREC' then r.date_issued::date end
-        as seen_date,
+select m.bioguide_id, r.congress::smallint as congress,
+    case m.chamber when 'S' then 'senate' else 'house' end as chamber, m.state, m.party[1] as party,
+    case r.collection when 'CREC' then r.date_issued::date end as seen_date,
     case r.collection when 'CREC' then 'record' else 'hearing' end as told_by, 9 as rank,
     m.name_last_first as name, m.dd_effective_date, m.dd_as_at_date, m.dd_sourced_at
 from h_gpo_record_members as m join h_gpo_records as r using (package_id)
 where m.bioguide_id is not null and m.chamber is not null and r.congress is not null
 union all by name
 select bioguide_id, congress_of(last_updated::timestamptz::date)::smallint as congress,
-    'senate' as chamber, state, party,
-    last_updated::timestamptz::date as seen_date, 'senate' as told_by, 9 as rank,
-    last_name || ', ' || first_name as name, {CARRIED}
+    'senate' as chamber, state, party, last_updated::timestamptz::date as seen_date,
+    'senate' as told_by, 9 as rank, last_name || ', ' || first_name as name, {CARRIED}
 from s_senators
 union all by name
 select bioguide_id, congress::smallint as congress, 'senate' as chamber, state,
@@ -98,14 +93,16 @@ select bioguide_id, congress::smallint as congress, 'senate' as chamber, state,
         when congress < congress_of(until) then congress_start(congress + 1) end as end_date,
     'senate chronology' as told_by, 1 as rank, name, {CARRIED}
 from (
-    select *, unnest(range(congress_of(start_date), congress_of(greatest(until - 1,
-        start_date)) + 1)) as congress
+    select *,
+        unnest(range(congress_of(start_date), congress_of(greatest(until - 1, start_date)) + 1))
+            as congress
     from (
         select * replace (case when serves then null else end_date end as end_date),
             case when serves then d.dd_effective_date else end_date end as until
         from (
-            select *, bioguide_id in (select bioguide_id from s_senators)
-                and service_no = max(service_no) over (partition by bioguide_id) as serves
+            select *,
+                bioguide_id in (select bioguide_id from s_senators) and service_no = max(service_no)
+                    over (partition by bioguide_id) as serves
             from s_service
         ) cross join (from s_documents where document_id like '%chronlist.pdf') as d
     ) where bioguide_id is not null and start_date is not null and until is not null
@@ -117,8 +114,7 @@ otherwise: it ends the service of Dan Sullivan in 2023."""
 _BIOGRAPHIES: Final = """
 create or replace temp table w_known as
 select bioguide_id, chamber, s.name as state_name, congress,
-    name_key(last_part(t.name)) as last_key,
-    suffix_part(t.name) as suffix,
+    name_key(last_part(t.name)) as last_key, suffix_part(t.name) as suffix,
     flatten(list(distinct name_words(regexp_replace(t.name, '^[^,]*,', '')))) as words
 from w_told as t left join w_states as s on s.code = t.state where t.name is not null group by all
 union
@@ -126,11 +122,10 @@ select bioguide_id, 'senate', s.name, congress_of(since), last_key, suffix, word
 from s_known as k join w_states as s on s.code = k.state
     where since > date '1977-01-01' or year(since) < 1977;
 create or replace temp table w_served as
-select b.biography_no, s.service_no, s.chamber, unnest(range(
-    congress_of(s.start_date),
-    congress_of(greatest(coalesce(s.end_date,
-        case when s.dates_as_printed ilike '%present' then date '2005-01-03' end) - 1,
-            s.start_date)) + 1)) as congress
+select b.biography_no, s.service_no, s.chamber,
+    unnest(range( congress_of(s.start_date), congress_of(greatest(coalesce(s.end_date, case
+        when s.dates_as_printed ilike '%present' then date '2005-01-03' end) - 1,
+        s.start_date)) + 1)) as congress
 from b_services as s join b_biographies as b using (biography_no) where s.start_date is not null;
 create or replace temp table w_pairs as
 with book as (
@@ -178,20 +173,19 @@ rest, and where there are two, the one in the right Congress and of the same suf
 
 _SEATS: Final = f"""
 create or replace temp table w_born_in as
-select package_id, granule_id, bioguide_id, try_strptime(regexp_extract(
-    regexp_replace(biography, '\\s+', ' ', 'g'),
+select package_id, granule_id, bioguide_id,
+    try_strptime(regexp_extract( regexp_replace(biography, '\\s+', ' ', 'g'),
         'born\\b[^;]*?\\b((?:January|February|March|April|May|June|July|'
         || 'August|September|October|November|December) \\d{{1,2}}, \\d{{4}})', 1),
-            '%B %d, %Y')::date as born_date
+        '%B %d, %Y')::date as born_date
 from h_directory_members;
 create or replace temp table w_born as
-select bioguide_id, arg_max(born_date, package_id) as born_date from w_born_in
+select bioguide_id, arg_max(born_date, (package_id, born_date)) as born_date from w_born_in
 where born_date is not null and bioguide_id is not null group by 1;
 create or replace temp table w_seats as
 with book as (
     select b.bioguide_id, s.chamber, s.congress::smallint as congress, v.start_date, v.end_date,
-        v.elected_as,
-        v.dates_as_printed ilike '%present' as is_serving,
+        v.elected_as, v.dates_as_printed ilike '%present' as is_serving,
         regexp_matches(v.passage || ' ' || v.dates_as_printed,
             '(changed|switched).{{0,40}} (party|affiliation)|party affiliation') as is_party,
         b.states, b.name_as_printed, b.dd_effective_date, b.dd_as_at_date, b.dd_sourced_at
@@ -215,12 +209,11 @@ where told_by not in ('hearing', 'record')
 union all by name
 select bioguide_id, congress, chamber, s.code as state,
     case elected_as when 'Democrat' then 'D' when 'Republican' then 'R' when 'Independent'
-        then 'I' end as party,
-    greatest(start_date, congress_start(congress)) as start_date,
+        then 'I' end as party, greatest(start_date, congress_start(congress)) as start_date,
     case when end_date <= congress_start(congress + 1) and not is_party then end_date
         when end_date is not null or is_serving and congress < 108
-            then congress_start(congress + 1) end as end_date,
-    'biographical directory' as told_by, 3 as rank, {CARRIED}
+        then congress_start(congress + 1) end as end_date, 'biographical directory' as told_by,
+    3 as rank, {CARRIED}
 from book left join w_states as s on len(states) = 1 and s.name = states[1]
 """  # noqa: S608
 """``w_told`` with the service the biographies state, less what GPO's records get wrong: a Member

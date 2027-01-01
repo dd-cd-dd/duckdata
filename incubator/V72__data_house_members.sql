@@ -1045,7 +1045,7 @@ comment on column lake.data.house.members.terms.state is
 comment on column lake.data.house.members.terms.district is
 'District last told; 0 is at large; null for Senators and where no source tells, as before 1997';
 comment on column lake.data.house.members.terms.party is
-'Party last told, by its code: D, R, I, and older ones such as W; null where untold';
+'Party last told, by its code: D, R, I, and older ones such as W; of two told for one day the Biographical Directory''s, null where GPO''s hearings alone contradict each other or none is told';
 comment on column lake.data.house.members.terms.parties is
 'Every party told in that Congress; more than one for who changed; null where untold';
 comment on column lake.data.house.members.terms.start_date is

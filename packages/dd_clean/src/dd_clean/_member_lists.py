@@ -81,9 +81,8 @@ create or replace temp macro congress_of(d) as
 """  # noqa: E501
 """``tidy``: text without spare spaces, null for none. ``name_key``: its letters alone, in lower
 case and without accents. ``bare_name`` and the ``_part`` macros take ``Last, First M. "Nick", Jr.``
-apart. ``name_words``: the keys of its words, initials and suffixes left out. A Congress
-began on March 4 of an odd year,
-    and since the 74th begins on January 3 (the Twentieth Amendment)."""
+apart. ``name_words``: the keys of its words, initials and suffixes left out. A Congress began on
+March 4 of an odd year, and since the 74th begins on January 3 (the Twentieth Amendment)."""
 
 
 class Build(NamedTuple):

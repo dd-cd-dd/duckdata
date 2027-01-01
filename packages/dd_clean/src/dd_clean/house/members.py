@@ -27,32 +27,29 @@ def _seats(which: str) -> str:
     return f"""
         select m.filename, f.congress_num::smallint as congress, statedistrict as seat,
             state_postal_code as state, state_fullname as state_name,
-                statedistrict[3:]::smallint as district,
-            district as district_name, bioguide_id = '' as is_vacant, nullif(bioguide_id,
-                '') as bioguide_id,
+            statedistrict[3:]::smallint as district, district as district_name,
+            bioguide_id = '' as is_vacant, nullif(bioguide_id, '') as bioguide_id,
             nullif(lastname, '') as last_name, nullif(firstname, '') as first_name,
             bare_name(middlename) as middle_name, nullif(suffix, '') as suffix,
-            nickname_part(concat_ws(' ', firstname, middlename)) as nickname, nullif(courtesy,
-                '') as courtesy,
-            nullif(official_name, '') as official_name, nullif(formal_name, '') as formal_name,
-            nullif(namelist, '') as list_name, nullif(sort_name, '') as sort_name,
-            nullif(party, '') as party, nullif(caucus, '') as caucus,
-            nullif(prior_congress::smallint, 0) as prior_congress, nullif(townname,
-                '') as home_town,
-            nullif(office_building, '') as office_building, nullif(office_room, '') as office_room,
-            nullif(office_zip, '') as office_zip, nullif(office_zip_suffix, '') as office_zip4,
-            nullif(phone, '') as phone, {_DAY.format("elected_date", "elected_date")},
+            nickname_part(concat_ws(' ', firstname, middlename)) as nickname,
+            nullif(courtesy, '') as courtesy, nullif(official_name, '') as official_name,
+            nullif(formal_name, '') as formal_name, nullif(namelist, '') as list_name,
+            nullif(sort_name, '') as sort_name, nullif(party, '') as party,
+            nullif(caucus, '') as caucus, nullif(prior_congress::smallint, 0) as prior_congress,
+            nullif(townname, '') as home_town, nullif(office_building, '') as office_building,
+            nullif(office_room, '') as office_room, nullif(office_zip, '') as office_zip,
+            nullif(office_zip_suffix, '') as office_zip4, nullif(phone, '') as phone,
+            {_DAY.format("elected_date", "elected_date")},
             {_DAY.format("sworn_date", "sworn_date")}, nullif(footnote, '') as footnote,
             predecessor_cause, nullif(predecessor_memindex, '') as predecessor_bioguide_id,
             predecessor_lastname as predecessor_last_name,
-                predecessor_firstname as predecessor_first_name,
+            predecessor_firstname as predecessor_first_name,
             nullif(predecessor_middlename, '') as predecessor_middle_name,
-                predecessor_official_name,
-            predecessor_formal_name, nullif(predecessor_title, '') as predecessor_title,
-            predecessor_sort_name, predecessor_party,
-            {_DAY.format("predecessor_vacate_date", "predecessor_vacate_date")},
-            nullif(predecessor_footnote, '') as predecessor_footnote,
-            m.dd_effective_date, m.dd_as_at_date, m.dd_sourced_at
+            predecessor_official_name, predecessor_formal_name,
+            nullif(predecessor_title, '') as predecessor_title, predecessor_sort_name,
+            predecessor_party, {_DAY.format("predecessor_vacate_date", "predecessor_vacate_date")},
+            nullif(predecessor_footnote, '') as predecessor_footnote, m.dd_effective_date,
+            m.dd_as_at_date, m.dd_sourced_at
         from h_members as m join h_member_files as f using (filename) where {which}
     """  # noqa: S608
 
@@ -104,11 +101,9 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("filename",),
         f"""
         select filename, congress_num::smallint as congress, congress_text,
-            session::tinyint as session,
-            filename <> '{CLERKS}' as is_members_elect, strptime(publish_date,
-                '%B %d, %Y')::date as published_date,
-            majority as majority_party, minority as minority_party, clerk as clerk_name,
-                weburl as website_url, {CARRIED}
+            session::tinyint as session, filename <> '{CLERKS}' as is_members_elect,
+            strptime(publish_date, '%B %d, %Y')::date as published_date, majority as majority_party,
+            minority as minority_party, clerk as clerk_name, weburl as website_url, {CARRIED}
         from h_member_files
         """,  # noqa: S608
     ),
@@ -126,20 +121,17 @@ BUILDS: Final[Mapping[str, Build]] = {
             where filename = '{CLERKS}'
         )
         select b.code as committee_code, b.kind, b.fullname as committee_name,
-            b.parent as parent_committee_code,
-            p.fullname as parent_committee_name, p.type as committee_type, nullif(b.header_text,
-                '') as header_text,
+            b.parent as parent_committee_code, p.fullname as parent_committee_name,
+            p.type as committee_type, nullif(b.header_text, '') as header_text,
             b.ratio_majority::smallint as majority_seats,
-                b.ratio_minority::smallint as minority_seats,
-            nullif(b.room, '') as room, nullif(b.building_code, '') as building, nullif(b.zip,
-                '') as zip,
+            b.ratio_minority::smallint as minority_seats, nullif(b.room, '') as room,
+            nullif(b.building_code, '') as building, nullif(b.zip, '') as zip,
             nullif(nullif(b.zip_suffix, '0'), '') as zip4, nullif(b.phone, '') as phone,
             s.committee_name as sheet_name, s.committee_type as sheet_type,
-                s.address as sheet_address,
-            s.city as sheet_city, s.state as sheet_state, s.zip_code as sheet_zip,
-                nullif(s.telephone, '') as sheet_phone,
+            s.address as sheet_address, s.city as sheet_city, s.state as sheet_state,
+            s.zip_code as sheet_zip, nullif(s.telephone, '') as sheet_phone,
             nullif(s.website, '') as website_url, b.dd_effective_date, b.dd_as_at_date,
-                b.dd_sourced_at
+            b.dd_sourced_at
         from both_kinds as b join h_committees as p on p.comcode = b.parent
             and p.filename = b.filename
         left join h_committee_sheet as s on s.committee_code = b.code
@@ -149,11 +141,10 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("committee_code", "bioguide_id"),
         """
         select a.code as committee_code, c.kind, c.committee_name, c.parent_committee_code,
-            c.parent_committee_name,
-            a.bioguide_id, m.seat, m.official_name as member_name, m.state, m.district, m.party,
-                m.caucus,
-            a.rank::smallint as party_rank, a.leadership as leadership_position,
-            a.dd_effective_date, a.dd_as_at_date, a.dd_sourced_at
+            c.parent_committee_name, a.bioguide_id, m.seat, m.official_name as member_name, m.state,
+            m.district, m.party, m.caucus, a.rank::smallint as party_rank,
+            a.leadership as leadership_position, a.dd_effective_date, a.dd_as_at_date,
+            a.dd_sourced_at
         from h_committee_assignments as a left join committees as c on c.committee_code = a.code
         left join current_members as m on m.seat = a.statedistrict and m.filename = a.filename
         where a.code is not null
@@ -163,24 +154,19 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id",),
         f"""
         select e.package_id, title, congress::smallint as congress, congress_years,
-            session::tinyint as session,
-            tidy(edition) as edition, date_issued::date as issued_date,
-                close_date::date as closed_date,
-            is_digitized::boolean as is_digitized, is_interim::boolean as is_interim,
-            is_current_edition::boolean as is_current_edition, coalesce(m.members,
-                0)::int as listed_members,
-            publisher, digital_origin, extent, tidy(sudocs) as sudocs, ils_system_id, isbn,
-                former_package_id,
-                preferred_citation,
+            session::tinyint as session, tidy(edition) as edition, date_issued::date as issued_date,
+            close_date::date as closed_date, is_digitized::boolean as is_digitized,
+            is_interim::boolean as is_interim, is_current_edition::boolean as is_current_edition,
+            coalesce(m.members, 0)::int as listed_members, publisher, digital_origin, extent,
+            tidy(sudocs) as sudocs, ils_system_id, isbn, former_package_id, preferred_citation,
             wais_database_name, date_ingested::date as ingested_date,
-                record_creation_date::date as record_created_date,
+            record_creation_date::date as record_created_date,
             record_change_date::date as record_changed_date, cong_doc_type,
-                cong_doc_congress::smallint as cong_doc_congress,
-            cong_doc_number, cong_comm_print_chamber,
-                cong_comm_print_congress::smallint as cong_comm_print_congress,
+            cong_doc_congress::smallint as cong_doc_congress, cong_doc_number,
+            cong_comm_print_chamber, cong_comm_print_congress::smallint as cong_comm_print_congress,
             cong_comm_print_number, pdf_url, text_url,
-                sitemap_lastmod::timestamptz as sitemap_changed_at,
-            d.document_id, {CARRIED.replace("dd_", "e.dd_")}
+            sitemap_lastmod::timestamptz as sitemap_changed_at, d.document_id,
+            {CARRIED.replace("dd_", "e.dd_")}
         from h_directory_editions as e left join h_documents as d on d.url in (e.pdf_url,
             e.text_url)
         left join (select package_id, count(*) as members from h_directory_members
@@ -191,13 +177,11 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id", "granule_id"),
         f"""
         select package_id, granule_id, row_no::int as section_no, tidy(title) as title, part_name,
-            granule_class,
-            sub_granule_class,
-            state, state_type, try_cast(replace(state_population, ',',
-                '') as bigint) as state_population,
-            state_name, territory_name, graphics_in_pdf::boolean as graphics_in_pdf,
-                tidy(search_title) as search_title,
-            former_granule_id, preferred_citation, details_url, pdf_url, html_url, {CARRIED}
+            granule_class, sub_granule_class, state, state_type,
+            try_cast(replace(state_population, ',', '') as bigint) as state_population, state_name,
+            territory_name, graphics_in_pdf::boolean as graphics_in_pdf,
+            tidy(search_title) as search_title, former_granule_id, preferred_citation, details_url,
+            pdf_url, html_url, {CARRIED}
         from h_directory_granules
         """,  # noqa: S608
     ),
@@ -206,21 +190,19 @@ BUILDS: Final[Mapping[str, Build]] = {
         f"""
         select m.package_id, m.granule_id, e.date_issued::date as issued_date, m.bioguide_id,
             tidy(m.display_name) as display_name, tidy(m.name_parsed) as name_parsed,
-                m.name_first_last,
-            m.name_last_first, from_json(m.names_other, '["varchar"]') as names_other,
+            m.name_first_last, m.name_last_first,
+            from_json(m.names_other, '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' else 'house' end as chamber, m.member_type,
             m.affiliation, m.congress::smallint as congress, m.party, m.state,
-                m.district::smallint as district,
-            m.biography, b.born_date, string_split(nullif(m.zipcodes, ''), ' ') as zip_codes,
-            replace(nullif(regexp_extract(m.constituents, '\\d{{1,3}}(,\\d{{3}})+|\\d{{5,}}'),
-                ''), ',', '')::bigint
-                as constituents,
+            m.district::smallint as district, m.biography, b.born_date,
+            string_split(nullif(m.zipcodes, ''), ' ') as zip_codes,
+            replace(nullif(regexp_extract(m.constituents, '\\d{{1,3}}(,\\d{{3}})+|\\d{{5,}}'), ''),
+                ',', '')::bigint as constituents,
             case when m.constituents not similar to '[\\d,]+' then m.constituents end
-                as constituents_text,
-            m.constituents_year::smallint as constituents_year,
-            list_transform(json_extract(m.online, '$[*]'), lambda o: coalesce(nullif(o->>'href',
-                ''), o->>'text'))
-                as online_urls, {CARRIED.replace("dd_", "m.dd_")}
+                as constituents_text, m.constituents_year::smallint as constituents_year,
+            list_transform(json_extract(m.online, '$[*]'),
+                lambda o: coalesce(nullif(o->>'href', ''), o->>'text')) as online_urls,
+            {CARRIED.replace("dd_", "m.dd_")}
         from h_directory_members as m join h_directory_editions as e using (package_id)
         left join w_born_in as b using (package_id, granule_id)
         """,  # noqa: S608
@@ -229,17 +211,14 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("roll_call_id",),
         f"""
         select r.filename as roll_call_id, congress::smallint as congress,
-            session[1]::tinyint as session,
-            rollcall_num::smallint as roll_call_no,
+            session[1]::tinyint as session, rollcall_num::smallint as roll_call_no,
             strptime(action_date || ' ' || time_etz,
                 '%d-%b-%Y %H:%M') at time zone 'America/New_York' as voted_at,
             strptime(action_date, '%d-%b-%Y')::date as voted_date, majority as majority_party,
             coalesce(chamber, committee) as sitting_as, committee is not null as in_committee,
-                legis_num as measure,
-            tidy(vote_question) as vote_question, vote_type, vote_result,
-                tidy(vote_desc) as description,
-                amendment_num::int as amendment_no,
-            amendment_author, yea_total::smallint as yeas, nay_total::smallint as nays,
+            legis_num as measure, tidy(vote_question) as vote_question, vote_type, vote_result,
+            tidy(vote_desc) as description, amendment_num::int as amendment_no, amendment_author,
+            yea_total::smallint as yeas, nay_total::smallint as nays,
             present_total::smallint as present, not_voting_total::smallint as not_voting, {CARRIED}
         from h_roll_calls as r
         """,  # noqa: S608
@@ -271,9 +250,9 @@ BUILDS: Final[Mapping[str, Build]] = {
         select v.filename as roll_call_id, v.row_no::smallint as row_no, v.congress,
             coalesce(v.name_id, f.bioguide_id) as bioguide_id,
             case when v.name_id is not null then 'source' when f.bioguide_id is not null
-                then 'name' end as bioguide_id_from,
-            v.name, v.unaccented_name, v.sort_field as sort_name, v.party,
-            nullif(v.state, 'XX') as state, v.role, v.vote, {CARRIED.replace("dd_", "v.dd_")}
+                then 'name' end as bioguide_id_from, v.name, v.unaccented_name,
+            v.sort_field as sort_name, v.party, nullif(v.state, 'XX') as state, v.role, v.vote,
+            {CARRIED.replace("dd_", "v.dd_")}
         from voters as v left join found as f using (filename, row_no)
         """,  # noqa: S608
     ),
@@ -281,39 +260,32 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id",),
         f"""
         select package_id, tidy(title) as title, doc_class, lower(chamber) as chamber,
-            congress::smallint as congress,
-            session::tinyint as session, date_issued::date as issued_date,
+            congress::smallint as congress, session::tinyint as session,
+            date_issued::date as issued_date,
             list_sort(list_distinct(list_transform({_all("heldDate")},
-                lambda d: try_cast(d as date)))) as held_dates,
-            {_said("type")} as hearing_type, {_said("isAppropriation")}::boolean
-                as is_appropriation,
+                lambda d: try_cast(d as date)))) as held_dates, {_said("type")} as hearing_type,
+            {_said("isAppropriation")}::boolean as is_appropriation,
             {_said("isNomination")}::boolean as is_nomination,
-                {_said("isErrata")}::boolean as is_errata,
-            {_said("fiscalyear")} as fiscal_year, {_said("heading")} as heading,
-            coalesce({_said("partNumber")}, part_number) as part,
-                {_said("volumeNumber")} as volume, {_said("bookNumber")} as book,
+            {_said("isErrata")}::boolean as is_errata, {_said("fiscalyear")} as fiscal_year,
+            {_said("heading")} as heading, coalesce({_said("partNumber")}, part_number) as part,
+            {_said("volumeNumber")} as volume, {_said("bookNumber")} as book,
             {_said("number")} as document_no, {_said("preferredCitation")} as preferred_citation,
             tidy({_said("jacketId")}) as jacket_id, tidy({_said("classification")}) as sudocs,
             list_transform(list_filter(elements, lambda e: e->>'tag' = 'congSerial'),
-                lambda e: concat_ws(' ',
-                nullif(e->>'prefix', ''), (e->>'congress') || '-' || (e->>'number'),
-                    nullif(e->>'detail', ''))) as serial_nos,
-            {_said("congHASC", "congress")} || '-'
-                || {_said("congHASC", "number")} as hasc_no,
-                    {_all("otherHostingOrg")} as other_hosts,
-                {_all("witness")} as witnesses,
-            pages, tidy({_said("searchTitle")}) as search_title,
-                {_said("granuleClass")} as granule_class,
+                lambda e: concat_ws(' ', nullif(e->>'prefix', ''), (e->>'congress') || '-'
+                || (e->>'number'), nullif(e->>'detail', ''))) as serial_nos,
+            {_said("congHASC", "congress")} || '-' || {_said("congHASC", "number")} as hasc_no,
+            {_all("otherHostingOrg")} as other_hosts, {_all("witness")} as witnesses, pages,
+            tidy({_said("searchTitle")}) as search_title, {_said("granuleClass")} as granule_class,
             {_said("submittedMetadata")} as submitted_metadata,
-                {_said("waisDatabaseName")} as wais_database_name,
+            {_said("waisDatabaseName")} as wais_database_name,
             {_said("graphicsInPDF")}::boolean as graphics_in_pdf,
-                {_said("textInPDF")}::boolean as text_in_pdf,
+            {_said("textInPDF")}::boolean as text_in_pdf,
             {_said("dateIngested")}::date as ingested_date, pdf_url,
             'https://www.govinfo.gov/app/details/' || package_id as details_url,
             sitemap_lastmod::timestamptz as sitemap_changed_at,
-            nullif(to_json(list_filter(elements,
-                lambda e: e->>'tag' not in {(*_TAGS, *_CARRIED_TAGS)}))::varchar, '[]')
-                as other_elements, {CARRIED}
+            nullif(to_json(list_filter(elements, lambda e: e->>'tag' not
+                in {(*_TAGS, *_CARRIED_TAGS)}))::varchar, '[]') as other_elements, {CARRIED}
         from {_ELEMENTS.format("CHRG")}
         """,  # noqa: S608
     ),
@@ -361,9 +333,10 @@ BUILDS: Final[Mapping[str, Build]] = {
                     n->>'tag', n->>'number', n->>'pages', n->>'detail'))
                 as places, {CARRIED}
         from (
-            select *, list_filter(elements, lambda e: e->>'tag' in ('agency', 'bill', 'nominee',
-                'law', 'USCode',
-                'statuteAtLarge', 'congDoc', 'cfr', 'congCommPrint')) as said
+            select *,
+                list_filter(elements, lambda e: e->>'tag'
+                    in ('agency', 'bill', 'nominee', 'law', 'USCode', 'statuteAtLarge', 'congDoc',
+                    'cfr', 'congCommPrint')) as said
             from {_ELEMENTS.format("CHRG")}
         ))
         """,  # noqa: S608
@@ -372,15 +345,13 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id", "row_no"),
         f"""
         select package_id, m.row_no::int as row_no, m.bioguide_id,
-            tidy(m.name_parsed) as name_parsed,
-            m.name_first_last, m.name_last_first,
+            tidy(m.name_parsed) as name_parsed, m.name_first_last, m.name_last_first,
             from_json(m.names_other, '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
             r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
-                m.state, m.role,
-            m.ids_other->>'authorityId' as gpo_authority_id, tidy(m.ids_other->>'gpoId') as gpo_id,
-            nullif(m.ids_other, '{{}}') as ids_other, m.mentions::int as mentions,
-                {CARRIED.replace("dd_", "m.dd_")}
+            m.state, m.role, m.ids_other->>'authorityId' as gpo_authority_id,
+            tidy(m.ids_other->>'gpoId') as gpo_id, nullif(m.ids_other, '{{}}') as ids_other,
+            m.mentions::int as mentions, {CARRIED.replace("dd_", "m.dd_")}
         from h_gpo_record_members as m join h_gpo_records as r using (package_id)
             where r.collection = 'CHRG'
         """,  # noqa: S608
@@ -389,16 +360,14 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id",),
         f"""
         select package_id, date_issued::date as issued_date, title, part_number,
-            {_said("volume")}::smallint as volume,
-            {_said("issue")}::smallint as issue, congress::smallint as congress,
-                session::tinyint as session,
+            {_said("volume")}::smallint as volume, {_said("issue")}::smallint as issue,
+            congress::smallint as congress, session::tinyint as session,
             {_said("bookCount")}::smallint as book_count, {_said("appendId")} as append_id, pages,
             {_said("waisDatabaseName")} as wais_database_name,
-                {_said("dateIngested")}::date as ingested_date, pdf_url,
+            {_said("dateIngested")}::date as ingested_date, pdf_url,
             sitemap_lastmod::timestamptz as sitemap_changed_at,
-            nullif(to_json(list_filter(elements, lambda e: e->>'tag' not in
-                {(*_TAGS, *_ISSUE_TAGS)}))::varchar, '[]')
-                as other_elements, {CARRIED}
+            nullif(to_json(list_filter(elements, lambda e: e->>'tag' not
+                in {(*_TAGS, *_ISSUE_TAGS)}))::varchar, '[]') as other_elements, {CARRIED}
         from {_ELEMENTS.format("CREC")}
         """,  # noqa: S608
     ),
@@ -406,15 +375,13 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id", "row_no"),
         f"""
         select package_id, m.row_no::int as row_no, r.date_issued::date as issued_date,
-            m.bioguide_id, tidy(m.name_parsed) as name_parsed,
-            m.name_first_last, m.name_last_first, from_json(m.names_other,
-                '["varchar"]') as names_other,
+            m.bioguide_id, tidy(m.name_parsed) as name_parsed, m.name_first_last, m.name_last_first,
+            from_json(m.names_other, '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
             r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
-                m.state, m.role,
-            m.ids_other->>'authorityId' as gpo_authority_id, tidy(m.ids_other->>'gpoId') as gpo_id,
-            nullif(m.ids_other, '{{}}') as ids_other, m.mentions::int as mentions,
-                {CARRIED.replace("dd_", "m.dd_")}
+            m.state, m.role, m.ids_other->>'authorityId' as gpo_authority_id,
+            tidy(m.ids_other->>'gpoId') as gpo_id, nullif(m.ids_other, '{{}}') as ids_other,
+            m.mentions::int as mentions, {CARRIED.replace("dd_", "m.dd_")}
         from h_gpo_record_members as m join h_gpo_records as r using (package_id)
             where r.collection = 'CREC'
         """,  # noqa: S608

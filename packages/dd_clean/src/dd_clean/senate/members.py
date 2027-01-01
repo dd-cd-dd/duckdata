@@ -48,21 +48,18 @@ BUILDS: Final[Mapping[str, Build]] = {
         """
         select s.bioguide_id, l.lis_member_id, s.last_name,
             regexp_replace(s.first_name, ',? (Jr|Sr)\\.?$', '') as first_names,
-            coalesce(tidy(l.suffix), suffix_part(s.first_name)) as suffix,
-            l.prefix as courtesy, tidy(l.first) as lis_first_name, tidy(l.last) as lis_last_name,
+            coalesce(tidy(l.suffix), suffix_part(s.first_name)) as suffix, l.prefix as courtesy,
+            tidy(l.first) as lis_first_name, tidy(l.last) as lis_last_name,
             s.member_full as listed_as, s.party, s.state,
             case s.class when 'Class I' then 1 when 'Class II' then 2 when 'Class III'
-                then 3 end::tinyint
-                as senate_class,
-            l.state_rank::tinyint as state_rank, coalesce(s.leadership_position,
-                l.leadership_position)
-                as leadership_position,
+                then 3 end::tinyint as senate_class, l.state_rank::tinyint as state_rank,
+            coalesce(s.leadership_position, l.leadership_position) as leadership_position,
             tidy(l.home_town) as home_town, tidy(s.address) as address, tidy(l.office) as office,
             tidy(s.phone) as phone, tidy(s.email) as contact_url, tidy(s.website) as website_url,
             s.last_updated::timestamptz as updated_at,
             (strptime(regexp_replace(l.last_update_date, '^\\w+, ', '') || ' '
-                || regexp_replace(l.last_update_time, ' E[SD]T$', ''), '%B %d, %Y %-I:%M:%S %p')
-                at time zone 'America/New_York') as lis_updated_at,
+                || regexp_replace(l.last_update_time, ' E[SD]T$', ''),
+                '%B %d, %Y %-I:%M:%S %p') at time zone 'America/New_York') as lis_updated_at,
             s.dd_effective_date, greatest(s.dd_as_at_date, l.dd_as_at_date) as dd_as_at_date,
             s.dd_sourced_at
         from s_senators as s left join s_senators_lis as l using (bioguide_id)
@@ -95,8 +92,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             coalesce(s.bioguide_id, c.bioguide_id) as bioguide_id,
             coalesce(tidy(s.last), tidy(l.last)) as last_name,
             coalesce(tidy(s.first), tidy(l.first)) as first_names,
-            coalesce(s.state, l.state) as state, coalesce(s.party, l.party) as party,
-            s.position, c.position as lis_position, s.list_position::smallint as list_position,
+            coalesce(s.state, l.state) as state, coalesce(s.party, l.party) as party, s.position,
+            c.position as lis_position, s.list_position::smallint as list_position,
             s.code is not null as in_committee_list, c.code is not null as in_senator_list,
             coalesce(s.dd_effective_date, c.dd_effective_date) as dd_effective_date,
             coalesce(s.dd_as_at_date, c.dd_as_at_date) as dd_as_at_date,
@@ -112,9 +109,8 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("service_no",),
         f"""
         select service_no, bioguide_id, name_as_printed, {_NAMED}, party, state, start_date,
-            end_date,
-            end_as_printed is null as is_serving, start_as_printed, end_as_printed, other_service,
-            footnote, document_id, {CARRIED}
+            end_date, end_as_printed is null as is_serving, start_as_printed, end_as_printed,
+            other_service, footnote, document_id, {CARRIED}
         from s_service {_from(CHRONOLOGY)}
         """,  # noqa: S608
     ),
@@ -122,8 +118,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("bioguide_id", "appointed_date"),
         f"""
         select bioguide_id, name as senator_name, surname as last_name, party, state,
-            appointed_date,
-            oath_date, elected, footnote, document_id, {CARRIED}
+            appointed_date, oath_date, elected, footnote, document_id, {CARRIED}
         from s_appointed {_from(APPOINTED)}
         """,  # noqa: S608
     ),
@@ -139,8 +134,8 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("bioguide_id",),
         f"""
         select bioguide_id, name as senator_name, {_NAMED}, party, state,
-            died_date is null as is_living,
-            died_date, service as service_as_printed, document_id, {CARRIED}
+            died_date is null as is_living, died_date, service as service_as_printed, document_id,
+            {CARRIED}
         from s_former join s_documents on document_id
             = case when died_date is null then '{LIVING}' else '{NECROLOGY}' end
         """,  # noqa: S608

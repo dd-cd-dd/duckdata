@@ -20,9 +20,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ("biography_no",),
         f"""
         select biography_no, bioguide_id, name_as_printed, last_name, first_names, suffix,
-            other_names, relatives,
-            offices, states, born_date, born, died_date, died, biography, bibliography,
-            document_id, first_page_no, last_page_no, {CARRIED}
+            other_names, relatives, offices, states, born_date, born, died_date, died, biography,
+            bibliography, document_id, first_page_no, last_page_no, {CARRIED}
         from b_biographies
         """,  # noqa: S608
     ),
@@ -30,11 +29,9 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ("biography_no", "service_no"),
         f"""
         select s.biography_no, s.service_no, b.bioguide_id, s.chamber, s.elected_as, s.start_date,
-            s.end_date,
-            congress_of(s.start_date)::smallint as first_congress,
+            s.end_date, congress_of(s.start_date)::smallint as first_congress,
             congress_of(greatest(s.end_date - 1, s.start_date))::smallint as last_congress,
-            tidy(s.dates_as_printed) as dates_as_printed, tidy(s.passage) as passage,
-            {CARRIED}
+            tidy(s.dates_as_printed) as dates_as_printed, tidy(s.passage) as passage, {CARRIED}
         from b_services as s join b_biographies as b using (biography_no)
         """,  # noqa: S608
     ),
@@ -42,8 +39,7 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ("bioguide_id",),
         f"""
         select bioguide_id, name_as_printed, state, party, term_count, congresses,
-            congresses_as_printed,
-            since_date, document_id, {CARRIED}
+            congresses_as_printed, since_date, document_id, {CARRIED}
         from w_tenure
         """,  # noqa: S608
     ),
@@ -52,7 +48,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
         f"""
         select bioguide_id, congress, chamber, mode(state) as state,
             arg_max(district, coalesce(seen_date, start_date, date '1789-01-01')) as district,
-            arg_max(party, coalesce(seen_date, start_date, date '1789-01-01')) as party,
+            case when count(distinct party) filter (where party_rank = 1) = 1
+                then any_value(party) filter (where party_rank = 1) end as party,
             list_sort(list(distinct party) filter (where party is not null)) as parties,
             arg_min(start_date, (rank, start_date)) as start_date,
             arg_min(told_by, (rank, start_date)) filter (where start_date is not null)
@@ -71,7 +68,12 @@ PEOPLE: Final[Mapping[str, Build]] = {
             list_sort(list(distinct told_by)) as told_by, {LATEST}
         from (  -- who left and came back within a Congress ended with the last spell
             select *, start_date is null or start_date = max(start_date)
-                over (partition by bioguide_id, congress, chamber, told_by) as is_last from w_seats
+                over (partition by bioguide_id, congress, chamber, told_by) as is_last,
+                -- the last day's; of one day the book's, as the chronology has misprints
+                rank() over (partition by bioguide_id, congress, chamber order by party is null,
+                    coalesce(seen_date, start_date, date '1789-01-01') desc,
+                    told_by = 'biographical directory' desc) as party_rank
+            from w_seats
         ) group by bioguide_id, congress, chamber
         """,  # noqa: S608
     ),
@@ -79,10 +81,9 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ("bioguide_id",),
         f"""
         with names as (
-            select bioguide_id, name, congress, case told_by when 'clerk' then 1 when 'senate'
-                then 1
-                when 'directory' then 2 when 'record' then 3 when 'hearing' then 4 else 5 end
-                    as rank, {CARRIED}
+            select bioguide_id, name, congress,
+                case told_by when 'clerk' then 1 when 'senate' then 1 when 'directory' then 2
+                    when 'record' then 3 when 'hearing' then 4 else 5 end as rank, {CARRIED}
             from w_seats where name is not null
             union all select bioguide_id,
                 tidy(last) || ', ' || tidy(first) || coalesce(', ' || tidy(suffix), ''),
@@ -99,9 +100,9 @@ PEOPLE: Final[Mapping[str, Build]] = {
             union all select name_id, regexp_replace(name, ' \\(..\\)$', ''), 0, 9, {CARRIED}
                 from h_roll_call_members
         ), known as (
-            select bioguide_id, arg_min(tidy(name), (rank, -congress)) as name,
-                arg_min(nickname_part(name), (rank, -congress)) as nickname,
-                arg_min(suffix_part(name), (rank, -congress)) as suffix,
+            select bioguide_id, arg_min(tidy(name), (rank, -congress, name)) as name,
+                arg_min(nickname_part(name), (rank, -congress, name)) as nickname,
+                arg_min(suffix_part(name), (rank, -congress, name)) as suffix,
                 list_sort(list(distinct tidy(name))) as name_variants, {LATEST}
             from names where bioguide_id is not null
                 and (rank < 9 or bioguide_id not in (select bioguide_id from names
@@ -110,13 +111,12 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ), served as (
             select bioguide_id, min(congress) as first_congress, max(congress) as last_congress,
                 bool_or(chamber = 'house') as in_house, bool_or(chamber = 'senate') as in_senate,
-                coalesce(list_sort(list(distinct state) filter (where state is not null)),
-                    []) as states,
-                    bool_or(is_current) as is_current
+                coalesce(list_sort(list(distinct state) filter (where state is not null)), [])
+                    as states, bool_or(is_current) as is_current
             from terms group by 1
         ), dead as (
-            select bioguide_id, arg_min(died_date, rank) as died_date, arg_min(told_by,
-                rank) as told_by from (
+            select bioguide_id, arg_min(died_date, (rank, died_date)) as died_date,
+                arg_min(told_by, rank) as told_by from (
                 select bioguide_id, died_date, 'senate deaths' as told_by, 1 as rank from s_died
                 union all select bioguide_id, died_date, 'senate necrology', 2 from s_former
                 union all select bioguide_id, died_date, 'biographical directory', 3
@@ -127,16 +127,14 @@ PEOPLE: Final[Mapping[str, Build]] = {
             ) where died_date is not null group by 1
         )
         select k.bioguide_id, k.name, last_part(k.name) as last_name,
-            first_part(k.name) as first_names,
-            k.suffix, k.nickname, tidy(concat_ws(' ', b.first_names,
-                b.suffix)) as full_first_names, k.name_variants,
+            first_part(k.name) as first_names, k.suffix, k.nickname,
+            tidy(concat_ws(' ', b.first_names, b.suffix)) as full_first_names, k.name_variants,
             coalesce(b.born_date, n.born_date) as born_date,
             case when b.born_date is not null then 'biographical directory'
-                when n.born_date is not null
-                then 'directory' end as born_date_from, b.born,
-            d.died_date, d.told_by as died_date_from, b.died, b.relatives,
-            s.in_house, s.in_senate, s.states, s.first_congress, s.last_congress, s.is_current,
-            l.lis_member_id, b.biography_no, k.dd_effective_date, k.dd_as_at_date, k.dd_sourced_at
+                when n.born_date is not null then 'directory' end as born_date_from, b.born,
+            d.died_date, d.told_by as died_date_from, b.died, b.relatives, s.in_house, s.in_senate,
+            s.states, s.first_congress, s.last_congress, s.is_current, l.lis_member_id,
+            b.biography_no, k.dd_effective_date, k.dd_as_at_date, k.dd_sourced_at
         from known as k join served as s using (bioguide_id)
             left join b_biographies as b using (bioguide_id)
         left join w_born as n using (bioguide_id) left join dead as d using (bioguide_id)

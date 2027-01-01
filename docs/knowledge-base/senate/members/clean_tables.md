@@ -117,6 +117,7 @@ Kept as the source has them, or null where no date can be read:
 - **The day order breaks twice**, at Buchanan in 1834 and Turpie in 1863.
 - **Carter Glass** was appointed in 1920; the page of appointments says 1919.
 - **Days of death differ between lists** for a few, among them William Bradley of Kentucky: March or May 23, 1914.
+- **Two Republicans are printed as Democrats** in the chronological list: W. Warren Barbour of New Jersey for 1931 and Samuel Nicholson of Colorado. `service_periods` has what is printed, `terms` in `house.members` the party they were elected for.
 - **One Senator's first day** is `(unknown)`, and one end, `May 17,`, has no year.
 - **Arthur Vandenberg** has neither party nor State on the page of appointments.
 
