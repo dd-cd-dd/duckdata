@@ -36,7 +36,7 @@
   const dotted = $derived(view?.rows.some((row) => row.violin === undefined) === true);
   const deck = $derived(
     `One dot per parquet file, one row per ${level}. The open dot is the median and the bar the middle 80% of files.` +
-      (dotted ? ` Tables with under ${String(MIN_VIOLIN)} files show only their dots.` : ""),
+      (dotted ? ` A ${level} with under ${String(MIN_VIOLIN)} files shows only its dots.` : ""),
   );
 </script>
 
@@ -71,7 +71,7 @@
           layer: "raw and data",
           source: "e.g. raw.bls",
           dataset: "e.g. raw.bls.qcew",
-          table: "every table",
+          table: "e.g. raw.bls.qcew.qtrly_singlefile",
         }}
       />
       <RadioGroup
