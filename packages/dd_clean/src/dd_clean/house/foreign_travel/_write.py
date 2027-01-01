@@ -20,8 +20,9 @@ from loguru import logger
 
 from dd_clean._documents import documents_table, pages_table, write_documents
 from dd_clean._lake import Table
-from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
+from dd_clean._polars import CheckError, read, refuse, replace_together, snapshot, unique_key
 from dd_clean.house.foreign_travel import _tables as t
+from dd_clean.house.foreign_travel._dollars import NEAR, Spent, spent_in
 from dd_clean.house.foreign_travel._lines import (
     Heading,
     Line,
@@ -60,6 +61,11 @@ _SCANNED: Final = re.compile(
 """A heading in the text of a scanned page, up to the year that ends it."""
 
 
+_WITHOUT_REPORTS: Final = ("2012q4dec11.txt", "2020q4dec02.txt")
+"""Files of the Clerk's with no report to read: one has lost its columns, and the Record's own text
+of the day has its reports; the other holds executive communications."""
+
+
 class File(NamedTuple):
     """A text file of a day's reports."""
 
@@ -87,6 +93,12 @@ class Known(NamedTuple):
     totals: list[Cells]
     """Without ``report_id`` and the lineage."""
     statuses: list[str]
+    period: Period | None
+    """That of ``heading``, a misprinted year put right."""
+    spent: list[Spent]
+    """Of each of ``lines``."""
+    printed_total: float | None
+    """The US dollars that the totals of the report give for all of it, if they do."""
 
 
 def _letters(text: str) -> str:
@@ -103,6 +115,12 @@ def _rows_of(report: Report) -> tuple[Cells, ...]:
     )
 
 
+def _surname(line: Line) -> str:
+    """The last of the names of its traveler, or nothing."""
+    name: str = re.sub(r",? (?:Jr|Sr|I{2,3}|IV)\b.*$", "", name_of(line.traveler))
+    return _letters(name.rsplit(maxsplit=1)[-1]) if name.strip() else ""
+
+
 def _unread(money: Sequence[Money]) -> str | None:
     """The cells that hold figures but no amount, each after the column it is in."""
     names: list[str] = [f"{cost}_{in_}" for cost in COSTS for in_ in ("foreign", "usd")]
@@ -111,42 +129,21 @@ def _unread(money: Sequence[Money]) -> str | None:
     )
 
 
-def spent_on(line: Line) -> float | None:
-    """The dollars of a line: of its three costs, or its total where none of them is printed.
-
-    Or where the total shows one of them to have a digit too many or its point lost: 1,600,000 and
-    6,845.60, which make 8,445.60.
-    """
-    parts: list[float] = [m.amount for m in line.row.money[1:6:2] if m.amount is not None]
-    total: float | None = line.row.money[7].amount
-    if not parts:
-        return total
-    added: float = round(sum(parts), 2)
-    for part in parts if total and added > total else []:
-        meant: float = round(part - (added - (total or 0.0)), 2)
-        if meant >= 1 and (
-            any(abs(part / 10**places - meant) < 1.01 for places in (1, 2, 3))
-            or re.fullmatch(rf"\d{{1,2}}0*{re.escape(f'{meant:.2f}')}", f"{part:.2f}")
-        ):
-            return total
-    return added
-
-
 def _sums(lines: Sequence[Line]) -> list[float]:
     """The dollars of ``lines``: of each of the four columns as printed."""
     return [round(sum(line.row.money[n].amount or 0.0 for line in lines), 2) for n in (1, 3, 5, 7)]
 
 
-def _known(file: File, report: Report, number: int) -> Known:
+def _known(file: File, report: Report, number: int, dated: Period | None = None) -> Known:
     """``report`` read, each printed total compared with the lines above it.
 
     A total is taken for that of the lines since the one before, or of all above it, whichever it is
-    nearer to. It agrees to a dollar, as some are rounded.
+    nearer to. It agrees to a dollar, as some are rounded. ``dated`` is the period where another
+    report shows that of the heading to be wrong.
     """
     heading: Heading = read_heading(report.heading, file.printed)
-    near: Period = heading.period or (file.printed - timedelta(days=150), file.printed)
-    if near[0] > file.printed or (file.printed - near[1]).days > 1000:  # a misprint: 1977
-        near = (file.printed - timedelta(days=150), file.printed)
+    period: Period | None = dated or _period(heading, file.printed)
+    near: Period = period or (file.printed - timedelta(days=150), file.printed)
     lines, totals = read_rows(report.rows, near, file.printed)
     compared: list[Cells] = []
     statuses: list[str] = []
@@ -164,9 +161,9 @@ def _known(file: File, report: Report, number: int) -> Known:
                 and min(
                     abs((printed[3] or 0.0) - sums[3]), abs((printed[3] or 0.0) - sum(sums[:3]))
                 )
-                < 1.01
+                < NEAR
             )
-            rank: int = 0 if all(o < 1.01 for o in off) else 1 if grand else 2
+            rank: int = 0 if all(o < NEAR for o in off) else 1 if grand else 2
             ranked.append((rank, sum(off), covers, sums))
         rank, _, covers, sums = min(ranked, key=lambda of: of[:2])
         status: str = (
@@ -189,10 +186,45 @@ def _known(file: File, report: Report, number: int) -> Known:
     compared = [  # a total is of the whole report where no other follows
         (*of[:2], "section" if n < final else of[2], *of[3:]) for n, of in enumerate(compared)
     ]
+    printed_total: float | None = _whole(compared)
+    columns: list[float | None] = next(
+        ([m.amount for m in total.row.money[1:6:2]] for total in reversed(totals)), []
+    )
     return Known(
         f"{file.printed:%Y-%m-%d}-{number:02d}",
         *(number, file, report, heading, lines, compared, statuses),
+        *(period, spent_in(lines, printed_total, columns), printed_total),
     )
+
+
+def _period(heading: Heading, printed: date) -> Period | None:
+    """The period of ``heading``, in the year it must be of where a wrong one is printed.
+
+    One that begins after the Record was ``printed`` is of the year before, as is one that ends
+    months after; and one ten years old of the last that had it. ``OCT. 1`` alone begins a quarter.
+    """
+    if not heading.period:
+        if not (
+            begins := re.fullmatch(r"(JAN|APR|JUL|OCT)[A-Z]*\.? 1", heading.period_printed.strip())
+        ):
+            return None
+        month: int = MONTHS[begins[1]]
+        year: int = printed.year - (date(printed.year, month, 1) > printed)
+        last: int = monthrange(year, month + 2)[1]
+        return date(year, month, 1), date(year, month + 2, last)
+    start, end = heading.period
+    if start <= printed and -200 < (printed - end).days < 3000:
+        return start, end
+    years: int = printed.year - start.year
+    if _shifted(start, years) > printed or (_shifted(end, years) - printed).days >= 200:
+        years -= 1
+    return _shifted(start, years), _shifted(end, years)
+
+
+def _shifted(day: date, years: int) -> date:
+    """``day`` so many ``years`` on, the last of February where it was."""
+    year: int = day.year + years
+    return day.replace(year=year, day=min(day.day, monthrange(year, day.month)[1]))
 
 
 def _whole(totals: Sequence[Cells]) -> float | None:
@@ -276,10 +308,13 @@ class Followed(NamedTuple):
     """By ``report_id``, the last report before it that it replaces or else adds to."""
     replaced: Mapping[str, set[int]]
     """By ``report_id``, the places of the lines that a later report prints again."""
-    elsewhere: Mapping[tuple[str, int], str]
-    """By ``report_id`` and place of a visit, the first other report that has it too."""
-    gone: set[str]
-    """The reports that a later one replaces."""
+    elsewhere: Mapping[tuple[str, int], tuple[str, float]]
+    """By ``report_id`` and place of a line, the first other current report of the same visit, and
+    the dollars it has for it."""
+    repeats: set[tuple[str, int]]
+    """The lines of those that are not to be counted, as the other report gives as much or more."""
+    gone: Mapping[str, str]
+    """The reports that a later one replaces, and by which."""
 
 
 def _follow(known: Sequence[Known]) -> Followed:
@@ -288,76 +323,183 @@ def _follow(known: Sequence[Known]) -> Followed:
     Headings do not tell: many a report headed as amended has only what is new, and others are
     printed again without a word. So a visit is the same where the person, the country and the day
     of arrival are. A later report of the same committee, or of a delegation both, that has half the
-    visits of an earlier one or more is that report printed whole again, and replaces it. One of the
-    same body and period that has fewer replaces the lines it repeats and adds the rest.
+    visits of an earlier one or more is that report printed whole again, and replaces it. So is one
+    that has half of its amounts beside the same surnames, as an amended report may correct the
+    days, the countries or the year in its heading; and one of another committee that is the same
+    line for line, as it was first printed under the wrong one. One of the same body and period that
+    has fewer replaces the lines it repeats with as much or more, and adds the rest.
     """
 
-    def said(line: Line) -> Cells:
+    def said(line: Line, spent: Spent) -> Cells:
         where: Cells = (_letters(line.row.country), line.arrival or line.row.arrival)
-        cost: Cells = (_letters(line.item), spent_on(line)) if line.kind == "cost" else ()
+        cost: Cells = (_letters(line.item), spent.usd) if line.kind == "cost" else ()
         return (_letters(name_of(line.traveler)), *where, *cost)
 
     in_order: list[Known] = sorted(  # an amended report may be set above the one it amends
         known, key=lambda k: (k.file.printed, k.heading.amended, k.number)
     )
-    lines: dict[str, list[Cells]] = {k.report_id: [said(x) for x in k.lines] for k in in_order}
-    visits: dict[str, set[Cells]] = {  # those with a day, as two without one may be any two
-        k.report_id: {said(x) for x in k.lines if x.kind == "visit" and x.arrival} for k in in_order
+    lines: dict[str, list[Cells]] = {
+        k.report_id: [said(*of) for of in zip(k.lines, k.spent, strict=True)] for k in in_order
     }
+    visits: dict[str, set[Cells]] = {  # those with a day, as two without one may be any two
+        k.report_id: {
+            of
+            for of, x in zip(lines[k.report_id], k.lines, strict=True)
+            if x.kind == "visit" and x.arrival
+        }
+        for k in in_order
+    }
+    amounts: dict[str, Counter[Cells]] = {
+        k.report_id: Counter(
+            (_surname(x), s.usd)
+            for x, s in zip(k.lines, k.spent, strict=True)
+            if x.traveler and s.usd
+        )
+        for k in in_order
+    }
+    usd: dict[str, list[float]] = {k.report_id: [s.usd or 0.0 for s in k.spent] for k in in_order}
     holders: defaultdict[Cells, list[str]] = defaultdict(list)
     committee: dict[str, str | None] = {k.report_id: committee_code(k.heading) for k in in_order}
     printed: dict[str, date] = {k.report_id: k.file.printed for k in in_order}
     same_form: defaultdict[Cells, list[str]] = defaultdict(list)
     earlier: dict[str, tuple[str, Literal["replaces", "adds to"]]] = {}
     replaced: defaultdict[str, set[int]] = defaultdict(set)
-    gone: set[str] = set()
+    gone: dict[str, str] = {}
     for k in in_order:
         later: str = k.report_id
         form: Cells = (
             committee[later] or _letters(k.heading.body),
-            k.heading.period or _letters(k.heading.period_printed),
+            k.period or _letters(k.heading.period_printed),
         )
         shared: Counter[str] = Counter(of for visit in visits[later] for of in holders[visit])
-        for of in sorted({*shared, *same_form[form]} - gone):
-            if committee[of] != committee[later] or (printed[later] - printed[of]).days > 1000:
+        alike: set[str] = {of for amount in amounts[later] for of in holders[amount]}
+        given: defaultdict[Cells, float] = defaultdict(float)
+        for of_line, dollars in zip(lines[later], usd[later], strict=True):
+            given[of_line] += dollars
+        for of in sorted({*shared, *alike, *same_form[form]} - {*gone}):
+            if (printed[later] - printed[of]).days > 1000:
                 continue
-            repeated: set[Cells] = set(lines[later])
-            whole: bool = (
-                2 * shared[of] >= len(visits[of]) if visits[of] else repeated >= set(lines[of])
-            )
+            both: int = (amounts[later] & amounts[of]).total()
+            if committee[of] != committee[later]:
+                if not (
+                    committee[of]
+                    and committee[later]
+                    and len(lines[of]) > 2
+                    and Counter(lines[of]) == Counter(lines[later])
+                    and amounts[of] == amounts[later]
+                ):
+                    continue
+                whole: bool = True
+            else:
+                whole = (
+                    2 * shared[of] >= len(visits[of])
+                    if visits[of]
+                    else {*lines[later]} >= {*lines[of]}
+                ) or (both > 1 and 2 * both >= amounts[of].total())
             if whole or of in same_form[form]:
                 if whole or earlier.get(later, ("", ""))[1] != "replaces":
                     earlier[later] = (of, "replaces" if whole else "adds to")
-                replaced[of] |= {n for n, line in enumerate(lines[of]) if whole or line in repeated}
-                gone |= {of} if whole else set()
+                replaced[of] |= {
+                    n
+                    for n, line in enumerate(lines[of])
+                    if whole or (line in given and usd[of][n] <= given[line] + NEAR)
+                }
+                if whole:
+                    gone[of] = later
         same_form[form].append(later)
-        for visit in visits[later]:
-            holders[visit].append(later)
-    still: dict[tuple[str, int], Cells] = {
-        (k.report_id, n): said(line)
-        for k in in_order
-        for n, line in enumerate(k.lines)
-        if line.kind == "visit" and line.arrival and n not in replaced[k.report_id]
-    }
-    current: defaultdict[Cells, list[str]] = defaultdict(list)
-    for (report_id, _), visit in still.items():
-        current[visit].append(report_id)
-    elsewhere: dict[tuple[str, int], str] = {
-        place: next(of for of in current[visit] if of != place[0])
-        for place, visit in still.items()
-        if len(set(current[visit])) > 1
-    }
-    return Followed(earlier, replaced, elsewhere, gone)
+        for key in (*visits[later], *amounts[later]):
+            holders[key].append(later)
+    elsewhere, repeats = _shared(in_order, lines, usd, replaced)
+    return Followed(earlier, replaced, elsewhere, repeats, gone)
+
+
+def _shared(
+    known: Sequence[Known],
+    lines: Mapping[str, Sequence[Cells]],
+    usd: Mapping[str, Sequence[float]],
+    replaced: Mapping[str, set[int]],
+) -> tuple[dict[tuple[str, int], tuple[str, float]], set[tuple[str, int]]]:
+    """``Followed.elsewhere`` and ``repeats``, of ``known`` in order and what ``_follow`` has.
+
+    First visits, of which the report that has most for one is counted. Then, as days and countries
+    differ between two accounts of a trip, a small report half of whose amounts, two or more, stand
+    beside the same surnames in another of the same time: its own are not counted.
+    """
+    current: defaultdict[Cells, defaultdict[str, list[int]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
+    for k in known:
+        for n, (visit, line) in enumerate(zip(lines[k.report_id], k.lines, strict=True)):
+            if line.kind == "visit" and line.arrival and n not in replaced.get(k.report_id, set()):
+                current[visit][k.report_id].append(n)
+    elsewhere: dict[tuple[str, int], tuple[str, float]] = {}
+    repeats: set[tuple[str, int]] = set()
+    for reports in current.values():
+        if len(reports) > 1:
+            dollars_of: dict[str, float] = {
+                of: round(sum(usd[of][n] for n in at), 2) for of, at in reports.items()
+            }
+            counted: str = max(reports, key=lambda of: dollars_of[of])
+            for of, at in reports.items():
+                other: str = counted if of != counted else next(x for x in reports if x != of)
+                elsewhere |= {(of, n): (other, dollars_of[other]) for n in at}
+                repeats |= {(of, n) for n in at} if of != counted else set()
+    left: dict[str, defaultdict[Cells, list[int]]] = {}
+    periods: dict[str, Period] = {}
+    holders: defaultdict[Cells, list[str]] = defaultdict(list)
+    for k in known:
+        if k.period is None:
+            continue
+        periods[k.report_id] = k.period
+        places: defaultdict[Cells, list[int]] = defaultdict(list)
+        for n, (line, spent) in enumerate(zip(k.lines, usd[k.report_id], strict=True)):
+            place: tuple[str, int] = (k.report_id, n)
+            again: bool = place in repeats or n in replaced.get(k.report_id, set())
+            if line.traveler and spent and not again:
+                places[_surname(line), spent].append(n)
+        left[k.report_id] = places
+        for amount in places:
+            holders[amount].append(k.report_id)
+    sizes: dict[str, int] = {of: sum(map(len, places.values())) for of, places in left.items()}
+    for small in sorted(left, key=lambda of: sizes[of]):
+        start, end = periods[small]
+        for large in sorted({of for amount in left[small] for of in holders[amount]} - {small}):
+            both: dict[Cells, int] = {
+                amount: min(len(at), len(left[large][amount]))
+                for amount, at in left[small].items()
+                if amount in left[large]
+            }
+            if (
+                sizes[small] <= sizes[large]
+                and start <= periods[large][1]
+                and periods[large][0] <= end
+                and sum(both.values()) > 1
+                and 2 * sum(both.values()) >= sizes[small]
+            ):
+                for (who, spent), times in both.items():
+                    for n, m in zip(
+                        left[small][who, spent][:times],
+                        left[large][who, spent][:times],
+                        strict=True,
+                    ):
+                        repeats.add((small, n))
+                        elsewhere[small, n] = (large, usd[small][n])
+                        elsewhere.setdefault((large, m), (small, usd[small][n]))
+                left[small].clear()
+                break
+    return elsewhere, repeats
 
 
 def _signer(signature: str) -> tuple[str | None, str | None, date | None]:
     """Name, title and day of ``HON. DAVE CAMP, Chairman, Jan. 13, 2011.``, as far as they stand."""
     signed: date | None = None
-    who: str = signature
-    for day in re.finditer(r"\b([A-Za-z]{3})[a-z]*\.?,? (\d{1,2})[,.]? +(\d{4})\b", signature):
+    who: str = re.sub(  # Feb. 2026. On Behalf Of: CHAIRMAN MIKE CRAPO
+        r"(?i),? *(?:\b[A-Z]{3,9}\.? \d{4}\.?)? *\bOne? Behalf Of\b.*$", "", signature
+    )
+    for day in re.finditer(r"\b([A-Za-z]{3})[a-z]*\.?,? (\d{1,2})[,.]? +(\d{4})\b", who):
         month: int = MONTHS.get(day[1].upper(), 0)
         if month and 1 <= int(day[2]) <= monthrange(int(day[3]), month)[1]:
-            signed, who = date(int(day[3]), month, int(day[2])), signature[: day.start()]
+            signed, who = date(int(day[3]), month, int(day[2])), who[: day.start()]
     parts: list[str] = [
         p for p in re.split(r"[,;]\s*", who.strip(" ,.-")) if re.search(r"[A-Za-z]", p)
     ]
@@ -397,6 +539,8 @@ def _frame(target: Table, rows: Sequence[Cells]) -> pl.DataFrame:
 def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File]) -> None:
     """``CheckError`` for a build that lost a line, a report or a link, or read a table wrong."""
     for target, rows in built.values():
+        if rows.is_empty() and target is not t.SCANNED_REPORTS:
+            raise CheckError("not_empty", f"{target.name} failed check not_empty: it has rows.")
         unique_key(target.name, target.key, rows.lazy())
         for column in set(target.schema.names()) - target.nullable:
             refuse(
@@ -430,6 +574,45 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         "lines_rebuild_files",
         "the lines of a file put together are its bytes.",
         pl.LazyFrame({"text_filename": wrong}, {"text_filename": pl.String()}),
+    )
+    refuse(
+        t.TEXT_FILES.name,
+        "reports_found",
+        "every file has reports, but those known to have none.",
+        built["text_files"][1]
+        .lazy()
+        .select("text_filename", "report_count")
+        .filter(pl.col("report_count") == 0, ~pl.col("text_filename").is_in(_WITHOUT_REPORTS)),
+    )
+    refuse(
+        t.TEXT_LINES.name,
+        "rows_in_reports",
+        "a line with a day and dots up to the next column is in a report.",
+        built["text_lines"][1]
+        .lazy()
+        .select("text_filename", "line_no", "line_text", "report_id")
+        .filter(
+            pl.col("report_id").is_null(),
+            pl.col("line_text").str.contains(r"\.{6}.*\d/\d"),
+            ~pl.col("text_filename").is_in(_WITHOUT_REPORTS),
+        ),
+    )
+    refuse(
+        t.REPORTS.name,
+        "a_report_each_year",
+        "there is no year without a report between the first and the last.",
+        reports.select(year=pl.col("printed_date").dt.year())
+        .unique()
+        .sort("year")
+        .filter(pl.col("year").diff() > 1),
+    )
+    refuse(
+        t.REPORTS.name,
+        "bodies_read",
+        "a heading names whose travel it is.",
+        reports.select("report_id", "heading", "body").filter(
+            pl.col("body").is_null() | (pl.col("body") == "COMMITTEE ON")
+        ),
     )
     refuse(
         t.REPORTS.name,
@@ -542,11 +725,15 @@ def _texts(
 
 
 def _reports(
-    known: Sequence[Known], printings: Sequence[Cells], urls: Mapping[str, str]
+    known: Sequence[Known],
+    printings: Sequence[Cells],
+    urls: Mapping[str, str],
+    days: Mapping[date, str],
 ) -> list[tuple[Table, pl.DataFrame | list[Cells]]]:
     """The tables of what the reports say, with ``urls`` those of the PDFs by ``document_id``.
 
-    A report's PDF is that of the first of its ``printings`` that has one.
+    A report's PDF is that of the first of its ``printings`` that has one; else the whole issue's;
+    else the scan of its day in the bound Record, by ``days``.
     """
     pdfs: dict[object, str] = {}
     for name, _, _, _, _, report_id, *_ in printings:
@@ -557,14 +744,30 @@ def _reports(
     totals: list[Cells] = []
     notes: list[Cells] = []
     followed: Followed = _follow(known)
+    periods: dict[str, Period | None] = {k.report_id: k.period for k in known}
+    known = [  # an amended report with a year other than that of the one it replaces
+        _known(k.file, k.report, k.number, was)
+        if relation == "replaces"
+        and k.heading.amended
+        and (was := periods[of])
+        and k.period
+        and [(d.month, d.day) for d in was] == [(d.month, d.day) for d in k.period]
+        and was != k.period
+        else k
+        for k in known
+        for of, relation in [followed.earlier.get(k.report_id, ("", ""))]
+    ]
+    followed = _follow(known)
     for k in known:
+        for pdf in (f"CREC-{k.file.printed}.pdf", days.get(k.file.printed, "")):
+            if pdf in urls:
+                pdfs.setdefault(k.report_id, pdf)
         code: str | None = committee_code(k.heading)
         body: str | None = k.heading.body or None
-        start, end = k.heading.period or (None, None)
+        start, end = k.period or (None, None)
         gone: set[int] = followed.replaced.get(k.report_id, set())
         footnotes: dict[str, str] = dict(reversed(k.report.notes))
         marked: Counter[str] = Counter()
-        spent: list[float] = []
         for place, line in enumerate(k.lines):
             money: tuple[Money, ...] = line.row.money
             marks: list[str] = list(
@@ -576,8 +779,8 @@ def _reports(
                 )
             )
             marked.update(marks)
-            dollars: float | None = spent_on(line)
-            spent.append(dollars or 0.0)
+            dollars, basis = k.spent[place]
+            other, other_usd = followed.elsewhere.get((k.report_id, place), (None, None))
             by: str = " ".join(
                 [
                     *(footnotes.get(mark, "") for m in money[2:4] for mark in m.marks),
@@ -595,12 +798,14 @@ def _reports(
                     *(line.item or None, line.row.arrival or None, line.row.departure or None),
                     *(line.arrival, line.departure, line.row.country or None),
                     *(m.amount for m in money),
-                    dollars,
+                    *(dollars, basis),
                     "; ".join(dict.fromkeys(m.words for m in money[::2] if m.words)) or None,
                     "; ".join(dict.fromkeys(filter(None, said))) or None,
                     *(_unread(money), bool(_MILITARY.search(by))),
                     *(marks, [footnotes.get(mark, "") for mark in marks]),
-                    *(place not in gone, followed.elsewhere.get((k.report_id, place))),
+                    place not in gone,
+                    place not in gone and (k.report_id, place) not in followed.repeats,
+                    *(other, other_usd),
                     *(line.row.first_line, line.row.last_line),
                     *k.file.lineage,
                 )
@@ -611,7 +816,7 @@ def _reports(
             for n, (mark, words) in enumerate(k.report.notes, 1)
         ]
         statuses: list[str] = [status for status in k.statuses if status != "blank"]
-        whole: float | None = _whole(k.totals)
+        spent: float = round(sum(s.usd or 0.0 for s in k.spent), 2)
         document_id: str | None = pdfs.get(k.report_id)
         name, title, signed = _signer(k.report.signature)
         before, relation = followed.earlier.get(k.report_id, (None, None))
@@ -620,7 +825,8 @@ def _reports(
             (
                 *(k.report_id, k.file.printed, k.number, k.report.heading, body),
                 *(k.heading.body_kind, code, k.heading.period_printed or None, start, end),
-                *(k.heading.amended, before, relation, k.report_id not in followed.gone),
+                *(k.period != k.heading.period, k.heading.amended, before, relation),
+                *(followed.gone.get(k.report_id), k.report_id not in followed.gone),
                 *(name, title, signed, k.report.signature or None),
                 "read" if k.lines else "nothing spent" if k.report.nothing_spent else "no lines",
                 next(
@@ -629,7 +835,8 @@ def _reports(
                 ),
                 len(k.lines),
                 len({name_of(line.traveler) for line in k.lines if line.traveler}),
-                *(*sums[:3], round(sum(spent), 2), whole),
+                *(*sums[:3], spent, k.printed_total),
+                None if k.printed_total is None else round(spent - k.printed_total, 2),
                 *(k.file.name, k.report.first_line, k.report.last_line, k.file.url),
                 *(document_id, urls[document_id] if document_id else None),
                 *k.file.lineage,
@@ -686,6 +893,12 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         columns=["document_id", "page_no", "page_text", *LINEAGE],
         where="document_id like 'GPO-CRECB-%'",
     )
+    scanned_days: dict[date, str] = dict(
+        raw["record_sections"]
+        .filter(pl.col("title").str.starts_with("House of Representatives: "))
+        .select("dd_effective_date", pl.col("pdf_file").str.extract(r"([^/]+)$").fill_null(""))
+        .iter_rows()
+    )
     frames: list[tuple[Table, pl.DataFrame | list[Cells]]] = [
         (
             t.QUARTERS,
@@ -740,7 +953,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         ),
         *_texts(files, printings),
         (t.PRINTINGS, printings),
-        *_reports(known, printings, urls),
+        *_reports(known, printings, urls, scanned_days),
         (t.SCANNED_REPORTS, _scanned(scans.collect())),
     ]
     built: dict[str, tuple[Table, pl.DataFrame]] = {
@@ -751,9 +964,6 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         for of, rows in frames
     }
     _check(built, files)
-    replace_together(
-        con,
-        [staged for name, staged in built.items() if name != "scanned_reports"],
-    )
-    replace_together(con, [built["scanned_reports"]], may_be_empty=True)
+    # no scan may have landed yet; _check refuses the others empty
+    replace_together(con, list(built.values()), may_be_empty=True)
     return {of.name: len(rows) for of, rows in built.values()} | documents

@@ -42,6 +42,8 @@ _GRID: Final[tuple[Span, ...]] = (
     *((90 + 13 * n, 101 + 13 * n) for n in range(8)),
 )
 """The columns of most tables: for one without a full row to measure."""
+_RUN_ON: Final = re.compile(r"\d?Name of Member or employee.*")
+"""The column names, where they are set in the line of the heading with no rule about them."""
 MONTHS: Final[Mapping[str, int]] = {
     month: n
     for n, month in enumerate(
@@ -366,32 +368,49 @@ def read_text(content: str) -> Text:
     shown: list[str] = [plain(line) for line in lines]
     kinds: list[LineKind] = ["other"] * len(lines)
     rules: list[int] = [n for n, line in enumerate(shown) if _RULE.fullmatch(line)]
-    heads: list[tuple[int, int, str]] = []  # the first line of a heading, its rule, its words
+    # the first line of a heading, its rule or itself where it has none, its words
+    heads: list[tuple[int, int, str]] = [
+        (n, n, _RUN_ON.sub("", " ".join(line.split())))
+        for n, line in enumerate(shown)
+        if _TITLE.search(line) and _RUN_ON.search(line)
+    ]
     for rule in rules:
         for first in range(rule - 1, max(rule - 6, -1), -1):
             heading: str = " ".join(" ".join(shown[first:rule]).split())
-            if not shown[first].strip() or _RULE.fullmatch(shown[first]):
+            line: str = shown[first]
+            if (
+                not line.strip()
+                or _RULE.fullmatch(line)
+                or (_TITLE.search(line) and _RUN_ON.search(line))
+            ):
                 break
             if _TITLE.search(" ".join(shown[first].split())):
                 heads.append((first, rule, heading))
                 break
+    heads.sort()
     reports: list[Report] = []
     for n, (first, rule, heading) in enumerate(heads):
         until: int = heads[n + 1][0] if n + 1 < len(heads) else len(lines)
-        named: int = next((r for r in rules if rule < r <= rule + 14), rule)
-        end: int = max((r for r in rules if named < r < until), default=until)
+        ruled: bool = first < rule
+        named: int = next((r for r in rules if rule < r <= rule + 14), rule) if ruled else rule
+        end: int = (
+            max((r for r in rules if named < r < until), default=until)
+            if ruled
+            else max((at for at in range(first, until) if "...." in shown[at]), default=first) + 1
+        )
         for at in range(first, named + 1):
-            kinds[at] = "heading" if at < rule else "column names"
+            kinds[at] = "heading" if at < rule or not ruled else "column names"
         rows, nothing, within, signed = _body(shown, kinds, range(named + 1, end))
-        below, signature, used = _below(shown[end + 1 : until])
+        under: int = end + ruled
+        below, signature, used = _below(shown[under:until])
         below, signature = within + below, signed or signature
-        for at in range(end + 1, end + 1 + used):
+        for at in range(under, under + used):
             if shown[at].strip():
                 kinds[at] = "note" if re.match(r"\s*\(?\\|\s*\*", shown[at]) else "signature"
-        if end < until:
+        if ruled and end < until:
             kinds[end] = "rule"
-        last: int = end + 1 + used
-        if heading.endswith("--Continued") and reports:
+        last: int = under + used
+        if re.search(r"--Continued$|\(CONTINUED\b", heading) and reports:
             whole: Report = reports.pop()
             reports.append(
                 whole._replace(

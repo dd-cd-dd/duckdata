@@ -169,13 +169,13 @@ comment on column lake.data.house.foreign_travel.text_files.text_filename is
 comment on column lake.data.house.foreign_travel.text_files.publisher is
 'record or clerk';
 comment on column lake.data.house.foreign_travel.text_files.printed_date is
-'Day of the Record, as the file''s publisher dates it';
+'Day the file''s publisher gives it; three of the Clerk''s hold the section of another day, which reports.printed_date has';
 comment on column lake.data.house.foreign_travel.text_files.url is
 'Address it was fetched from';
 comment on column lake.data.house.foreign_travel.text_files.media_type is
 'text/html, the Record''s, or text/plain';
 comment on column lake.data.house.foreign_travel.text_files.encoding is
-'Encoding of the bytes: utf-8 or windows-1252';
+'Encoding of the bytes: utf-8, or cp1252 for Windows-1252';
 comment on column lake.data.house.foreign_travel.text_files.bytes is
 'Size of the file';
 comment on column lake.data.house.foreign_travel.text_files.sha256 is
@@ -252,7 +252,7 @@ comment on column lake.data.house.foreign_travel.printings.heading is
 comment on column lake.data.house.foreign_travel.printings.report_id is
 'Joins reports';
 comment on column lake.data.house.foreign_travel.printings.agreement is
-'kept; same as it; heading differs, with the same rows; rows differ, with the same heading';
+'kept; same as it; heading differs, or is cut off, with the same rows; rows differ, with the same heading';
 
 create table lake.data.house.foreign_travel.reports (
     report_id varchar not null,
@@ -265,9 +265,11 @@ create table lake.data.house.foreign_travel.reports (
     period_printed varchar,
     period_start date,
     period_end date,
+    is_period_corrected boolean not null,
     is_amended boolean not null,
     earlier_report_id varchar,
     earlier_relation varchar,
+    replaced_by_report_id varchar,
     is_current boolean not null,
     signer_name varchar,
     signer_title varchar,
@@ -282,6 +284,7 @@ create table lake.data.house.foreign_travel.reports (
     other_purposes_usd double not null,
     spent_usd double not null,
     printed_total_usd double,
+    spent_difference_usd double,
     text_filename varchar not null,
     first_line integer not null,
     last_line integer not null,
@@ -318,15 +321,19 @@ comment on column lake.data.house.foreign_travel.reports.committee_code is
 comment on column lake.data.house.foreign_travel.reports.period_printed is
 'The period in the heading''s words';
 comment on column lake.data.house.foreign_travel.reports.period_start is
-'First day of it, as printed even where a misprint; a committee''s is a quarter';
+'First day of it, a misprinted year put right; a committee''s is a quarter';
 comment on column lake.data.house.foreign_travel.reports.period_end is
-'Last day of it; June 31 is read as June 30';
+'Last day of it, likewise; June 31 is read as June 30';
+comment on column lake.data.house.foreign_travel.reports.is_period_corrected is
+'Whether the year in period_printed is a misprint, put right in the two days before this';
 comment on column lake.data.house.foreign_travel.reports.is_amended is
 'Whether the heading says amended, corrected or addendum';
 comment on column lake.data.house.foreign_travel.reports.earlier_report_id is
 'The report before it that it replaces or adds to';
 comment on column lake.data.house.foreign_travel.reports.earlier_relation is
-'replaces: has half of that one''s visits or more; adds to: same body and period, fewer';
+'replaces: has half of that one''s visits or amounts, or more; adds to: same body and period, fewer';
+comment on column lake.data.house.foreign_travel.reports.replaced_by_report_id is
+'The later report that replaces this one';
 comment on column lake.data.house.foreign_travel.reports.is_current is
 'false where a later report replaces this one';
 comment on column lake.data.house.foreign_travel.reports.signer_name is
@@ -340,21 +347,23 @@ comment on column lake.data.house.foreign_travel.reports.signature is
 comment on column lake.data.house.foreign_travel.reports.parse_status is
 'read; nothing spent: the form''s box for no expenditures; no lines: an empty table';
 comment on column lake.data.house.foreign_travel.reports.totals_status is
-'Of its report_totals: agrees, grand total agrees, differs, or none printed';
+'Of its report_totals, line by line as printed: agrees, grand total agrees, differs, none printed';
 comment on column lake.data.house.foreign_travel.reports.line_count is
 'Rows of travel_lines';
 comment on column lake.data.house.foreign_travel.reports.traveler_count is
 'Different names among them';
 comment on column lake.data.house.foreign_travel.reports.per_diem_usd is
-'US dollars of per diem, lodging and meals, in its lines';
+'US dollars of per diem, lodging and meals, in its lines as printed, misprints with them';
 comment on column lake.data.house.foreign_travel.reports.transportation_usd is
-'US dollars of transportation; military flights have no price';
+'US dollars of transportation, likewise; military flights have no price';
 comment on column lake.data.house.foreign_travel.reports.other_purposes_usd is
-'US dollars of other purposes';
+'US dollars of other purposes, likewise';
 comment on column lake.data.house.foreign_travel.reports.spent_usd is
 'US dollars in all: the sum of travel_lines.spent_usd';
 comment on column lake.data.house.foreign_travel.reports.printed_total_usd is
-'The total the report prints for itself, in US dollars';
+'The total the report prints for itself, in US dollars: its last, with those of its other tables';
+comment on column lake.data.house.foreign_travel.reports.spent_difference_usd is
+'spent_usd less printed_total_usd: by how much the lines and the report''s own total disagree';
 comment on column lake.data.house.foreign_travel.reports.text_filename is
 'The file it is read from; joins text_files and text_lines';
 comment on column lake.data.house.foreign_travel.reports.first_line is
@@ -364,7 +373,7 @@ comment on column lake.data.house.foreign_travel.reports.last_line is
 comment on column lake.data.house.foreign_travel.reports.text_url is
 'Address of that file';
 comment on column lake.data.house.foreign_travel.reports.document_id is
-'The PDF of the same pages; joins documents and pages';
+'The PDF that holds it: its pages, the day''s whole issue or the scan of its day; joins documents and pages';
 comment on column lake.data.house.foreign_travel.reports.pdf_url is
 'Address of the PDF';
 
@@ -394,6 +403,7 @@ create table lake.data.house.foreign_travel.travel_lines (
     total_foreign double,
     total_usd double,
     spent_usd double,
+    spent_basis varchar not null,
     foreign_currency varchar,
     remark varchar,
     unread_amounts varchar,
@@ -401,7 +411,9 @@ create table lake.data.house.foreign_travel.travel_lines (
     note_marks varchar[] not null,
     notes varchar[] not null,
     is_current boolean not null,
+    is_counted boolean not null,
     also_in_report_id varchar,
+    also_in_usd double,
     first_line integer not null,
     last_line integer not null,
     dd_effective_date date not null,
@@ -413,7 +425,7 @@ comment on table lake.data.house.foreign_travel.travel_lines is
 'Who of the House travelled where, when and at what cost: one row per printed line
 
 A visit is a traveler in a country; a cost is a line without one: an airfare, or
-the expenses of a delegation. Add up both, where is_current, by spent_usd:
+the expenses of a delegation. Add up both by spent_usd, where is_counted:
 total_usd is at times the total of the whole trip, printed on its last line.
 Military flights are named, never priced. The Permanent Select Committee on
 Intelligence may leave countries out';
@@ -466,7 +478,9 @@ comment on column lake.data.house.foreign_travel.travel_lines.total_foreign is
 comment on column lake.data.house.foreign_travel.travel_lines.total_usd is
 'The line''s total in US dollars as printed; at times of the whole trip';
 comment on column lake.data.house.foreign_travel.travel_lines.spent_usd is
-'US dollars of the line: its three costs added up, or total_usd where none is printed';
+'US dollars of the line: its three costs added up, or what spent_basis says where they are not printed, misprinted or set as foreign';
+comment on column lake.data.house.foreign_travel.travel_lines.spent_basis is
+'What spent_usd is: costs; costs, some set as foreign; costs, less a shared one; total; total, not costs; nothing';
 comment on column lake.data.house.foreign_travel.travel_lines.foreign_currency is
 'The currency in the words of the cells: Euro, FF, Zloty';
 comment on column lake.data.house.foreign_travel.travel_lines.remark is
@@ -480,9 +494,13 @@ comment on column lake.data.house.foreign_travel.travel_lines.note_marks is
 comment on column lake.data.house.foreign_travel.travel_lines.notes is
 'Their words, in the same order; '''' for a mark without a footnote';
 comment on column lake.data.house.foreign_travel.travel_lines.is_current is
-'false where a later report prints the line again or replaces its report';
+'false where a later report prints the line again or replaces its report; is_counted is the one filter to add up by';
+comment on column lake.data.house.foreign_travel.travel_lines.is_counted is
+'Whether to add the line up: current, and no other report has the same visit or cost with as much or more';
 comment on column lake.data.house.foreign_travel.travel_lines.also_in_report_id is
-'Another current report with the same visit: count one of the two';
+'Another current report with the same visit or cost; is_counted is true in one of the two';
+comment on column lake.data.house.foreign_travel.travel_lines.also_in_usd is
+'US dollars that report has for the visit, or for the cost';
 comment on column lake.data.house.foreign_travel.travel_lines.first_line is
 'The line it begins on; joins text_lines on reports.text_filename';
 comment on column lake.data.house.foreign_travel.travel_lines.last_line is
@@ -525,11 +543,11 @@ comment on column lake.data.house.foreign_travel.report_totals.report_id is
 comment on column lake.data.house.foreign_travel.report_totals.total_no is
 'Place among the totals of the report, from 1';
 comment on column lake.data.house.foreign_travel.report_totals.label is
-'As printed: Committee total';
+'As printed: Committee total; '''' for a row that adds up the lines above it without saying so';
 comment on column lake.data.house.foreign_travel.report_totals.covers is
-'report: all lines above it; section: those since the total before';
+'report: all lines above it; section: some of them, or the total of one of two tables';
 comment on column lake.data.house.foreign_travel.report_totals.first_travel_line is
-'First travel_lines.line_no it adds up';
+'First travel_lines.line_no it is compared with';
 comment on column lake.data.house.foreign_travel.report_totals.last_travel_line is
 'Last of them';
 comment on column lake.data.house.foreign_travel.report_totals.status is
@@ -622,7 +640,7 @@ comment on column lake.data.house.foreign_travel.scanned_reports.heading_no is
 comment on column lake.data.house.foreign_travel.scanned_reports.printed_date is
 'Day of the Record';
 comment on column lake.data.house.foreign_travel.scanned_reports.heading is
-'As the scan''s text has it, its lines joined';
+'As the scan''s text has it, its lines joined; ends in Continued where the table goes on from the page before';
 comment on column lake.data.house.foreign_travel.scanned_reports.body is
 'Whose travel, as far as it was read';
 comment on column lake.data.house.foreign_travel.scanned_reports.body_kind is

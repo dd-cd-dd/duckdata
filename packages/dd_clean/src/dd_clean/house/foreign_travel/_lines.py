@@ -18,11 +18,13 @@ type LineKind = Literal["visit", "cost"]
 type BodyKind = Literal["committee", "delegation", "other"]
 
 _COST: Final = re.compile(
-    r"\b(?:air ?fa\w*|air\w*|transp\w*|trans|aircraft|misc\w*|costs?|expen\w*|taxi\w*|train|"
+    r"\b(?:air ?fa\w*|air\w*|transp\w*|trans|aircraft|misc|miscell\w*|costs?|expen\w*|taxi\w*|"
+    r"train|"
     r"per diem|lodging|hotel|interpret\w*|translat\w*|representation\w*|bus|rental|cars?|ticket|"
     r"flight|gifts?|tax|taxes|parking|interest|treasury|funds?|meals?|fee|charter|military|milair|"
     r"commercial|commerical|return\w*|refund\w*|embassy|staffdel|codel|deleg\w*|meeting|fsn|"
-    r"control room|additional|support|fuel|mileage|ot|overtime|telephone|rail|operations|"
+    r"control rooms?|control officers|conference room|lounge|cell phones?|network adapter|water|"
+    r"additional|support|fuel|mileage|ot|overtime|telephone|rail|operations|"
     r"extra class|m\+ie|arcraft|"
     r"luncheon|breakfast|dinner|reception|currency|seminar)\b",
     re.IGNORECASE,
@@ -51,7 +53,9 @@ _HEADING: Final = re.compile(
     r"delegation to|visit of)\b(?!.*\b(?:costs?|expenses?)$)|.*\b(?:19|20)\d\d\b|.*delegation to\b",
     re.IGNORECASE,
 )
-_PERSON: Final = re.compile(r"(?:Hon|Dr|Mr|Mrs|Ms|Rep|Sen|Adm|Col|Rev)\b|Majority Leader|Speaker")
+_PERSON: Final = re.compile(
+    r"(?:Hon|Dr|Mr|Mrs|Ms|Rep|Sen|Adm|Col|Rev)\b|Majority Leader|Speaker|Delegate (?!Expen)[A-Z]"
+)
 _ON: Final = re.compile(
     r"(?P<month>[A-Z][a-z]{2})[a-z]*[., ]*(?P<day>\d{1,2})?\b(?:,?\s*(?P<year>\d{4})\b)?|"
     r"(?P<m>\d{1,2})/(?P<d>\d{1,2})\b",
@@ -113,6 +117,7 @@ def read_heading(heading: str, printed: date) -> Heading:
     body: str = text[start:][: spent.start()] if spent else text[start:]
     body = re.sub(r"[,\s]+(?:U\.?S\.?,? )?HOUSE (?:OF )?P?REP\w+|,\s*P$", "", f", {body}")
     period: str = text[start:][spent.start() :].strip(", ") if spent else ""
+    body = re.sub(r"\s*``IN ACCORDANCE WITH .*", "", body)  # the note that countries are left out
     period = re.sub(r"^P?(?:EXP\w+\s*)?(?:BETWE+N|ON)?\s*(?:BETWEEN )?", "", period)
     days = [
         (MONTHS[found["month"][:3].upper()], found["day"], found["year"])
@@ -146,6 +151,10 @@ def read_heading(heading: str, printed: date) -> Heading:
         if re.search(r"DELEGATION|TRAVEL TO|^TO |GROUP|ASSEMBLY", body)
         else "other"
     )
+    # COMMITTEE ON, ... EXPENDED BETWEEN ARMED SERVICES AND JAN. 1 AND MAR. 31, 2008
+    scrambled = re.fullmatch(r"([A-Z][A-Z ]+) AND (?=[A-Z]{3,4}\.? \d)(.+)", period)
+    if scrambled and body == "COMMITTEE ON":
+        body, period = f"{body} {scrambled[1]}", scrambled[2]
     amended: bool = bool(
         re.search(r"AMEND|CORRECTED|ADDENDUM", heading[: title.start() if title else 0])
     )
@@ -235,6 +244,12 @@ def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[
             and (named := re.search(r"Hon\. .+", traveler or visit))
         ):
             visit, traveler, label = label, named[0], ""
+        remark: str = ""
+        if traveler and (
+            re.fullmatch(r"\((?:codel|staf+e?del)\b.*\)", label, re.IGNORECASE)
+            or (label.endswith(")") and "(" in traveler and ")" not in traveler)
+        ):  # Michael McCaul, and under him (CODEL McCaul) beside his first country
+            remark, label = label, ""
         if who_of := _VISIT.fullmatch(label):
             visit, label = who_of["visit"], who_of["who"]
         somewhere: bool = bool(row.country or row.arrival)
@@ -276,7 +291,7 @@ def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[
                 visit,
                 who,
                 item,
-                "",
+                remark,
                 arrival,
                 departure,
             )

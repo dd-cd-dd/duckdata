@@ -184,9 +184,9 @@ REPORTS: Final = _table(
     frozenset(
         {
             *("body", "committee_code", "period_printed", "period_start", "period_end"),
-            *("earlier_report_id", "earlier_relation"),
+            *("earlier_report_id", "earlier_relation", "replaced_by_report_id"),
             *("signer_name", "signer_title", "signed_date", "signature"),
-            *("printed_total_usd", "document_id", "pdf_url"),
+            *("printed_total_usd", "spent_difference_usd", "document_id", "pdf_url"),
         }
     ),
     {
@@ -200,9 +200,11 @@ REPORTS: Final = _table(
         "period_printed": _TEXT,
         "period_start": _DATE,
         "period_end": _DATE,
+        "is_period_corrected": _FLAG,
         "is_amended": _FLAG,
         "earlier_report_id": _TEXT,
         "earlier_relation": _TEXT,
+        "replaced_by_report_id": _TEXT,
         "is_current": _FLAG,
         "signer_name": _TEXT,
         "signer_title": _TEXT,
@@ -217,6 +219,7 @@ REPORTS: Final = _table(
         "other_purposes_usd": _MONEY,
         "spent_usd": _MONEY,
         "printed_total_usd": _MONEY,
+        "spent_difference_usd": _MONEY,
         "text_filename": _TEXT,
         "first_line": _INT,
         "last_line": _INT,
@@ -233,7 +236,8 @@ TRAVEL_LINES: Final = _table(
     | {
         *("body", "committee_code", "visit", "traveler", "traveler_name", "cost_item"),
         *("arrival_printed", "departure_printed", "arrival_date", "departure_date", "country"),
-        *("spent_usd", "foreign_currency", "remark", "unread_amounts", "also_in_report_id"),
+        *("spent_usd", "foreign_currency", "remark", "unread_amounts"),
+        *("also_in_report_id", "also_in_usd"),
     },
     {
         "report_id": _TEXT,
@@ -261,6 +265,7 @@ TRAVEL_LINES: Final = _table(
         "total_foreign": _MONEY,
         "total_usd": _MONEY,
         "spent_usd": _MONEY,
+        "spent_basis": _TEXT,
         "foreign_currency": _TEXT,
         "remark": _TEXT,
         "unread_amounts": _TEXT,
@@ -268,7 +273,9 @@ TRAVEL_LINES: Final = _table(
         "note_marks": _TEXTS,
         "notes": _TEXTS,
         "is_current": _FLAG,
+        "is_counted": _FLAG,
         "also_in_report_id": _TEXT,
+        "also_in_usd": _MONEY,
         "first_line": _INT,
         "last_line": _INT,
     },

@@ -9,9 +9,9 @@ from seed_house_foreign_travel import report
 from dd_clean import cli
 from dd_clean._polars import CheckError
 from dd_clean.house.foreign_travel import build
+from dd_clean.house.foreign_travel._dollars import spent_in, spent_on
 from dd_clean.house.foreign_travel._lines import read_heading, read_rows
 from dd_clean.house.foreign_travel._texts import read_text
-from dd_clean.house.foreign_travel._write import spent_on
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -61,13 +61,14 @@ def test_a_report_printed_again_replaces_the_earlier_one(
     built: Callable[[str], list[tuple[object, ...]]],
 ) -> None:
     assert built(
-        "select report_id, is_current, earlier_report_id, parse_status, totals_status "
-        "from $.reports order by all"
+        "select report_id, is_current, earlier_report_id, parse_status, totals_status, "
+        "(select count(*) from $.travel_lines l where l.report_id = r.report_id and is_counted) "
+        "from $.reports r order by all"
     ) == [
-        ("2013-09-11-01", False, None, "read", "agrees"),
-        ("2013-09-11-02", True, None, "nothing spent", "none printed"),
-        ("2013-10-12-01", True, "2013-09-11-01", "read", "agrees"),
-        ("2013-11-20-01", True, None, "read", "none printed"),
+        ("2013-09-11-01", False, None, "read", "agrees", 0),
+        ("2013-09-11-02", True, None, "nothing spent", "none printed", 0),
+        ("2013-10-12-01", True, "2013-09-11-01", "read", "agrees", 3),
+        ("2013-11-20-01", True, None, "read", "none printed", 1),
     ]
 
 
@@ -131,4 +132,37 @@ def test_the_dollars_of_a_line_that_does_not_add_up(
     table: str = report("COMMITTEE ON RULES", [("Tim Reif", "5/24", "5/27", "Jordan", *cells)])
     period: tuple[date, date] = (date(2013, 4, 1), date(2013, 6, 30))
     lines, _ = read_rows(read_text(table).reports[0].rows, period, date(2013, 9, 11))
-    assert spent_on(lines[0]) == spent
+    assert spent_on(lines[0]).usd == spent
+
+
+@pytest.mark.parametrize(
+    ("fares", "fare_column", "printed", "spent"),
+    [
+        # one set a column to the left, under foreign currency
+        (("    500.00  ...........", "...........       500.00"), 1000.0, 1020.0, [510.0, 510.0]),
+        # one fare of the two together, printed beside both
+        (("...........       500.00",) * 2, 500.0, 520.0, [510.0, 10.0]),
+    ],
+)
+def test_the_total_of_a_report_shows_what_its_lines_spent(
+    fares: tuple[str, str], fare_column: float, printed: float, spent: list[float]
+) -> None:
+    table: str = report(
+        "COMMITTEE ON RULES",
+        [(name, "5/24", "5/27", "Jordan", "10.00", "500.00", "", "") for name in ("A Bo", "C Do")],
+    )
+    for fare in fares:
+        table = table.replace("...........       500.00", f"#{fare}", 1)
+    period: tuple[date, date] = (date(2013, 4, 1), date(2013, 6, 30))
+    rows = read_text(table.replace("#", "")).reports[0].rows
+    lines, _ = read_rows(rows, period, date(2013, 9, 11))
+    assert [of.usd for of in spent_in(lines, printed, [20.0, fare_column, None])] == spent
+
+
+def test_column_names_at_the_end_of_a_heading_begin_its_table() -> None:
+    lines: list[str] = report(
+        "COMMITTEE ON RULES", [("Misty Costa", "5/24", "5/27", "Jordan", "9.00", "", "", "9.00")]
+    ).splitlines()
+    top: str = f"{lines[0]} {' '.join(lines[2].split())} {lines[3].strip()}"
+    (only,) = read_text("\n".join([top, *lines[5:]])).reports
+    assert [row.label for row in only.rows] == ["Misty Costa"]
