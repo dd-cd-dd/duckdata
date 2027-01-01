@@ -50,4 +50,4 @@ Small gifts from one source need not be added up: below $192 each in 2025, $210 
 
 An amendment goes in by the way the report did ([2022 edition](https://web.archive.org/web/20231231150006/https://www.ethics.senate.gov/public/_cache/files/02ccce18-df8d-48cb-bea4-ed14b155cba6/2023-financial-disclosure-report-booklet-for-cy2022.pdf)), so paper reports are amended on paper.
 
-The pages of all years have **one layout**: the 1,209 annual-type and 1,269 PTR pages held, filed 2014 to 2026, have the same Parts and columns. The site renders old reports with today's page, so a change in the form over time cannot be read from it, apart from fields left empty. The page's fixed text is today's too.
+The pages of all years have **one layout**: the 1,857 annual-type and 1,839 PTR pages held, filed 2014 to 2026, have the same Parts and columns. The site renders old reports with today's page, so a change in the form over time cannot be read from it, apart from fields left empty. The page's fixed text is today's too.

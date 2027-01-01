@@ -1,6 +1,6 @@
 # Senate financial disclosures: raw tables data dictionary (`duckdata.raw.senate.financial_disclosures.*`)
 
-Types from [V46](../../../../incubator/V46__raw_senate_financial_disclosures.sql). How each table is fetched and landed: [sourcing file](../../../sourcing/senate/EFD_financial_disclosure_reports.md#raw-tables). Counts are of the run of 2026-12-31 22:33 UTC, those of `report_pages` of the 3,910 pages held on 2027-01-01 at 02:48 UTC, with 1,645 reports still to be asked for. `searches` and `reports` keep every reading of the list: read the rows of the last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)). Text is as served.
+Types from [V46](../../../../incubator/V46__raw_senate_financial_disclosures.sql). How each table is fetched and landed: [sourcing file](../../../sourcing/senate/EFD_financial_disclosure_reports.md#raw-tables). Counts are of the run of 2026-12-31 22:33 UTC, those of `report_pages` of the 5,555 pages held on 2027-01-01 at 03:57 UTC, all that open. `searches` and `reports` keep every reading of the list: read the rows of the last `dd_sourced_at` ([landings](../../../dev/ARCHITECTURE.md#landings)). Text is as served.
 
 ## Tables
 
@@ -8,9 +8,9 @@ Types from [V46](../../../../incubator/V46__raw_senate_financial_disclosures.sql
 |---|---|---|---:|
 | [`duckdata.raw.senate.financial_disclosures.searches`](#duckdatarawsenatefinancial_disclosuressearches) | Search a run made | `facet`, `code` | 59 |
 | [`duckdata.raw.senate.financial_disclosures.reports`](#duckdatarawsenatefinancial_disclosuresreports) | Report listed | `report_id` | 5,745 |
-| [`duckdata.raw.senate.financial_disclosures.report_pages`](#duckdatarawsenatefinancial_disclosuresreport_pages) | Report whose page opened | `report_id` | 3,910 |
+| [`duckdata.raw.senate.financial_disclosures.report_pages`](#duckdatarawsenatefinancial_disclosuresreport_pages) | Report whose page opened | `report_id` | 5,555 |
 | [`duckdata.raw.senate.financial_disclosures.reports_not_opened`](#duckdatarawsenatefinancial_disclosuresreports_not_opened) | Report listed whose page did not open | `report_id` | 190 |
-| [`duckdata.raw.senate.financial_disclosures.documents`](#duckdatarawsenatefinancial_disclosuresdocuments) | Part of a file a page shows | `document_id`, `part_no` | 7,432 files shown; 215 had landed by 2027-01-01 at 02:48 UTC |
+| [`duckdata.raw.senate.financial_disclosures.documents`](#duckdatarawsenatefinancial_disclosuresdocuments) | Part of a file a page shows | `document_id`, `part_no` | 8,884 files shown; 8,877 had landed by 2027-01-01 at 03:57 UTC |
 
 ## Lineage columns (last three of every table; model: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage))
 

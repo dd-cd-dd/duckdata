@@ -44,7 +44,7 @@ Annual reports arrive in two waves. Of 1,104 first annual reports filed online, 
 The Committee may extend annual, new filer, candidate and termination reports, [90 days in all](https://www.law.cornell.edu/uscode/text/5/13103) for one report, its amendments included. **PTRs cannot be extended** (p. 43). A candidate's first report cannot be moved to less than 30 days before an election (p. 7).
 
 - The notices are in the list as reports of type 10: 793, of which 41 are paper. A notice names the filer, the days granted and the new due date, and nothing of the request.
-- 752 are web pages. Of the 481 held, 314 grant 90 days, 52 grant 30, 29 grant 60, and the rest 1 to 80.
+- 752 are web pages. Of the 744 held, 536 grant 90 days, 66 grant 30, 37 grant 60, and the rest 1 to 82.
 - A filer may have several for one report. `Due Date Extension 2` adds to the first, and the 90 days cover both: 30 and then 60 days lead to 13 August. The highest number in the list is 11.
 - An extension does not change the reporting period, which runs to the original due date (p. 12).
 - The notice's heading gives the year of a candidate's report; the title in the list leaves it out.
@@ -58,7 +58,7 @@ The Committee may extend annual, new filer, candidate and termination reports, [
 ## Amendments
 
 - **A filed report cannot be edited.** Every online report carries the statement that it cannot. A correction is a new report, and the original stays public beside it (p. 10).
-- **An online amendment restates the whole report.** It is not a list of changes, and only some say in a comment what changed. Of 351 amended annual and candidate reports held, 343 have the version before beside them, and 281 of those list as many assets, give or take two.
+- **An online amendment restates the whole report.** It is not a list of changes, and only some say in a comment what changed. Of 486 amended annual and candidate reports held, 482 have the version before beside them, and 393 of those list as many assets, give or take two.
 - **So count one version only**: the highest amendment of each report. [How to choose](coverage_and_comparability.md#count-one-version-of-a-report).
 - On paper an amendment may be a few corrected pages or a letter ([2011 instructions](https://web.archive.org/web/20111226172942/http://ethics.senate.gov/downloads/pdffiles/fdinstruct11.pdf)). Paper amendments have no number: `Annual Report (Amendment)`, `Periodic Transaction Report for 06/14/2019 (Amendment)`.
 - The Committee reviews every report within 60 days (p. 8), so many amendments answer a question of its staff. Others come years later: 74 amendments to online annual reports were filed in the third calendar year after the one they cover, or later.

@@ -1,6 +1,6 @@
 # Senate financial disclosure reports (`senate/financial_disclosures`)
 
-The reports in which US Senators and candidates for the Senate state their assets, income, debts, outside posts and trades, as published by the Secretary of the Senate since 2012. How they are fetched: [sourcing](../../../sourcing/senate/EFD_financial_disclosure_reports.md). Counts are of the list read on 2026-12-31; counts from inside reports are of the 3,910 pages held on 2027-01-01 at 02:48 UTC, with 1,645 reports still to be asked for.
+The reports in which US Senators and candidates for the Senate state their assets, income, debts, outside posts and trades, as published by the Secretary of the Senate since 2012. How they are fetched: [sourcing](../../../sourcing/senate/EFD_financial_disclosure_reports.md). Counts are of the list read on 2026-12-31; counts from inside reports are of the 5,555 pages held on 2027-01-01 at 03:57 UTC, all that open.
 
 | Aspect | Value |
 |---|---|
