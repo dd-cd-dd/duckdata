@@ -347,7 +347,6 @@ MENTION: Final[Mapping[str, str]] = {
     "name[authority-fnf]": "name_first_last",
     "name[authority-lnf]": "name_last_first",
 }
-MENTION_OPTIONAL: Final = frozenset(MENTION.values()) - {"congress", "role"}
 
 ROLL_CALL: Final[Mapping[str, str]] = {
     "majority": "majority",
@@ -755,15 +754,21 @@ def mentions(package: str, page: Page, lastmod: str) -> tuple[pl.DataFrame, pl.D
     }
     named: list[dict[str, str | None]] = []
     for member in root.iter(f"{mods}congMember"):
-        others = member.findall(f"{mods}name[@type='authority-other']")
-        for name in others:
-            member.remove(name)
-        sent = flat(member, by={"name": "type"})
-        ids = {path.lstrip("@"): sent.pop(path) for path in sorted(sent.keys() - MENTION.keys())}
+        sent: dict[str, str] = {f"@{name}": value for name, value in member.attrib.items()}
+        names: list[str] = []
+        for name in member:
+            path: str = f"name[{name.get('type')}]"
+            if name.tag != f"{mods}name":
+                raise ValueError(f"{package}: a Member with a <{name.tag}>")
+            if path in MENTION and path not in sent:
+                sent[path] = name.text or ""
+            else:  # an alternative, or the same with an accent
+                names.append(name.text or "")
+        ids = {path[1:]: sent.pop(path) for path in sorted(sent.keys() - MENTION.keys())}
         named.append(
-            row(sent, MENTION, optional=MENTION_OPTIONAL)
-            | {"names_other": json.dumps([name.text or "" for name in others], ensure_ascii=False)}
-            | {"ids_other": json.dumps({k: v for k, v in ids.items() if k}, ensure_ascii=False)}
+            row(sent, MENTION, optional=MENTION.values())
+            | {"names_other": json.dumps(names, ensure_ascii=False)}
+            | {"ids_other": json.dumps(ids, ensure_ascii=False)}
         )
     columns = (*MENTION.values(), "names_other", "ids_other")
     return (

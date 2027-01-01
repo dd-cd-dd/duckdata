@@ -320,10 +320,10 @@ create table lake.raw.house.members.gpo_record_members (
     row_no bigint not null,
     bioguide_id varchar,
     chamber varchar,
-    congress varchar not null,
+    congress varchar,
     party varchar,
     state varchar,
-    role varchar not null,
+    role varchar,
     name_parsed varchar,
     name_first_last varchar,
     name_last_first varchar,
@@ -355,7 +355,7 @@ create table lake.raw.house.members.documents (
 call lake.set_option(
     'parquet_row_group_size_bytes', '4MB', schema => 'raw.house.members', table_name => 'documents'
 );
--- 0.46 GB of documents, nearly all of it text: 113 MB at this level against 147 MB at the default.
+-- 0.65 GB of documents, 0.45 GB of it text: that takes 113 MB at this level against 147 MB at the default.
 call lake.set_option(
     'parquet_compression_level', '12', schema => 'raw.house.members', table_name => 'documents'
 );
