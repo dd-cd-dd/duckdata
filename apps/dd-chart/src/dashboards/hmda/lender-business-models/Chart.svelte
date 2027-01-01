@@ -111,6 +111,8 @@
       if (away <= reach) [dot, reach] = [i, away];
     }
   }
+  // Chromium makes an svg that listens for blur a tab stop of its own, so the slider has that half.
+  const { onblur, onkeyup, ...pointer } = pointing(clear, point);
 </script>
 
 <!-- The slider is out of sight, so its focus ring is drawn round the chart. -->
@@ -130,8 +132,8 @@
       : "no lender"}
     oninput={(e) => (dot = e.currentTarget.valueAsNumber)}
     onfocus={() => (dot = Math.max(0, dot))}
-    onblur={clear}
-    onkeyup={(e) => e.key === "Escape" && clear()}
+    {onblur}
+    {onkeyup}
   />
   {#if width > 0}
     <svg
@@ -140,7 +142,7 @@
       role="img"
       aria-label="Each lender's share of loans sold within the year against its denial rate"
       class="block"
-      {...pointing(clear, point)}
+      {...pointer}
     >
       {#each [none, all] as left, i (i)}
         <rect x={left} y={plotTop} width={band} height={bottom - plotTop} fill={ink.wash} />
