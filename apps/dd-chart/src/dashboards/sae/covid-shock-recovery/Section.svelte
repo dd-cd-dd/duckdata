@@ -7,7 +7,7 @@
 </script>
 
 <Section
-  title="Many metros still have fewer jobs than before the pandemic"
+  title="Some metros still have fewer jobs than before the pandemic"
   deck={() => "Each dot is a US metro, sized by its jobs in February 2020. Seasonally adjusted."}
   load={loadShock()}
   reading="metro jobs"
