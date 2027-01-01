@@ -87,6 +87,13 @@ _LONGEST_FIRST: Final = sorted(_NAMES, key=len, reverse=True)
 """So that South Sudan is not taken for Sudan."""
 
 
+def _last(folded: str) -> str:
+    """The name that ``folded`` ends with; empty where it is none."""
+    return next(
+        (n for n in _LONGEST_FIRST if re.search(rf"(?:^|[ ,.]){re.escape(n)}$", folded)), ""
+    )
+
+
 def place(destination: str) -> Place:
     """The country and the state that ``destination`` names at its end, or as a whole.
 
@@ -101,14 +108,10 @@ def place(destination: str) -> Place:
     if code and (state := (code[1] or code[2]).upper()) in STATES:
         return Place(USA, state)
     folded: str = text.casefold()
-    name: str = next(
-        (n for n in _LONGEST_FIRST if re.search(rf"(?:^|[ ,.]){re.escape(n)}$", folded)), ""
-    )
+    name: str = _last(folded)
     before: str = folded.removesuffix(name)
     if not name or (name == "georgia" and before) or (name == "washington" and not before):
         return nowhere
+    others: list[str] = [_last(part.strip()) for part in re.split(r"[,;]|\band\b", before)]
     found: Place = _NAMES[name]
-    others: set[str | None] = {
-        _NAMES.get(part.strip(), found).country for part in re.split(r"[,;]|\band\b", before)
-    }
-    return found if others == {found.country} else nowhere
+    return nowhere if any(_NAMES[o].country != found.country for o in others if o) else found

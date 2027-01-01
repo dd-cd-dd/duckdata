@@ -56,10 +56,11 @@ def _sponsor_form() -> bytes:
     content: str = " ".join(
         f"BT /F 9 Tf {x} {y} Td <{t.encode().hex()}> Tj ET" for x, y, t in printed
     )
-    cells = {(138, 253): "$156 \\($67 train; $89 bus\\)", (255, 341): "$300.50", (344, 424): "N/A",
+    cells = {(138, 253): "$156\xa0($67 train; $89 bus)", (255, 341): "$300.50", (344, 424): "N/A",
              (427, 570): "See attached"}  # fmt: skip
-    fields: str = " ".join(
-        f"<< /Subtype /Widget /FT /Tx /T (Cell) /V ({said}) /Rect [{left} 348 {right} 384] >>"
+    fields: str = " ".join(  # each a place of its parent, with a value of an earlier use left in it
+        f"<< /Subtype /Widget /V ($1) /Rect [{left} 348 {right} 384] /Parent "
+        f"<< /FT /Tx /T (Cell) /V <{f'\ufeff{said}'.encode('utf-16-be').hex()}> >> >>"
         for (left, right), said in cells.items()
     )
     return (

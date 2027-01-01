@@ -6,7 +6,7 @@ create schema lake.data.house.gift_travel;
 
 create table lake.data.house.gift_travel.filings (
     document_id varchar not null,
-    filing_year bigint not null,
+    filing_year bigint,
     is_amendment boolean not null,
     filer_name varchar,
     filer_role_code varchar,
@@ -45,7 +45,7 @@ Filings the Clerk has since dropped (six years on) stay: in_search';
 comment on column lake.data.house.gift_travel.filings.document_id is
 'Key: the Clerk''s DocID; joins documents, pages and destinations';
 comment on column lake.data.house.gift_travel.filings.filing_year is
-'Year the Clerk filed it under, not always that of the trip';
+'Year of filing, not always that of the trip; null if withdrawn and unknown';
 comment on column lake.data.house.gift_travel.filings.is_amendment is
 'Listed as an amendment; of which filing is not said: see trip_filing_no';
 comment on column lake.data.house.gift_travel.filings.filer_name is

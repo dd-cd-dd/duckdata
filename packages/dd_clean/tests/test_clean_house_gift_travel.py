@@ -146,6 +146,7 @@ def test_a_cell_gives_its_amounts_or_none(
         ("Tbilisi, Georgia", ("Georgia", None)),
         ("Atlanta, Georgia", (None, None)),
         ("Japan and South Korea", (None, None)),
+        ("London UK, Dublin Ireland", (None, None)),
         ("Tel Aviv", (None, None)),
     ],
 )

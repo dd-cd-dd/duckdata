@@ -123,9 +123,9 @@ FILINGS: Final = Table[LakeFrame, FilingsRows](
     ("document_id",),
     nullable=frozenset(
         {
-            "filer_name", "filer_role_code", "filer_role", "state_code", "state_name", "district",
-            "state_district", "departure_date", "return_date", "sponsor", "trip_filing_no",
-            "trip_filing_count", "pdf_url",
+            "filing_year", "filer_name", "filer_role_code", "filer_role", "state_code",
+            "state_name", "district", "state_district", "departure_date", "return_date",
+            "sponsor", "trip_filing_no", "trip_filing_count", "pdf_url",
         }
     ),
 )  # fmt: skip
@@ -275,10 +275,8 @@ def build_lists(con: duckdb.DuckDBPyConnection, version: int) -> Built:
         .group_by("doc_id", maintain_order=True)
         .agg(
             whole.first().alias("last_whole"),
-            # a blank row is always an Original of the year of its file, whatever was filed
-            pl.coalesce(pl.col("year").filter(whole).first(), pl.col("year").first()).alias(
-                "filing_year"
-            ),
+            # a blank row is always an Original of the year of its file, whatever was filed when
+            pl.col("year").filter(whole).first().alias("filing_year"),
             (
                 pl.coalesce(
                     pl.col("filing_type").filter(whole).first(), pl.col("filing_type").first()

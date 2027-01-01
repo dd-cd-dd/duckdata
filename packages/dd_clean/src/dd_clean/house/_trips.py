@@ -347,6 +347,8 @@ def write_trips(
         ]
         if new_layout:  # perhaps a version of the form that _trip_forms has no places for
             logger.warning(f"forms laid out like none we know: {', '.join(new_layout[:20])}")
+        if lost := [f"{i} p. {n}" for i, f in found.items() for n in f.lost]:
+            logger.warning(f"pages that cannot be read: {', '.join(lost[:20])}")
         ids: str = ", ".join(f"'{i}'" for i in found)
         replace_together(con, staged, where=f"document_id in ({ids})", may_be_empty=True)
         logger.info(f"{TRIP_DOCUMENTS.name}: {len(found):,} documents read")
@@ -354,7 +356,7 @@ def write_trips(
 
     raw: str = table("raw", _DATASET, "documents")
     textless: pl.DataFrame = left.filter(~pl.col("text_status").is_in(["text", "partial"]))
-    found |= {i: Filing([], [], [], [], []) for i in textless["document_id"]}
+    found |= {i: Filing([], [], [], [], [], []) for i in textless["document_id"]}
     readable = left.filter(pl.col("text_status").is_in(["text", "partial"])).with_columns(
         window=(pl.col("bytes").cum_sum() - 1) // WINDOW_BYTES
     )

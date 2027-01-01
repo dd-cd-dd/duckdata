@@ -29,6 +29,7 @@ from pypdf.generic import (
     FloatObject,
     NameObject,
     PdfObject,
+    StreamObject,
 )
 
 from dd_clean._documents import PAGE_S
@@ -154,13 +155,17 @@ class Approval(NamedTuple):
 
 
 class Filing(NamedTuple):
-    """Everything ``read_filing`` finds in a PDF; ``failed`` where pypdf cannot open it."""
+    """Everything ``read_filing`` finds in a PDF; ``failed`` where pypdf cannot open it.
+
+    ``lost`` has the pages it cannot read, or not within ``PAGE_S``.
+    """
 
     entries: list[Entry]
     traveler_forms: list[TravelerForm]
     sponsor_forms: list[SponsorForm]
     expenses: list[Expense]
     approvals: list[Approval]
+    lost: list[int]
     failed: bool = False
 
 
@@ -526,12 +531,56 @@ def _question(fit: _Fit, box: _Box) -> str | None:
 
 
 def _words(text: str) -> str:
-    """``text`` as it can be stored: no NUL, no lone surrogate, one kind of line end."""
-    plain: str = text.replace("\0", "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    """``text`` as it can be stored: no NUL, no lone surrogate, one kind of space and line end."""
+    plain: str = text.replace("\0", "").replace("\xa0", " ")
+    plain = plain.replace("\r\n", "\n").replace("\r", "\n").strip()
     return plain.encode(errors="replace").decode()
 
 
-def _overlaid(page: pypdf.PageObject) -> Iterator[_Found]:
+def _drawn(widget: DictionaryObject, reader: pypdf.PdfReader) -> str | None:
+    """The text a field's place on the page is drawn with; null where that is not plain letters."""
+    look = _dictionary(_dictionary(widget.get("/AP")).get("/N"))
+    if not isinstance(look, StreamObject):
+        return None
+    drawn: bytes = b""
+    for operands, operator in ContentStream(look, reader, "bytes").operations:
+        match operator, operands:
+            case b"Tj" | b"'" | b'"', [*_, bytes() as shown]:
+                drawn += (b"" if operator == b"Tj" else b"\n") + shown
+            case b"TJ", [list() as pieces]:
+                for s in pieces:
+                    apart: bool = isinstance(s, int | float) and s < -200  # as far as a space
+                    drawn += s if isinstance(s, bytes) else b" " * apart
+            case b"Td" | b"TD", [_, int() | float() as down] if down:
+                drawn += b"\n"
+            case b"T*", _:
+                drawn += b"\n"
+            case b"Do", _:
+                return None
+            case _:
+                pass
+    text: str = drawn.decode("latin-1")
+    return text if text.isascii() and "".join(text.split()).isprintable() else None
+
+
+def _filled(widget: DictionaryObject, parent: DictionaryObject, reader: pypdf.PdfReader) -> str:
+    """What a field of text shows; empty where it shows nothing.
+
+    A widget without a name is one of the places of its parent, the field, and a value of its own
+    is left from an earlier use of the blank. But where PDFs were joined, fields of one name also
+    share one value, and only what is drawn is that of each. The value has more where both say
+    the same: the letters that are not plain, and the end of a text too long for its box.
+    """
+    held: object = (parent if "/T" in parent and "/T" not in widget else widget).get("/V")
+    value: object = held.get_object() if isinstance(held, PdfObject) else held
+    said: str = _words(value) if isinstance(value, str) else ""
+    if (drawn := _drawn(widget, reader)) is None:
+        return said
+    shown, meant = (re.sub(r"[\W_]", "", t).casefold() for t in (drawn, said))
+    return said if shown and meant.startswith(shown) else re.sub(r" +", " ", _words(drawn))
+
+
+def _overlaid(page: pypdf.PageObject, reader: pypdf.PdfReader) -> Iterator[_Found]:
     """What is filled in on a page in fields, or written over it in notes, with where it is.
 
     A box not ticked, a field left empty and a note without words are not here.
@@ -558,17 +607,15 @@ def _overlaid(page: pypdf.PageObject) -> Iterator[_Found]:
             continue
         name: str = ".".join(str(n) for n in (parent.get("/T"), note.get("/T")) if n is not None)
         kind: object = note.get("/FT") or parent.get("/FT")
-        value: object = note.get("/V") or parent.get("/V")
-        value = value.get_object() if isinstance(value, PdfObject) else value
         state: object = note.get("/AS")
         if kind == "/Btn":  # the state shown, as the fields of a group share one value
             if isinstance(state, str) and state != "/Off":
                 yield _Found("checkbox", name, None, state.removeprefix("/"), box)
         elif kind == "/Sig":
-            if isinstance(value, DictionaryObject):
+            if value := _dictionary(note.get("/V") or parent.get("/V")):
                 signed: str = " ".join(str(value[k]) for k in ("/Name", "/M") if k in value)
                 yield _Found("signature", name, None, _words(signed) or "signed", box)
-        elif isinstance(value, str) and (words := _words(value)):
+        elif words := _filled(note, parent, reader):
             yield _Found("field", name, None, words, box)
 
 
@@ -661,7 +708,11 @@ _BARE: Final = (
 )
 
 
-def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | None]]]:
+type Amounts = tuple[AmountStatus, list[tuple[float | None, str | None]]]
+UNREAD: Final[Amounts] = ("unread", [(None, None)])
+
+
+def amounts(cell: str) -> Amounts:
     """The amounts of a cell of costs, each with what it is for.
 
     A total is left out where the other amounts add up to it, and the cell is ``unread`` where a
@@ -707,7 +758,7 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
             found = sorted(dollars + [b for b in bare if "." in text[b[0] : b[1]]])
             loose = [b for b in bare if b not in found and b[2] >= 20 and not 1990 < b[2] < 2035]
             if loose:
-                return "unread", [(None, None)]
+                return UNREAD
             total = parted(found)
     if (
         not found
@@ -717,7 +768,7 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
         # one amount within the brackets of another, and no sum to say how they relate
         or (total is None and any(text[:s].count("(") > text[:s].count(")") for s, *_ in found[1:]))
     ):
-        return "unread", [(None, None)]
+        return UNREAD
     items = found[1:] if total == 0 else found[:-1] if total == -1 else found
 
     def words(start: int, end: int) -> str | None:
@@ -773,7 +824,7 @@ def _approval(page_no: int, page_text: str, *, scan: bool) -> Approval:
         r"trip to (?P<to>.*?),? ?\d?,? (?:scheduled for|from|on) (?P<when>\w+ \d.*?20\d\d),? "
         # a dot also ends an initial, so a sentence ends where one of theirs begins
         r"sponsored by (?:the )?(?P<by>(?:(?!Committee['\u2019]s|Travel Reg).)*?)\. ?"
-        r"(?P<rest>(?:This approval|We |You |The Committee |Committee travel ).*)",
+        r"(?P<rest>(?:This (?:approval|letter) |We |You |The Committee |Committee travel ).*)",
         text,
     )
     first, last = days(said["when"]) if said else (None, None)
@@ -809,7 +860,12 @@ def _approval(page_no: int, page_text: str, *, scan: bool) -> Approval:
         said and said["by"],
         "Despite your failure to do so" in text if said else None,
         "retroactive approval" in text if said else None,
-        " ".join(re.findall(r"We (?:also )?note .*?\.(?= [A-Z]|$)", said["rest"])) or None
+        " ".join(
+            re.findall(
+                r"(?:We (?:also )?note|This letter supersedes) .*?\.(?= [A-Z]|$)", said["rest"]
+            )
+        )
+        or None
         if said
         else None,
     )
@@ -822,17 +878,21 @@ def _slow(*_: object) -> Never:
 def read_filing(body: bytes, texts: Mapping[int, str]) -> Filing:
     """The PDF ``body``; ``texts`` has the text of the pages that are a form or a letter.
 
-    For a process of its own: it sets an alarm, so that no page takes longer than ``PAGE_S``.
+    A page that cannot be read leaves the others as they are. For a process of its own: it
+    sets an alarm, so that no page takes longer than ``PAGE_S``.
     """
     logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     signal.signal(signal.SIGALRM, _slow)
-    filing = Filing([], [], [], [], [])
+    filing = Filing([], [], [], [], [], [])
     try:
         signal.setitimer(signal.ITIMER_REAL, PAGE_S, PAGE_S)
         reader = pypdf.PdfReader(io.BytesIO(body))
         for page_no, page in enumerate(reader.pages, 1):
             signal.setitimer(signal.ITIMER_REAL, PAGE_S, PAGE_S)
-            _page(filing, reader, page, page_no, texts.get(page_no))
+            try:
+                _page(filing, reader, page, page_no, texts.get(page_no))
+            except Exception:  # noqa: BLE001 - so can a bad page
+                filing.lost.append(page_no)
             if page_no % 32 == 0:
                 reader.resolved_objects.clear()
     except Exception:  # noqa: BLE001 - a bad file can raise anything
@@ -874,7 +934,10 @@ def _page(
             ):  # a font that does not say which letters it draws
                 typed = []
     found: list[_Found] = [
-        *(f._replace(question=_question(fit, f.box) if fit else None) for f in _overlaid(page)),
+        *(
+            f._replace(question=_question(fit, f.box) if fit else None)
+            for f in _overlaid(page, reader)
+        ),
         *typed,
     ]
     filing.entries.extend(
@@ -917,8 +980,9 @@ def _page(
             Expense(page_no, person, category, n, status, amount, purpose, cell)
             for person in _PEOPLE
             for category in _CATEGORIES
-            if (cell := answers.get(f"{person} {category}")) and cell.isascii() | cell.isprintable()
-            for status, items in [amounts(cell)]
+            if (cell := answers.get(f"{person} {category}"))
+            # letters of a font that does not say which they are hold no amount to read
+            for status, items in [amounts(cell) if "".join(cell.split()).isprintable() else UNREAD]
             for n, (amount, purpose) in enumerate(items, 1)
         ]
         filing.expenses.extend(expenses)
