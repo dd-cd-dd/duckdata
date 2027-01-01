@@ -24,7 +24,7 @@
 </script>
 
 <Section
-  title="Applications pile up just under lenders' limits"
+  title="Applications pile up at or just under lenders' limits"
   deck={(data?: Underwriting) =>
     `Applications${data ? ` in ${String(data.year)}` : ""} by debt-to-income and loan-to-value ratio, and the share of them denied. Vertical lines are loan programs' limits and pricing steps.`}
   what="the latest year's debt-to-income and loan-to-value ratios"

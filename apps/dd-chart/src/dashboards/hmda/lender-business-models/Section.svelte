@@ -9,7 +9,7 @@
 </script>
 
 <Section
-  title="Most lenders sell almost all of their loans or almost none"
+  title="Many lenders sell almost all of their loans or almost none"
   deck={(data?: Lenders) =>
     `Lenders with ${String(MIN_ORIGINATIONS)} or more loans${data ? ` in ${String(data.year)}` : ""}, sized by loans made. Bars count them in 5-point steps of share sold; the line is each step's median denial rate.`}
   what="every lender's loans, sales and denials in the latest year"
