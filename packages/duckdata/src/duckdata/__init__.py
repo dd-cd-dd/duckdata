@@ -44,6 +44,7 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "house.post_employment": (),
     "senate.post_employment": (),
     "senate.post_employment.separations": ("filename",),
+    "senate.post_employment.pages": ("filename",),
     "orcl.rcl": (),
     "ukec.pef": (),
 }

@@ -2,7 +2,7 @@
 
 The Secretary publishes a report a year, a page with an XML file of the same rows. Every report the
 pages link is read, page and XML, before any lands: ``reports`` is the list of them as the run
-found it, ``separations`` the people, added for the files whose rows have changed.
+found it, ``separations`` the people of the files that have changed, ``pages`` the HTML as sent.
 See ``docs/sourcing/senate/PEN_post_employment_reports.md``.
 """
 
@@ -37,6 +37,7 @@ NOT_FOUND: Final = "/pagelayout/general/one_item_and_teasers/file_not_found.htm"
 """Where the site redirects a request for what it does not have."""
 REPORTS: Final = table("raw", "senate.post_employment", "reports")
 SEPARATIONS: Final = table("raw", "senate.post_employment", "separations")
+PAGES: Final = table("raw", "senate.post_employment", "pages")
 LISTED: Final = pl.Schema(
     {
         "row_no": pl.Int64(),
@@ -63,6 +64,17 @@ PEOPLE: Final = pl.Schema(
     }
 )
 """``separations`` before its lineage."""
+SENT: Final = pl.Schema(
+    {
+        "filename": pl.String(),
+        "url": pl.String(),
+        "bytes": pl.Int64(),
+        "sha256": pl.String(),
+        "content": pl.String(),
+        AS_AT_DATE: LINEAGE_SCHEMA[AS_AT_DATE],
+    }
+)
+"""``pages`` before the rest of its lineage."""
 
 
 def _paced(req: niquests.PreparedRequest | niquests.Response) -> None:
@@ -85,14 +97,23 @@ class Page(NamedTuple):
     """Its ``Last-Modified``, which the site sends for the XML files alone, else its ``Date``."""
 
 
+class Report(NamedTuple):
+    """One year's file, in both its forms."""
+
+    page: Page
+    xml: Page
+    people: pl.DataFrame
+    note: str
+
+
 class Snapshot(NamedTuple):
     """The reports as they stood together."""
 
-    reports: pl.DataFrame
-    as_at: datetime
-    """When the front page was served."""
-    people: dict[str, tuple[datetime, pl.DataFrame]]
-    """The ``Last-Modified`` and the rows of each XML file, by its ``filename``."""
+    listed: pl.DataFrame
+    """Of ``LISTED``: every link, dead ones too."""
+    front: Page
+    reports: dict[str, Report]
+    """Those that are there, by the ``filename`` of their XML."""
 
 
 def _transient(e: BaseException) -> bool:
@@ -164,6 +185,7 @@ def read(filename: str, page: bytes, markup: bytes) -> tuple[pl.DataFrame, str]:
 
     The page alone marks a name with the ``*`` of its footnote. ``ValueError`` unless the XML is of
     the known shape and has the people of the page, in its order, and a footnote goes with a mark.
+    A report with nobody in it, in both its forms, is one.
     """
     root = ET.fromstring(markup)
     if root.tag != "post_employment_lobbying_restrictions":
@@ -180,6 +202,8 @@ def read(filename: str, page: bytes, markup: bytes) -> tuple[pl.DataFrame, str]:
                 rows.append(tuple(map(sent.get, [*PEOPLE][2:-1])))
             case shape:
                 raise ValueError(f"{filename}: a {e.tag} of {shape}")
+    if page.count(b"<td>Start Date</td><td>End Date</td>") != 1:
+        raise ValueError(f"{filename}: its page has no table of people, or several")
     shown: list[tuple[str, ...]] = re.findall(
         r"<td>([^<]*)</td><td>([^<]*)</td><td>(\d\d/\d\d/\d{4})</td><td>(\d\d/\d\d/\d{4})</td>",
         page.decode(),
@@ -190,7 +214,7 @@ def read(filename: str, page: bytes, markup: bytes) -> tuple[pl.DataFrame, str]:
         for first, middle, last, *others in ([v or "" for v in row] for row in rows)
     ]
     bare = [(name.removesuffix("*").rstrip(), *others) for name, *others in printed]
-    if not rows or listed != bare:
+    if listed != bare:
         raise ValueError(f"{filename}: {len(rows)} people, not those of its page ({len(printed)})")
     marks: list[str] = ["*" if name.endswith("*") else "" for name, *_ in printed]
     notes: list[str] = re.findall(r"<p>(\*[^<]*)</p>", page.decode())
@@ -205,90 +229,127 @@ def read(filename: str, page: bytes, markup: bytes) -> tuple[pl.DataFrame, str]:
 def snapshot(run: Run) -> Snapshot:
     """Every report that the front page links, or a page linked from there, read and checked.
 
-    A ``ValueError`` if the front page's links or the report last modified are others once all are
-    read: a report moves to its archive when the next year's begins.
+    Once all are read, the front page and every XML are asked for again: a ``ValueError`` if its
+    links or any file is another, as a person may have moved between two files read apart. So all
+    stood as read at one moment, the one between the two rounds, in a resumed run too.
     """
     into: Path = run.dir("senate.post_employment")
     front: Page = ask(FRONT, into / "first")
-    listed: dict[str, tuple[str, str]] = {
+    found: dict[str, tuple[str, str]] = {
         href: (label, FRONT) for href, label in links(front.body).items()
     }
-    reports: list[tuple[object, ...]] = []
-    people: dict[str, tuple[datetime, pl.DataFrame]] = {}
-    for href in (todo := [*listed]):  # grows by what each page links
+    listed: list[tuple[object, ...]] = []
+    reports: dict[str, Report] = {}
+    for href in (todo := [*found]):  # grows by what each page links
         filename: str = href.removeprefix(FOLDER).replace(".htm", ".xml")
-        of: tuple[object, ...] = (len(reports) + 1, filename, *listed[href])
+        of: tuple[object, ...] = (len(listed) + 1, filename, *found[href])
         if not (page := ask(href, into / "first")).body:
-            logger.warning(f"{href}: not there, though {listed[href][1]} links it")
-            reports.append((*of, False, None, None, None, None, ""))
+            logger.warning(f"{href}: not there, though {found[href][1]} links it")
+            listed.append((*of, False, None, None, None, None, ""))
             continue
         for link, label in links(page.body).items():
-            if link not in listed:
-                listed[link] = (label, href)
+            if link not in found:
+                found[link] = (label, href)
                 todo.append(link)
         xml: Page = ask(f"{FOLDER}{filename}", into / "first")
         if not xml.body:
             raise ValueError(f"{href}: a report without its XML")
-        rows, note = read(filename, page.body, xml.body)
-        people[filename] = (xml.as_at, rows)
+        people, note = read(filename, page.body, xml.body)
+        reports[filename] = Report(page, xml, people, note)
         sha256: str = hashlib.sha256(xml.body).hexdigest()
-        reports.append((*of, True, xml.as_at, len(xml.body), sha256, len(rows), note))
-    if not people:
-        raise ValueError(f"{FRONT} links no report that is there")
-    newest: str = max(people, key=lambda filename: people[filename][0])
-    then, now = (
-        (ask(f"{FOLDER}{newest}", into / read_at).body, links(ask(FRONT, into / read_at).body))
-        for read_at in ("first", "last")
-    )
-    if then != now:
-        raise ValueError("the reports changed while they were read: scrape without --resume")
-    return Snapshot(pl.DataFrame(reports, LISTED, orient="row"), front.as_at, people)
+        listed.append((*of, True, xml.as_at, len(xml.body), sha256, len(people), note))
+    if not any(len(report.people) for report in reports.values()):
+        raise ValueError(f"{FRONT} links no report with people in it")
+    moved: list[str] = [
+        filename
+        for filename, report in reports.items()
+        if ask(f"{FOLDER}{filename}", into / "last") != report.xml
+    ]
+    if links(ask(FRONT, into / "last").body) != links(front.body):
+        moved.append(FRONT)
+    if moved:
+        raise ValueError(f"{moved} changed while the run read: scrape without --resume")
+    return Snapshot(pl.DataFrame(listed, LISTED, orient="row"), front, reports)
 
 
 def scrape(run: Run, mode: Mode) -> list[Landed]:
-    """Land the list of reports and their people, in one transaction.
+    """Land the list of reports, their people and their pages, in one transaction.
 
-    ``if-changed`` leaves out the files whose rows are the current ones, and the list too where no
-    file and no link is another: a file put there anew with the same rows adds to the list alone.
+    ``if-changed`` leaves out the files whose rows and footnote are the current ones, and the list
+    too where it is the current one: a file put there anew with the same rows adds to the list
+    alone. A page differs on every download, so it lands with its people, never for its bytes.
     """
-    reports, as_at, people = snapshot(run)
+    listed, front, reports = snapshot(run)
+    landing: dict[str, Report] = {name: r for name, r in reports.items() if len(r.people)}
     if mode == "if-changed":
         with open_lake() as con:
-            listed, held = (
+            last, held = (
                 pl.DataFrame(
                     con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(name)}")  # noqa: S608
                 ).sort("row_no")
                 for name in (REPORTS, SEPARATIONS)
             )
-        if listed.equals(reports):
-            return []
-        people = {
-            filename: (modified, rows)
-            for filename, (modified, rows) in people.items()
-            if not held.filter(pl.col("filename") == filename).equals(rows)
+        notes: set[tuple[str, str]] = {*last.select("filename", "note").iter_rows()}
+        landing = {
+            name: r
+            for name, r in landing.items()
+            if (name, r.note) not in notes
+            or not held.filter(pl.col("filename") == name).equals(r.people)
         }
-    landings: list[pl.DataFrame] = [
+        if not landing and last.equals(listed):
+            return []
+    sent: dict[str, Page] = {
+        FRONT: front,
+        **{f"{FOLDER}{name.replace('.xml', '.htm')}": r.page for name, r in landing.items()},
+    }
+    pages = pl.DataFrame(
+        [
+            (
+                path.removeprefix(FOLDER).removeprefix("/legislative/Public_Disclosure/"),
+                f"{SITE}{path}",
+                len(body),
+                hashlib.sha256(body).hexdigest(),
+                body.decode(),
+                as_at,
+            )
+            for path, (body, as_at) in sent.items()
+        ],
+        SENT,
+        orient="row",
+    )
+    people: list[pl.DataFrame] = [
         stamp(
-            rows.lazy(),
+            r.people.lazy(),
             effective_date=pl.col("begin_date").str.to_date("%m/%d/%Y"),
-            as_at=modified,
+            as_at=r.xml.as_at,
             sourced_at=run.sourced_at,
         ).collect()
-        for modified, rows in people.values()
+        for r in landing.values()
     ]
-    found: pl.LazyFrame = stamp(
-        reports.lazy(),
-        effective_date=pl.lit(as_at.date(), pl.Date()),
-        as_at=as_at,
-        sourced_at=run.sourced_at,
-    )
     with open_lake("write") as con, transaction(con):
         claim(con, REPORTS, run.sourced_at)
-        landed: list[Landed] = [insert(con, REPORTS, found, len(reports))]
-        if landings:
-            claim(con, SEPARATIONS, run.sourced_at, filename=tuple(people))
-            landing: pl.DataFrame = pl.concat(landings)
-            landed.append(insert(con, SEPARATIONS, landing.lazy(), len(landing)))
+        claim(con, PAGES, run.sourced_at, filename=tuple(pages["filename"]))
+        landed: list[Landed] = [
+            insert(
+                con,
+                name,
+                stamp(
+                    frame.lazy(),
+                    effective_date=as_at.dt.date(),
+                    as_at=as_at,
+                    sourced_at=run.sourced_at,
+                ),
+                len(frame),
+            )
+            for name, frame, as_at in (
+                (REPORTS, listed, pl.lit(front.as_at, LINEAGE_SCHEMA[AS_AT_DATE])),
+                (PAGES, pages, pl.col(AS_AT_DATE)),
+            )
+        ]
+        if people:
+            claim(con, SEPARATIONS, run.sourced_at, filename=tuple(landing))
+            rows: pl.DataFrame = pl.concat(people)
+            landed.append(insert(con, SEPARATIONS, rows.lazy(), len(rows)))
         return landed
 
 
@@ -299,7 +360,7 @@ def tasks(_: tuple[str, ...]) -> list[Task]:
 
 DATASET: Final = Dataset(
     "who left the Senate, from which office, and until when they may not lobby it, a report a "
-    "year since 2008 (about 65 requests, 6 min)",
+    "year since 2008 (about 85 requests, 8 min)",
     tasks,
     clean=False,
     resumes=True,
