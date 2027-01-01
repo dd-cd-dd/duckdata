@@ -328,7 +328,7 @@ just build senate disbursements
 
 4. The lines are read from the reports that are new or whose file has changed, a transaction to each: about half a minute a report with two processes. Raise `PARSER` in `_disbursement_lines.py` with every change of the reader, and the next build reads all 31 again.
 
-A build may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes about ten seconds.
+A build may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes three seconds, and the lines 0.2 of them.
 
 ## What a person does when a check refuses
 
