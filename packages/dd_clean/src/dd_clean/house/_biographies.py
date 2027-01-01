@@ -383,8 +383,8 @@ def read_biographies(pages: Mapping[int, str]) -> Books:  # noqa: PLR0915 - one 
             zip(spans, days_of, strict=True), 1
         ):
             # "until his resignation, having been elected to the United States Senate; reelected"
-            last: int = spans[service_no - 2].start() if service_no > 1 else 0
-            heard: str = prose[last : span.start()]
+            before: int = spans[service_no - 2].start() if service_no > 1 else 0
+            heard: str = prose[before : span.start()]
             senate: int = max((x.start() for x in _SENATE.finditer(heard)), default=-1)
             house: int = max((x.start() for x in _HOUSE.finditer(heard)), default=-1)
             if start_date and start_date < date(1789, 3, 4):
