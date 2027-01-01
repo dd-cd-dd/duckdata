@@ -11,6 +11,7 @@ The site opens to a session that has ticked its use agreement, and only from a U
 
 import gzip
 import html
+import importlib.metadata
 import json
 import os
 import re
@@ -151,13 +152,15 @@ def _sign(request: niquests.PreparedRequest | niquests.Response) -> None:
 
 
 SITE: Final = niquests.Session(
-    headers={"User-Agent": "dd-scrape/0.1.0"}, timeout=60, hooks={"pre_request": [_paced(2.0)]}
+    headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"},
+    timeout=60,
+    hooks={"pre_request": [_paced(2.0)]},
 )
 """The site's gateway (Akamai) answers some requests with a 403, for some seconds on end: 12 of some
 390 requests a second apart, 13 of some 780 two seconds apart (2026-12-31)."""
 _proxy.mount(SITE, "efdsearch.senate.gov")
 FILES: Final = niquests.Session(
-    headers={"User-Agent": "dd-scrape/0.1.0"},
+    headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"},
     timeout=60,
     hooks={"pre_request": [_paced(0.55), _sign]},
 )
