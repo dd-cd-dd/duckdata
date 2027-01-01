@@ -1,7 +1,8 @@
 """Rows of the raw tables of ``house.disbursement_scans``, as its scraper lands them.
 
 A volume landed whole, whose images GPO numbers from 551 on; a committee print, which has no
-thumbnails and of which the PDF alone has landed; and a letter of which nothing has.
+thumbnails and of which the PDF alone has landed, with a page more than it should have; and a letter
+of which nothing has.
 """
 
 from collections.abc import Mapping, Sequence
@@ -151,7 +152,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = raw(
             date(1969, 1, 1),
             1,
             {"jacketId": "32-075"},
-            {".pdf": pdf(["Statement"]), "-0001.xml": ALTO},
+            {".pdf": pdf(["Statement"], []), "-0001.xml": ALTO},
             (".pdf",),
         ),
         Package(

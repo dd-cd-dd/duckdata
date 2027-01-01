@@ -62,6 +62,15 @@ BOXES: Final[Mapping[str, frozenset[str]]] = {
 it. ``ID`` is not carried: ``box_no`` and ``word_no`` stand for it."""
 PLACE: Final = frozenset({"ID", "HPOS", "VPOS", "WIDTH", "HEIGHT"})
 WORD: Final = PLACE | {"CONTENT", "WC", "STYLE", "SUBS_TYPE", "SUBS_CONTENT"}
+PAGE: Final = frozenset({"ID", "PHYSICAL_IMG_NR", "WIDTH", "HEIGHT"})
+HEAD: Final = frozenset(
+    {
+        *("MeasurementUnit", "sourceImageInformation", "fileName", "OCRProcessing"),
+        *("ocrProcessingStep", "processingDateTime", "processingSoftware"),
+        *("softwareCreator", "softwareName", "softwareVersion"),
+    }
+)
+"""The elements of ``Description``. ``softwareCreator`` is in no column: it is the name's maker."""
 
 
 class ScannedPages(TypedDict, closed=True):
@@ -351,6 +360,13 @@ def read_alto(sent: bytes) -> Page:
     about: dict[str, str] = {
         e.tag.rpartition("}")[2]: (e.text or "").strip() for e in root.iterfind("{*}Description//")
     }
+    unread.update([*(about.keys() - HEAD), *(f"Page@{a}" for a in page.attrib.keys() - PAGE)])
+    unread.update(
+        kind
+        for e in root
+        if (kind := e.tag.rpartition("}")[2]) not in ("Description", "Layout")
+        and (len(e) or e.attrib or (e.text or "").strip())  # ABBYY writes an empty ``Styles``
+    )
     read_on: str | None = about.get("processingDateTime")
     return Page(
         "\n\n".join("\n".join(lines) for lines in blocks if any(lines)),
@@ -517,6 +533,10 @@ _MONTH: Final = (
     r"(?:uary|ruary|ch|il|e|y|ust|tember|ober|ember|t)?)(?![a-z])\.?"
 )
 _DAY: Final = rf"{_MONTH} (\d+)(?:,? (\d{{4}}))?"
+_TAKEN_UP: Final = re.compile(
+    rf"{_MONTH} (\d+), (\d{{4}})[.\]]* (?:-- )?(?i:read|referred|laid|ordered)\b"
+)
+"""The day in a title on which the House had the report read, referred, laid aside or printed."""
 
 
 def _on(month: str, day: str, year: str) -> date:
@@ -607,6 +627,7 @@ class Record(NamedTuple):
     committee_name: str | None
     issue_date: date
     issue_date_basis: IssueBasis
+    title_date: date | None
     page_count: int
     details_url: str
     ingested_date: date
@@ -628,6 +649,7 @@ RECORD: Final = pl.Schema(
         "committee_name": pl.String(),
         "issue_date": pl.Date(),
         "issue_date_basis": pl.String(),
+        "title_date": pl.Date(),
         "page_count": pl.Int32(),
         "details_url": pl.String(),
         **dict.fromkeys(("ingested_date", "record_changed_date"), pl.Date()),
@@ -659,8 +681,12 @@ def record(sent: Sent, root: ET.Element) -> Record:
     # the bound volume's contents, which are this report's own where they are a single document's
     if covers is None and re.match(r"(?:No\. |#)\d+:? [A-Z]", contents):
         covers, source = period(contents), "catalogue"
+    taken_up: re.Match[str] | None = _TAKEN_UP.search(sent.title)
+    title_date: date | None = _on(taken_up[1], taken_up[2], taken_up[3]) if taken_up else None
     basis: IssueBasis = "day"
-    if root.find(f"{MODS}extension/{MODS}dateIssued[@notSpecified]") is not None:
+    if title_date == sent.date_issued:
+        pass  # also where that is the last day covered
+    elif root.find(f"{MODS}extension/{MODS}dateIssued[@notSpecified]") is not None:
         basis = "year"
     elif covers and sent.date_issued == covers.start:
         basis = "period start"
@@ -689,6 +715,7 @@ def record(sent: Sent, root: ET.Element) -> Record:
         ),
         issue_date=sent.date_issued,
         issue_date_basis=basis,
+        title_date=title_date,
         page_count=int(pages[1]),
         details_url=DETAILS + sent.package_id,
         ingested_date=sent.date_ingested,
@@ -885,7 +912,7 @@ def build[V: pl.DataFrame](
         .sort("package_id")
         .collect()
     )
-    check(dataset, known, files)
+    check(dataset, known, files, listed)
     built: list[
         tuple[
             Table[LakeFrame, V]
@@ -971,11 +998,21 @@ def numbered(target: str, sent: pl.LazyFrame) -> pl.LazyFrame:
     return files
 
 
-def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame) -> None:
-    """``CheckError`` unless the files, the catalogue and the PDFs say the same of each package.
+def check(
+    dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame, listed: pl.LazyFrame
+) -> None:
+    """``CheckError`` unless the list, the files and the catalogue have the same packages and pages.
 
-    What has not landed is no fault: only what has is compared.
+    A file that has not landed is no fault. A PDF of another number of pages is logged.
     """
+    refuse(
+        table("data", dataset, "volumes"),
+        "has_record",
+        "each package listed, or with files, has a catalogue record.",
+        pl.concat([listed.select("package_id"), files.select("package_id")])
+        .unique()
+        .join(volumes, on="package_id", how="anti"),
+    )
     refuse(
         table("data", dataset, "volumes"),
         "one_pdf",
@@ -985,7 +1022,7 @@ def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame)
     refuse(
         table("data", dataset, "volumes"),
         "page_texts",
-        "each package has as many page texts, and pages in its PDF, as the catalogue says.",
+        "each package has as many page texts as the catalogue gives it pages.",
         volumes.join(
             files.filter(pl.col("file_kind") == "page text")
             .group_by("package_id")
@@ -993,9 +1030,16 @@ def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame)
             on="package_id",
             how="left",
         )
-        .filter(
-            (pl.col("page_texts").fill_null(0) != pl.col("page_count"))
-            | (pl.col("pdf_page_count") != pl.col("page_count"))
-        )
-        .select("package_id", "page_count", "page_texts", "pdf_page_count"),
+        .filter(pl.col("page_texts").fill_null(0) != pl.col("page_count"))
+        .select("package_id", "page_count", "page_texts"),
     )
+    odd: list[str] = (
+        volumes.filter(pl.col("pdf_page_count") != pl.col("page_count"))
+        .collect()["package_id"]
+        .to_list()
+    )
+    if odd:  # no reason to hold back the other reports: ``volumes`` has both numbers
+        logger.warning(
+            f"{dataset}: the PDF has other than the catalogue's pages, so page_no of pages may not "
+            f"be that of scanned_pages: {', '.join(odd)}"
+        )

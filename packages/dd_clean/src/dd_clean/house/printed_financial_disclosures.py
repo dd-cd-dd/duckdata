@@ -41,7 +41,9 @@ class Volumes(TypedDict, closed=True):
     committee_name: nw.String
     issue_date: nw.Date
     issue_date_basis: nw.String
+    title_date: nw.Date
     page_count: nw.Int32
+    pdf_page_count: nw.Int32
     is_listed: nw.Boolean
     is_pdf_landed: nw.Boolean
     are_page_texts_landed: nw.Boolean
@@ -72,6 +74,8 @@ VOLUMES: Final[Table[LakeFrame, VolumesRows]] = Table(
             "volume_no",
             "volume_count",
             "committee_name",
+            "title_date",
+            "pdf_page_count",
             "text_page_share",
             "garbled_word_share",
             "mean_confidence",

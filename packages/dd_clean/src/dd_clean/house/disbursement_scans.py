@@ -41,7 +41,9 @@ class Volumes(TypedDict, closed=True):
     committee_name: nw.String
     issue_date: nw.Date
     issue_date_basis: nw.String
+    title_date: nw.Date
     page_count: nw.Int32
+    pdf_page_count: nw.Int32
     is_listed: nw.Boolean
     is_pdf_landed: nw.Boolean
     are_page_texts_landed: nw.Boolean
@@ -71,13 +73,17 @@ VOLUMES: Final[Table[LakeFrame, VolumesRows]] = Table(
         {
             *("period_start", "period_end", "period_basis", "period_source"),
             *("citation", "document_no", "jacket_no", "serial_set_no", "serial_set_title"),
-            *("committee_name", "text_page_share", "garbled_word_share", "mean_confidence"),
+            *("committee_name", "title_date", "pdf_page_count"),
+            *("text_page_share", "garbled_word_share", "mean_confidence"),
         }
     ),
 )
 _TITLE: Final = pl.col("title").str
 REPORT_KIND: Final[pl.Expr] = (
-    pl.when(
+    # H. Doc. 24-74 sums up thirteen years, each of which has its own report
+    pl.when(_TITLE.contains(r"from \d{4} to \d{4}"))
+    .then(pl.lit("single matter"))
+    .when(
         _TITLE.contains(
             r"(?i)^(?:annual report|detailed statement of disbursements"
             r"|\[?report of (?:the )?clerk of (?:the )?house|house document\. no)"

@@ -26,7 +26,9 @@ create table lake.data.house.disbursement_scans.volumes (
     committee_name varchar,
     issue_date date not null,
     issue_date_basis varchar not null,
+    title_date date,
     page_count integer not null,
+    pdf_page_count integer,
     is_listed boolean not null,
     is_pdf_landed boolean not null,
     are_page_texts_landed boolean not null,
@@ -91,8 +93,12 @@ comment on column lake.data.house.disbursement_scans.volumes.issue_date is
 'GPO''s date of issue: see issue_date_basis';
 comment on column lake.data.house.disbursement_scans.volumes.issue_date_basis is
 'day; year: the day is not known; period start or end: may stand in for it';
+comment on column lake.data.house.disbursement_scans.volumes.title_date is
+'Day the House took it up, in the title. Null where it has none';
 comment on column lake.data.house.disbursement_scans.volumes.page_count is
-'Pages, as the catalogue, the page texts and the PDF agree';
+'Pages, as the catalogue and the page texts agree';
+comment on column lake.data.house.disbursement_scans.volumes.pdf_page_count is
+'Pages in the PDF, which should be as many. Null until it lands';
 comment on column lake.data.house.disbursement_scans.volumes.is_listed is
 'Whether GPO''s list still has it';
 comment on column lake.data.house.disbursement_scans.volumes.is_pdf_landed is
@@ -214,7 +220,7 @@ comment on column lake.data.house.disbursement_scans.listing.browse_path is
 comment on column lake.data.house.disbursement_scans.listing.browse_row_no is
 'Its place there, from 1';
 comment on column lake.data.house.disbursement_scans.listing.dd_effective_date is
-'Day the list was read';
+'GPO''s date of issue, or of a print the day after its period';
 comment on column lake.data.house.disbursement_scans.listing.dd_as_at_date is
 'When GPO''s list was read: it says no more';
 comment on column lake.data.house.disbursement_scans.listing.dd_sourced_at is

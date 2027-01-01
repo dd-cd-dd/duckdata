@@ -34,7 +34,8 @@ TITLE: Final = re.compile(
       ))
       # of what was paid, or to whom
       .*(?:contingen|expenditure|expenses|disburse|employe|salaries|compensation
-          |pay[ ]of[ ]representatives|stationery[ ](?:for|furnished)|(?:annual|financial)[ ]report
+          |pay[ ]of[ ]representatives|payments?[ ]made|stationery[ ](?:for|furnished)
+          |(?:annual|financial)[ ]report
           |report[ ]of[ ](?:the[ ])?(?:clerk|sergeant)
           |(?:statement|list|names)[ ]of[ ](?:the[ ])?clerks)
     )

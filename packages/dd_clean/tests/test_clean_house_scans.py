@@ -56,15 +56,35 @@ def test_a_page_has_its_lines_words_and_boxes(lake: Execute) -> None:
 
 def test_a_page_gpo_has_no_more_goes(lake: Execute) -> None:
     built("select 1 from volumes")
-    for name in ("files", "packages"):
+    for name in ("files", "packages", "listing"):
         lake(f"delete from lake.raw.house.disbursement_scans.{name} where package_id = '{VOLUME}'")  # noqa: S608
     assert built("select count(*) from scanned_words") == [(0,)]
 
 
-def test_a_pdf_of_other_pages_than_the_record_says_is_refused(lake: Execute) -> None:
-    lake("update lake.raw.house.disbursement_scans.packages set page_extent = '3 p.'")
-    with open_lake("write") as con, pytest.raises(CheckError, match="as the catalogue says"):
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        ("update {} set page_extent = '3 p.'", "as many page texts"),
+        ("delete from {} where title like 'Detailed%'", "has a catalogue record"),
+    ],
+)
+def test_a_record_that_does_not_fit_the_files_is_refused(
+    lake: Execute, change: str, refusal: str
+) -> None:
+    lake(change.format("lake.raw.house.disbursement_scans.packages"))
+    with open_lake("write") as con, pytest.raises(CheckError, match=refusal):
         build(con)
+
+
+def test_a_pdf_of_other_pages_than_the_record_says_is_shown(lake: Execute) -> None:
+    assert built("select package_id from volumes where pdf_page_count <> page_count") == [(PRINT,)]
+
+
+def test_a_title_says_when_the_house_took_the_report_up(lake: Execute) -> None:
+    assert built(
+        "select title_date, issue_date_basis from volumes where not is_pdf_landed or "
+        "are_page_texts_landed order by issue_date"
+    ) == [(date(1854, 1, 4), "day"), (date(1971, 9, 8), "day")]
 
 
 def test_a_volume_of_disclosures_has_its_number(lake: Execute) -> None:
