@@ -230,3 +230,18 @@ def test_an_empty_zip_lands_only_where_it_is_known_to_be(lake: Lake, site: Site)
         scrape((), run(1), "from-scratch")
     landed = lake(f"from {RAW}.archives").select("filename", "files").sort("filename")
     assert landed.rows() == [(LC, 1), (old, 0)]
+
+
+def test_a_file_that_a_zip_has_twice_lands_once(lake: Lake, site: Site) -> None:
+    def twice(text: str) -> bytes:
+        body = io.BytesIO(zipped({"301.xml": report()}))
+        with zipfile.ZipFile(body, "a") as zf, pytest.warns(UserWarning, match="Duplicate"):
+            zf.writestr(zipfile.ZipInfo("301.xml", STATED), text)
+        return body.getvalue()
+
+    site.files[Q3] = twice(report())
+    scrape(("LD",), run(1), "from-scratch")
+    assert lake(f"from {RAW}.reports").height == 1
+    site.files[Q3] = twice(report(more="<signerEmail>a@b.c</signerEmail>"))  # which one is it?
+    with pytest.raises(ValueError, match="did not land"):
+        scrape(("LD",), run(2), "from-scratch")
