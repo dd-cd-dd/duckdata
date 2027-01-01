@@ -154,6 +154,17 @@ def test_an_asset_has_its_account_its_band_and_its_income(name_keys: Execute) ->
     ]  # fmt: skip
 
 
+def test_shares_sold_short_are_an_option_of_that_type(name_keys: Execute) -> None:
+    name_keys(
+        f"update {RAW}.report_pages set html = replace(html, '<em>Filer comment: </em>Sold', "  # noqa: S608
+        "'<em>Strike price:</em> $1,223.13 | Short Sale<br><em>Filer comment: </em>Sold')"
+    )
+    assert built(
+        "select option_type, option_strike_price, comment from assets "
+        "where option_type is not null and is_superseded is not true"
+    ) == [("Short Sale", 1_223.13, "Sold")]
+
+
 def test_each_part_has_a_table_of_its_lines(name_keys: Execute) -> None:
     assert built(
         "select income_type, e.amount_low, e.amount_high, asset_name, received_asset_name, part, "

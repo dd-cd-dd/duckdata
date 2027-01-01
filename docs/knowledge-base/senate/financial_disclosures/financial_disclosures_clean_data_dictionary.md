@@ -143,7 +143,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `bond_coupon_percent` | double | 748 of 823 bonds. | The rate in percent. Null if it was typed without the sign. |
 | `bond_maturity` | varchar | Corporate bonds and municipal securities. | `Matures` as typed: `12/01/2029`, `08/15/31`. |
 | `bond_maturity_date` | date | All but 1 bond, typed with a year of three digits. | That day; two digits of a year are 20xx. |
-| `option_type` | varchar | Stock options. | `Put` 115, `Neither` 7, `Call` 0. Not whether the option was bought or written. |
+| `option_type` | varchar | Stock options. | With every page landed `Put` 382, `Call` 114, `Short Sale` 76, `Neither` 7. Not whether the option was bought or written. |
 | `option_strike_price` | double | Stock options. | `Strike price`, in dollars. |
 | `option_expiry` | varchar | Stock options. | `Expires` as typed. |
 | `option_expiry_date` | date | Stock options. | That day, read as `bond_maturity_date` is. |
@@ -260,7 +260,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `bond_coupon_percent` | double | 5,826. | That rate in percent. |
 | `bond_maturity` | varchar | 7,439. | Matures as typed: 12/01/2029, 9/15/29. |
 | `bond_maturity_date` | date | 7,175. | That day, a year of two digits taken as 20xx. |
-| `option_type` | varchar | 667. | Put, Call or Neither, of stock options. |
+| `option_type` | varchar | Stock options. | With every page landed `Put` 833, `Call` 270, `Neither` 222, `Short Sale` 7: shares sold short, which one Senator lists as an option with the price they were sold at. |
 | `option_strike_price` | double | 667. | Strike price of an option in dollars. |
 | `option_expiry` | varchar | 667. | Expires as typed, of stock options. |
 | `option_expiry_date` | date | 665. | That day, read as bond_maturity_date is. |

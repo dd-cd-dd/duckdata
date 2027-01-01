@@ -366,7 +366,9 @@ def _asset(line_no: int, said: list[str]) -> Asset:
         description, place = at[1], at[2]
     coupon: str | None = details.get("Rate/Coupon")
     percent = re.fullmatch(r"(\d*\.?\d+) ?%", coupon or "")
-    option = re.fullmatch(r"\$([\d,]*\.?\d+) \| (\w+)", details.get("Strike price", "$0 | None"))
+    option = re.fullmatch(
+        r"\$([\d,]*\.?\d+) \| (Short Sale|\w+)", details.get("Strike price", "$0 | None")
+    )
     if not option:
         raise ValueError(f"another strike price: {details['Strike price']!r}")
     is_option: bool = "Strike price" in details

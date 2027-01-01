@@ -179,7 +179,7 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.bond_m
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.bond_maturity_date is
 'That day, a year of two digits taken as 20xx; null if it is no day';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.option_type is
-'Put, Call or Neither, of stock options';
+'Put, Call, Short Sale or Neither, of stock options';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.option_strike_price is
 'Strike price of an option in dollars';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.option_expiry is
