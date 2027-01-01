@@ -477,8 +477,10 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
     sheet: pl.DataFrame = pl.read_excel(
         io.BytesIO(page.body), sheet_id=1, schema_overrides=dict.fromkeys(SHEET, pl.String())
     )
-    if sheet.columns != [*SHEET] or sheet.is_empty():
-        raise ValueError(f"the committee sheet has {sheet.height} rows of {sheet.columns}")
+    if sheet.columns != [*SHEET]:
+        raise ValueError(f"the committee sheet has the columns {sheet.columns}")
+    if sheet.is_empty():
+        logger.warning("the committee sheet lists none; the lake keeps what it landed")
     offices: pl.DataFrame = frame(
         sheet.rename(SHEET).with_columns(pl.all().fill_null("")).to_dicts(),
         SHEET.values(),
@@ -489,9 +491,9 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
     done: list[Landed] = []
     for frames in (
         {n: pl.concat(f) for n, f in read.items()},
-        {"committee_sheet": offices},
+        {} if sheet.is_empty() else {"committee_sheet": offices},
     ):
-        if landed(table("raw", "house.members", next(iter(frames))), run):
+        if not frames or landed(table("raw", "house.members", next(iter(frames))), run):
             continue  # by this run, before it was cut
         if "member_files" in frames:
             frames["member_files"] = frames["member_files"].drop("row_no")

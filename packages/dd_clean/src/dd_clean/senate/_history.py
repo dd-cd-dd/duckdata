@@ -440,6 +440,10 @@ from {table} as r left join (
 time, and where there are two, the one whose first names agree."""
 
 _BY_STATE: Final = """
+create or replace temp table s_states as select * replace (
+    coalesce(congress_of(start_date), first_congress)::smallint as first_congress,
+    coalesce(congress_of(greatest(end_date - 1, start_date)), last_congress)::smallint
+        as last_congress) from s_states;
 create or replace temp table s_service as
 with found as (
     select s.service_no, arg_min(p.bioguide_id,
@@ -461,7 +465,8 @@ update s_appointed as a set bioguide_id = s.bioguide_id, surname = last_part(s.n
 from s_service as s where a.name = '' and s.start_date = a.appointed_date;
 """
 """The page of the State has the ID of each service: of the surname, at the time. The two sources
-differ by some days on when 60 of them began, so the nearest is taken. The page of those appointed
+differ by some days on when 60 of them began, so the nearest is taken. A Congress is counted from
+the days, as 106 of those printed are of another: "50th-51st" for 1887 to 1891. The page of those appointed
 leaves out the name of William Purtell of Connecticut, and so does that of his State."""
 _AGAIN: Final = """
 create or replace temp table s_named as select name, state, any_value(bioguide_id) as bioguide_id

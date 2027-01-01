@@ -90,6 +90,10 @@ class Build(NamedTuple):
 
     key: tuple[str, ...]
     select: str
+    sparse: tuple[str, ...] = ()
+    """Columns that a list of a new Congress, or one without a vacancy, leaves empty."""
+    rowless: bool = False
+    """Whether a source that answers well can have no row, as for committees not yet named."""
 
 
 def view_raw(
@@ -223,7 +227,13 @@ def write(
         full: str = table("data", dataset, name)
         schema: pl.Schema = pl.DataFrame(con.sql(f"from {full} limit 0")).schema
         targets[name] = Table(full, nw.Schema.from_polars(schema), build.key)
-        built[full] = stage(con, targets[name], build.select)
+        built[full] = stage(
+            con,
+            targets[name],
+            build.select,
+            sparse=schema.names() if build.rowless else build.sparse,
+            rowless=build.rowless,
+        )
         made: pl.Schema = pl.DataFrame(con.sql(f"from {name} limit 0")).schema
         if made != schema:
             other = {c: d for c, d in made.items() if schema[c] != d}

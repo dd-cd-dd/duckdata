@@ -20,23 +20,34 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ("biography_no",),
         f"""
         select biography_no, bioguide_id, name_as_printed, last_name, first_names, suffix,
-            other_names, relatives, offices, states, born_date, born, died_date, died, biography,
-            bibliography, document_id, first_page_no, last_page_no, {CARRIED}
+            other_names, relatives, offices, see_also, states, born_date, born, died_date, died,
+            biography, bibliography, document_id, first_page_no, last_page_no, {CARRIED}
         from b_biographies
         """,  # noqa: S608
     ),
     "biography_service": Build(
         ("biography_no", "service_no"),
         f"""
-        select s.biography_no, s.service_no, b.bioguide_id, s.chamber, s.elected_as, s.start_date,
-            s.end_date, congress_of(s.start_date)::smallint as first_congress,
-            congress_of(greatest(s.end_date - 1, s.start_date))::smallint as last_congress,
+        select s.biography_no, s.service_no, b.bioguide_id, s.chamber,
+            (select coalesce(list(party order by said_no), []) from (
+                select party, min(said_no) as said_no from b_parties as p
+                where p.biography_no = s.biography_no and p.congress <= congress_of(
+                        greatest(coalesce(s.end_date, date '2005-01-03') - 1, s.start_date))
+                    and p.congress >= (select coalesce(max(f.congress), 0) from b_parties as f
+                        where f.biography_no = s.biography_no
+                            and f.congress <= congress_of(s.start_date))
+                group by party)) as parties,
+            s.start_date, s.end_date, s.is_open,
+            case when s.chamber <> 'continental' then congress_of(s.start_date) end::smallint
+                as first_congress,
+            case when s.chamber <> 'continental' then congress_of(greatest(s.end_date - 1,
+                s.start_date)) end::smallint as last_congress,
             tidy(s.dates_as_printed) as dates_as_printed, tidy(s.passage) as passage, {CARRIED}
         from b_services as s join b_biographies as b using (biography_no)
         """,  # noqa: S608
     ),
     "service_tenures": Build(
-        ("bioguide_id",),
+        ("state", "name_as_printed"),
         f"""
         select bioguide_id, name_as_printed, state, party, term_count, congresses,
             congresses_as_printed, since_date, document_id, {CARRIED}
@@ -48,9 +59,14 @@ PEOPLE: Final[Mapping[str, Build]] = {
         f"""
         select bioguide_id, congress, chamber, mode(state) as state,
             arg_max(district, coalesce(seen_date, start_date, date '1789-01-01')) as district,
-            case when count(distinct party) filter (where party_rank = 1) = 1
-                then any_value(party) filter (where party_rank = 1) end as party,
-            list_sort(list(distinct party) filter (where party is not null)) as parties,
+            case when count(distinct coalesce(code, party)) filter (where party_rank = 1) = 1
+                then any_value(code) filter (where party_rank = 1) end as party,
+            case when count(distinct coalesce(code, party)) filter (where party_rank = 1) = 1
+                then any_value(coalesce(party_name, party)) filter (where party_rank = 1) end
+                as party_name,
+            list_sort(coalesce(list(distinct coalesce(code, party)) filter (where party is not null
+                and told_by not in ('hearing', 'terms of service')),
+                list(distinct coalesce(code, party)) filter (where party is not null))) as parties,
             arg_min(start_date, (rank, start_date)) as start_date,
             arg_min(told_by, (rank, start_date)) filter (where start_date is not null)
                 as start_date_from,
@@ -58,7 +74,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
             arg_max(told_by, (-rank, end_date)) filter (where is_last and end_date is not null)
                 as end_date_from,
             min(seen_date) as first_seen_date, max(seen_date) as last_seen_date,
-            congress = (select max(congress) from w_told where told_by in ('clerk', 'senate'))
+            congress = (select max(congress) from w_told as w
+                where w.told_by in ('clerk', 'senate') and w.chamber = t.chamber)
                 and (chamber, bioguide_id) in (select ('senate', bioguide_id) from s_senators
                     union all
                     select ('house', bioguide_id) from h_members
@@ -69,12 +86,17 @@ PEOPLE: Final[Mapping[str, Build]] = {
         from (  -- who left and came back within a Congress ended with the last spell
             select *, start_date is null or start_date = max(start_date)
                 over (partition by bioguide_id, congress, chamber, told_by) as is_last,
-                -- the last day's; of one day the book's, as the chronology has misprints
+                -- who saw a vote or a day's Record goes first, the last of them; then the book
                 rank() over (partition by bioguide_id, congress, chamber order by party is null,
-                    coalesce(seen_date, start_date, date '1789-01-01') desc,
-                    told_by = 'biographical directory' desc) as party_rank
-            from w_seats
-        ) group by bioguide_id, congress, chamber
+                    case when seen_date is not null and told_by <> 'hearing' then 1 else
+                        case told_by when 'biographical directory' then 2 when 'history of bills'
+                            then 3 when 'hearing' then 5 when 'terms of service' then 6 else 4 end
+                    end, seen_date desc) as party_rank,
+                p.code, case when party = 'L' and congress > 100 then 'Libertarian'
+                    else p.name end as party_name
+            from w_seats left join w_parties as p
+                on p.said = party and not (party = 'L' and congress > 100)
+        ) as t group by bioguide_id, congress, chamber
         """,  # noqa: S608
     ),
     "persons": Build(

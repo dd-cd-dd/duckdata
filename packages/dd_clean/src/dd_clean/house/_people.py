@@ -9,6 +9,7 @@ biographies get their Bioguide ID here, by surname, State and time of service.
 
 import io
 import re
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Final
 
@@ -23,10 +24,78 @@ BOOK: Final = "biographical_directory/GPO-CDOC-108hdoc222.pdf"
 TENURE: Final = "member_info/Terms_of_Service.pdf"
 CLERKS: Final = "MemberData.xml"
 """The file of the Members of the current Congress; the others list Members-elect."""
+PARTIES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
+    "D": ("Democratic", ("Democrat", "Democratic-Farmer-Labor", "Democrat-Farmer-Labor",
+        "Union Democrat", "Jefferson Democrat")),
+    "R": ("Republican", ("Union Republican",)),
+    "I": ("Independent", ()),
+    "ID": ("Independent Democrat", ("Independent-Democrat",)),
+    "IR": ("Independent Republican", ()),
+    "Pro-Admin": ("Pro-Administration", ()),
+    "Anti-Admin": ("Anti-Administration", ()),
+    "F": ("Federalist", ("Federal",)),
+    "DR": ("Democratic Republican", ("Jeffersonian Republican",)),
+    "Adams": ("Adams", ("Adams Republican", "Adams Democrat")),
+    "Adams-Clay F": ("Adams-Clay Federalist", ()),
+    "Adams-Clay R": ("Adams-Clay Republican", ()),
+    "CRR": ("Crawford Republican", ("CR",)),
+    "JR": ("Jackson Republican", ("Jacksonian Republican",)),
+    "J": ("Jacksonian", ("Jackson", "Jackson Democrat")),
+    "AJ": ("Anti-Jackson", ("Anti-Jacksonian",)),
+    "NR": ("National Republican", ()),
+    "N": ("Nullifier", ()),
+    "W": ("Whig", ()),
+    "L": ("Liberty", ()),
+    "LO": ("Law & Order", ()),
+    "FS": ("Free Soil", ("Free-Soil", "Free Soiler", "Free-Soiler")),
+    "Am": ("American (Know-Nothing)", ("American", "AmKN", "AmKn", "AM")),
+    "OP": ("Opposition", ()),
+    "U": ("Unionist", ("Union",)),
+    "UU": ("Unconditional Unionist", ("Uncondidtional Unionist",)),
+    "C": ("Conservative", ()),
+    "LR": ("Liberal Republican", ()),
+    "RA": ("Readjuster", ()),
+    "PO": ("Populist", ()),
+    "FA": ("Farmer Alliance Party", ()),
+    "S": ("Silver", ()),
+    "SR": ("Silver Republican", ()),
+    "PR": ("Progressive", ()),
+    "FL": ("Farmer-Labor", ("Farmer-Laborite",)),
+}  # fmt: skip
+"""The Senate's codes of the parties since 1789, by the legend of its chronological list, the name
+of each, and what else the sources call it. A party the legend lacks keeps its name."""
 _SERVICE: Final = re.compile(
     r"(?P<name>[^\d]+?) (?P<terms>\d{1,2}) +(?P<state>[A-Z]{2}) +(?P<party>[A-Z][a-z]+) +"
     r"(?P<congresses>\d+(?:st|nd|rd|th)[\d a-z;]*?) +(?P<since>[A-Z][a-z]+ \d{1,2}, \d{4})"
 )
+_TENURES: Final = f"""
+create or replace temp table w_tenure as
+with known as (
+    select bioguide_id, state_postal_code as state, lastname || firstname as name, 1 as rank,
+        null as congress from h_members where bioguide_id <> ''
+    union all select predecessor_memindex, state_postal_code,
+        predecessor_lastname || predecessor_firstname, 2, null
+    from h_members where predecessor_memindex <> ''
+    union all select bioguide_id, state,
+        last_part(name_last_first) || split_part(first_part(name_last_first), ' ', 1), 3, congress
+    from h_directory_members where chamber = 'H' and name_last_first is not null
+    union all select m.bioguide_id, m.state,
+        last_part(name_last_first) || split_part(first_part(name_last_first), ' ', 1), 4, r.congress
+    from h_gpo_record_members as m join h_gpo_records as r using (package_id)
+    where m.chamber = 'H' and name_last_first is not null and r.collection <> 'CHRG'
+), found as (
+    select t.state, t.name_as_printed, arg_min(k.bioguide_id, k.rank) as bioguide_id
+    from w_tenure as t join known as k on k.state = t.state
+        and starts_with(name_key(t.name_as_printed), name_key(k.name))
+        and (k.congress is null or list_contains(t.congresses, k.congress::smallint))
+    where k.bioguide_id is not null group by all
+)
+select t.*, f.bioguide_id, d.*
+from w_tenure as t left join found as f using (state, name_as_printed)
+cross join (select document_id, {CARRIED} from h_documents where document_id = '{TENURE}') as d
+"""  # noqa: S608
+"""The ID of each Member the Clerk's table of service lists: of the Clerk's files, or, for one who
+has left since, of whoever GPO's records have for the State in a Congress the table gives."""
 _TOLD: Final = f"""
 create or replace temp table w_told as
 with clerk as (
@@ -76,7 +145,8 @@ union all by name
 select m.bioguide_id, r.congress::smallint as congress,
     case m.chamber when 'S' then 'senate' else 'house' end as chamber, m.state, m.party[1] as party,
     case r.collection when 'CREC' then r.date_issued::date end as seen_date,
-    case r.collection when 'CREC' then 'record' else 'hearing' end as told_by, 9 as rank,
+    case r.collection when 'CREC' then 'record' when 'HOB' then 'history of bills'
+        else 'hearing' end as told_by, 9 as rank,
     m.name_last_first as name, m.dd_effective_date, m.dd_as_at_date, m.dd_sourced_at
 from h_gpo_record_members as m join h_gpo_records as r using (package_id)
 where m.bioguide_id is not null and m.chamber is not null and r.congress is not null
@@ -87,7 +157,7 @@ select bioguide_id, congress_of(last_updated::timestamptz::date)::smallint as co
 from s_senators
 union all by name
 select bioguide_id, congress::smallint as congress, 'senate' as chamber, state,
-    case when party in ('D', 'R', 'I') then party end as party,
+    case when not contains(party, '/') and party <> 'NA' then party end as party,
     greatest(start_date, congress_start(congress)) as start_date,
     case when end_date <= congress_start(congress + 1) then end_date
         when congress < congress_of(until) then congress_start(congress + 1) end as end_date,
@@ -106,7 +176,20 @@ from (
             from s_service
         ) cross join (from s_documents where document_id like '%chronlist.pdf') as d
     ) where bioguide_id is not null and start_date is not null and until is not null
-);
+)
+union all by name
+select bioguide_id, congress::smallint as congress, 'senate' as chamber, state,
+    case when not contains(party, ',') and party <> 'Unknown' then party end as party,
+    greatest(start_date, congress_start(congress)) as start_date,
+    case when end_date <= congress_start(congress + 1) then end_date
+        when congress < coalesce(last_congress, first_congress) or end_date is not null
+        then congress_start(congress + 1) end as end_date, 'senate by state' as told_by, 2 as rank,
+    {CARRIED}
+from (select s.*, d.* exclude (document_id, url, sha256), unnest(range(first_congress,
+        coalesce(last_congress, congress_of(d.dd_effective_date)) + 1)) as congress
+    from s_states as s join s_documents as d
+        on d.document_id = 'states/' || s.state || '/senators.htm')
+where start_date is not null;
 """  # noqa: S608
 """One row per time a source says that a person sat, with the day or the dates if it states them;
 ``rank`` is whose dates go first. A Senator of today serves, though the chronological list may say
@@ -124,14 +207,14 @@ from s_known as k join w_states as s on s.code = k.state
 create or replace temp table w_served as
 select b.biography_no, s.service_no, s.chamber,
     unnest(range( congress_of(s.start_date), congress_of(greatest(coalesce(s.end_date, case
-        when s.dates_as_printed ilike '%present' then date '2005-01-03' end) - 1,
+        when s.is_open then date '2005-01-03' end) - 1,
         s.start_date)) + 1)) as congress
-from b_services as s join b_biographies as b using (biography_no) where s.start_date is not null;
+from b_services as s join b_biographies as b using (biography_no)
+    where s.start_date is not null and s.chamber <> 'continental';
 create or replace temp table w_pairs as
 with book as (
     select biography_no, name_key(last_name) as last_key, states, born_date, died_date, suffix,
-        name_words(concat_ws(' ', first_names, other_names)) as words,
-        offices not like 'see %' and length(biography) > 200 as is_whole,
+        name_words(concat_ws(' ', first_names, other_names)) as words, see_also is null as is_whole,
         (select coalesce(list(distinct chamber), []) from w_served as s
             where s.biography_no = b.biography_no) as chambers
     from b_biographies as b
@@ -185,16 +268,20 @@ where born_date is not null and bioguide_id is not null group by 1;
 create or replace temp table w_seats as
 with book as (
     select b.bioguide_id, s.chamber, s.congress::smallint as congress, v.start_date, v.end_date,
-        v.elected_as, v.dates_as_printed ilike '%present' as is_serving,
+        v.is_open as is_serving, p.party,
         regexp_matches(v.passage || ' ' || v.dates_as_printed,
             '(changed|switched).{{0,40}} (party|affiliation)|party affiliation') as is_party,
         b.states, b.name_as_printed, b.dd_effective_date, b.dd_as_at_date, b.dd_sourced_at
     from b_biographies as b join w_served as s using (biography_no) join b_services as v
         using (biography_no, service_no)
-    where b.bioguide_id is not null and s.chamber is not null
+    asof left join (select biography_no, congress, arg_max(party, said_no) as party
+        from b_parties group by all) as p
+        on p.biography_no = b.biography_no and p.congress <= s.congress
+    where b.bioguide_id is not null and s.chamber <> 'continental'
 ), stated as (
     select bioguide_id, chamber, congress from book union
-    select bioguide_id, chamber, congress from w_told where told_by = 'senate chronology'
+    select bioguide_id, chamber, congress from w_told where told_by in ('senate chronology',
+        'senate by state')
 )
 select t.* exclude (times) from (
     select *, count(distinct seen_date) over (partition by bioguide_id, chamber, congress) as times
@@ -208,8 +295,8 @@ where told_by not in ('hearing', 'record')
         or t.congress > 108 and t.chamber = 'house' or told_by = 'record' and times > 1)
 union all by name
 select bioguide_id, congress, chamber, s.code as state,
-    case elected_as when 'Democrat' then 'D' when 'Republican' then 'R' when 'Independent'
-        then 'I' end as party, greatest(start_date, congress_start(congress)) as start_date,
+    case when party = 'Republican' and congress < 30 then 'DR' else party end as party,
+    greatest(start_date, congress_start(congress)) as start_date,
     case when end_date <= congress_start(congress + 1) and not is_party then end_date
         when end_date is not null or is_serving and congress < 108
         then congress_start(congress + 1) end as end_date, 'biographical directory' as told_by,
@@ -267,15 +354,21 @@ def lay_people(con: duckdb.DuckDBPyConnection, version: int) -> None:
     The book is read from the clean table ``pages``, which the build has just brought up to date.
     """
     lay(con, "w_states", pl.DataFrame({"code": [*STATES], "name": [*STATES.values()]}))
-    lay(con, "w_tenure", read_tenure(served(con, "house.members", TENURE, version)))
-    con.execute(
-        "create or replace temp table w_tenure as select t.*, m.bioguide_id, d.* "  # noqa: S608
-        f"from w_tenure as t left join (from h_members where filename = '{CLERKS}' "
-        "and bioguide_id <> '') as m on m.state_postal_code = t.state "
-        "and starts_with(name_key(t.name_as_printed), name_key(m.lastname || m.firstname)) "
-        f"cross join (select document_id, {CARRIED} from h_documents "
-        f"where document_id = '{TENURE}') as d"
+    lay(
+        con,
+        "w_parties",
+        pl.DataFrame(
+            [
+                (said, code, name)
+                for code, (name, others) in PARTIES.items()
+                for said in dict.fromkeys((code, name, *others))
+            ],
+            {"said": pl.String(), "code": pl.String(), "name": pl.String()},
+            orient="row",
+        ),
     )
+    lay(con, "w_tenure", read_tenure(served(con, "house.members", TENURE, version)))
+    con.execute(_TENURES)
     pages: dict[int, str] = dict(
         con.sql(
             "select page_no, page_text from lake.data.house.members.pages "  # noqa: S608
@@ -285,6 +378,7 @@ def lay_people(con: duckdb.DuckDBPyConnection, version: int) -> None:
     book = read_biographies(pages)
     lay(con, "b_biographies", book.biographies)
     lay(con, "b_services", book.services)
+    lay(con, "b_parties", book.parties)
     con.execute(_TOLD)
     con.execute(_BIOGRAPHIES)
     for least in (4, 4, 0):  # a name taken may leave another with one claim

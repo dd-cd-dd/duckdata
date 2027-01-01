@@ -218,14 +218,21 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
                 for m in sub.iterfind("members/member")
             ]
         if not members:
-            raise ValueError(f"{code}: a committee without a member")
+            logger.warning(f"{code}: a committee without a member")
         places[1] |= {
             (f"{code}00", str(m["last"]).strip(), str(m["state"]))
             for m in members
             if not m["subcommittee_code"]
         }
         committees.append(frame(listed, listed[0], page, page.as_at.date()))
-        seated.append(frame(members, members[0], page, page.as_at.date()))
+        seated.append(
+            frame(
+                members,
+                ("committee_code", "subcommittee_code", *SEATED.values()),
+                page,
+                page.as_at.date(),
+            )
+        )
     for name, files in (("committees", committees), ("committee_members", seated)):
         frames[name] = pl.concat(files).with_columns(
             row_no=pl.int_range(1, pl.len() + 1, dtype=pl.Int64())
@@ -234,8 +241,10 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
     ids, others = ({str(s["bioguide_id"]) for s in found} for found in (senators, by_lis))
     if not 90 <= len(senators) <= 100 or not all(re.fullmatch(r"[A-Z]\d{6}", i) for i in ids):
         raise ValueError(f"{CONTACTS}: {len(senators)} Senators, {len(ids)} Bioguide IDs")
-    if len(ids) != len(senators) or len(others) != len(by_lis):
-        raise ValueError(f"a Bioguide ID twice: {len(ids)} and {len(others)} distinct")
+    if len(ids) != len(senators) or len(others) != len(by_lis) or not places[1]:
+        raise ValueError(
+            f"a Bioguide ID twice, {len(ids)} and {len(others)} distinct, or no place on a committee"
+        )
     if ids ^ others:  # both are true to the source: the Senate updates them at different times
         logger.warning(f"in one list of Senators alone: {', '.join(sorted(ids ^ others))}")
     if apart := sorted(places[0] ^ places[1]):

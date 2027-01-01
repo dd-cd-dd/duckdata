@@ -121,7 +121,8 @@ _OTHER_OFFICE: Final = re.compile(
 )
 """An office that is no seat in Congress, though its clause may name the Congress left for it."""
 _AGAIN: Final = re.compile(
-    r"re-?\w+|resigned|took (?:his|her|the) (?:seat|oath)|(?:elected|appointed|election|appointment)\s*"
+    r"re-?\w+|resigned|took (?:his|her|the) (?:seat|oath)|"
+    r"(?:elected|appointed|election|appointment)\s*"
     rf"(?:$|,|\d|(?:on|in|at|by|for|and|of|{_MONTH}|"
     r"to (?:fill|complete|(?:the|a) (?:full|same|unexpired|remainder))|"
     r"as an? [A-Z]\w+,?(?: [A-Z]\w+)?(?: (?:to that position|(?:in|on|by|and|to fill)\b)|$))\b)"
