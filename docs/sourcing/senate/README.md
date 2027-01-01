@@ -1,6 +1,6 @@
 # US Senate
 
-The Senate Office of Public Records publishes the financial disclosure reports of Senators and candidates at <https://efdsearch.senate.gov/search/home/> and the gift rule travel filings of Senators and staff at <https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm>. We collect both: `just scrape --from-scratch senate <dataset>` lands one of them in `duckdata.raw.senate`, and `just build senate [<dataset>]` makes its clean tables in `duckdata.data.senate`.
+The Senate Office of Public Records publishes the financial disclosure reports of Senators and candidates at <https://efdsearch.senate.gov/search/home/> and the gift rule travel filings of Senators and staff at <https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm>. We collect both, its [post-employment reports](PEN_post_employment_reports.md), and the Senate's own [lists of Senators and committees](MEM_member_lists.md): `just scrape --from-scratch senate <dataset>` lands one of them in `duckdata.raw.senate`, and `just build senate [<dataset>]` makes its clean tables in `duckdata.data.senate`.
 
 Together with the Clerk of the House it also publishes lobbying filings, at <https://lda.gov/api/>. We do not collect these from it yet, but do collect the House's copy of them: [LD_lobbying_disclosures.md](../house/LD_lobbying_disclosures.md).
 
@@ -12,6 +12,8 @@ Access, observed 2026-12-20 with curl's default User-Agent: the API, search and 
 |---|---|---|---|
 | Financial disclosure reports (eFD) | [EFD_financial_disclosure_reports.md](EFD_financial_disclosure_reports.md) | [financial_disclosures](../../knowledge-base/senate/financial_disclosures/README.md) | `duckdata.raw.senate.financial_disclosures`, `duckdata.data.senate.financial_disclosures` |
 | Gift Rule / Outside Paid Travel filings | [GRT_gift_rule_travel_filings.md](GRT_gift_rule_travel_filings.md) | [gift_travel](../../knowledge-base/senate/gift_travel/README.md) | `duckdata.raw.senate.gift_travel`, `duckdata.data.senate.gift_travel` |
+| Post-employment reports | [PEN_post_employment_reports.md](PEN_post_employment_reports.md) | [post_employment](../../knowledge-base/senate/post_employment/README.md) | `duckdata.raw.senate.post_employment`, `duckdata.data.senate.post_employment` |
+| Senators and their committees | [MEM_member_lists.md](MEM_member_lists.md) | [members](../../knowledge-base/senate/members/README.md) | `duckdata.raw.senate.members`, `duckdata.data.senate.members` |
 
 What the tables mean and how to query them: [US Senate knowledge-base README](../../knowledge-base/senate/README.md).
 

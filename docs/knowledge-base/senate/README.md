@@ -6,6 +6,8 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 
 - [Financial disclosure reports](#financial-disclosure-reports): assets, income, debts, posts and trades of Senators and candidates since 2012
 - [Gift rule travel](#gift-rule-travel): trips that private sponsors paid for, received since 2023
+- [Members](#members): every Senator since 1789 and the seat held, and today's Senators and their committees
+- [Post-employment reports](#post-employment-reports): who left the Senate since 2007, and until when they may not lobby it
 
 ## Financial disclosure reports
 
@@ -89,4 +91,90 @@ where trip_filing_no = 1 and senator_bioguide_id is not null
 group by senator_bioguide_id
 order by trips desc
 limit 10;
+```
+
+## Members
+
+Every Senator since 1789, with Bioguide ID, class of seat and days, and today's 100 with their committees, `duckdata.data.senate.members`. Start with `state_senators` for the past and `senators` for today. Counts are of 2027-01-01. Overview and quirks: [members/README.md](members/README.md); how the tables are derived and queried: [clean_tables.md](members/clean_tables.md); every column: [clean data dictionary](members/members_clean_data_dictionary.md) and [raw](members/members_data_dictionary.md). To find somebody by name, or both chambers at once, use the House's [`members`](../house/README.md#members).
+
+| Tables | Hold |
+|---|---|
+| `senators` | One row per Senator of today, 100: Bioguide and LIS IDs, class, leader's post, offices, telephone |
+| `committees`, `committee_assignments` | The 27 committees and 70 subcommittees of today, and 1,380 places on them |
+| `state_senators`, `service_periods` | Every service since 1789, 2,192 by State and class, 2,197 in order of time |
+| `appointments`, `deaths_in_office`, `former_senators`, `party_changes` | Senators appointed since 1913, 303 who died in office, former ones alive or dead since 2000, 22 who changed party |
+| `documents`, `pages`, `passages` | The files as served and their text, booklets of committee places since 2006 among them |
+
+### Key details
+- **A seat is a State and a class,** and outlasts the person. The class says when the term ends.
+- **Two Senators Graham of South Carolina served in 2026:** match by first name or day too.
+- **Independents are `D` in `committee_assignments`:** it is the side they sit with.
+- **The two lists of past Senators differ** in about 60 first days.
+
+### Usage
+Who has held the seats of a State since 1950, and how did each leave?
+
+```sql
+select senate_class, senator_name, party, start_date, end_date, comments
+from duckdata.data.senate.members.state_senators
+where state = 'OH' and (end_date > '1950-01-01' or is_serving)
+order by senate_class, start_date;
+```
+
+Who chairs the committees, and who is the ranking member?
+
+```sql
+select committee_name, position, first_names, last_name, party, state
+from duckdata.data.senate.members.committee_assignments
+where kind = 'committee' and position in ('Chairman', 'Ranking')
+order by committee_name, position;
+```
+
+## Post-employment reports
+
+Who left the Senate since November 2007, and the period in which they may not lobby it, one year for senior staff and two for Senators, `duckdata.data.senate.post_employment`. Start with `notifications`, which has the columns of the [House's](../house/README.md#post-employment-notifications). Counts are of 2027-01-01. Overview and quirks: [post_employment/README.md](post_employment/README.md). Derivation: [clean_tables.md](post_employment/clean_tables.md). Columns: [clean](post_employment/post_employment_clean_data_dictionary.md), [raw](post_employment/post_employment_data_dictionary.md).
+
+| Tables | Hold |
+|---|---|
+| `notifications` | One row per person, office and day of leaving, 4,282, however many reports list it |
+| `report_entries` | Every line of every report, 5,072: the reports overlap |
+| `reports`, `web_pages` | The links to the yearly reports, dead ones too; the text of their pages |
+
+### Key details
+- **Updated twice a month,** about two weeks behind. Dates are corrected without a mark.
+- **Compare with the House by `restriction_start_date`:** `termination_date` is for staff the day after the last day here, and the last day there ([why](../house/post_employment/who_is_listed.md#comparing-with-the-senate)).
+- **Committee names changed in spring 2019:** group by `committee_name` ([offices](post_employment/names_and_offices.md)).
+
+### Usage
+Which former Senators are still barred?
+
+```sql
+select person_name, office_name, restriction_start_date, eligibility_date
+from duckdata.data.senate.post_employment.notifications
+where person_kind = 'member' and eligibility_date > current_date
+order by eligibility_date;
+```
+
+From which committees did staff leave, on which side?
+
+```sql
+select committee_name, office_party, count(*) as people
+from duckdata.data.senate.post_employment.notifications
+where office_kind = 'committee' and termination_date >= date '2019-05-02'
+group by all
+order by people desc;
+```
+
+Senior people leaving either chamber, by year of the first day barred:
+
+```sql
+select chamber, year(restriction_start_date) as barred_from, count(*) as notices
+from (
+    from duckdata.data.house.post_employment.notifications
+    union all by name
+    from duckdata.data.senate.post_employment.notifications
+)
+where person_kind <> 'test' and repeats_notification_id is null
+group by all
+order by barred_from, chamber;
 ```

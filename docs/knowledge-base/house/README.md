@@ -1,12 +1,15 @@
 # US House of Representatives
 
-The [Clerk of the House](https://clerk.house.gov/) keeps the records of the House of Representatives, and receives and [publishes](https://disclosures-clerk.house.gov/PublicDisclosure) what law and the House's rules have Members, candidates, staff and lobbyists disclose. The [Committee on Ethics](https://ethics.house.gov/) sets the forms of the ethics filings, approves the trips that private sponsors pay for, and reviews what is filed; lobbyists file under the [Lobbying Disclosure Act](https://lobbyingdisclosure.house.gov/), with the Senate as well. So the data is what filers declare, not a measurement, and it is typed by hand: names vary, amounts are mostly bands or rounded, and a mistake is put right by a further filing beside the first, so count one version of each. A filing is a row here with the PDF or file it came from. How the data is fetched is in [sourcing](../../sourcing/house/README.md); what the other chamber publishes is under [US Senate](../senate/README.md).
+The [Clerk of the House](https://clerk.house.gov/) keeps the records of the House of Representatives, and receives and [publishes](https://disclosures-clerk.house.gov/PublicDisclosure) what law and the House's rules have Members, candidates, staff and lobbyists disclose. The [Committee on Ethics](https://ethics.house.gov/) sets the forms of the ethics filings, approves the trips that private sponsors pay for, and reviews what is filed; lobbyists file under the [Lobbying Disclosure Act](https://lobbyingdisclosure.house.gov/), with the Senate as well. So the data is what filers declare, not a measurement, and it is typed by hand: names vary, amounts are mostly bands or rounded, and a mistake is put right by a further filing beside the first, so count one version of each. The [lists of Members](#members) are the Clerk's own and GPO's, and the [spending](#statement-of-disbursements) is that of the [Chief Administrative Officer](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements). A filing is a row here with the PDF or file it came from. How the data is fetched is in [sourcing](../../sourcing/house/README.md); what the other chamber publishes is under [US Senate](../senate/README.md).
 
 On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
 - [Financial disclosures](#financial-disclosures): assets, income, debts, posts and trades of Members and candidates since 2008
 - [Gift travel](#gift-travel): trips that private sponsors paid for, since 2020
 - [Lobbying disclosures](#lobbying-disclosures): who lobbies the federal government, for whom, on what and for how much, and what lobbyists gave
+- [Statement of Disbursements](#statement-of-disbursements): what the House spends on itself, line by line, since July 2009
+- [Members](#members): who sat in the House and the Senate since 1789, with the Bioguide ID that joins the other datasets
+- [Post-employment notifications](#post-employment-notifications): who left the House since 2007, and until when they may not lobby it
 
 ## Financial disclosures
 
@@ -146,3 +149,124 @@ limit 10;
 ```
 
 More: [lobbyists by issue](lobbying_disclosures/reading_the_fields.md#null-and-blank).
+
+## Statement of Disbursements
+
+What the House spends on itself, every payment of every Member's office, committee, leadership and officer's office, `duckdata.data.house.disbursements`: 7,412,465 lines, $24.7 billion, 2009 Q3 to 2026 Q3, and the 69 books (PDF) they are printed in. Start with `transactions`. Counts are of the files landed on 2026-12-31. Overview and quirks: [disbursements/README.md](disbursements/README.md); how the tables are derived and queried: [clean_tables.md](disbursements/clean_tables.md); every column: [clean](disbursements/disbursements_clean_data_dictionary.md) and [raw](disbursements/disbursements_data_dictionary.md) data dictionaries.
+
+| Tables | Hold |
+|---|---|
+| `transactions` | One row per line of spending: who was paid, by which office, for what, from which appropriation |
+| `offices`, `summary` | What an office spent in a quarter, in all and by category, and in the budget year so far |
+| `allowances` | What each Member may spend in the year, and for which district |
+| `mass_communications` | Mass mail and messages of each Member, with their cost |
+| `accountability`, `appropriations`, `general_fund_receipts` | The House's balances, in all and by appropriation, and what Members gave back |
+| `excluded_payees`, `employee_index` | Names withheld a quarter earlier; the pages an employee is on |
+| `totals`, `parses`, `table_parses` | The totals the House printed, and whether each book was read whole and adds up |
+| `files`, `documents`, `pages`, `office_pages` | The files the House offers, the books held, their text, and the pages of an office |
+
+### Key details
+- **Members' salaries are not in it.** A Member as payee is being reimbursed.
+- **The card company is the payee** of 28% of lines since 2024; `card_merchant` has the shop where one is given.
+- **`quarter` is when it was posted, `budget_year` what it is charged to.** Compare spending with the yearly `allowances` by `budget_year`.
+- **`coded_district` is out of date for some Members until 2025 Q2:** use the `allowances` table for the district.
+- **Interns have money of their own:** filter `program` for what a Member's allowance paid.
+
+### Usage
+What did the House spend its money on in a quarter?
+
+```sql
+select object_class, sum(amount_usd) as amount_usd
+from duckdata.data.house.disbursements.transactions
+where quarter = '2026Q3'
+group by object_class
+order by amount_usd desc;
+```
+
+Which Members' offices spent most of their 2025 allowance?
+
+```sql
+select office_name, sum(amount_usd) as amount_usd
+from duckdata.data.house.disbursements.transactions
+where budget_year = 2025
+  and member_name is not null
+  and program = 'OFFICIAL EXPENSES OF MEMBERS'
+group by office_name
+order by amount_usd desc
+limit 10;
+```
+
+## Members
+
+Who sat in Congress, in either chamber, `duckdata.data.house.members`: 4,176 people with a Bioguide ID in 26,278 terms since 1789, and 12,184 printed biographies to 2005. Start with `name_keys` to find a person by name, and with `terms` to know who sat when. Counts are of 2027-01-01. Overview and quirks: [members/README.md](members/README.md); how the tables are derived and queried: [clean_tables.md](members/clean_tables.md); every column: [clean data dictionary](members/members_clean_data_dictionary.md) and [raw](members/members_data_dictionary.md).
+
+| Tables | Hold |
+|---|---|
+| `persons`, `terms`, `name_keys` | One row per person, per Congress and chamber served, and per name to match in it |
+| `biographies`, `biography_service`, `service_tenures` | Everybody in the Biographical Directory of 2005, with the days of each service; today's Members since when |
+| `current_members`, `members_elect`, `member_lists` | The 441 seats of today, vacant ones too; who was elected to the 119th and 120th Congress |
+| `committees`, `committee_assignments` | Committees and subcommittees of today, and who sits on them |
+| `roll_calls`, `roll_call_votes` | One House roll call a month since 1990, with every vote |
+| `directory_editions`, `directory_sections`, `directory_members` | The Congressional Directory since 1869, by Member from 1997 to 2022 |
+| `hearings`, `hearing_committees`, `hearing_members`, `hearing_references` | GPO's records of hearings to 1994, nearly all of 1961 to 1981 |
+| `record_issues`, `record_members`, `bill_histories`, `bill_history_members` | Who spoke or voted on a day a month since 1994; who sponsored bills in each year since 1983 |
+| `documents`, `pages`, `passages` | The files as served and their text |
+
+### Key details
+- **Every Senator since 1789 has an ID, and nearly every Representative since 1973.** Of those who left the House before, few: [coverage](members/bioguide_ids.md#coverage-by-period). `biographies` has them by name.
+- **A surname and a State are not a person.** Match with the day too, and accept one match only: [the query](members/clean_tables.md#matching-a-name).
+- **441 seats, not 435:** five Delegates and the Resident Commissioner are in the list. A vacant seat is a row.
+- **Take party and chamber from `terms`,** not from `hearing_members`, where they can be of a later career.
+- **Roll calls are a sample,** one a month, to tell who sat. They are not a voting record.
+
+### Usage
+Who sat for a State on a day, in either chamber?
+
+```sql
+select t.chamber, t.district, p.name, t.party, t.bioguide_id
+from duckdata.data.house.members.terms as t
+inner join duckdata.data.house.members.persons as p using (bioguide_id)
+inner join duckdata.data.house.members.name_keys as k using (bioguide_id, congress, chamber)
+where t.state = 'OK' and date '2026-03-25' >= k.valid_from and date '2026-03-25' < k.valid_to
+order by t.chamber, t.district;
+```
+
+Who chairs the House's committees?
+
+```sql
+select a.committee_name, m.official_name, m.seat, m.party
+from duckdata.data.house.members.committee_assignments as a
+inner join duckdata.data.house.members.current_members as m using (seat)
+where a.kind = 'committee' and a.leadership_position ilike 'chair%'
+order by a.committee_name;
+```
+
+## Post-employment notifications
+
+Who left the House since November 2007, from which office, and the day from which they may lobby it again, `duckdata.data.house.post_employment`: one table, `notifications`, a row per person and office left, 5,291 on 2027-01-01, 681 of them Members' own. Overview and quirks: [post_employment/README.md](post_employment/README.md). Derivation: [clean_tables.md](post_employment/clean_tables.md). Columns: [clean](post_employment/post_employment_clean_data_dictionary.md), [raw](post_employment/post_employment_data_dictionary.md). Raw holds one list in two formats: never add them up.
+
+### Key details
+- **A notice, not a finding.** No title, pay or next employer, nor whether the person lobbies.
+- **Senior staff only:** those paid $130,500 a year or more, in the House's support offices $197,200 in 2026 ([thresholds](post_employment/restrictions_and_thresholds.md#the-pay-threshold)).
+- **Lag:** about two months for staff. Odd years are high, as terms end then.
+- **Missing:** Members who died in office, and most who moved to the Senate ([coverage](post_employment/who_is_listed.md)).
+
+### Usage
+How many left, by year?
+
+```sql
+select termination_year, count(*) as notices, count(*) filter (person_kind = 'member') as members
+from duckdata.data.house.post_employment.notifications
+where person_kind <> 'test'
+group by all
+order by termination_year;
+```
+
+Which former committee staff are still barred?
+
+```sql
+select person_name, committee_name, termination_date, eligibility_date
+from duckdata.data.house.post_employment.notifications
+where eligibility_date > current_date and office_kind = 'committee'
+order by eligibility_date;
+```
