@@ -74,7 +74,7 @@ That is what was **paid in** the year, from that year's money and the years' bef
 | October 2018 | Interns get an allotment of their own | New offices `INTERN COMPENSATION`; more short payroll lines |
 | April 2019 | Bank cards move from JPMorgan Chase to Citibank | The payee's name changes; travel, purchase and Senators' cards now apart |
 | Early 2019 | Document numbers take a year of four digits | [Forms](accounts_and_categories.md#document-numbers) |
-| April 2020 to March 2021 | Pandemic | Travel falls by two thirds; payments from 50,357 to 14,523 a half-year |
+| April 2020 to March 2021 | Pandemic | Travel falls by two thirds; payments from 50,458 in April to September 2019 to 14,615 a year later |
 | April 2021 | New accounting system | Labels new, and used for two reports only; no printed total until March 2023; the report came after 207 days; the pay of Members stands under `MEMBER COMPENSATION`, before `COMPENSATION OF MEMBERS` |
 | April 2022 | Labels again | [The three lists](accounts_and_categories.md#descriptions) |
 | October 2025 | Protection of Members | New offices, one total each; `&` becomes `AND` in labels |

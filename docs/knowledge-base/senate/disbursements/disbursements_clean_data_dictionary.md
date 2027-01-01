@@ -15,11 +15,11 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 | [`duckdata.data.senate.disbursements.appropriations`](#duckdatadatasenatedisbursementsappropriations) | One row per line of the summary in front: (`document_id`, `line_no`) | 2,781 | `documents` |
 | [`duckdata.data.senate.disbursements.mail_allocations`](#duckdatadatasenatedisbursementsmail_allocations) | One row per office and quarter: (`document_id`, `line_no`) | 8,040 | `documents` |
 | [`duckdata.data.senate.disbursements.parsed_documents`](#duckdatadatasenatedisbursementsparsed_documents) | One row per PDF that counts: `document_id` | 222 | `documents` |
-| [`duckdata.data.senate.disbursements.pages`](#duckdatadatasenatedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`) | 176,041 † | `documents` |
-| [`duckdata.data.senate.disbursements.documents`](#duckdatadatasenatedisbursementsdocuments) | One row per file landed: `document_id` | 10,312 † | `documents` |
-| [`duckdata.data.senate.disbursements.scanned_pages`](#duckdatadatasenatedisbursementsscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 10,178 † | `documents`, `package_files` |
-| [`duckdata.data.senate.disbursements.scanned_words`](#duckdatadatasenatedisbursementsscanned_words) | One row per word: (`document_id`, `word_no`) | 6,614,825 † | `documents`, `package_files` |
-| [`duckdata.data.senate.disbursements.scanned_layout`](#duckdatadatasenatedisbursementsscanned_layout) | One row per box: (`document_id`, `box_no`) | 1,869,441 † | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.pages`](#duckdatadatasenatedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`) | 193,548 † | `documents` |
+| [`duckdata.data.senate.disbursements.documents`](#duckdatadatasenatedisbursementsdocuments) | One row per file landed: `document_id` | 29,127 † | `documents` |
+| [`duckdata.data.senate.disbursements.scanned_pages`](#duckdatadatasenatedisbursementsscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 28,972 † | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.scanned_words`](#duckdatadatasenatedisbursementsscanned_words) | One row per word: (`document_id`, `word_no`) | 17,640,180 † | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.scanned_layout`](#duckdatadatasenatedisbursementsscanned_layout) | One row per box: (`document_id`, `box_no`) | 4,837,380 † | `documents`, `package_files` |
 | [`duckdata.data.senate.disbursements.files`](#duckdatadatasenatedisbursementsfiles) | One row per file GPO records: `document_id`; also `url` | 114,868 | `package_files`, `documents` |
 | [`duckdata.data.senate.disbursements.catalogue_fields`](#duckdatadatasenatedisbursementscatalogue_fields) | One row per value of a record: (`package_id`, `field_no`) | 39,994 | `packages` |
 | [`duckdata.data.senate.disbursements.senate_documents`](#duckdatadatasenatedisbursementssenate_documents) | One row per PDF of a Senate document: `url`; also (`browse_path`, `browse_row_no`) | 26,158 | `senate_documents` |
@@ -214,8 +214,8 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 |---|---|---|---|
 | `document_id` | varchar | Always. | File name of a PDF that `report_parts.is_counted`. |
 | `report_id` | varchar | Always. | Joins `reports`. |
-| `parse_status` | varchar | Always. | `exact` 23, `differs` 8, `not parsed` 16 †, `not landed` 175 †, `failed` 0. [What each means](clean_tables.md#the-lines-of-a-report). |
-| `status_note` | varchar | 15. Null for others. | Why it failed, or which pages are pictures, [typed by a person](clean_tables.md#pages-typed-by-hand), blank ones among them. |
+| `parse_status` | varchar | Always. | `exact` 23, `differs` 8, `not parsed` 37 †, `not landed` 154 †, `failed` 0. [What each means](clean_tables.md#the-lines-of-a-report). |
+| `status_note` | varchar | 8. Null for others. | Why it failed, or which pages are pictures, [typed by a person](clean_tables.md#pages-typed-by-hand). |
 | `parser_version` | integer | Always. | Version of our reader. |
 | `sha256` | varchar | Always. | Hash of the file read. |
 | `page_count` | integer | Null where the PDF has not landed. | Its pages. |

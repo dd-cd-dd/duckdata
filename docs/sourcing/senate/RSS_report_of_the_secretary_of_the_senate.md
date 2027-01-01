@@ -78,7 +78,7 @@ None needed. GPO's [API](https://api.govinfo.gov/docs/) takes a key, and is not 
 - **The scans are found by title** in `senate_documents`, GPO's list of 26,102 Senate documents, which each run reads: see `REPORT` in the scraper. On 2027-01-01 the titles it leaves out that speak of the Secretary, of a disbursing officer or of pay in the Senate were read, and none is a report of his accounts. A scan that GPO adds is found by the next run, if its title is of the forms known.
 - **Titles vary:** `Annual report for the fiscal year ended June 30, 1903`, `The Vice-President presented the following letter from the Secretary`, `Letter from R.B. Nixon, financial clerk of the Senate`.
 - **One report is listed elsewhere:** that for 1826, bound with the committees' reports, is named in the scraper (`UNLISTED`).
-- **`Part 1` of a scan may be both parts.** `SERIALSET-13548_00_00-002-0028-0001` has Part 2 from its page 977. GPO's contents line says `2 pts.` of the other volumes of 1984 to 1991 as well, those not checked.
+- **`Part 1` of a scan may be both parts.** `SERIALSET-13548_00_00-002-0028-0001` has Part 2 from its page 977. So have the seven other volumes of 1984 to 1991 of which GPO's contents line says `2 pts.`: [which](../../knowledge-base/senate/disbursements/clean_tables.md#rules).
 - **The MODS of `CDOC-118sdoc13` names no files,** the only one. Its PREMIS does.
 
 ## Layouts

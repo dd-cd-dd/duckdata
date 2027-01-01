@@ -4,7 +4,7 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 
 **Payments and pay are rows for April 2011 to September 2026,** all 31 reports. Of the scans of 1823 to 1994 there is the text only: [why](#what-is-not-read).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 121 of the 296 PDFs and 10,178 of the 57,280 page texts had. `report_parts.is_landed` and `scan_pages_landed` say what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-01, when 142 of the 296 PDFs and 28,972 of the 57,280 page texts had. `report_parts.is_landed` and `scan_pages_landed` say what is there. The other figures do not change as files land.
 
 ## Shape
 
@@ -19,11 +19,11 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 | `appropriations` | The summary at the front of each report | 2,781 |
 | `mail_allocations` | Mail money and mass mail of each office, by quarter | 8,040 |
 | `parsed_documents` | How far each PDF could be read | 222 |
-| `pages` | The text of each page of those PDFs | 176,041 † |
-| `documents` | Every file landed, and whether its text could be read | 10,312 † |
-| `scanned_pages` | The text of each page of a scan, as GPO's program read it | 10,178 † |
-| `scanned_words` | Each word of those, with its place on the page and its confidence | 6,614,825 † |
-| `scanned_layout` | The blocks, lines and rules of those pages | 1,869,441 † |
+| `pages` | The text of each page of those PDFs | 193,548 † |
+| `documents` | Every file landed, and whether its text could be read | 29,127 † |
+| `scanned_pages` | The text of each page of a scan, as GPO's program read it | 28,972 † |
+| `scanned_words` | Each word of those, with its place on the page and its confidence | 17,640,180 † |
+| `scanned_layout` | The blocks, lines and rules of those pages | 4,837,380 † |
 | `files` | Every file GPO has of the reports, with size and hash | 114,868 |
 | `catalogue_fields` | GPO's catalogue record of every package, value by value | 39,994 |
 | `senate_documents` | All numbered Senate documents on govinfo since 1817 | 26,158 |
@@ -61,7 +61,7 @@ flowchart LR
 | The title of a report is that of the package to read, with single spaces | The second edition's own is `report_parts.package_title` |
 | `report_kind` is read from the title: [below](#kinds) | No field of the record says it |
 | `issue_date_basis` is `year` where the record marks the day as not known, `period end` where the date is the last day covered, and `day` for the rest | 14 scans have January 1 of a year that is all GPO knows; for others it puts the end of the half-year |
-| **A scanned `Part 1` without a `Part 2` beside it is the whole report,** and is counted as such | Eight books, October 1983 to September 1986 and October 1990 to September 1991. GPO's records say `Issued in 2 pts.` of all eight. The title page of Part 2 was found inside five: S. Doc. 98-28 (page 977), 99-31 (833), 99-37 (865), 102-4 (969) and 102-10 (1113). S. Doc. 98-37, 99-5 and 99-18 had not landed and are taken to be the same |
+| **A scanned `Part 1` without a `Part 2` beside it is the whole report,** and is counted as such | Eight books, October 1983 to September 1986 and October 1990 to September 1991. GPO's records say `Issued in 2 pts.` of all eight. The title page of Part 2 stands inside each: S. Doc. 98-28 (page 977), 98-37 (937), 99-5 (929), 99-18 (889), 99-31 (833), 99-37 (865), 102-4 (969) and 102-10 (1113) |
 
 ### Periods
 
@@ -109,8 +109,8 @@ The PDFs are the only source, so each row is read off the page by where its part
 | `exact` | 23 | Every sum printed below lines is the sum of those lines, to the cent, and no line of print was left over |
 | `differs` | 8 | Some sum is not, or something was left over. All else of the report is as good |
 | `failed` | 0 | A page unlike the others. Nothing of the report is in the tables |
-| `not parsed` | 16 † | A scan |
-| `not landed` | 175 † | A scan whose file is not here yet |
+| `not parsed` | 37 † | A scan |
+| `not landed` | 154 † | A scan whose file is not here yet |
 
 **Why not from `pages`.** Its text has lost the columns. Of the 20 reports to March 2021 it has 3% to 16% of the payroll lines as name, title and amount on one line; the rest is run together out of order, as `29,666.66SENIOR POLICY ADVISOR FROM MAY. 2 TO JUL. 31SEIDMAN, LINDSEY WARD`. Since April 2021 each cell stands on a line of its own and nothing says which column it is from, and S. Doc. 118-2 and 118-8 lack most spaces.
 
@@ -221,7 +221,7 @@ Some pages are pictures, or letters drawn as shapes. A person read them and type
 | A balance sheet with 16 payments | 118-8, page 352 |
 | Blank, or the letter again before the second part: noted as such | 113-22, 113-25, 114-4, 118-13, 119-3, 119-5, 119-8 |
 
-- **How sure:** each row comes to its balance and the rows to the printed total, but for 117-8, which prints none. The page of 118-8 comes to its sums. `parsed_documents.status_note` names the pages.
+- **How sure:** each row comes to its balance and the rows to the printed total, but for 117-8, which prints none. The page of 118-8 comes to its sums. `parsed_documents.status_note` names the eight reports' pages.
 - **A new report** whose pages after the first balance sheet include a picture is `differs`, with `a picture` and the page in `unread_text`. Look at the page. If it has figures, type it below a line `== <package> <page>`; if not, that line alone will do. Then raise `PARSER`.
 
 ### What is not read
@@ -438,5 +438,5 @@ A later report moves them; no check holds them.
 | Senate documents listed, raw and clean | 26,158 and 26,158, of 26,102 packages; 2,012 without a number |
 | Reports in that list | 196, in 202 rows. The signed reports are not, nor is `SERIALSET-00145_00_00-002-0002-0000` |
 | Size listed against bytes, 202 PDFs | 0.97 to 1.04 |
-| Words in the page texts landed, raw and clean † | 6,614,825 and 6,614,825 |
-| Blocks, lines and other boxes of them, raw and clean † | 1,869,441 and 1,869,441 |
+| Words in the page texts landed, raw and clean † | 17,640,180 and 17,640,180 |
+| Blocks, lines and other boxes of them, raw and clean † | 4,837,380 and 4,837,380 |
