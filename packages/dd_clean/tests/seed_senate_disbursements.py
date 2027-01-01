@@ -7,10 +7,13 @@ not say what period it covers, and the two scans of a report in two volumes.
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from hashlib import sha256
+from io import BytesIO
 from typing import Final
 
 import polars as pl
 from pdfs import pdf
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from duckdata.registry import table
 
@@ -108,8 +111,120 @@ _KINDS: Final[Mapping[str, tuple[str, str, str]]] = {
 _COVER: Final = (
     b"<html><body><pre>\n\n\n 119th\tCongress  R&amp;E\n\n\n\nPart I </pre></body></html>"
 )
+_SUMMARY: Final = """
+50 30 APPROPRIATION TITLE
+50 540 BALANCE AS OF
+70 30 0130
+78 30 SENATORS OFFICIAL PERSONNEL
+86 120 2026
+86 180 1,000.00
+86 240 0.00
+86 300 0.00
+86 360 0.00
+86 420 -760.50
+86 540 239.50
+94 120 Totals
+94 180 1,000.00
+94 240 0.00
+94 300 0.00
+94 360 0.00
+94 420 -760.50
+94 540 239.50"""
+_SHEET: Final = """
+50 30 DETAILED AND SUMMARY STATEMENT OF EXPENDITURES|b
+70 40 SENATOR JANE ROE|b
+70 250 DESCRIPTION|b
+70 350 NET FUNDS|b
+70 440 NET EXPENDITURES FOR|b
+70 540 TOTAL FUNDING|b
+78 450 THE PERIOD OF|b
+86 450 04/01/2026 THRU|b
+94 450 09/30/2026|b
+86 40 Funding Year 2026|b
+102 40 SENATORS OFFICIAL PERSONNEL|b
+102 240 Authorization
+102 380 1,000.00
+110 240 Supplementals
+110 380 0.00
+118 240 Transfers
+118 380 0.00
+126 240 Resc / Withdrawals
+126 380 0.00
+134 240 Net Payroll Expenses
+134 480 -700.00
+134 550 -700.00
+142 240 Travel and Transportation of Persons
+142 480 -60.50
+142 550 -60.50
+150 240 ORGANIZATION TOTALS|b
+150 380 1,000.00
+150 480 -760.50
+150 550 -760.50
+158 240 UNEXPENDED BALANCE AS OF 09/30/2026|b
+158 550 239.50
+180 40 DOCUMENT NO.|b
+180 120 DATE|b
+180 190 PAYEE NAME|b
+180 290 OBLIGATION/SERVICE|b
+180 420 DESCRIPTION|b
+180 540 AMOUNT|b
+188 120 POSTED|b
+196 290 START|b
+196 330 END|b
+220 40 DV1
+220 120 05/06/2026
+220 190 CITIBANK
+220 290 04/01/2026
+220 330 04/02/2026
+220 420 TRAIN
+220 550 40.00
+228 420 WASHINGTON TO DOVER
+236 420 TAXI
+236 550 20.00
+244 300 TRAVEL AND TRANSPORTATION OF PERSONS|b
+244 550 60.50|b
+260 190 DOE, JOHN Q
+260 420 CLERK FROM JUL. 1
+260 550 700.00
+268 300 PERSONNEL COMP. FULL-TIME PERMANENT
+268 550 700.00
+276 300 NET PAYROLL EXPENSES|b
+276 550 700.00|b"""
+"""The pages of a report: how far down and across each text is, and whether it is bold. The sum for
+travel is half a dollar more than its lines."""
+
+
+def _report() -> bytes:
+    writer = PdfWriter()
+    fonts = DictionaryObject()
+    for name, base in (("/R", "/Helvetica"), ("/B", "/Helvetica-Bold")):
+        fonts[NameObject(name)] = DictionaryObject(
+            {
+                NameObject("/Type"): NameObject("/Font"),
+                NameObject("/Subtype"): NameObject("/Type1"),
+                NameObject("/BaseFont"): NameObject(base),
+                NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
+            }
+        )
+    for placed in (_SUMMARY, _SHEET):
+        page = writer.add_blank_page(612, 792)
+        shown: str = ""
+        for line in placed.strip().splitlines():
+            top, left, text = line.split(" ", 2)
+            font: str = "B" if text.endswith("|b") else "R"
+            at: str = f"{left} {792 - int(top)}"
+            shown += f"BT /{font} 6 Tf {at} Td ({text.removesuffix('|b')}) Tj ET\n"
+        content = DecodedStreamObject()
+        content.set_data(shown.encode())
+        page[NameObject("/Contents")] = content
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+    sent = BytesIO()
+    writer.write(sent)
+    return sent.getvalue()
+
+
 _FILES: Final[list[tuple[str, str, bytes]]] = [
-    (SIGNED, f"{SIGNED}.pdf", pdf(["Part I"], ["Part II"])),
+    (SIGNED, f"{SIGNED}.pdf", _report()),
     (SIGNED, f"{SIGNED}-1.pdf", pdf(["Part I"])),
     (SIGNED, f"{SIGNED}-2.pdf", pdf(["Part II"])),
     (SERIES, f"{SERIES}-pt1.pdf", pdf(["Part I of the series"])),

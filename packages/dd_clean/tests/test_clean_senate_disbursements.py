@@ -81,6 +81,50 @@ def test_a_page_gpo_has_no_more_goes(lake: Execute) -> None:
     assert built("select count(*) from scanned_words") == [(0,)]
 
 
+def test_a_report_is_read_line_by_line(lake: Execute) -> None:
+    assert built(
+        "select page_no, office, funding_year, expense_kind, document_number, document_line_no, "
+        "payee, service_end, description, detail, amount_usd from lines order by line_no"
+    ) == [
+        (2, "SENATOR JANE ROE", "2026", kind, *rest)
+        for kind, *rest in (
+            ("Travel and Transportation of Persons", "DV1", 1, "CITIBANK", date(2026, 4, 2),
+             "TRAIN", "WASHINGTON TO DOVER", 40),
+            ("Travel and Transportation of Persons", "DV1", 2, "CITIBANK", date(2026, 4, 2),
+             "TAXI", None, 20),
+            ("Net Payroll Expenses", None, None, None, None,
+             "PERSONNEL COMP. FULL-TIME PERMANENT", None, 700),
+        )
+    ]  # fmt: skip
+
+
+def test_pay_is_by_person(lake: Execute) -> None:
+    assert built(
+        "select employee, position, days_worked, period_end, amount_usd from salaries"
+    ) == [("DOE, JOHN Q", "CLERK", "FROM JUL. 1", date(2026, 9, 30), 700)]
+
+
+def test_a_sum_that_is_not_that_of_its_lines_is_told(lake: Execute) -> None:
+    assert built(
+        "select parse_status, sum_count, matched_sum_count, lines_match, sheet_matches, "
+        "salaries_match, summary_matches from parsed_documents "
+        "join lake.data.senate.disbursements.accounts using (document_id)"
+    ) == [("differs", 2, 1, False, True, True, True)]
+
+
+def test_a_pdf_that_is_not_read_says_why(lake: Execute) -> None:
+    lake(
+        "update lake.raw.senate.disbursements.package_files "
+        "set sha256 = 'another' where file_name = 'GPO-CDOC-119sdoc8.pdf'"
+    )
+    assert built("select document_id, parse_status from parsed_documents order by all") == [
+        (f"{SIGNED}.pdf", "not landed"),
+        (f"{SCAN}.pdf", "not parsed"),
+        (f"{VOLUME_1}.pdf", "not parsed"),
+        (f"{VOLUME_2}.pdf", "not landed"),
+    ]
+
+
 def test_gpos_list_is_read(lake: Execute) -> None:
     assert built(
         "select citation, title, serial_set_volume, pdf_mib, report_id from senate_documents"

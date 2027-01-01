@@ -4,8 +4,10 @@
 second edition or a part of it. ``files`` and ``catalogue_fields`` are GPO's records of them in
 full, ``senate_documents`` its list of all Senate documents. These five are replaced together.
 ``documents`` and ``pages`` (``dd_clean._documents``), and ``scanned_pages``, ``scanned_words`` and
-``scanned_layout`` (``dd_clean.senate._disbursement_scans``) follow the files as they land. The
-columns: ``incubator/V91__data_senate_disbursements.sql``; the rules:
+``scanned_layout`` (``dd_clean.senate._disbursement_scans``) follow the files as they land, and so
+do ``accounts``, ``lines``, ``salaries`` and the others of ``dd_clean.senate._disbursement_lines``,
+read from the PDFs that are not scans. The columns: ``incubator/V91__data_senate_disbursements.sql``
+and ``incubator/V92__data_senate_disbursements_lines.sql``; the rules:
 ``docs/knowledge-base/senate/disbursements/clean_tables.md``.
 """
 
@@ -24,6 +26,7 @@ import polars as pl
 from dd_clean._documents import documents_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
+from dd_clean.senate._disbursement_lines import write_lines
 from dd_clean.senate._disbursement_scans import NAME, SCANNED_PAGES, write_scans
 from dd_scrape._documents import COLUMNS
 from duckdata.registry import table
@@ -618,7 +621,8 @@ def senate_documents(listed: pl.LazyFrame) -> pl.LazyFrame:
 def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     """Bring the tables up to the files landed; the rows each then has.
 
-    The documents' tables first, each in transactions of its own, then the other five as one.
+    The documents' tables first, each in transactions of its own, then the five of the reports as
+    one, and last, a report at a time, what is read in those that are typeset.
     """
     numbered: re.Pattern[str] = re.compile(r"-(\d{4})\.(?:xml|gif)$")
     counts: dict[str, int] = write_documents(con, NAME, workers=2)
@@ -828,7 +832,8 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     for of, rows in built:
         unique_key(of.name, of.key, rows.lazy())
     replace_together(con, built)
-    return counts | {of.name: rows.height for of, rows in built}
+    counts |= {of.name: rows.height for of, rows in built}
+    return counts | write_lines(con, report_parts)
 
 
 def check(
