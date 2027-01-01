@@ -265,7 +265,8 @@ def read_package(package_id: str, mods: RawFile, premis: RawFile) -> Package:
         raise ValueError(f"{mods.path}: the record of {named}, issued {issued}")
     urls = {u.text for u in root.iter(f"{MODS}url") if u.get("access") == "raw object"}
     listed = {*rows.filter(pl.col("media_type").is_in(KEPT))["url"]}
-    if urls != listed or not urls or rows["file_name"].n_unique() != rows.height:
+    # the MODS of CDOC-118sdoc13 names none
+    if (urls and urls != listed) or not listed or rows["file_name"].n_unique() != rows.height:
         raise ValueError(
             f"{package_id}: MODS and PREMIS name other files, {sorted(listed ^ {*map(str, urls)})}"
         )
