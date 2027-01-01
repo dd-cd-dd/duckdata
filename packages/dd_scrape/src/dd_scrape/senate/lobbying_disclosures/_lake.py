@@ -174,18 +174,23 @@ def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
     In the order of the ids: the registrants of those years have the low ones, so that the rest of
     the list is not asked for. A firm files for all its clients on one day, in no fixed order, so
     the filings of one with many are read first by the state of the client, and by client where
-    that has none or has many too: few enough of those share a day to be found.
+    that has many too, or is none the API lists, as only those can be asked for: few enough of a
+    client's share a day to be found.
     """
     with open_lake() as con:
         ids: list[tuple[str]] = con.sql(
             f"select id::varchar from {held('registrants')} order by h.id"  # noqa: S608
         ).fetchall()
         clients: list[tuple[str, str, str]] = con.sql(
-            "select distinct registrant->>'$.id', coalesce(state, ''), id::varchar "  # noqa: S608
-            f"from {held('clients')} order by all"
+            "select distinct registrant->>'$.id', coalesce(s.value, ''), id::varchar "  # noqa: S608
+            f"from (select h.* from {held('clients')}) as c left join "
+            f"(select distinct value from {table('raw', DATASET, 'constants')} "
+            "where list = 'general/states') as s on s.value = c.state order by all"
         ).fetchall()
     if not ids or not clients:
-        raise ValueError("filings_early is read by registrant and client: scrape those parts first")
+        raise ValueError(
+            "filings_early is read by registrant and client: scrape those and the constants first"
+        )
     of_firm: dict[str, dict[str, list[str]]] = {}
     for registrant, state, client in clients:
         of_firm.setdefault(registrant, {}).setdefault(state, []).append(client)

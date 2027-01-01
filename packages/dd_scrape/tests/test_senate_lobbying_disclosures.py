@@ -39,8 +39,8 @@ type Lake = Callable[[str], pl.DataFrame]
 SERVED: Final = datetime(2026, 12, 31, 20, 0, 0, tzinfo=UTC)
 RUNS: Final = [SERVED + timedelta(days=n) for n in range(4)]
 YEAR: Final = _lake.Part("filings_2016", "filings", 2016)
-STATES: Final[dict[int, Json]] = {1: "CA", 2: "CA", 3: "NY"}
-"""Of the clients: the others have none."""
+STATES: Final[dict[int, Json]] = {1: "CA", 2: "CA", 3: "NY", 4: "ON"}
+"""Of the clients: the others have none, and ON is not one the API can be asked for."""
 RAW: Final = "lake.raw.senate.lobbying_disclosures"
 
 
@@ -89,6 +89,7 @@ class Api:
         self.asked.append(url)
         asks = dict(parse_qsl(urlsplit(url).query))
         endpoint = urlsplit(url).path.split("/")[-2]
+        assert asks.get("client_state") != "ON"
         found = {"registrants": self.registrants, "clients": self.clients}.get(
             endpoint, self.filings
         )
@@ -106,7 +107,7 @@ class Api:
         ]
         order = asks.get("ordering", "dt_posted").removeprefix("-")
         found.sort(key=lambda r: f"{r.get(order, '')!s:>40}")
-        size, page = int(asks["page_size"]), int(asks["page"])
+        size, page = int(asks.get("page_size", 25)), int(asks.get("page", 1))
         body: Json = {
             "count": len(found),
             "next": None,
@@ -115,6 +116,9 @@ class Api:
         }
         if page > 1 and size * (page - 1) >= len(found):
             body = {"detail": "Invalid page."}
+        if "/constants/" in url:
+            code = "id" if "governmententities" in url else "value"
+            body = [{code: "CA", "name": "California"}, {code: "NY", "name": "New York"}]
         held = dest.with_name(f"{dest.name}_{SERVED:{RUN_STAMP}}.gz")
         held.write_bytes(gzip.compress(json.dumps(body).encode()))
         return held
@@ -259,6 +263,7 @@ def test_a_firm_with_many_filings_on_one_day_is_read_by_client(
     ]
     api.filings = [filing(n, "1999-08-16T00:00:00-04:00", client_id=n % 20 + 1) for n in range(300)]
     run = Run(RUNS[0], Path(".cache"))
+    _lake.constants(run)
     for part in ("registrants", "clients", "filings_early"):
         _lake.scrape(parts()[part], run, "from-scratch")
     sql = f"select count, records from {RAW}.listings where part = 'filings_early'"  # noqa: S608
