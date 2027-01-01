@@ -2,7 +2,7 @@
 
 Found through the Secretary's [page of the reports](https://www.senate.gov/legislative/common/generic/report_secsen.htm) (needs the [US proxy](../../../infra/README.md)), which links PDFs on GPO's [govinfo](https://www.govinfo.gov/). Older reports are scans, in govinfo's list of [Congressional Documents](https://www.govinfo.gov/app/collection/cdoc).
 
-Raw lake tables: `report_files`, `senate_documents`, `packages`, `package_files` and `documents` in `duckdata.raw.senate.disbursements`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V90__raw_senate_disbursements.sql`).
+Raw lake tables: `report_files`, `senate_documents`, `packages`, `package_files` and `documents` in `duckdata.raw.senate.disbursements`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V90__raw_senate_disbursements.sql`; every column in the [data dictionary](../../knowledge-base/senate/disbursements/disbursements_data_dictionary.md)). Cleaned tables: [clean_tables.md](../../knowledge-base/senate/disbursements/clean_tables.md). What the reports mean: [knowledge base](../../knowledge-base/senate/disbursements/README.md).
 
 **Modes:** `--from-scratch` and `--if-changed`, both with `--resume`: `just scrape --if-changed senate disbursements [PACKAGE_ID...]` ([what each does here](#landing)).
 
@@ -19,7 +19,7 @@ Measured 2027-01-01.
 | 1965 to 1972 | 11 | 5,898 | 2.5 | Scans. Half-yearly, July 1964 to June 1972, without five halves |
 | 1984 to 1994 | 14 | 22,181 | 9.3 | Scans. Half-yearly, 13 of the 22 halves from October 1983 to September 1994 |
 | 2011 on | 38 | | 0.9 | The 31 reports from April 2011 to September 2026, none missing. 7 packages are [second ones](#the-packages) of the same document |
-| All | 229 | | 25.6 | 296 PDFs. The 191 scans have 57,280 pages, each with its text as a file, 5.4 GB in all. A report since 2011 has some 2,300 to 3,000 |
+| All | 229 | | 25.6 | 296 PDFs. The 191 scans have 57,280 pages, each with its text as a file, 5.4 GB in all. A report since 2011 has 1,528 to 3,142: [each one](../../knowledge-base/senate/disbursements/coverage_and_comparability.md#the-31-reports-since-2011) |
 
 ## Links
 
@@ -83,12 +83,17 @@ None needed. GPO's [API](https://api.govinfo.gov/docs/) takes a key, and is not 
 
 ## Layouts
 
-Six reports were read. All have text on every page but blank ones.
+All 31 reports since 2011 were read, and of each scan the text of its first and middle pages. What the sections and columns mean: [reading the report](../../knowledge-base/senate/disbursements/reading_the_report.md), [older reports](../../knowledge-base/senate/disbursements/older_reports.md).
+
+- **Not every page has text.** Of the reports since 2011, Section A, the summary by appropriation, is pictures in S. Doc. 114-13, 114-17, 115-2, 116-10 and 117-8, in a wrong font in 115-5, and machine-read with spaces inside numbers in 115-6, 115-9 and 117-5. The Secretary's letter is a scanned page in all. Section B, the lines, has text throughout.
+- **The page number is set sideways** and can turn up inside a line of the text.
+- **A long payee or description breaks over lines,** above or below its figures. Read words by their place on the page.
 
 | Report | Text | Layout |
 |---|---|---|
 | [April to September 2026](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc8) | Typeset | A: summary by appropriation. B: per office and funding year a balance sheet by kind of expense, then lines of document number, date posted, payee, service dates, description, amount; payroll lines have name, title and amount only. C and D at the end, D the mail allocations |
 | [April to September 2011](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc4) | Typeset | The same columns |
+| [April to September 1993](https://www.govinfo.gov/app/details/SERIALSET-14154_00_00-002-0016-0000) | OCR, fair; the mass mail tables unusable | Across the page: by appropriation number, fiscal year, office and voucher, a line each, with [codes](../../knowledge-base/senate/disbursements/older_reports.md#the-books-of-1992-to-1994) for travel; index of payees |
 | [October 1983 to March 1984](https://www.govinfo.gov/app/details/SERIALSET-13548_00_00-002-0028-0001) | OCR, poor: rows broken, marks misread | Date, voucher number, payee, and under it what for, with amount and total |
 | [Fiscal 1923](https://www.govinfo.gov/app/details/SERIALSET-08233_00_00-002-0001-0000) | OCR, good | Payrolls with salary and amount; contingent fund by date, voucher number, payee and object, amount and total |
 | [Year to December 3, 1866](https://www.govinfo.gov/app/details/SERIALSET-01278_00_00-055-0054-0000) | OCR, good | Contingent fund in the same columns |
@@ -102,6 +107,26 @@ Six reports were read. All have text on every page but blank ones.
 - **`package_files`:** a row per file of a package, out of PREMIS, with its size and SHA-256.
 - **`documents`:** the PDFs, the HTML files and the text of each scanned page (ALTO XML) as served, a row per part of at most 4 MiB ([shape](../../dev/extraction-patterns.md#documents)). `document_id` is a `file_name` of `package_files`. The texts of a package in the order of their names are the pages of its PDF; the numbers in the names are those of the volume's images, so they seldom start at 1.
 - **Another shape is refused,** and nothing lands: a link on the page not in the form of the others, a half-year left out between two reports, a PDF on the page that GPO's records lack, a branch or a package in GPO's list without its fields, a list that moved during each of three readings, a record of another package or without a date, a file without size or hash, or a MODS and a PREMIS that name other files.
+
+The files of one report with their sizes, and how many of their parts the lake has, current landing only:
+
+```sql
+select f.file_name, f.media_type, f.bytes, count(d.part_no) as parts_held
+from duckdata.raw.senate.disbursements.package_files as f
+left join duckdata.raw.senate.disbursements.documents as d
+  on d.document_id = f.file_name and d.sha256 = f.sha256 and d.dd_sourced_at = (
+    select max(dd_sourced_at) from duckdata.raw.senate.disbursements.documents
+    where document_id = f.file_name
+  )
+where f.package_id = 'GPO-CDOC-119sdoc8'
+  and f.dd_sourced_at = (select max(dd_sourced_at)
+                         from duckdata.raw.senate.disbursements.package_files
+                         where package_id = 'GPO-CDOC-119sdoc8')
+group by all
+order by f.bytes desc;
+```
+
+The bytes of a file are its `content`, put together in the order of `part_no`.
 
 ### Landing
 
