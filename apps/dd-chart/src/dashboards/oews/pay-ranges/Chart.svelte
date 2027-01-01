@@ -80,11 +80,16 @@
       step="1"
       value={listed.length - 1 - Math.max(0, at)}
       aria-label="Occupations from the highest median down: arrow keys step through them"
-      aria-valuetext={active && describe(active)}
+      aria-valuetext={active ? describe(active) : "no occupation"}
       onfocus={step}
       oninput={step}
       onkeydown={(e) => {
         if (e.key === "Escape") pointed = undefined;
+        else if (!active && e.key.startsWith("Arrow")) {
+          // Nothing is picked after Escape: the first arrow picks the top row, not the second.
+          e.preventDefault();
+          step(e);
+        }
       }}
       onblur={() => {
         pointed = undefined;

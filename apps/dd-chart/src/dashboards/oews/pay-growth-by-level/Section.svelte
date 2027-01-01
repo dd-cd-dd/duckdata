@@ -48,6 +48,11 @@
         oninput={(e) => point(period.occupations[e.currentTarget.valueAsNumber])}
         onkeydown={(e) => {
           if (e.key === "Escape") point(undefined);
+          else if (!o && e.key.startsWith("Arrow")) {
+            // Nothing is picked after Escape: the first arrow picks the lowest paid, not the second.
+            e.preventDefault();
+            point(period.occupations[0]);
+          }
         }}
         onblur={() => point(undefined)}
       />
