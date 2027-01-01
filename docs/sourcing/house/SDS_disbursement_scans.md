@@ -4,16 +4,16 @@ Found in the [Congressional Serial Set](https://www.govinfo.gov/app/collection/s
 
 Raw lake tables: four in `duckdata.raw.house.disbursement_scans`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V84__raw_house_disbursement_scans.sql`).
 
-**Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is the package ids whose files to take: `just scrape --if-changed house disbursement_scans [CPRT-91HPRT32075]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). The list and the records are always read whole.
+**Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is the package ids whose files to take: `just scrape --if-changed house disbursement_scans [CPRT-91HPRT32075]`, or `{id}/pdf` and `{id}/alto` for half of one ([Page texts](#page-texts)) ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). The list and the records are always read whole.
 
 One package is the scan of one printed report: what the House paid, to whom and for what. Most are the annual or quarterly report of the Clerk. The [Statement of Disbursements](SOD_statement_of_disbursements.md) follows them from 2009.
 
 | Table | What | From | Rows |
 |---|---|---|---:|
-| `listing` | The packages, as GPO's browse pages list them | The browse tree | 225 |
-| `packages` | GPO's catalogue record of each, whole, with its main fields | `mods.xml` | 225 |
-| `files` | Every file GPO serves of each, with size and SHA-256 | `premis.xml` | 215,923 |
-| `documents` | The PDFs, and the text of each page | The PDF and a zip | 225 PDFs and 109,611 texts listed, 70.8 GB |
+| `listing` | The packages, as GPO's browse pages list them | The browse tree | 229 |
+| `packages` | GPO's catalogue record of each, whole, with its main fields | `mods.xml` | 229 |
+| `files` | Every file GPO serves of each, with size and SHA-256 | `premis.xml` | 215,947 |
+| `documents` | The PDFs, and the text of each page | The PDF and a zip | 229 PDFs and 109,621 texts listed, 70.8 GB |
 
 Measured 2027-01-01, unless dated otherwise.
 
@@ -22,7 +22,7 @@ Measured 2027-01-01, unless dated otherwise.
 | Years | What | Packages |
 |---|---|---:|
 | Printed 1824 to 1931 | The Clerk's annual reports: the contingent fund, and later all receipts, disbursements and employees | 107 |
-| Printed 1844 to 1919 | Lists of House employees with their pay, and letters on single payments | 33 |
+| Printed 1844 to 1919 | Lists of House employees with their pay, and letters on single payments and on stationery | 37 |
 | Printed 1862, and 1891 to 1918 | The Sergeant at Arms' accounts, Members' pay above all | 22 |
 | Fiscal 1962 to December 1969 | "Detailed statement of disbursements", committee prints by year, then by half year | 14 |
 | January to June of 1971 and of 1972 | "Report of the Clerk of the House" | 2 |
@@ -32,7 +32,7 @@ Measured 2027-01-01, unless dated otherwise.
 - **Nothing found for 1932 to June 1961, 1970, July to December 1971, and July 1972 to 1981.**
 - **Nothing for 1995 to 2009 Q2:** the House Documents of the 104th to the 111th Congress hold none.
 - **Some older years are missing:** no annual report was found of the sessions that began in December of 1824, 1831 to 1833, 1837, 1843, 1846, 1850, 1855, 1856, 1869 and 1873. For 1843, 1846 and 1873 there is a list of employees. One may be there under a title that does not say so.
-- **Scans are still being added:** 71 of the packages were ingested in 2026 and 60 in 2025, so a missing one may appear.
+- **Scans are still being added:** 71 of the packages were ingested in 2026 and 62 in 2025, so a missing one may appear.
 
 **How a report is told:** by its title. The scraper keeps a title that names an officer of the House and what was paid or to whom, and leaves out estimates, deficiencies and inventories of property (`TITLE` in `packages/dd_scrape/src/dd_scrape/house/disbursement_scans.py`). The officers are the Clerk, the Sergeant at Arms, the Doorkeeper and the Postmaster.
 
@@ -56,10 +56,10 @@ Measured 2027-01-01, unless dated otherwise.
 | [`/metadata/pkg/{id}/premis.xml`](https://www.govinfo.gov/metadata/pkg/CPRT-91HPRT32075/premis.xml) | 200, up to 70 MB unpacked | The one place with a hash of each file. Honours `If-Modified-Since` |
 | [`/content/pkg/{id}/pdf/{id}.pdf`](https://www.govinfo.gov/content/pkg/CPRT-91HPRT32075/pdf/CPRT-91HPRT32075.pdf) | 200, or 206 for a range | 0.83 MB/s. One response was cut after eight minutes, so the scraper asks for 50 MiB at a time |
 | `/content/pkg/{id}/alto/{file}.xml` | 200 | The text of one page |
-| `/content/pkg/{id}.zip` | 503 until it is built, then 200 | All files of a package. Asking for it starts GPO building it, which takes minutes, hours or for ever ([Page texts](#page-texts)). Ranges work once it is built, so the scraper reads only the texts out of it |
+| `/content/pkg/{id}.zip` | 503 with `Retry-After: 30` until it is built, then 200 | All files of a package. Asking for it starts GPO building it, which takes minutes, hours or for ever ([Page texts](#page-texts)). Ranges work once it is built, so the scraper reads only the texts out of it |
 
 - **Pace:** 3 seconds between the starts of two requests, one at a time. No limit is stated.
-- **Time:** the list takes some 1,000 requests and 50 minutes, the records 450 requests and 23 minutes. The PDFs are 61 GB, 20 hours at GPO's speed; a quarter of the 1980s takes 17 to 24 minutes. The texts add seconds to each whose zip is ready; the scraper waits for none.
+- **Time:** the list takes some 1,000 requests and 50 minutes, the records 458 requests and 23 minutes. The PDFs are 61 GB, 20 hours at GPO's speed; a quarter of the 1980s takes 17 to 24 minutes. The texts add seconds to each whose zip is ready; the scraper waits for none. The newest reports come first.
 - **`robots.txt`** closes `/app/search/` and `/search/`, which the scraper does not use.
 
 ### Policy
@@ -132,12 +132,14 @@ limit 10;
 
 ### Page texts
 
-GPO has the page texts of a package in one zip, which it builds when first asked and does not keep. Of ten asked for on 2027-01-01, six were built, most within 20 minutes, and four were not in 8 to 190 minutes of asking now and then. One was gone 25 minutes after it was built, others were there after more than an hour; one that had been built was not built again in 29 asks over 56 minutes.
+GPO has the page texts of a package in one zip, which it builds when first asked and drops again. Of ten asked for on 2027-01-01, six were built, most within 20 minutes, and four were not in 8 to 190 minutes of asking now and then. A built zip lasted from under 25 minutes to more than 6 hours; one that had been dropped was not built again in 29 asks over 56 minutes.
 
 So no run waits for a zip:
 
-- **The PDFs come first.** After each 50 MiB of one, a single zip is asked for: at most 4 times a run, 10 minutes apart. Once the last PDF has landed, every package still without texts is asked for once more, and the run ends.
-- **What is left** is logged with its count, and the next `--if-changed` run takes the texts whose zip is ready by then. Run it again soon after.
+- **The PDFs come first.** After each 50 MiB of one, a single zip is asked for. One that is not ready is asked for again after 10 minutes, then after 20, 40, 80 and so on.
+- **After the last PDF** come up to four rounds of all zips still wanted, no zip twice in a minute, and the run ends.
+- **What is left** is logged with its count. Repeat the same command with `--resume` every half hour until nothing is: it asks for the zips alone. `--if-changed` without it reads the list and the records again first, over an hour, and is for finding what GPO has added or changed.
+- **A zip that is never built:** name the package as `{id}/alto`, and its texts are read one by one, 3 seconds each: 24 minutes for a package of average size.
 - **Until then the PDF has the same words,** without the places and the `WC`.
 - **All or none:** the texts of a package land in one transaction.
 
@@ -164,11 +166,12 @@ order by has_texts desc, has_pdf desc, package_id;
 - **The list is one state of the tree:** a branch must have as many packages as its count says. After the walk the top of the tree is read again, and where a count has moved the walk is repeated for the branches that changed, at most three times.
 - **The list, the records and the files' hashes land together,** in one transaction. The documents follow: a PDF on its own, the texts of a package together, in this run or a later one ([Page texts](#page-texts)).
 - **Units:** in `listing` the whole list, in `packages` and `files` a `package_id`, in `documents` a `document_id`. The [current](../../dev/ARCHITECTURE.md#landings) landing is the one with the greatest `dd_sourced_at`.
-- **Every document is checked** against the size and SHA-256 in `files`. A PDF that differs ends the run: GPO has replaced the package since its record was read, and a new run reads both. Texts that differ are left for a later run.
+- **Every document is checked** against the size and SHA-256 in `files`. One that differs is left out, and the run fails once the others have landed: GPO has replaced the package since its record was read, and a new run reads both. Texts in a zip that differ are left for a later ask.
 - **`--if-changed`** leaves out a list whose rows equal the current landing's, and a package neither of whose records was modified since.
 - **`--from-scratch`** lands the list and the records whatever they say.
 - **In either mode** a document is downloaded only if the lake lacks the hash its record states, so one GPO has not replaced costs no request.
-- **`--resume`** goes on with a stopped run under its `dd_sourced_at`, in the middle of a PDF too, and only with the arguments it began with.
+- **`--resume`** goes on with a stopped run under its `dd_sourced_at`, in the middle of a PDF too. It may name other packages than it began with.
+- **What a cache holds lands without a request** by `--from-scratch --resume --cache {cache}` with `{id}/pdf` for each PDF in the run's `documents/` and `{id}/alto` for each package whose texts are there. With no subset the run goes on to download the rest.
 - **Joining:** use `package_id` and `file_name`, never `dd_sourced_at`.
 - **A package no longer listed** stays current in `packages`; the run logs it. What is listed now is `listing`.
 
@@ -176,11 +179,14 @@ order by has_texts desc, has_pdf desc, package_id;
 
 | Column | `listing` | `packages` | `files`, `documents` |
 |---|---|---|---|
-| `dd_effective_date` | The `publish_date` | The issue date in `mods.xml` | The same as the package |
+| `dd_effective_date` | The `publish_date`; for a committee print the day after its period | The issue date in `mods.xml`; the same | The same as the package |
 | `dd_as_at_date` | `Date` of the page's response | `Last-Modified` of `mods.xml` | `Last-Modified` of `premis.xml` |
 | `dd_sourced_at` | The run's start, whole UTC seconds, kept by `--resume` | The same | The same |
 
-- **The issue date is GPO's:** the day a report was printed or referred, January 1 where it knows the year alone, and for a committee print the first day of the period. The period a report covers is in its title.
+- **The issue date is GPO's:** the day a report was printed or referred, and January 1 where it knows the year alone, as of eight.
+- **A committee print** has the first day of its period as GPO's date, which `date_issued` and `publish_date` keep. Nobody could have read it then, so `dd_effective_date` is the day after the period its title states. When it was printed is not known.
+- **Known to be early:** `SERIALSET-13792_00_00-002-0101-0000` has June 30, 1987, and its title September 9; `SERIALSET-13686_00_00-002-0165-0000` has January 1, 1986 for a report of February.
+- **The period a report covers** is in its title.
 
 ## Updates and revisions
 
@@ -188,8 +194,8 @@ order by has_texts desc, has_pdf desc, package_id;
 |---|---|
 | Update frequency | None for the reports, which ended with 1994. GPO adds scans and corrects records at no fixed time |
 | Publication lag | GPO dates a quarterly report 53 days after its quarter in the median and 98 at most, by the 33 whose title states the period. GPO ingested the scans between 2021-08-11 and 2026-08-13 |
-| Revised in place | The records, yes: 14 of the packages were last changed in September 2026. Whether a scan is ever replaced is unverified |
+| Revised in place | The records, yes: by `Last-Modified`, 14 of the packages were last changed in September 2026. Whether a scan is ever replaced is unverified |
 | Removed | None seen |
 | Vintages | None at the source. The lake keeps every landing |
 | Change detection | `--if-changed` compares the rows of the list, asks for the records with `If-Modified-Since`, and the hashes say which files to take |
-| `dd_effective_date` | The issue date ([Lineage columns](#lineage-columns)) |
+| `dd_effective_date` | The issue date, or the day after a committee print's period ([Lineage columns](#lineage-columns)) |
