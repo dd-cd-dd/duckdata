@@ -154,8 +154,9 @@ export function buildView(
 
     const count = new Set(own.map((file) => file.table)).size;
     const path = node.path.slice(scope.path.length);
+    // "Other" than the dataset's tables with rows of their own, listed just above this one.
     const [prefix, separator, strong] = folded
-      ? [path, ": ", plural(count, "table")]
+      ? [path, ": ", plural(count, count < node.totals.tables ? "other table" : "table")]
       : [path.slice(0, -1), ".", node.name];
     const dim = prefix.length === 0 ? "" : `${prefix.join(".")}${separator}`;
     const held: Fact[] = [
