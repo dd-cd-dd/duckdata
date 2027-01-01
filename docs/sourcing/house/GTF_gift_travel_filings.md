@@ -1,72 +1,65 @@
-# Gift Travel Filings (not collected)
+# Gift Travel Filings
 
-Found through the [Clerk of the House public disclosure index](https://disclosures-clerk.house.gov/PublicDisclosure). Not in the lake yet.
+Found on the Clerk of the House's [Gift Travel Filings](https://disclosures-clerk.house.gov/GiftTravelFilings) page, one of those in its [public disclosure index](https://disclosures-clerk.house.gov/PublicDisclosure).
 
-One record is one post-travel disclosure by a House Member, officer or employee, for a trip a private sponsor paid for and the Committee on Ethics approved. House Rule XXV, clause 5 requires it within 15 days of the trip. [2 U.S.C. 4712](https://uscode.house.gov/us/usc/t2/s4712/) requires online posting of filings received since 2007-09-14, and keeping each online for six years after receipt.
+Raw lake tables: three in `duckdata.raw.house.gift_travel`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V50__raw_house_gift_travel.sql`). `just build house gift_travel` turns them into the tables of `duckdata.data.house.gift_travel` (`incubator/V51__data_house_gift_travel.sql`): [how they are derived](../../knowledge-base/house/gift_travel/clean_tables.md), [every column](../../knowledge-base/house/gift_travel/gift_travel_clean_data_dictionary.md).
 
-Sizes, counts and status codes were observed 2026-12-31 unless another date is given.
+**Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is filing years or `DocID`s, whose PDFs to land: `just scrape --if-changed house gift_travel [2020 500022692]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). The list is always read whole.
 
-## Coverage and limitations
+One record is one post-travel disclosure by a House Member, officer or employee, for a trip that a private sponsor paid for and the Committee on Ethics approved. What the records mean is in the [knowledge base](../../knowledge-base/house/gift_travel/README.md).
 
-- **Window:** filing years 2020 to 2026 in effect: 10,004 filings in the search (8,163 in the staff folder, 1,841 in the Member folder). Older filings are gone from the site, and filings from 2020 are now reaching the six-year limit, so fetch their PDFs first.
-- **Left out:** among others, travel paid for by governments, charities for their fundraisers, or political organizations for campaign events ([Travel Regulations](https://ethics.house.gov/wp-content/uploads/2023/12/TRAVEL-REGULATIONS-eff-4-1-21_0.pdf), section 103). Trips paid for by [foreign governments](https://ethics.house.gov/manual/travel-paid-for-by-a-foreign-government/) go elsewhere: those under the Foreign Gifts and Decorations Act to the Ethics Committee and the Federal Register, those under the exchange act (MECEA) to the [annual financial disclosure report](FD_financial_disclosure_reports.md). The Senate has its own database (see Links).
-- **Thresholds:** [clause 5(b)](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm) states no minimum value. Unless the Committee approves more, trips are limited to four days (96 hours, travel included) in the continental US, or seven days without travel days elsewhere, Alaska and Hawaii included. Sponsors that employ lobbyists or foreign agents, universities excepted, may pay for one day of activities plus one night's lodging, or two if approved, so such a trip can span three dates (regulations, section 303).
-- **Breaks:** from March 2007 the filing deadline fell from 30 to 15 days and Committee pre-approval began ([rule history](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm)). New regulations applied to trips from [April 2013](https://ethics.house.gov/wp-content/uploads/2012/12/travel-regs_0.pdf), when a sponsor-completed cost form [became part of each filing](https://ethics.house.gov/wp-content/uploads/2013/03/New-Travel-Forms-Pink-Sheet.pdf), and from [April 2021](https://ethics.house.gov/travel-regulations/).
-- **Only in the PDFs:** costs by category, relatives, purpose, days at personal expense, additional sponsors, agenda, invitation, approval letter, and the lists of House invitees and participants. The participant list can group filings from one trip. This is what the regulations require (section 602); how often each item is present is unverified.
-- **Definitions:** departure and return are the days the sponsor starts and stops paying, which need not be the travel days. A destination is a place of official activity, so layovers are left out (section 104).
-- **Quality:** names are free text ("Cambridge, MD", "Cambridge. MD"). Costs may be estimates, [amended later](https://ethics.house.gov/wp-content/uploads/2023/12/TRAVEL-REGULATIONS-eff-4-1-21_0.pdf) (section 603), and some filings [lack paperwork](https://ethics.house.gov/wp-content/uploads/2026/12/Summary-of-Activities-119th-Congress.pdf) (note 8). Index dates can be wrong: `600010150` and `600010151` are listed as 13 to 15 December 2026, but their PDFs say November. A PDF posted before its listed departure is a sign of this.
-- **Joins:** `DocID` identifies a filing. There is no Bioguide, sponsor or trip ID. Member last name, state and district matched the Clerk's current [Member list](https://clerk.house.gov/xml/lists/MemberData.xml), which has Bioguide IDs, for 2,023 of 2,057 rows in the 2026 file and 1,672 of 1,710 in 2025. Most misses are accented names and former Members; earlier years need a historical Member list.
+| Table | What | From | Rows |
+|---|---|---|---:|
+| `yearly_index` | The index: filer, Member, seat, places, dates, sponsor | Nine yearly ZIPs | 10,173 |
+| `search_results` | The filings now online, each with the address of its PDF | The search, asked for everything | 10,004 |
+| `documents` | The PDFs: costs, purpose, relatives, agenda | One request each | 10,004 PDFs listed, about 39 GB |
+
+Measured 2026-12-31, unless dated otherwise.
+
+## Coverage
+
+- **Filing years 2020 to 2026** in effect. The 2018 and 2019 files hold a remnant of 95 filings, all of which are in a later file too.
+- **Six years, then gone.** The Clerk [keeps filings online for six years](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewReport), so those of 2020 are now leaving. The scraper takes the oldest PDFs first. What has landed stays in the lake.
+- **PDFs before 2020** answer 404: nine `DocID`s of 2012 to 2019 tried (2026-12-20).
+
+Which trips are filed at all, and which go elsewhere: [coverage](../../knowledge-base/house/gift_travel/coverage_and_comparability.md).
 
 ## Links
 
 | Link | Why |
 |---|---|
-| [Gift Travel Filings](https://disclosures-clerk.house.gov/GiftTravelFilings) | Official landing page: overview, yearly downloads, search |
-| [2 U.S.C. 4712](https://uscode.house.gov/us/usc/t2/s4712/) | Posting duty, 45-day posting cycle, six-year retention, and the personal details that may be left out of posted PDFs |
-| [Public Law 110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/pdf/PLAW-110publ81.pdf) | Honest Leadership and Open Government Act of 2007; section 304 is the source of 4712, section 546 the Senate's counterpart |
-| [House Rule XXV](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm) | Clause 5(b) to (d): what is disclosed, limits, amendment history (119th Congress) |
-| [Travel Regulations, 2021](https://ethics.house.gov/wp-content/uploads/2023/12/TRAVEL-REGULATIONS-eff-4-1-21_0.pdf) | Definitions, scope, required attachments, cost certification |
-| [Travel Regulations, 2012](https://ethics.house.gov/wp-content/uploads/2012/12/travel-regs_0.pdf) | Rules for trips from April 2013, replaced in April 2021 |
-| [Ethics Manual on sponsored travel](https://ethics.house.gov/manual/officially-connected-travel-paid-for-by-a-private-source-ethics-committee-travel-regulations/) | Plain-language guide; lists every document a filing should contain |
-| [Travel calculator](https://ethics.house.gov/travel-calculator/) | How to count the 15 days: day 1 is the day after return, and a weekend or holiday deadline moves to the next business day. Needed before calling a filing late |
-| [Travel forms](https://ethics.house.gov/travel-forms/) | All current pre-approval and post-travel forms |
-| [Member/Officer form](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Member-Officer-Post-Travel-2023-new-logo.pdf) | Post-travel fields: traveler, relative, dates, cities, sponsors, events |
-| [Employee form](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Employee-Post-Travel-2023-new-logo.pdf) | Same fields plus the supervising Member |
-| [Sponsor form](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Sponsor-Post-Travel-2023-new-logo.pdf) | Transport, lodging, meal and other costs, for traveler and relative. One form can name several travelers; its amounts are per person |
-| [Traveler Form](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Traveler-Form-2023-new-logo_2.pdf) | Pre-trip request; page 2 is attached to each filing: purpose, relative, whether a sponsor employs a lobbyist or foreign agent |
-| [Primary Trip Sponsor Form](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Primary-Trip-Sponsor-Form-2023-new-logo.pdf) | Pre-trip sponsor statement, attached to each filing |
-| [Additional Sponsor Form](https://ethics.house.gov/wp-content/uploads/2024/11/Travel-Additional-Sponsor-Form-2023-new-logo.pdf) | Attached where another body helps pay: names it and says whether it gets foreign-government funding |
-| [Travel pink sheets](https://ethics.house.gov/category/travel-pink-sheets/) | Dated Committee notices since 2008; use them to date changes in rules and forms |
-| [119th Congress activity report](https://ethics.house.gov/wp-content/uploads/2026/12/Summary-of-Activities-119th-Congress.pdf) | Approvals, a check on filing counts: more than 2,326 in 2025, over 2,593 in 2026 |
-| [118th Congress activity report](https://ethics.house.gov/wp-content/uploads/2025/01/Summary-of-Activities-118th.pdf) | Approvals: more than 1,805 in 2023, over 2,500 in 2024 |
-| [Ethics statement, 2014](https://ethics.house.gov/press-releases/statement-chairman-and-ranking-member-committee-ethics-regarding-disclosure-privately/) | How these filings overlap with annual financial disclosure reports |
-| [CRS RS22566](https://www.everycrsreport.com/reports/RS22566.html) | Summary of the 2007 rule changes |
-| [Member list](https://clerk.house.gov/xml/lists/MemberData.xml), [guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) | XML of current Members with Bioguide ID, `statedistrict` (`AK00`), names and party |
-| [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) | Separate Clerk dataset: official foreign travel paid with public funds, by quarter from 1994, as text and PDF |
-| [Senate travel page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | Senate counterpart: due 30 days after the trip, kept online up to four years. Needs the [US proxy](../../../infra/README.md) |
-| [Senate ZIP](https://giftrule-disclosure.senate.gov/media/giftruledownloads/giftruledata.zip) | Answers directly: 95 KB, one XML of 1,992 filings received 2023-01-02 to 2026-12-23, with filer, office, dates, date received and PDF URL; no sponsor or destination. The Senate search page refuses scripts, even through the proxy |
-| [Howard Center project](https://www.ire.org/2025/09/30/student-built-database-shows-lawmakers-skirting-travel-rules/) | How 17,000 trips, 2012 to 2023, were OCRed with Textract and cleaned; no bulk download found |
-| [Congressional Travel Explorer](https://cnsmaryland.org/interactives/fall-2024/congressional_travel_explorer/trip/500017485.html) | Howard Center web app for those trips; browser only, contents unverified |
+| [Gift Travel Filings](https://disclosures-clerk.house.gov/GiftTravelFilings) | Landing page: overview, yearly downloads, search |
+| [Overview panel](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewReport) | Fragment the landing page loads. Lists the ZIPs, 2018 to 2026 |
+| [Search panel](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewSearch) | The form behind the search |
+| [2 U.S.C. 4712](https://uscode.house.gov/us/usc/t2/s4712/) | Why the Clerk posts them, how soon, for how long |
+| [House Rule XXV](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm) | Clause 5: what is disclosed |
+| [Member list](https://clerk.house.gov/xml/lists/MemberData.xml), [guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) | Current Members with Bioguide ID and `statedistrict`, for a join. Not collected |
+| [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) | A separate Clerk dataset: official foreign travel paid with public funds. Not collected |
+| [Howard Center project](https://www.ire.org/2025/09/30/student-built-database-shows-lawmakers-skirting-travel-rules/), [its explorer](https://cnsmaryland.org/interactives/fall-2024/congressional_travel_explorer/trip/500017485.html) | 17,000 trips of 2012 to 2023, read from the PDFs by OCR. No bulk download found |
 | [LegiStorm trips](https://www.legistorm.com/trip/about/section/about.html) | Commercial trip database; coverage unverified |
-| [Archived 2012 index](http://web.archive.org/web/20200804193508id_/https://disclosures-clerk.house.gov/public_disc/gift-pdfs/2012Travel.ZIP) | Crosscheck only, not a source: the Internet Archive holds the index ZIPs of removed years, 2007 to 2019 |
+| [Archived 2012 index](http://web.archive.org/web/20200804193508id_/https://disclosures-clerk.house.gov/public_disc/gift-pdfs/2012Travel.ZIP) | The Internet Archive holds index ZIPs of removed years, 2007 to 2019: a crosscheck, not a source |
+
+The Ethics Committee's rules, forms and reports are listed in the [knowledge base](../../knowledge-base/house/gift_travel/README.md#references).
+
+The Senate's counterpart, a dataset of its own:
+
+| Link | Why |
+|---|---|
+| [Senate travel page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | Due 30 days after the trip, kept online up to four years. Needs the [US proxy](../../../infra/README.md) |
+| [Senate ZIP](https://giftrule-disclosure.senate.gov/media/giftruledownloads/giftruledata.zip) | Answers directly: one XML of 1,992 filings, with date received and PDF address, without sponsor or destination |
 
 ## Access
 
-Best route: take the nine yearly ZIPs for the index (easy: 590 KB in all), then fetch each PDF by `DocID`. The PDFs are about 39 GB, and many are scans. After that, fetch the current ZIPs again and take the `DocID`s not seen before.
-
 | Channel | Result | Notes |
 |---|---|---|
-| [Overview panel](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewReport) | 200, HTML | Fragment loaded by the landing page. Lists the ZIPs, 2018 to 2026 |
-| [Yearly ZIP](https://disclosures-clerk.house.gov/public_disc/gift-pdfs/2026Travel.zip), `/public_disc/gift-pdfs/{year}Travel.zip` | 200 for 2018 to 2026, 1 to 120 KB each; 404 for other years tried | Index only, no PDFs, despite the folder name. Each holds `{year}Travel.txt` (tab, header, CRLF, UTF-8) and `{year}Travel.xml`. 10,173 rows, 10,038 `DocID`s |
-| [Search](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewSearch), `POST /GiftTravelFilings/ViewSearchResult` | 200, HTML table; GET returns 405 | With no criteria it returns everything: 10,004 rows, 7.1 MB, no paging, 34 to 38 s (2026-12-20). Gives the PDF path and an `(Amendment)` mark; lacks state and district. No JSON or export found |
-| [PDF](https://disclosures-clerk.house.gov/gtimages/ST/2026/600009403.pdf), `/gtimages/{ST or MT}/{Year}/{DocID}.pdf` | 200 for all 124 sampled from the search (2026-12-20) | `MT` is mostly Members' own trips, `ST` staff. The ZIP does not say which: use the search, or try both. Mean 3.9 MB, median 3.0 MB, largest 28 MB |
-| PDFs before 2020 | 404 | Nine `DocID`s from 2012 to 2019 tried (2026-12-20) |
+| Yearly ZIP, [`/public_disc/gift-pdfs/{year}Travel.zip`](https://disclosures-clerk.house.gov/public_disc/gift-pdfs/2026Travel.zip) | 200 for 2018 to 2026, 1 to 120 KB each; 404 for other years tried | The index only, despite the folder's name. The scraper takes the years the overview panel links |
+| `POST /GiftTravelFilings/ViewSearchResult` | 200, HTML table | With no criteria it returns everything: 7.1 MB, one page, 34 to 38 s. A GET is a 405, a POST without a length a 411 |
+| PDF, [`/gtimages/{ST or MT}/{year}/{DocID}.pdf`](https://disclosures-clerk.house.gov/gtimages/ST/2026/600009403.pdf) | 200 for what the search lists; 404 for the 34 filings only the index has, in either folder | Only the search says which folder, `ST` or `MT` |
 
-ZIP fields: `DocID`, `FilerName`, `MemberName`, `State`, `District`, `Year`, `Destination`, `FilingType`, `DepartureDate`, `ReturnDate`, `TravelSponsor`. Dates are `M/D/YYYY` without zero padding. No data dictionary was found.
-
-Search fields, all optional: `MemberLastName`, `StaffLastName`, `TravelDateFrom`, `TravelDateTo` (`mm/dd/yyyy`), `Sponsor`, `Destination`. Member name and sponsor match any part of the text, ignoring case. The dates test departure only: `TravelDateFrom=12/01/2026` returned 24 rows in 17 KB. That is a cheap check for recent trips, but it misses late filings and amendments of older ones. PDF links in the result are relative to the site root, not to `/GiftTravelFilings/`.
-
-No rate limit or bot check met on the Clerk's site at about one request a second.
+- **No other route found:** no JSON, no export, no bulk file of the PDFs.
+- **Pace:** 2.5 seconds between the starts of two requests, for all threads together. No limit is stated and none was met at one a second; the slower pace leaves room for the other datasets of the same host.
+- **Time:** the index takes 21 requests, all PDFs about 7 hours.
+- **Search fields,** all optional and not used: `MemberLastName`, `StaffLastName`, `TravelDateFrom`, `TravelDateTo` (`mm/dd/yyyy`), `Sponsor`, `Destination`. The dates test the departure only, so a search by date misses late filings and amendments.
 
 ### Policy
 
@@ -74,30 +67,89 @@ No rate limit or bot check met on the Clerk's site at about one request a second
 
 ### Keys and accounts
 
-None needed. The search form issues an anti-forgery token, but a POST without it also works.
+None needed. The search form issues an anti-forgery token, but a POST without it works.
 
-In person, filings are available from the [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails), B81 Cannon House Office Building, (202) 226-5200, weekdays 9:00 to 18:00. Whether it keeps filings older than six years is unverified.
+### Not collected
 
-### Difficulties
+- **The TXT of each ZIP,** which says what the XML says. The scraper compares the two and refuses a ZIP where they differ.
+- **34 PDFs that do not exist:** those of 31 blank index rows and of `500026847`, `500028741` and `600009879` ([what they are](../../knowledge-base/house/gift_travel/coverage_and_comparability.md#withdrawn-filings)).
+- **Files attached inside a PDF:** they are in its bytes, not in tables of their own ([portfolios](../../knowledge-base/house/gift_travel/what_a_filing_contains.md#reading-the-pdfs)).
+- **Filings on paper.** The [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails), B81 Cannon House Office Building, (202) 226-5200, shows filings on weekdays. Whether it keeps any older than six years is unverified.
 
-- **PDF volume:** 10,004 files, about 39 GB (33 to 45 GB, estimated from 124 sizes). At one request a second, about 3 hours plus transfer time.
-- **Scans:** of 17 PDFs from 2020 to 2026 (2026-12-20), 5 had no usable text, 3 had text on one or two pages only, and 9 had a fuller text layer. Many costs therefore need OCR, including handwriting.
-- **Superseded costs:** one PDF can hold an original and an amended sponsor form, and the text layer may give only the old figures. In [this one](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2 (Amendment) shows $7,539.78 for transport but its text layer has only the printed form; page 3 (Original) yields $7,171.58. OCR every sponsor form page and read its Original/Amendment box. How common this is was not measured.
-- **Byte order mark:** on the TXT from 2020 on, on the XML in 2018 and 2019. Decoding as `utf-8-sig` handles both.
-- **Line breaks in the TXT:** `TravelSponsor` holds bare line feeds, unquoted: 806 in the 2022 file, which splits its 1,592 rows into 2,398. Use the XML, or split on CRLF only.
-- **Rows per filing:** the 2018 and 2019 files have one row per destination, so `DocID` repeats. From 2020 there is one row per `DocID`, with destinations joined by commas.
-- **Overlap and year:** the 2018 and 2019 files go by travel year, later ones by filing year. All 95 `DocID`s in the two old files are also in a later file, so they add no filings, only per-destination rows. For 15 the `Year` differs between files. Build PDF paths from the `Year` in the 2020 and later files; it matched the search for every filing there.
-- **Index gaps:** 34 `DocID`s are in the ZIPs but not the search, and their PDFs returned 404 (2026-12-20). 31 of them are blank rows with no filer, dates or sponsor, probably withdrawn filings (inferred; 15 still have details in the 2018 or 2019 file). Drop or flag them. The other three are `500026847`, `500028741` and `600009879`. 57 rows have no state or district, 52 of them in the 2020 file.
-- **`DocID` series:** nine digits, rising with time apart from a few strays (16 rows lie below the highest number of an earlier year). In July 2026 it jumped from `500034363` to `600008986`, so do not assume a prefix.
+## Format
+
+Each ZIP holds `{year}Travel.xml` and `{year}Travel.txt` (tab, header, CRLF, UTF-8). No data dictionary is published.
+
+- **Byte order mark:** on the TXT from 2020 on, on the XML of 2018 and 2019.
+- **Line feeds inside a cell:** `TravelSponsor` holds them unquoted, 806 in the 2022 file. Only CR LF ends a row of the TXT.
+- **Rows per filing:** the 2018 and 2019 files have a row per destination, so `DocID` repeats. From 2020 there is one row per `DocID`, its destinations joined by commas, sorted.
+- **Dates** are `M/D/YYYY` without zero padding in the files, `MM/DD/YYYY - MM/DD/YYYY` in the search.
+- **The search result's order** changes from one request to the next. Raw is sorted by `doc_id`.
+- **Relative links:** the search gives a PDF's path from the site's root, not from `/GiftTravelFilings/`.
+- **PDF sizes:** the mean is 3.8 MB for 2020 and 4.8 MB for the 611 of 2021 landed by 23:57 UTC. The largest seen, `600010195`, has 73,366,820 bytes for 19 pages.
+
+## Raw tables
+
+Text is as sent, untrimmed, and `''` where it is empty; no column is null. [Every column](../../knowledge-base/house/gift_travel/gift_travel_data_dictionary.md).
+
+- **`yearly_index`:** the elements of the XML in snake case. `filename` is the ZIP, `row_no` the place in it.
+- **`search_results`:** a row per filing. `(Amendment)` beside a name becomes `is_amendment`; destinations are a list.
+- **`documents`:** a PDF in parts of at most 4 MiB. Join the `content` of a `document_id` by `part_no`.
+- **An unknown shape is refused:** other fields in a ZIP, other markup in the search result, or one cut short.
+
+The filings online now, with their seat from the index and whether the lake has the PDF:
+
+```sql
+with listed as (
+    from duckdata.raw.house.gift_travel.search_results
+    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.house.gift_travel.search_results)
+), indexed as (
+    from duckdata.raw.house.gift_travel.yearly_index
+    qualify dense_rank() over (partition by filename order by dd_sourced_at desc) = 1
+)
+select l.doc_id, l.filer_name, l.member_name, i.state, i.district, l.travel_dates, l.destinations, l.sponsor,
+    l.doc_id in (select document_id from duckdata.raw.house.gift_travel.documents) as has_pdf
+from listed as l
+left join indexed as i on l.doc_id = i.doc_id and i.filename >= '2020Travel.zip'
+order by l.doc_id desc
+limit 10;
+```
+
+### Landing
+
+- **One snapshot:** the files are made at night, the search is live. After the search the scraper asks again for the list of years and for each file if modified since. If one moved, it takes that file and the search anew, at most three times.
+- **The index and the search land together,** in one transaction. The PDFs follow in batches.
+- **Units:** in `yearly_index` a `filename`, in `search_results` the whole result, in `documents` a `document_id`. The [current](../../dev/ARCHITECTURE.md#landings) landing is the one with the greatest `dd_sourced_at`.
+- **`--if-changed`** leaves out a file, or the search, whose rows equal the current landing's, and a PDF the lake holds. So most nights land a few rows' files and the new PDFs. It cannot see a PDF replaced at the same address.
+- **`--from-scratch`** lands the index and the search whatever they say, and asks each PDF held for its `Last-Modified`. It downloads one whose date moved and lands it if its `sha256` changed. A request per PDF makes this as long as the first crawl.
+- **`--resume`** goes on with a stopped run under its `dd_sourced_at`, and only with the arguments it began with.
+- **Checks:** no count is published, so the two lists are checked against each other by year. More than 20 filings of one year in only one of them refuses the landing, blank rows aside. The oldest year may lack more in the search, and the newest more in the files, as the Clerk removes and adds.
+- **A PDF that answers 404** is logged and left out; the next run asks again.
+- **Joining the three:** use `doc_id`, never `dd_sourced_at`. A run whose lists were unchanged lands PDFs only.
+- **What is online now** is `search_results`. `yearly_index` is not the measure: a file the Clerk stops offering stays current.
+
+### Lineage columns
+
+| Column | `yearly_index` | `search_results` | `documents` |
+|---|---|---|---|
+| `dd_effective_date` | The day the filing was due: return date plus 15 days, by [Rule XXV](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm). Not moved for weekends and holidays. A blank row has no return date and takes the file's as-at date | The same day | The same day |
+| `dd_as_at_date` | `Last-Modified` of the ZIP | `Date` of the response, so after the run's start | `Last-Modified` of the PDF |
+| `dd_sourced_at` | The run's start, whole UTC seconds, kept by `--resume` | The same | The same |
+
+- **A nominal day:** it says when a filing was due, not when it came. On five rows of 2026-12-31 it was still ahead: trips that ended on 17 and 24 December.
+- **A wrong return date gives a wrong day.** The date is taken as typed ([wrong dates](../../knowledge-base/house/gift_travel/coverage_and_comparability.md#dates-that-cannot-be-right)).
+- **The PDF's `Last-Modified`** is the nearest thing to a date of filing. Every one of the first 973 is a weekday of the filing year.
+- **The ZIPs are restamped every night,** changed or not. Their date says nothing of a row.
 
 ## Updates and revisions
 
 | Aspect | Detail |
 |---|---|
-| Update frequency | Nightly (inferred): the 2020 to 2026 ZIPs were stamped 08:19 GMT on both 2026-12-20 and 2026-12-31. 2018 and 2019 have not changed since 2026-07-21 |
-| Publication lag | Median about two weeks from the return date to the PDF's `Last-Modified` (two samples of 60 or more, 2026-12-20). The index has no received or posted date, so that header is the nearest thing |
-| Amendments | `FilingType` is `Original` or `Amendment` (387 of 10,038). No field links the two; 322 amendments share `FilerName` and `DepartureDate` with an original, a heuristic not checked by hand |
-| Revised in place | Yes, in the index. Of 258 filings in both an August 2020 copy and the 2020 file of 2026-12-20, 202 had a changed `District` (often `3` to `03`) and 134 a changed `MemberName` |
-| Removed | Yes. The 2019 file had 2,054 `DocID`s in August 2020 and has 90 now. The Clerk [describes a six-year window](https://disclosures-clerk.house.gov/GiftTravelFilings/ViewReport). The oldest PDFs served on 2026-12-20 dated from 2020-01-06, so removal looks yearly (inferred) |
-| Vintages | None published. Keep each ZIP fetched |
-| Change detection | `If-Modified-Since` on the ZIP returned 304; a matching `If-None-Match` returned 200 |
+| Update frequency | Nightly (inferred): the 2020 to 2026 ZIPs were stamped 08:19 GMT on both 2026-12-20 and 2026-12-31. Those of 2018 and 2019 have not changed since 2026-07-21 |
+| Publication lag | Median 17 days from the return date to the PDF's `Last-Modified` in 2020, 14 in 2021 (973 PDFs) |
+| Amendments | A filing of its own, marked `Amendment`. No field names the filing it amends |
+| Revised in place | Yes, in the index. Of 258 filings in both an August 2020 copy and the 2020 file of 2026-12-20, 202 had a changed `District` (often `3` to `03`) and 134 a changed `MemberName`. Whether PDFs are replaced is unverified |
+| Removed | Yes, after six years. The 2019 file had 2,054 `DocID`s in August 2020 and has 90 now. The oldest PDF online is stamped 2020-01-06, so removal looks yearly (inferred) |
+| Vintages | None at the source. The lake keeps every landing |
+| Change detection | `--if-changed` compares the rows of the lists, and takes PDFs it lacks. The site answers `If-Modified-Since` with 304 for ZIPs and PDFs, and ignores `If-None-Match` |
+| `dd_effective_date` | The return date plus 15 days ([Lineage columns](#lineage-columns)) |
