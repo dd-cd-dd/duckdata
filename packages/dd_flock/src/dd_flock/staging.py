@@ -47,7 +47,8 @@ def stage(con: duckdb.DuckDBPyConnection, root: str, project: str) -> tuple[str,
     ``root`` is the lake's data path as DuckLake spells it, and ``con`` must have logged its file
     system since before the transaction: the log is the only record of the delete files it wrote.
     Names the preview, and each file's hash, in the snapshot to come. Returns the preview's URL and
-    the files; an empty URL if the transaction wrote none.
+    the files; an empty URL if the transaction wrote none. A preview is public, so a file of a table
+    in ``lakes.UNPUBLISHED`` is a ``ValueError`` before anything is sent.
     """
     # raises, too, if the block caught an error that had already ended the transaction
     wrote: list[tuple[str]] = con.execute(
@@ -64,8 +65,12 @@ def stage(con: duckdb.DuckDBPyConnection, root: str, project: str) -> tuple[str,
     }
     if not files:
         return "", []
+    for name, folder in lakes.unpublished(con).items():
+        if any(file.is_relative_to(Path(root, folder)) for file in files.values()):
+            raise ValueError(f"no publish carries {name}: write it without `just staged`")
     with ThreadPoolExecutor(8) as pool:
         hashes = dict(zip(files, pool.map(pages.asset_hash, files.values()), strict=True))
+    pages.check_count(hashes)
 
     up = threading.Event()
 

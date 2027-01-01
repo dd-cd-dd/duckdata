@@ -163,13 +163,24 @@ deploy page:
 
 # Only the files written since the last publish are read and uploaded, so the whole lake need not be
 # on this machine (docs/dev/lake-patterns.md). What was sent stays up, so after a failure rerun the recipe.
-[doc('Upload the lake files written since the last publish and deploy the catalog to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one')]
+# --without leaves a table out of this publish; dd_flock.lakes.UNPUBLISHED lists those left out of every
+# one. --dry-run writes the catalog and the manifest, checks them and sends nothing.
+[doc('Upload the lake files written since the last publish and deploy the catalog to https://lake.mallard.fish (Cloudflare Pages); --verify then diffs the published lake against the local one; --without=TABLE leaves a table out; --dry-run only counts')]
 [group('publish')]
 publish-lake *args:
     #!/usr/bin/env bash
     set -euo pipefail
-    case "$*" in ""|--verify) ;; *) echo "publish-lake takes only --verify; for a preview see dd-flock publish --help" >&2; exit 2 ;; esac
+    verify= dry= without=()
+    for arg in $*; do  # publish passes them on as one word
+      case "$arg" in
+        --verify) verify=1 ;;
+        --without=*) without+=("$arg") ;;
+        --dry-run) dry=1 ;;
+        *) echo "publish-lake takes --verify, --without=TABLE and --dry-run; for a preview see dd-flock publish --help" >&2; exit 2 ;;
+      esac
+    done
+    if [[ -n $dry ]]; then exec uv run dd-flock publish --dry-run "${without[@]}"; fi
     : "${CLOUDFLARE_ACCOUNT_ID:?needed to publish, in .env}"
     : "${CLOUDFLARE_API_TOKEN:?needed to publish, in .env or the shell}"
-    uv run dd-flock publish
-    if [[ "${1:-}" == --verify ]]; then uv run dd-flock verify; fi
+    uv run dd-flock publish "${without[@]}"
+    if [[ -n $verify ]]; then uv run dd-flock verify "${without[@]}"; fi

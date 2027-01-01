@@ -25,6 +25,7 @@ import dd_flock
 import duckdata
 from dd_flock import lakes, pages, staging
 from duckdata import LAKE, open_lake
+from duckdata.registry import DuckdataLocator
 
 
 @pytest.fixture(scope="module")
@@ -121,6 +122,44 @@ def test_a_partition_value_with_a_space_is_served_under_its_decoded_path(
     assert file.is_file()
 
 
+@pytest.mark.usefixtures("own")
+def test_a_table_left_out_is_in_neither_the_catalog_nor_the_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with open_lake("write") as con:
+        con.execute(
+            "create table lake.main.held as select 'do not show ' || range as x from range(3000)"
+        )
+    url, out, previous = str(tmp_path / "duckdata"), tmp_path / "out", str(tmp_path / "none.json")
+    _, whole = dd_flock.prepare(url, out, LAKE, previous, {})
+    remote = f"ducklake:{out / 'catalog.duckdb'}"
+    monkeypatch.setitem(lakes.UNPUBLISHED, "lake.main.held", "a reason")
+    assert dd_flock.verify(remote) is False  # it is published, and should not be
+    _, rest = dd_flock.prepare(url, out, LAKE, previous, {}, without=["lake.main.big"])
+    gone = {k.split("/")[3] for k in whole.served.keys() - rest.served.keys()}
+    assert gone == {"held", "big"}
+    assert b"do not show" not in (out / "catalog.duckdb").read_bytes()
+    assert sorted(f.name for f in out.iterdir()) == ["catalog.duckdb", "manifest.json"]
+    capsys.readouterr()
+    assert dd_flock.verify(remote, without=("lake.main.big",)) is True
+    assert "out  main.held" in capsys.readouterr().out
+
+
+def test_a_misspelt_table_to_leave_out_is_refused(
+    published: Path, flock_lake: tuple[Path, str]
+) -> None:
+    url = str(flock_lake[0] / "duckdata")
+    with pytest.raises(duckdb.CatalogException, match="bigg does not exist"):
+        dd_flock.prepare(url, published, LAKE, "none.json", {}, without=["lake.main.bigg"])
+
+
+def test_every_registered_table_never_published_is_one_a_migration_creates() -> None:
+    made = "".join(f.read_text() for f in Path("incubator").glob("V*.sql"))
+    registered = [n for n in lakes.UNPUBLISHED if isinstance(DuckdataLocator(n).dataset, str)]
+    assert registered
+    assert not [n for n in registered if f"create table {n} (" not in made]
+
+
 @pytest.fixture
 def own(
     monkeypatch: pytest.MonkeyPatch,
@@ -209,6 +248,17 @@ def test_a_stage_that_fails_leaves_the_lake_as_it_was(
             con.execute("insert into lake.main.big select range from range(5000)")
         assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
     assert data(tmp_path) == before
+    assert not cloud
+
+
+def test_a_table_never_published_is_not_staged(
+    cloud: dict[str, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(lakes.UNPUBLISHED, "lake.main.big", "a reason")
+    with open_lake("write") as con:
+        with pytest.raises(ValueError, match=r"lake\.main\.big"), staging.transaction(con):
+            con.execute("insert into lake.main.big select range from range(5000)")
+        assert con.execute("select count(*) from lake.main.big").fetchall() == [(4000,)]
     assert not cloud
 
 
@@ -397,6 +447,41 @@ def test_a_network_error_is_raised_without_the_request_and_its_token(
     assert not branch[0][1:]  # nothing was deployed
 
 
+def test_more_files_than_a_deployment_takes_are_refused_before_the_upload(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    branch: tuple[list[pages.Deployment], list[Callable[[int], None]]],
+) -> None:
+    upload = Mock()
+    monkeypatch.setattr(pages, "upload", upload)
+    monkeypatch.setattr(pages, "PAGES_FILE_LIMIT", 3)
+    with pytest.raises(ValueError, match="exceed the Pages limit of 3"):
+        dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch")
+    assert not upload.called
+    assert not branch[0][1:]
+
+
+def test_a_deployment_near_the_limit_is_warned_of(capsys: pytest.CaptureFixture[str]) -> None:
+    pages.check_count({str(n): "" for n in range(17_999)})
+    assert not capsys.readouterr().err
+    pages.check_count({str(n): "" for n in range(18_000)})
+    assert "warning: 18,000 files of the 20,000" in capsys.readouterr().err
+
+
+def test_a_dry_run_sends_nothing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    branch: tuple[list[pages.Deployment], list[Callable[[int], None]]],
+) -> None:
+    upload = Mock()
+    monkeypatch.setattr(pages, "upload", upload)
+    dd_flock.publish("https://x/duckdata", out=tmp_path / "out", branch="scratch", dry_run=True)
+    assert not upload.called
+    assert not branch[0][1:]
+    assert "nothing was sent" in capsys.readouterr().out
+
+
 def test_only_the_previews_production_no_longer_needs_are_swept(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -575,6 +660,26 @@ def test_a_machine_without_the_lake_directory_pulls_what_is_published_or_staged(
     pull("lake.main", hashes)
     assert not web.asked
     assert f"lake.main: 0 of {len(paths)} files to download, 0 MB" in capsys.readouterr().out
+
+
+@pytest.mark.usefixtures("own")
+def test_a_pull_names_the_table_no_publish_carries_and_brings_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], web: Web
+) -> None:
+    monkeypatch.setitem(lakes.UNPUBLISHED, "lake.main.big", "a reason")
+    lake, origin = Path("duckdata"), tmp_path / "origin"
+    with open_lake() as con:
+        files = lakes.live(con, "lake.main")
+    lake.rename(origin)
+    site = {pages.served_path(f.path): origin / f.path for f in files if f.table != "lake.main.big"}
+    web.put("site", site)
+    manifest = json.dumps({k: pages.asset_hash(f) for k, f in site.items()})
+    (web.root / "site/manifest.json").write_text(manifest)
+    dd_flock.pull("lake.main", previous=f"{web.url}/site/manifest.json")
+    assert "lake.main.big: no publish carries it (a reason)" in capsys.readouterr().out
+    assert len(data(tmp_path)) == len(site)
+    with open_lake() as con, pytest.raises(FileNotFoundError, match="no publish carries them"):
+        lakes.require(con, "lake.main")
 
 
 def test_a_disk_without_room_is_told_before_the_first_request(

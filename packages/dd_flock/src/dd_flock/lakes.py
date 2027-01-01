@@ -5,8 +5,10 @@ from one to the next. Only ``compare`` opens a data file, and only for a table w
 on this machine.
 """
 
+import shutil
+import tempfile
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Final, NamedTuple
 
@@ -32,6 +34,40 @@ STAGER: Final = "dd-flock"
 """The author of every snapshot ``staging.transaction`` commits with files. Its message is the URL
 of their preview, its extra info a JSON object of their served paths to asset hashes."""
 
+UNPUBLISHED: Final = {
+    "lake.raw.house.disbursement_scans.documents": (
+        "scans that GPO keeps online, too many files for the room a deployment has left"
+    ),
+    "lake.raw.house.printed_financial_disclosures.documents": (
+        "scans that GPO keeps online, too many files for the room a deployment has left"
+    ),
+    "lake.raw.senate.financial_disclosures.report_pages": (
+        "some pages hold signed links into the Senate's file store: whether to republish them "
+        "is not decided"
+    ),
+}
+"""The tables no publish carries, each with the reason. This is the one place to add or remove one.
+
+Such a table stays whole in the lake, where scrapes and builds read it, and is not in the published
+catalog at all: a catalog that named it would answer a read with an HTTP error. One the lake does
+not have yet may be listed. Its bytes are then only where they were landed and at the source, so
+its dataset's pages say where the source serves them. To leave a table out of one publish only, see
+``without`` of ``dd_flock.publish``.
+"""
+SCHEMAS: Final = """
+    recursive s(schema_id, name, path) as (
+        select schema_id, 'lake.' || schema_name, path
+        from __ducklake_metadata_lake.ducklake_schema
+        where end_snapshot is null and parent_schema_id is null
+        union all
+        select c.schema_id, s.name || '.' || c.schema_name, c.path
+        from __ducklake_metadata_lake.ducklake_schema c
+        join s on c.parent_schema_id = s.schema_id
+        where c.end_snapshot is null
+    )
+"""
+"""The common table ``s``: every schema of the lake, its dotted name and its directory."""
+
 
 class File(NamedTuple):
     """One live file of the lake."""
@@ -52,17 +88,8 @@ def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
     can leave one open that belongs to a data file no longer in the lake.
     """
     found: list[tuple[str, str, str, int]] = con.execute(
-        """
-        with recursive s(schema_id, name, path) as (
-            select schema_id, 'lake.' || schema_name, path
-            from __ducklake_metadata_lake.ducklake_schema
-            where end_snapshot is null and parent_schema_id is null
-            union all
-            select c.schema_id, s.name || '.' || c.schema_name, c.path
-            from __ducklake_metadata_lake.ducklake_schema c
-            join s on c.parent_schema_id = s.schema_id
-            where c.end_snapshot is null
-        ),
+        f"""
+        with {SCHEMAS},
         d as (from __ducklake_metadata_lake.ducklake_data_file where end_snapshot is null),
         f as (
             select table_id, path, file_size_bytes from d
@@ -82,10 +109,24 @@ def live(con: duckdb.DuckDBPyConnection, *scopes: str) -> list[File]:
           and list_bool_or(list_transform($scopes, lambda x:
               starts_with(s.name || '.' || t.table_name || '.', x || '.')))
         order by all
-        """,
+        """,  # noqa: S608
         {"scopes": list(scopes)},
     ).fetchall()
     return [File(name, Path(root, path), path, size) for name, root, path, size in found]
+
+
+def unpublished(con: duckdb.DuckDBPyConnection) -> dict[str, str]:
+    """The tables of ``UNPUBLISHED`` the lake has, each to its directory under the data path."""
+    found: list[tuple[str, str]] = con.execute(
+        f"""
+        with {SCHEMAS}
+        select s.name || '.' || t.table_name as full_name, s.path || t.path
+        from __ducklake_metadata_lake.ducklake_table t join s using (schema_id)
+        where t.end_snapshot is null and full_name in (select unnest($names))
+        """,  # noqa: S608
+        {"names": list(UNPUBLISHED)},
+    ).fetchall()
+    return dict(found)
 
 
 def missing(files: Iterable[File]) -> list[File]:
@@ -96,18 +137,22 @@ def missing(files: Iterable[File]) -> list[File]:
 def require(con: duckdb.DuckDBPyConnection, *scopes: str) -> None:
     """``FileNotFoundError`` unless every live file under ``scopes`` is on this machine.
 
-    One line per dataset, with the command that downloads its files. A scope with no file passes.
+    One line per dataset, with the command that downloads its files, and one per table of
+    ``UNPUBLISHED``, which no command downloads. A scope with no file passes.
     """
     lacking: dict[str, list[int]] = {}
     for f in missing(live(con, *scopes)):
-        lacking.setdefault(f.table.rpartition(".")[0], []).append(f.size)
+        key = f.table if f.table in UNPUBLISHED else f.table.rpartition(".")[0]
+        lacking.setdefault(key, []).append(f.size)
     lines: list[str] = []
     for schema, sizes in lacking.items():
         loc = DuckdataLocator(schema)
         lines.append(
             f"{len(sizes)} files ({sum(sizes) / 1e6:,.0f} MB) of {schema} are not on this machine"
         )
-        if isinstance(loc.dataset, str):  # what no command scrapes, none pulls
+        if schema in UNPUBLISHED:
+            lines[-1] += ", and no publish carries them: copy them from the machine that has them"
+        elif isinstance(loc.dataset, str):  # what no command scrapes, none pulls
             layer = "clean" if loc.layer == "data" else loc.layer
             lines[-1] += f": just pull {layer} {loc.dataset.replace('.', ' ')}"
     if lines:
@@ -209,10 +254,17 @@ def copy(local: str, catalog: Path, url: str) -> Copy:
     )
 
 
-def prune(catalog: Path) -> list[str]:
+def prune(catalog: Path, without: Sequence[str] = ()) -> list[str]:
     """Step 2: expire ``catalog`` to its latest snapshot; the paths of its live files.
 
-    Attached: ``pub`` alone (``catalog`` as a DuckLake, written). No data file is opened.
+    Attached: ``pub`` alone (``catalog`` as a DuckLake, written), then ``old`` and ``new``, to write
+    the file afresh. No data file is opened, and the lake it was copied from is not touched.
+
+    The tables of ``UNPUBLISHED`` and of ``without`` are dropped from it first, so neither the
+    catalog nor the files listed know them. One of ``without`` that is not in the lake is a
+    ``duckdb.CatalogException``, as a name misspelt would publish what it was to leave out. What
+    DuckDB deletes stays in its file until written over, the least and the greatest value of each
+    column of a dropped table among it: hence the fresh file.
 
     Once expired the catalog names exactly the live data and delete files, so the published lake
     has no time travel. Each is given by its path under the data path; a file elsewhere (an
@@ -220,6 +272,11 @@ def prune(catalog: Path) -> list[str]:
     """
     with duckdb.connect() as con:
         con.execute("attach ? as pub", [f"ducklake:{catalog}"])
+        for name in UNPUBLISHED:
+            con.execute(f"drop table if exists pub.{name.removeprefix('lake.')}")
+        for name in without:
+            if name not in UNPUBLISHED:
+                con.execute(f"drop table pub.{name.removeprefix('lake.')}")
         con.execute("call ducklake_expire_snapshots('pub', older_than => now())")
         live: list[tuple[str, bool]] = con.execute(
             """
@@ -235,10 +292,16 @@ def prune(catalog: Path) -> list[str]:
         ).fetchall()
     if not all(relative for _, relative in live):
         raise ValueError("absolute file paths cannot be published")
+    # not beside the catalog: every file there is published
+    with tempfile.TemporaryDirectory() as aside, duckdb.connect() as con:
+        old = shutil.move(catalog, Path(aside, catalog.name))
+        con.execute("attach ? as old (read_only)", [str(old)])
+        con.execute("attach ? as new", [str(catalog)])
+        con.execute("copy from database old to new")
     return [path for path, _ in live]
 
 
-def compare(remote: str, local: str) -> bool:
+def compare(remote: str, local: str, without: Sequence[str] = ()) -> bool:
     """Step 6: whether the lake ``remote`` holds the same data as the lake ``local``.
 
     Attached: ``lake`` (``local``, read-only) and ``remote`` (the published lake, read-only).
@@ -249,7 +312,11 @@ def compare(remote: str, local: str) -> bool:
     count alone, and its line says so. A table with a ``filename`` column is hashed one filename
     at a time, as a single scan of the largest ran out of memory: the slices are the local
     filenames, and the row count catches remote rows under any other. Prints one line per table.
+
+    A table of ``UNPUBLISHED`` or ``without`` must be absent from ``remote``, and is printed as left
+    out.
     """
+    left_out = {name.removeprefix("lake.") for name in (*UNPUBLISHED, *without)}
     ok = True
     with duckdata.open_lake("read", target=local) as con:
         con.execute("set threads = 4; set memory_limit = '4GB'")
@@ -275,6 +342,14 @@ def compare(remote: str, local: str) -> bool:
         absent = Counter(f.table for f in missing(live(con, "lake")))
         for name in sorted({n for rows in tables.values() for n, _ in rows}):
             columns = {db: [c for n, c in rows if n == name] for db, rows in tables.items()}
+            if name in left_out:
+                ok &= not columns["remote"]
+                print(
+                    f"DIFF {name}: published, and was to be left out"
+                    if columns["remote"]
+                    else f"out  {name}: left out"
+                )
+                continue
             if columns["lake"] != columns["remote"]:  # a table missing on one side is an empty list
                 print(f"DIFF {name}: columns local {columns['lake']} remote {columns['remote']}")
                 ok = False
