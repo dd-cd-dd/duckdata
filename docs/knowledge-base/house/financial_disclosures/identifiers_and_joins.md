@@ -41,14 +41,14 @@ There is no id. A person is `prefix`, `last`, `first`, `suffix` as typed for tha
 
 ### Members, with Bioguide IDs
 
-The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) has `bioguideID` and a `statedistrict` in the form of `state_dst`. Matched on 2026-12-31 on seat and last name, without case and accents:
+The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) has `bioguideID` and a `statedistrict` in the form of `state_dst`. It is in the lake as `duckdata.raw.house.members.members`, with `statedistrict`, `bioguide_id` and `lastname`. Matched on 2026-12-31 on seat and last name, without case and accents:
 
 | Filers | Matched | Not matched |
 |---|---:|---|
 | 117 with a PTR in 2026 | 113 | Delaney (the name), Hern (had left), McBath and McCormick (an old seat) |
 | 506 spellings of name and seat marked `Hon.` under 2025 and 2026 | 428 | Mostly Members who left in January 2025 |
 
-- **The list is of today.** For earlier years use one of that Congress. [congress-legislators](https://github.com/unitedstates/congress-legislators) has past terms with seats, and FEC numbers; it is a third party's.
+- **The list is of today.** For earlier years match by surname, State and day with [`name_keys`](../members/clean_tables.md#matching-a-name), which has the Members of every Congress. [congress-legislators](https://github.com/unitedstates/congress-legislators) has FEC numbers too; it is a third party's.
 - **Match on the seat of the year of filing,** then on last name, then look at what is left by hand. The rest is short.
 
 ## The Senate
@@ -61,7 +61,7 @@ Trips paid by private sponsors, for official work, are filed with the Clerk with
 
 ## Disbursements
 
-The [Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) has what the House paid for each Member's office, by the office's name and year. It has staff pay, so it can show who passes the [senior staff rate](schedules_and_value_bands.md#thresholds-by-year) and owes a report that is not online. It says nothing of a Member's own money.
+The [Statement of Disbursements](../disbursements/README.md) has what the House paid for each Member's office, by the office's name and year. It has staff pay, so it can show who passes the [senior staff rate](schedules_and_value_bands.md#thresholds-by-year) and owes a report that is not online. It says nothing of a Member's own money.
 
 ## Lobbying
 

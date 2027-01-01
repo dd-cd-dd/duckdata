@@ -116,6 +116,6 @@ No other set shares a number with these. What can be tried is names, and each ma
 |---|---|---|
 | `contributions[].recipient_name` | Members and candidates | Name as typed: [honourees](reading_the_fields.md#who-gave-to-whom) |
 | `contributions[].payee_name`, `pacs[].name` | FEC committees | Committee name; the FEC number is not asked for |
-| `alis[].lobbyists[].covered_position` | Staff in the House's [statement of disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) | The lobbyist's name and the office named |
+| `alis[].lobbyists[].covered_position` | Staff in the House's [statement of disbursements](../disbursements/README.md) | The lobbyist's name and the office named |
 | `organization_name`, `client_name` | Sponsors in the House's [gift travel filings](../../../sourcing/house/GTF_gift_travel_filings.md); a registrant of lobbyists may pay for little of it | Name |
 | `foreign_entities[].name` | [FARA](../../../sourcing/doj/FARA_foreign_agents_registration.md) principals; a [LEI](../../gleif/README.md) | Name and country |

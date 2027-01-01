@@ -94,7 +94,7 @@ Who travels without approval must repay the sponsor, and the Committee gives non
 |---|---|
 | Foreign government, under the exchange act (MECEA) | No approval and no filing here. The traveller's [annual financial disclosure](https://ethics.house.gov/faqs-about-travel/), if he files one |
 | Foreign government, under the Foreign Gifts and Decorations Act | A report to the [Committee within 30 days](https://ethics.house.gov/manual/travel-paid-for-by-a-foreign-government/), and the Federal Register |
-| The House or another public body | Official travel: the [Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md), and [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) for delegations abroad |
+| The House or another public body | Official travel: the [Statement of Disbursements](../disbursements/README.md), and [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) for delegations abroad |
 | Political organisation, for a campaign event | Its reports to the Federal Election Commission |
 | Charity, for its own fundraiser; personal friend; spouse's employer; prospective employer | Not here (regulations, 103). Some go on the annual financial disclosure |
 | Senators and their staff | The [Senate's own database](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) |
