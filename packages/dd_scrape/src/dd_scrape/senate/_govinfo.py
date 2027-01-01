@@ -347,7 +347,7 @@ def _zipped(package_id: str, dest: Path, span: str = "") -> str:
     if span:
         asked["Range"] = f"bytes={span}"
     with SESSION.get(url, headers=asked, stream=True, allow_redirects=False) as resp:
-        if resp.status_code == 503:
+        if resp.status_code not in (200, 206, 429):  # 503, a 500 of its builder, or no package
             return ""
         resp.raise_for_status()
         served: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
