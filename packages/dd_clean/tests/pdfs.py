@@ -20,7 +20,7 @@ def pdf(*pages: Sequence[str]) -> bytes:
 def drawn(*streams: bytes) -> bytes:
     """A PDF of a page per content stream, with the font ``F1`` and, for bold, ``F2``.
 
-    An em dash reads as a double arrow, ``⇒``, which neither font has.
+    A double dagger reads as a double arrow, ``⇒``, which neither font has.
     """
     kids: str = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(streams)))
     objects: list[bytes] = [
@@ -29,7 +29,7 @@ def drawn(*streams: bytes) -> bytes:
         (
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding "
             b"<< /BaseEncoding /WinAnsiEncoding "
-            b"/Differences [149 /uniF0B7 151 /arrowdblright] >> >>"
+            b"/Differences [135 /arrowdblright 149 /uniF0B7] >> >>"
         ),
     ]
     for n, stream in enumerate(streams):

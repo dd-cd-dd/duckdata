@@ -31,8 +31,8 @@ APPLE: Final = Row(
 
 
 def _text(top: float, left: float, size: float, said: str, *, bold: bool = False) -> bytes:
-    """What draws a run of text. The arrow goes as the em dash, whose place it has in the font."""
-    escaped: str = said.replace("(", "\\(").replace(")", "\\)").replace("⇒", "—")
+    """What draws a run of text. The arrow goes as the double dagger, as in the font."""
+    escaped: str = said.replace("(", "\\(").replace(")", "\\)").replace("⇒", "‡")
     return f"BT /F{1 + bold} {size} Tf 1 0 0 1 {left} {842 - top} Tm ({escaped}) Tj ET".encode(
         "cp1252"
     )
