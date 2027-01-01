@@ -6,6 +6,7 @@
   import { ink, palette } from "../../../palette";
   import { formatCompact, formatCount, formatSigned } from "../format";
   import { pointing } from "../pointer";
+  import StepSlider from "../StepSlider.svelte";
   import Tip from "../Tip.svelte";
   import { formatChange, formatDay, year, type History, type Point, type Rung } from "./load";
 
@@ -162,19 +163,16 @@
         </g>
       </svg>
 
-      <input
-        class="sr-only"
-        type="range"
-        min="0"
-        max={days.length - 1}
-        value={Math.max(0, active)}
-        aria-label="Observation date"
-        aria-valuetext={shown === undefined
+      <StepSlider
+        {active}
+        count={days.length}
+        label="Observation date"
+        text={shown === undefined
           ? "no date"
           : `${formatDay(shown)}: ${readout.map((r) => `${name(r.rung)} ${formatValue(r.value)}`).join(", ")}`}
-        oninput={(ev) => (active = ev.currentTarget.valueAsNumber)}
-        onfocus={() => (active = active < 0 ? days.length - 1 : active)}
-        onblur={() => (active = -1)}
+        pick={(i: number) => {
+          active = i;
+        }}
       />
 
       {#if shown !== undefined}

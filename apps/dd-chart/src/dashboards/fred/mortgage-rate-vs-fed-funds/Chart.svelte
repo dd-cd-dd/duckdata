@@ -6,6 +6,7 @@
   import { ink, palette } from "../../../palette";
   import { formatMonth, formatPercent, formatSigned } from "../format";
   import { pointing } from "../pointer";
+  import StepSlider from "../StepSlider.svelte";
   import Tip from "../Tip.svelte";
   import type { Month } from "./load";
 
@@ -94,8 +95,9 @@
     });
     pointer = { x, y };
   }
-  function leave() {
-    active = -1;
+  /** Without the pointer the tooltip sits at the month's dot. */
+  function pick(i: number) {
+    active = i;
     pointer = undefined;
   }
 </script>
@@ -120,7 +122,9 @@
     style:gap="{GAP}px"
     role="group"
     tabindex="-1"
-    {...pointing(point, leave)}
+    {...pointing(point, () => {
+      pick(-1);
+    })}
   >
     {#if width > 0}
       <svg
@@ -217,22 +221,14 @@
         </g>
       </svg>
 
-      <input
-        class="sr-only"
-        type="range"
-        min="0"
-        max={months.length - 1}
-        value={Math.max(0, active)}
-        aria-label="Months in date order: arrow keys step through them"
-        aria-valuetext={shown
+      <StepSlider
+        {active}
+        count={months.length}
+        label="Months in date order: arrow keys step through them"
+        text={shown
           ? `${formatMonth(shown.month)}: mortgage ${formatPercent(shown.mortgage)}, federal funds ${formatPercent(shown.funds)}, gap ${gap(shown)}`
           : "no month"}
-        oninput={(ev) => {
-          active = ev.currentTarget.valueAsNumber;
-          pointer = undefined;
-        }}
-        onfocus={() => (active = active < 0 ? months.length - 1 : active)}
-        onblur={leave}
+        {pick}
       />
 
       {#if shown}
