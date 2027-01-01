@@ -64,7 +64,7 @@ comment on column lake.data.senate.financial_disclosures.reports.title is
 comment on column lake.data.senate.financial_disclosures.reports.is_paper is
 'Filed on paper: page images only, in report_files, and no text';
 comment on column lake.data.senate.financial_disclosures.reports.is_amendment is
-'Its title says so; an amendment restates the whole report';
+'Its title says so. Online it restates the whole report, on paper maybe part';
 comment on column lake.data.senate.financial_disclosures.reports.amendment_no is
 '1 for the first amendment; null if none, or on paper, which has no number';
 comment on column lake.data.senate.financial_disclosures.reports.amends_report_id is
