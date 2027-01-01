@@ -11,7 +11,7 @@
 </script>
 
 <Frame
-  title="The 2009 and 2020 downturns reached nearly every industry"
+  title="The 2009 and 2020 downturns reached over four in five industries"
   deck="Change in each industry's annual average payroll jobs from the year before."
   {load}
   what="annual employment by industry"
