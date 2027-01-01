@@ -13,7 +13,7 @@ create table lake.data.house.disbursements.transactions (
     budget_year_type varchar,
     organization_code varchar,
     member_name varchar,
-    state_district varchar,
+    coded_district varchar,
     program varchar not null,
     program_code varchar,
     object_class varchar not null,
@@ -64,9 +64,9 @@ comment on column lake.data.house.disbursements.transactions.organization_code i
 comment on column lake.data.house.disbursements.transactions.member_name is
 'Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH '
 'DISTRICT OF TEXAS) included';
-comment on column lake.data.house.disbursements.transactions.state_district is
-'State and district of a Member''s or vacant seat''s office, as LA04, 00 at large, from organization_code. Null '
-'for other offices and before 2022Q4. American Samoa is AQ';
+comment on column lake.data.house.disbursements.transactions.coded_district is
+'State and district in the code of a Member''s or vacant seat''s office: LA04, 00 at large, AQ American Samoa. '
+'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';
 comment on column lake.data.house.disbursements.transactions.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES';
 comment on column lake.data.house.disbursements.transactions.program_code is
@@ -103,8 +103,8 @@ comment on column lake.data.house.disbursements.transactions.service_end_date is
 comment on column lake.data.house.disbursements.transactions.amount_usd is
 'Dollars charged to the office; below zero for a refund or correction';
 comment on column lake.data.house.disbursements.transactions.repair is
-'What the build mended in the row: cells_shifted (a comma in the payee had split it) or start_year (sent as 1818 '
-'or 0026). Null where nothing';
+'What the build mended in the row: cells_shifted (a comma in the payee had split it) or century (a service date '
+'sent with the year 0026, 1818 or 3019). Null where nothing';
 comment on column lake.data.house.disbursements.transactions.file_name is
 'CSV the row is from; joins files, which has its address';
 comment on column lake.data.house.disbursements.transactions.document_id is
@@ -237,7 +237,7 @@ create table lake.data.house.disbursements.offices (
     budget_year_type varchar,
     organization_codes varchar[] not null,
     member_name varchar,
-    state_district varchar,
+    coded_district varchar,
     transaction_count integer not null,
     amount_usd decimal(18, 2),
     summary_amount_usd decimal(18, 2),
@@ -269,9 +269,9 @@ comment on column lake.data.house.disbursements.offices.organization_codes is
 comment on column lake.data.house.disbursements.offices.member_name is
 'Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH '
 'DISTRICT OF TEXAS) included';
-comment on column lake.data.house.disbursements.offices.state_district is
-'State and district of a Member''s or vacant seat''s office, as LA04, 00 at large, from organization_code. Null '
-'for other offices and before 2022Q4. American Samoa is AQ';
+comment on column lake.data.house.disbursements.offices.coded_district is
+'State and district in the code of a Member''s or vacant seat''s office: LA04, 00 at large, AQ American Samoa. '
+'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';
 comment on column lake.data.house.disbursements.offices.transaction_count is
 'Rows of transactions; 0 where only the summary CSV has the office';
 comment on column lake.data.house.disbursements.offices.amount_usd is
@@ -297,7 +297,7 @@ create table lake.data.house.disbursements.office_pages (
     dd_sourced_at timestamptz not null
 );
 comment on table lake.data.house.disbursements.office_pages is
-'The pages of the quarterly book that print an office''s transactions
+'The pages of the quarterly book that print an office: its transactions, or only its heading or totals
 
 One row per book, page and office: (document_id, page_no, organization). Most pages have one or two offices
 Found by the office''s heading in the text of pages, and carried to a next page that has none

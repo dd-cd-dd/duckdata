@@ -45,7 +45,7 @@ class Transactions(TypedDict, closed=True):
     budget_year_type: nw.String
     organization_code: nw.String
     member_name: nw.String
-    state_district: nw.String
+    coded_district: nw.String
     program: nw.String
     program_code: nw.String
     object_class: nw.String
@@ -122,7 +122,7 @@ class Offices(TypedDict, closed=True):
     budget_year_type: nw.String
     organization_codes: nw.List
     member_name: nw.String
-    state_district: nw.String
+    coded_district: nw.String
     transaction_count: nw.Int32
     amount_usd: nw.Decimal
     summary_amount_usd: nw.Decimal
@@ -331,13 +331,19 @@ def mended(detail: pl.DataFrame) -> pl.DataFrame:
 def build_transactions(detail: pl.DataFrame, document_id: str, file_name: str) -> pl.DataFrame:
     """A row per ``DETAIL`` row of ``detail``, a quarter's file as ``mended`` leaves it.
 
-    A date is ``1-Jul-26``, or ``28-MAR-2019`` in one file and three cells that other files have in
-    that form, with a year of 1818 or 0026: all are read by the last two digits, of this century.
+    A date is ``1-Jul-26``, or ``28-MAR-2019`` in one file and four mistyped cells, whose year is
+    0026, 1818 or 3019: all are read by the last two digits, of this century, and ``repair`` says
+    where that is not the century sent.
     """
-    century = r"-(?:\d\d)?(\d\d)$"
 
     def day(column: str) -> pl.Expr:
-        return _text(column).str.replace(century, "-20$1").str.to_date("%d-%b-%Y")
+        return _text(column).str.replace(r"-(?:\d\d)?(\d\d)$", "-20$1").str.to_date("%d-%b-%Y")
+
+    mistyped: pl.Expr = pl.any_horizontal(
+        pl.col("transaction_date", "perform_start_dt", "perform_end_dt")
+        .str.strip_chars()
+        .str.contains(r"-(?:[013-9]\d|2[1-9])\d\d$")
+    )
 
     payee: pl.Expr = _text("vendor_name")
     return (
@@ -347,7 +353,7 @@ def build_transactions(detail: pl.DataFrame, document_id: str, file_name: str) -
             *_office(document_id, file_name),
             budget_year_type=_year_type(_text("fiscal_year_or_legislative_year")),
             organization_code=_text("organization_code"),
-            state_district=_text("organization_code").str.extract(r"^([A-Z]{2}\d\d)[A-Z0-9]{3}$"),
+            coded_district=_text("organization_code").str.extract(r"^([A-Z]{2}\d\d)[A-Z0-9]{3}$"),
             program=_label("program"),
             program_code=_text("program_code"),
             object_class=_label("sort_subtotal_description"),
@@ -366,9 +372,7 @@ def build_transactions(detail: pl.DataFrame, document_id: str, file_name: str) -
             amount_usd=_usd("amount"),
             repair=pl.coalesce(
                 "repair",
-                pl.when(_text("perform_start_dt").str.contains(r"-(?:1[0-8]|0\d)\d\d$")).then(
-                    pl.lit("start_year")
-                ),
+                pl.when(mistyped).then(pl.lit("century")),
             ),
         )
         .select(TRANSACTIONS.schema.names())
@@ -474,7 +478,7 @@ def build_offices(transactions: pl.DataFrame, summary: pl.DataFrame) -> pl.DataF
         .agg(
             *(pl.col(c).first() for c in said),
             pl.col("organization_code").drop_nulls().unique().sort().alias("organization_codes"),
-            pl.col("state_district").drop_nulls().first(),
+            pl.col("coded_district").drop_nulls().first(),
             pl.len().cast(pl.Int32).alias("transaction_count"),
             pl.col("amount_usd").sum(),
             *(pl.col(c).max() for c in LINEAGE),
@@ -630,7 +634,7 @@ def check(quarter: str, built: Built, raw_rows: tuple[int, int]) -> None:
         .group_by("organization")
         .agg(
             types=pl.col("budget_year_type").n_unique(),
-            districts=pl.col("state_district").drop_nulls().n_unique(),
+            districts=pl.col("coded_district").drop_nulls().n_unique(),
         )
         .filter((pl.col("types") > 1) | (pl.col("districts") > 1)),
     )
@@ -645,9 +649,9 @@ def check(quarter: str, built: Built, raw_rows: tuple[int, int]) -> None:
             & (
                 pl.col("member_name").is_not_null()
                 | pl.col("office_name").str.contains("DIST(?:RICT)? OF")
-            ).ne(pl.col("state_district").is_not_null())
+            ).ne(pl.col("coded_district").is_not_null())
         )
-        .select("organization", "organization_code", "member_name", "state_district")
+        .select("organization", "organization_code", "member_name", "coded_district")
         .unique(),
     )
     both: pl.DataFrame = offices.drop_nulls(["amount_usd", "summary_amount_usd"])

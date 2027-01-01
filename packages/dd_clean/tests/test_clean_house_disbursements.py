@@ -42,7 +42,7 @@ def test_a_payee_split_by_a_comma_is_whole_again(lake: Execute) -> None:
 
 def test_the_later_layout_says_whose_office_it_is(lake: Execute) -> None:
     assert built(
-        "select member_name, state_district, budget_year, budget_year_type, object_class, "
+        "select member_name, coded_district, budget_year, budget_year_type, object_class, "
         "vendor_id, service_start_date, repair, document_id "
         "from transactions where quarter = '2024Q4'"
     ) == [
@@ -54,7 +54,7 @@ def test_the_later_layout_says_whose_office_it_is(lake: Execute) -> None:
             "RENT COMMUNICATION UTILITIES",
             "33707",
             date(2024, 10, 14),
-            "start_year",
+            "century",
             "2024Q4/single_volume",
         )
     ]
