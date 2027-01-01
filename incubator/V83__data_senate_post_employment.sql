@@ -21,14 +21,17 @@ create table lake.data.senate.post_employment.notifications (
     office_kind varchar not null,
     committee_code varchar,
     committee_name varchar,
+    leadership_office varchar,
     office_party varchar,
     office_member_last_name varchar,
     office_member_first_name varchar,
     office_member_last_name_key varchar,
+    office_member_first_name_key varchar,
     office_state varchar,
     office_district smallint,
     termination_date date not null,
     termination_year smallint not null,
+    restriction_start_date date not null,
     restriction_end_date date,
     eligibility_date date,
     restriction_days integer,
@@ -76,22 +79,28 @@ comment on column lake.data.senate.post_employment.notifications.committee_code 
 'Code today, such as SSAP00; joins senate.members.committees; null if none';
 comment on column lake.data.senate.post_employment.notifications.committee_name is
 'Committee in full, of a subcommittee its parent; null for other offices';
+comment on column lake.data.senate.post_employment.notifications.leadership_office is
+'One name for a leader''s office however spelt, with its consultants';
 comment on column lake.data.senate.post_employment.notifications.office_party is
-'D, R, or N for neither side, where the office''s name says it';
+'D, R or N as published in the office''s name; the Senate does not explain N';
 comment on column lake.data.senate.post_employment.notifications.office_member_last_name is
 'Senator whose office it is, or whose staff of a committee; null for others';
 comment on column lake.data.senate.post_employment.notifications.office_member_first_name is
 'Initial, where the office''s name tells two Senators apart by it';
 comment on column lake.data.senate.post_employment.notifications.office_member_last_name_key is
 'office_member_last_name as last_name_key';
+comment on column lake.data.senate.post_employment.notifications.office_member_first_name_key is
+'First of those names that is no initial, as first_name_key; else initials';
 comment on column lake.data.senate.post_employment.notifications.office_state is
 'State, where the office''s name gives it; null on most';
 comment on column lake.data.senate.post_employment.notifications.office_district is
 'Null: Senators have none';
 comment on column lake.data.senate.post_employment.notifications.termination_date is
-'First day of the restriction, the one day of leaving the Senate gives';
+'First day barred, for staff the day after the last; the House''s is the last';
 comment on column lake.data.senate.post_employment.notifications.termination_year is
 'Year of termination_date';
+comment on column lake.data.senate.post_employment.notifications.restriction_start_date is
+'First day of the restriction, as published: termination_date';
 comment on column lake.data.senate.post_employment.notifications.restriction_end_date is
 'Last day of the restriction, as published; null for one that is no day';
 comment on column lake.data.senate.post_employment.notifications.eligibility_date is

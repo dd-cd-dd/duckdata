@@ -21,14 +21,17 @@ create table lake.data.house.post_employment.notifications (
     office_kind varchar not null,
     committee_code varchar,
     committee_name varchar,
+    leadership_office varchar,
     office_party varchar,
     office_member_last_name varchar,
     office_member_first_name varchar,
     office_member_last_name_key varchar,
+    office_member_first_name_key varchar,
     office_state varchar,
     office_district smallint,
     termination_date date not null,
     termination_year smallint not null,
+    restriction_start_date date not null,
     restriction_end_date date,
     eligibility_date date,
     restriction_days integer,
@@ -76,6 +79,8 @@ comment on column lake.data.house.post_employment.notifications.committee_code i
 'Code today, such as AP00; joins house.members.committees; null if none';
 comment on column lake.data.house.post_employment.notifications.committee_name is
 'Committee in full under its name today; null for other offices';
+comment on column lake.data.house.post_employment.notifications.leadership_office is
+'One name for a leader''s office however spelt, such as Majority Leader';
 comment on column lake.data.house.post_employment.notifications.office_party is
 'D or R where the office''s name says it; null on most';
 comment on column lake.data.house.post_employment.notifications.office_member_last_name is
@@ -84,14 +89,18 @@ comment on column lake.data.house.post_employment.notifications.office_member_fi
 'First names of that Member; null where not given';
 comment on column lake.data.house.post_employment.notifications.office_member_last_name_key is
 'office_member_last_name as last_name_key';
+comment on column lake.data.house.post_employment.notifications.office_member_first_name_key is
+'First of those names that is no initial, as first_name_key; else initials';
 comment on column lake.data.house.post_employment.notifications.office_state is
 'State, where the office is named by its district; null on most';
 comment on column lake.data.house.post_employment.notifications.office_district is
 'Number of that district, 0 at large; null on most';
 comment on column lake.data.house.post_employment.notifications.termination_date is
-'Day the person left';
+'Last day in the job; the Senate''s is the day after: compare by restriction_start_date';
 comment on column lake.data.house.post_employment.notifications.termination_year is
 'Year of termination_date';
+comment on column lake.data.house.post_employment.notifications.restriction_start_date is
+'First day of the restriction: the day after termination_date';
 comment on column lake.data.house.post_employment.notifications.restriction_end_date is
 'Last day of the restriction: the day before eligibility_date';
 comment on column lake.data.house.post_employment.notifications.eligibility_date is

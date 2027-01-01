@@ -49,6 +49,16 @@ def test_an_end_that_is_no_day_is_kept_as_text(lake: Execute) -> None:
     ) == [(None, None, None, "02/29/2026")]
 
 
+def test_two_years_to_an_end_that_is_no_day_are_a_senators(lake: Execute) -> None:
+    lake(
+        "update lake.raw.senate.post_employment.separations set end_date = '02/30/2027' "
+        "where last ilike 'rubio'"
+    )
+    assert built(
+        "select person_kind, eligibility_date from notifications where first_name = 'Marco'"
+    ) == [("member", None)]
+
+
 def test_a_mark_has_the_note_of_its_page(lake: Execute) -> None:
     assert built("select filename, mark_note from report_entries where mark = '*'") == [
         ("2025/report2025.xml", "Not required by statute.")

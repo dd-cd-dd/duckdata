@@ -6,8 +6,9 @@ from datetime import date
 import pytest
 
 from dd_clean import cli
-from dd_clean._post_employment import Office, Person, house_office
-from dd_clean.house.post_employment import person
+from dd_clean._polars import CheckError
+from dd_clean._post_employment import Office, Person, given_name_key, house_office
+from dd_clean.house.post_employment import build, person
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -43,10 +44,23 @@ def test_a_member_listed_twice_points_to_the_later_row(lake: Execute) -> None:
 
 
 def test_a_restriction_ends_the_day_before_the_person_may_lobby(lake: Execute) -> None:
-    assert built("restriction_end_date, eligibility_date, restriction_days, is_in_force")[3::2] == [
-        (date(2020, 1, 2), date(2020, 1, 3), 365, False),
-        (date(2027, 9, 29), date(2027, 9, 30), 365, True),
+    assert built(
+        "restriction_start_date, restriction_end_date, eligibility_date, restriction_days, "
+        "is_in_force"
+    )[3::2] == [
+        (date(2019, 1, 4), date(2020, 1, 2), date(2020, 1, 3), 365, False),
+        (date(2026, 10, 1), date(2027, 9, 29), date(2027, 9, 30), 365, True),
     ]
+
+
+def test_two_years_are_refused_in_the_house(lake: Execute) -> None:
+    for raw in ("notifications_txt", "notifications_xml"):
+        lake(
+            f"update lake.raw.house.post_employment.{raw} "  # noqa: S608
+            "set lobbying_eligibility_date = '09/30/2028' where row_no = 6"
+        )
+    with pytest.raises(CheckError, match="a_year_or_two"), open_lake("write") as con:
+        build(con)
 
 
 def test_a_text_that_differs_from_the_xml_replaces_nothing(lake: Execute) -> None:
@@ -77,9 +91,17 @@ def test_a_name_is_read_in_parts(name: str, parts: Person) -> None:
     [
         ("COMM ON EDU AND WORKFORCE", Office("committee", "ED00", "Education and Workforce")),
         ("LA-06", Office("member", state="LA", district=6)),
-        ("REPUBLICAN CONFERENCE", Office("leadership", party="R")),
+        (
+            "116TH MINORITY FLOOR LEADER",
+            Office("leadership", leadership_office="Minority Leader"),
+        ),
         ("OFFICE OF SOMETHING NEW", Office("unclassified")),
     ],
 )
 def test_an_office_is_read_from_its_name(name: str, office: Office) -> None:
     assert house_office(name) == office
+
+
+def test_a_member_has_one_first_name_key_however_written() -> None:
+    written = ("K. MICHAEL", "MICHAEL K.", 'MICHAEL "MIKE" K.', "MICHAEL (MIKE)")
+    assert {given_name_key(name) for name in written} == {"michael"}

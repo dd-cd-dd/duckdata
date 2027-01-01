@@ -207,10 +207,13 @@ def _who(e: Entry, office: Office) -> tuple[PersonKind, KnownBy | None]:
     """Two years are a Senator's, or a Vice President's, who presides over the Senate.
 
     A Senator who left before ``TWO_YEARS_SINCE`` has one year, as the staff have, and is known by
-    the office. ``CheckError`` in ``build`` if two years are anybody else's.
+    the office. ``CheckError`` in ``build`` if two years are anybody else's. The months are counted,
+    as an end such as ``02/29/2009`` is no day; ``ValueError`` for one that is no date at all.
     """
-    begins, ends = day(e.begin_date), day(e.end_date)
-    if begins and ends and (ends - begins).days > 400:
+    begins, until = day(e.begin_date), re.fullmatch(r"(\d+)/\d+/(\d{4})", e.end_date)
+    if until is None:
+        raise ValueError(f"{e.filename} row {e.row_no}: {e.end_date!r} has no month and year")
+    if begins and int(until[2]) * 12 + int(until[1]) - begins.year * 12 - begins.month > 13:
         return ("vice president" if office.kind == "vice president" else "member"), "two years"
     if (
         begins

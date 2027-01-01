@@ -60,14 +60,17 @@ class Notifications(TypedDict, closed=True):
     office_kind: nw.String
     committee_code: nw.String
     committee_name: nw.String
+    leadership_office: nw.String
     office_party: nw.String
     office_member_last_name: nw.String
     office_member_first_name: nw.String
     office_member_last_name_key: nw.String
+    office_member_first_name_key: nw.String
     office_state: nw.String
     office_district: nw.Int16
     termination_date: nw.Date
     termination_year: nw.Int16
+    restriction_start_date: nw.Date
     restriction_end_date: nw.Date
     eligibility_date: nw.Date
     restriction_days: nw.Int32
@@ -100,10 +103,12 @@ NOTIFICATIONS: Final[Mapping[Chamber, Table[LakeFrame, NotificationsRows]]] = {
                 # of an office of that kind alone
                 "committee_code",
                 "committee_name",
+                "leadership_office",
                 "office_party",
                 "office_member_last_name",
                 "office_member_first_name",
                 "office_member_last_name_key",
+                "office_member_first_name_key",
                 "office_state",
                 "office_district",
                 # where the published end is no day
@@ -141,8 +146,10 @@ class Office(NamedTuple):
     committee_code: str | None = None
     """Its code today in the chamber's own list of committees, null for one that is gone."""
     committee_name: str | None = None
+    leadership_office: str | None = None
+    """One name for all the spellings of an office of the leadership."""
     party: Party | None = None
-    """``N`` is the Senate's mark for the staff of neither side."""
+    """``N`` is a mark of the Senate's that it does not explain."""
     member_last: str | None = None
     member_first: str | None = None
     state: str | None = None
@@ -255,17 +262,22 @@ _SENATE_COMMITTEES: Final[Committees] = (
     (r"JT SELECT COM-DEFICIT RED", None, "Joint Select Committee on Deficit Reduction"),
     (r"DISPLACED COMMITTEE", None, "Displaced committee"),  # a payroll of its own, of no committee
 )
-type Kinds = tuple[tuple[OfficeKind, str], ...]
-"""A pattern of the whole name for the offices of a kind, the first match counts."""
+type Kinds = tuple[tuple[OfficeKind, str, str | None], ...]
+"""The kind, a pattern of the whole name and, of a leader's office, its one name; first match."""
 _HOUSE_KINDS: Final[Kinds] = (
-    ("member organization", r"ELIG.*"),
-    (
-        "leadership",
-        (
-            r".*\b(SPEAKER|FLOOR LEADER|WHIP|CONFERENCE|CAUCUS|STEERING)\b.*|(DS|RC)-TRAINING .*|"
-            r"MINORITY EMPLOYEES"
-        ),
-    ),
+    ("leadership", r"OFFICE OF THE FORMER SPEAKER", "Former Speaker"),
+    ("leadership", r"(.* )?SPEAKER( OFFICE)?", "Speaker"),
+    ("leadership", r"(.* )?MAJORITY (FLOOR )?LEADER", "Majority Leader"),
+    ("leadership", r"(.* )?MINORITY (FLOOR )?LEADER", "Minority Leader"),
+    ("leadership", r"(.* )?MAJORITY WHIP", "Majority Whip"),
+    ("leadership", r"(.* )?MINORITY WHIP", "Minority Whip"),
+    ("leadership", r"(.* )?DEMOCRATIC CAUCUS", "Democratic Caucus"),
+    ("leadership", r"DEMOCRATIC STEERING.*", "Democratic Steering and Policy Committee"),
+    ("leadership", r"(.* )?REPUBLICAN CONFERENCE", "Republican Conference"),
+    ("leadership", r"REPUBLICAN STEERING.*", "Republican Steering Committee"),
+    ("leadership", r"(DS|RC)-TRAINING .*", "Training and program development"),
+    ("leadership", r"MINORITY EMPLOYEES", "Minority employees"),
+    ("member organization", r"ELIG.*", None),
     (
         "administration",
         (
@@ -275,24 +287,31 @@ _HOUSE_KINDS: Final[Kinds] = (
             r"DIVERSITY & INCLUSION|INTERPARLIAMENTARY AFFAIRS|COMPILATION OF PRECEDENTS|"
             r"EMERGENCY PLAN .*"
         ),
+        None,
     ),
 )
 _SENATE_KINDS: Final[Kinds] = (
-    (
-        "leadership",
-        (
-            r"(MAJORITY|MINORITY) (LEADER|WHIP|POLICY COMMITTEE).*|.*\bCONF.* OF THE "
-            r"(MAJORITY|MINORITY).*|PRES(IDENT)? PRO TEM.*|SENATE PPT"
-        ),
-    ),
+    ("leadership", r"MAJORITY LEADER.*", "Majority Leader"),  # with the consultants a leader hires
+    ("leadership", r"MINORITY LEADER.*", "Minority Leader"),
+    ("leadership", r"MAJORITY WHIP.*", "Majority Whip"),
+    ("leadership", r"MINORITY WHIP.*", "Minority Whip"),
+    ("leadership", r"MAJORITY POLICY COMMITTEE.*", "Majority Policy Committee"),
+    ("leadership", r"MINORITY POLICY COMMITTEE.*", "Minority Policy Committee"),
+    ("leadership", r"SECY, CONF.* MAJORITY.*", "Secretary of the Conference of the Majority"),
+    ("leadership", r"SECY, CONF.* MINORITY.*", "Secretary of the Conference of the Minority"),
+    ("leadership", r"CONF.* OF THE MAJORITY.*", "Conference of the Majority"),
+    ("leadership", r"CONF.* OF THE MINORITY.*", "Conference of the Minority"),
+    ("leadership", r"PRES PRO TEMP-EMER.*", "President Pro Tempore Emeritus"),
+    ("leadership", r"PRES(IDENT)? PRO TEM.*|SENATE PPT", "President Pro Tempore"),
     (
         "administration",
         (
             r"APPOINTMENTS DESK|CAPITOL OPERATIONS.*|EXECUTIVE OFFICE|(OPERATIONS|OPSAC) "
             r"ADMINISTRATION"
         ),
+        None,
     ),
-    ("other", r"PRIOR FED AGENCY"),
+    ("other", r"PRIOR FED AGENCY", None),
 )
 _TYPED: Final[Mapping[str, Office]] = {
     **{
@@ -320,7 +339,11 @@ _TYPED: Final[Mapping[str, Office]] = {
         )
     },
     "PRICE, TOM/ REPUBLICAN POLICY COMMITTEE": Office(
-        "leadership", party="R", member_last="PRICE", member_first="TOM"
+        "leadership",
+        leadership_office="Republican Policy Committee",
+        party="R",
+        member_last="PRICE",
+        member_first="TOM",
     ),
     "OFFICE OF THE 7TH CONGRESSIONAL DISTRICT OF VIRGINIA": Office(
         "member", state="VA", district=7
@@ -339,6 +362,18 @@ def name_key(text: str) -> str:
     """The letters of a name alone, in lower case without accents, as in ``members.name_keys``."""
     plain: str = unicodedata.normalize("NFKD", text)
     return re.sub(r"[^a-z]", "", plain.lower())
+
+
+def given_name_key(text: str) -> str:
+    """The key of the name a Member goes by: the first that is no initial, nicknames apart.
+
+    ``K. MICHAEL`` and ``MICHAEL K.`` are ``michael``. Where there are initials alone, all of them.
+    """
+    given: str = re.sub(r"\(.*?\)|\".*?\"", " ", text)
+    return next(
+        (name_key(word) for word in given.split() if re.search(r"[^\W\d_]{2}", word)),
+        name_key(given),
+    )
 
 
 def _committee(name: str, committees: Committees) -> tuple[str | None, str] | None:
@@ -364,9 +399,9 @@ def house_office(sent: str) -> Office:
     )
     if committee := _committee(name, _HOUSE_COMMITTEES):
         return Office("committee", *committee)
-    for kind, pattern in _HOUSE_KINDS:
+    for kind, pattern, leader in _HOUSE_KINDS:
         if re.fullmatch(pattern, name):
-            return Office(kind, party=party)
+            return Office(kind, leadership_office=leader, party=party)
     if of := re.fullmatch(r"([^,/]+(?:, ?(?:JR|SR|II|III|IV)\.?)?), ?([^/]+)", name):
         last, first = of[1], of[2]
         return Office(
@@ -401,9 +436,9 @@ def senate_office(sent: str) -> Office:
     member: str | None = whose[1] if whose else None
     if committee := _committee(name, _SENATE_COMMITTEES):
         return Office("committee", *committee, party=party, member_last=member)
-    for kind, pattern in _SENATE_KINDS:
+    for kind, pattern, leader in _SENATE_KINDS:
         if re.fullmatch(pattern, name):
-            return Office(kind, party=party, member_last=member)
+            return Office(kind, leadership_office=leader, party=party, member_last=member)
     return Office("unclassified")
 
 
@@ -464,15 +499,19 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
                 "office_kind": n.office.kind,
                 "committee_code": n.office.committee_code,
                 "committee_name": n.office.committee_name,
+                "leadership_office": n.office.leadership_office,
                 "office_party": n.office.party,
                 "office_member_last_name": n.office.member_last,
                 "office_member_first_name": n.office.member_first,
                 "office_member_last_name_key": n.office.member_last
                 and name_key(n.office.member_last),
+                "office_member_first_name_key": n.office.member_first
+                and given_name_key(n.office.member_first),
                 "office_state": n.office.state,
                 "office_district": n.office.district,
                 "termination_date": begins,
                 "termination_year": begins and begins.year,
+                "restriction_start_date": begins and begins + timedelta(days=n.end_is_eligibility),
                 "restriction_end_date": free and free - timedelta(days=1),
                 "eligibility_date": free,
                 "restriction_days": free and begins and (free - begins).days,
@@ -508,10 +547,10 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
     refuse(
         target.name,
         "a_year_or_two",
-        "a restriction runs for about a year, or for about two.",
+        "a restriction runs for about a year, or in the Senate alone for about two.",
         lf.filter(
             ~pl.col("restriction_days").is_between(335, 370)
-            & ~pl.col("restriction_days").is_between(725, 735)
+            & ~(pl.col("restriction_days").is_between(725, 735) & (pl.col("chamber") == "senate"))
         ),
     )
     refuse(
@@ -525,4 +564,10 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
     )
     if unknown:
         logger.warning(f"{target.name}: offices not in _post_employment.py: {'; '.join(unknown)}")
+    for name, end in (
+        built.filter(pl.col("eligibility_date").is_null())
+        .select("person_name", "end_date_as_published")
+        .iter_rows()
+    ):
+        logger.warning(f"{target.name}: the restriction of {name} ends on {end}, which is no day")
     return built
