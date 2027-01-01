@@ -30,7 +30,7 @@ A safe key is the surname up to the comma, trimmed and in upper case, with the s
 The site shows no state. It is derived from which state's search lists the report.
 
 - Null on 228 reports, all by Senators or former Senators: Blunt, Carper, Duckworth (under the name with a number), Gardner, Menendez, Portman, Stabenow, Toomey and Udall have some. Other reports of the same people have it, so it can be filled by surname.
-- A candidate's state is also on the page: `State of Candidacy: UT`, with the day the candidacy began.
+- A candidate's state is also on the page: `State of Candidacy: UT`, with the day the candidacy began, which 10 of the 26 pages held leave empty.
 
 ### `office`
 
@@ -49,7 +49,7 @@ The name in the heading of a page is fuller: `The Honorable A. Mitchell McConnel
 
 ## To the Bioguide ID
 
-The [Biographical Directory](https://bioguide.congress.gov/)'s id is what most data on Congress is keyed by. Two lists lead there by surname and state:
+The [Biographical Directory](https://bioguide.congress.gov/)'s id is what most data on Congress is keyed by. The clean `reports` has it as `bioguide_id`, matched by name; null for candidates who never sat in Congress. Two lists lead there by surname and state:
 
 | List | Covers |
 |---|---|

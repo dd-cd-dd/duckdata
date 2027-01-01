@@ -21,7 +21,7 @@ Matched by surname and state with [congress-legislators](https://github.com/unit
 - **Compare years only from 2019 on.** Before it, a rise in reports, trades or wealth is partly the return of Senators who have not yet expired.
 - **The missing are not a random part.** They are those who left by early January 2021: retired, beaten or dead. None of 16 such Senators looked up, among them Boxer, Corker, Flake, Hatch, McCain, McCaskill and Reid, has one report.
 - **The edge moves every January of an odd year.** Those who left in January 2021 reach six years in January 2027. The list holds 364 reports of nine of them: Alexander, Enzi, Gardner, Harris, Jones, Loeffler, Perdue, Roberts and Udall. 2019 and 2020 will then have gaps too, unless the lake has them.
-- **What was landed stays in the lake.** A report that leaves eFD stays in raw under the landing that saw it, but not among the current rows of `reports`. To keep the full set, read all landings of `reports` and take the last row of each `report_id`.
+- **What was landed stays in the lake.** A report that leaves eFD stays in raw under the landings that saw it, though not among the current rows of `reports`. The clean `duckdata.data.senate.financial_disclosures.reports` keeps it, with `is_listed` false.
 
 Reports have been sought elsewhere by others: [senate-stock-watcher-data](https://github.com/timothycarambat/senate-stock-watcher-data) kept trades of online PTRs up to 2021, including Senators gone from eFD. It is a third party's reading, not used here.
 
@@ -95,7 +95,7 @@ Say which reports a figure is based on. Members now need approval to file on pap
 
 ## Count one version of a report
 
-An amendment is a report beside the one it corrects, and online it repeats the whole. Keep the highest number of each:
+An amendment is a report beside the one it corrects, and online it repeats the whole. In the clean `duckdata.data.senate.financial_disclosures.reports`, `is_superseded` marks reports with a later version ([how it is decided](clean_tables.md)). On raw, keep the highest number of each:
 
 ```sql
 with listed as (
