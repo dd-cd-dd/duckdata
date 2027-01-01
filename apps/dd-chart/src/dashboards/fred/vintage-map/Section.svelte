@@ -25,7 +25,7 @@
 </script>
 
 <Frame
-  title="How far back does each release rewrite its history?"
+  title="How far back do releases rewrite their history?"
   deck="Values published since {FIRST_PUBLISHED} that describe {FIRST_DESCRIBED} onwards, revisions included. Colour far below the top edge is old history published again."
   {load}
   what="when every row of the table was published"
