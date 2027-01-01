@@ -274,7 +274,8 @@ select bioguide_id, arg_max(born_date, (package_id, born_date)) as born_date fro
 where born_date is not null and bioguide_id is not null group by 1;
 create or replace temp table w_seats as
 with book as (
-    select b.bioguide_id, s.chamber, s.congress::smallint as congress, v.start_date, v.end_date,
+    select b.bioguide_id, s.chamber, s.congress::smallint as congress, v.start_date,
+        case when v.end_date > b.died_date then b.died_date else v.end_date end as end_date,
         v.is_open as is_serving, p.party,
         regexp_matches(v.passage || ' ' || v.dates_as_printed,
             '(changed|switched).{{0,40}} (party|affiliation)|party affiliation') as is_party,

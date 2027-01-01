@@ -467,9 +467,9 @@ from s_service as s where a.state is null and s.start_date = a.appointed_date;
 """
 """The page of the State has the ID of each service: of the surname, at the time. The two sources
 differ by some days on when 60 of them began, so the nearest is taken. A Congress is counted from
-the days, as 106 of those printed are of another: "50th-51st" for 1887 to 1891. The page of those
-appointed leaves out the name of William Purtell of Connecticut, as does that of his State, and the
-State of Arthur Vandenberg."""
+the days, as over a hundred of those printed are of another: "50th-51st" for 1887 to 1891. The page
+of those appointed leaves out the name of William Purtell of Connecticut, as does that of his State,
+and the State of Arthur Vandenberg."""
 _AGAIN: Final = """
 create or replace temp table s_named as select name, state, any_value(bioguide_id) as bioguide_id
 from s_service group by all having count(distinct bioguide_id) = 1;

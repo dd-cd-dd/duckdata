@@ -274,13 +274,15 @@ BUILDS: Final[Mapping[str, Build]] = {
             select v.*, r.congress::smallint as congress,
                 strptime(r.action_date, '%d-%b-%Y')::date as day,
                 regexp_replace(v.name, ' \\(..\\)$', '') as bare,
+                case v.state when 'XX' then regexp_extract(v.name, '\\((..)\\)$', 1)
+                    else v.state end as of_state,  -- a Delegate: "Norton (DC)"
                 name_key(split_part(bare, ',', 1)) as last_key,
                 name_key(split_part(trim(split_part(bare, ',', 2)), ' ', 1)) as first_key
             from h_roll_call_members as v join h_roll_calls as r using (filename)
         ), found as (
             select filename, row_no, any_value(bioguide_id) as bioguide_id from (
                 from voters as v join name_keys as k on k.chamber = 'house'
-                    and k.congress = v.congress and k.state = v.state
+                    and k.congress = v.congress and k.state = v.of_state
                     and list_contains(k.last_name_keys, v.last_key)
                     and v.day between k.valid_from and k.valid_to
                     and (v.first_key is null or list_contains(k.first_initials, v.first_key[1]))

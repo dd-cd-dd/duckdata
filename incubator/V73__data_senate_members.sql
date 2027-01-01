@@ -306,7 +306,7 @@ comment on column lake.data.senate.members.state_senators.comments is
 comment on column lake.data.senate.members.state_senators.footnotes is
 'The page''s notes to the row, such as a vacancy before it; null for none';
 comment on column lake.data.senate.members.state_senators.congresses_as_printed is
-'The Congresses on the page, which the days contradict in 106 rows';
+'The Congresses on the page, which the days contradict in more than a hundred rows';
 comment on column lake.data.senate.members.state_senators.start_as_printed is
 'First day in the page''s words';
 comment on column lake.data.senate.members.state_senators.end_as_printed is
