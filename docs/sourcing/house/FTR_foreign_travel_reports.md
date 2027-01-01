@@ -63,7 +63,7 @@ None.
 
 - **The bound Record after 1995,** which prints the daily edition's reports again.
 - **The bound Record's volumes and whole days,** which `record_sections` lists beside the days of the House cut from them.
-- **A day's whole Record.** Only the sections with reports are taken; the daily edition's may hold other business of the day.
+- **A day's whole Record,** but for the [two days](#format) that have no other PDF. Only the sections with reports are taken; the daily edition's may hold other business of the day.
 
 ## Format
 
@@ -72,7 +72,8 @@ The Clerk's text is GPO's, saved by hand, and the two agree line by line on most
 - **Cut lines:** the Clerk's texts of 1998-03-11 and 1998-05-05 differ from GPO's in 46 and 52 lines, most of them cut short, amounts included. GPO's are whole. Prefer GPO's.
 - **Another text:** the Clerk's of 2012-12-11 was copied out of the PDF, so its columns are lost and it is in Windows-1252.
 - **Byte order mark:** on the Clerk's text of 2005-04-06.
-- **No PDF:** for the five days of 1994 the cell says `Not available`; the links of 2005-04-06 and 2008-09-22 are empty. GPO has the second, and for 1994 only the scanned bound volumes.
+- **No PDF:** for the five days of 1994 the cell says `Not available`; the links of 2005-04-06 and 2008-09-22 are empty. GPO has the second as a section, and for 1994 only the scanned bound volumes.
+- **Whole issues:** of 2005-04-06 and 2026-01-22 neither publisher offers the section as a PDF, so the scraper takes that of the day's whole Record, `/pdf/{package_id}.pdf`: `CREC-2005-04-06.pdf` has the reports on its pages 56 to 60, `CREC-2026-01-22.pdf` on 173 and 174. The days of 1994 have no such file: GPO redirects to an error page.
 - **Header lines:** the Clerk's files of 1994 and 1995 read have none, later ones have GPO's, with volume, number, date and pages.
 - **The table** is 192 characters wide: name, arrival, departure, country, then foreign currency and US dollars for per diem, transportation, other purposes and total. Some tables of six days are 232 wide, with the same columns: 1994-05-17, 2008-12-10, 2010-11-18, 2019-12-12, 2023-09-08 and 2025-06-26. Dots fill empty cells. Column positions differ a little between tables, those of 1994 and 1995 most. `[[Page H76]]` interrupts a table at a page's end.
 - **A committee that spent nothing** prints a table whose only row is a note to tick a box.

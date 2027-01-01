@@ -561,7 +561,8 @@ def chosen(results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...
 
     The daily Record's come first, then the Clerk's, each with its texts before its PDFs, then the
     bound Record's, of which a file is a whole day of the House, some 30 MB, in which the reports
-    are a few pages. The newest day is the first of each.
+    are a few pages. The newest day is the first of each. A day of the daily Record of which no
+    file is a PDF has that of its whole issue.
     """
     files: set[File] = set()
     for day, *hrefs in results.select("printed", "pdf_href", "txt_href").iter_rows():
@@ -579,6 +580,10 @@ def chosen(results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...
             for name in names
             if name
         }
+    pictured: set[date] = {f.printed for f in files if f.name.endswith(".pdf")}
+    for day, package in sections.filter(search="daily").select("printed", "package_id").iter_rows():
+        if day not in pictured:  # the issue is the only PDF that has the reports
+            files.add(File(day, f"{package}.pdf", f"{RECORD}/{package}/pdf/{package}.pdf"))
     days: set[str] = {f"{f.printed}"[:size] for f in files for size in (4, 10)}
     if strays := {*wanted} - days:
         raise ValueError(f"neither publisher's list has a report of {', '.join(sorted(strays))}")

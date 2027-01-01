@@ -23,6 +23,7 @@ from dd_scrape.house.foreign_travel import (
     SEARCHES,
     SECTIONS,
     TEXTS,
+    chosen,
     read_page,
     read_sections,
 )
@@ -182,6 +183,16 @@ def test_a_section_is_dated_by_the_day_it_is_of_or_else_its_issue(tmp_path: Path
     file.path.write_bytes(gzip.compress(sections(BOUND, count=2)))
     with pytest.raises(ValueError, match="not all of the 2 sections"):
         read_sections("bound", "1979", file)
+
+
+def test_a_day_without_a_pdf_has_that_of_its_whole_issue() -> None:
+    day = date(2005, 4, 6)
+    results = pl.DataFrame({"printed": [day], "pdf_href": [""], "txt_href": ["a/2005q2apr06.txt"]})
+    section = {"search": "daily", "title": "X", "package_id": "CREC-2005-04-06", "pdf_file": None}
+    found = pl.DataFrame([section | {"printed": day, "html_file": "html/CREC-1.htm"}])
+    assert [file.name for file in chosen(results, found, ())] == [
+        *("CREC-1.htm", "CREC-2005-04-06.pdf", "2005q2apr06.txt"),
+    ]
 
 
 @pytest.mark.usefixtures("naps")
