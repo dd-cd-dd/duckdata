@@ -58,6 +58,8 @@ Types from [V46](../../../../incubator/V46__raw_senate_financial_disclosures.sql
 
 ## `duckdata.raw.senate.financial_disclosures.report_pages`
 
+Not in the published lake: some pages hold signed links into the Senate's file store, and whether to republish them is not decided. What a page says is in the clean tables, its words in [`report_texts`](financial_disclosures_clean_data_dictionary.md#duckdatadatasenatefinancial_disclosuresreport_texts), and the page itself is on eFD at the `url` of [`reports`](financial_disclosures_clean_data_dictionary.md#duckdatadatasenatefinancial_disclosuresreports).
+
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `report_id` | varchar | Always. | As in `reports`. |

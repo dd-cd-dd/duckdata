@@ -6,7 +6,7 @@ The reports in which US Senators and candidates for the Senate state their asset
 |---|---|
 | Unit | A report: one filer, one period or one batch of trades, one version |
 | Producer | The filers state; the Secretary of the Senate's [Office of Public Records](https://www.senate.gov/legislative/Public_Disclosure/financial-disclosure.htm) publishes; the [Select Committee on Ethics](https://www.ethics.senate.gov/ethicsrules/financialdisclosure/) sets the form and reviews, under [5 U.S.C. 13101 to 13111](https://www.law.cornell.edu/uscode/text/5/13101) and Senate Rule 34 |
-| Tables | Clean: `duckdata.data.senate.financial_disclosures`, start with `reports`, for trades with `ptr_transactions`, for assets with `assets`, for the other Parts of annual reports with [the table of each](clean_tables.md#shape); [dictionary](financial_disclosures_clean_data_dictionary.md). Raw: 5 in `duckdata.raw.senate.financial_disclosures`, [dictionary](financial_disclosures_data_dictionary.md) |
+| Tables | Clean: `duckdata.data.senate.financial_disclosures`, start with `reports`, for trades with `ptr_transactions`, for assets with `assets`, for the other Parts of annual reports with [the table of each](clean_tables.md#shape); [dictionary](financial_disclosures_clean_data_dictionary.md). Raw: 5 in `duckdata.raw.senate.financial_disclosures`, [dictionary](financial_disclosures_data_dictionary.md); the published lake [leaves out `report_pages`](financial_disclosures_data_dictionary.md#duckdatarawsenatefinancial_disclosuresreport_pages) |
 | Time span | Filed 2012-01-13 to 2026-12-30. Every Senator in office on 15 May of a year has a report filed that year from 2019 on, not before |
 | Size | 5,745 reports: 2,476 annual and the like, 2,448 of trades, 793 extension notices, 28 others. 1,115 are scans |
 | Frequency and lag | Annual reports by 15 May, or by 13 August with an extension; trades within 45 days |
@@ -61,20 +61,6 @@ from duckdata.raw.senate.financial_disclosures.reports
 where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.financial_disclosures.reports)
 group by all
 order by all;
-```
-
-The extension a filer was given, read from the notice:
-
-```sql
-select
-    r.last_name, r.title, r.date_filed,
-    try_cast(regexp_extract(p.html, 'a (\d+)-day extension', 1) as integer) as days,
-    regexp_extract(p.html, 'no later than ([A-Z][a-z]+ \d+, \d{4})', 1) as due
-from duckdata.raw.senate.financial_disclosures.reports r
-join duckdata.raw.senate.financial_disclosures.report_pages p using (report_id)
-where r.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.financial_disclosures.reports)
-  and r.path like '%/extension-notice/%'
-order by r.date_filed desc;
 ```
 
 Reports on paper and the size of their scans:

@@ -66,7 +66,8 @@ Three commands work on the lake's layers, a dataset at a time ([runbook](scrape-
 
 - `just scrape` asks a source and lands the answer in `lake.raw` ([landings](#landings)); one invocation is a *run*.
 - `just build` makes a dataset's `lake.data` tables from its raw ones.
-- `just pull` downloads the lake files, raw or clean, that are published and not on this machine.
+- `just pull` downloads the lake files, raw or clean, that are published and not on this machine. A few raw tables
+  [are not published](#publishing).
 
 A dataset with no clean tables has a `raw` schema only: no empty `data` schema is created for it.
 A dataset's files that are documents, such as PDFs, are in the lake as they are served, in its raw table `documents`;
@@ -131,6 +132,17 @@ flowchart LR
 - **Copy and prune** (`dd_flock.lakes`): the Postgres catalog is copied into a DuckDB file, because a browser
   reads only a file over HTTPS. The copy's data path is the lake's URL and it is expired to the
   latest snapshot, so it names exactly the live data and delete files. The published lake has no time travel.
+- **Left out** (`dd_flock.lakes.UNPUBLISHED`): these tables are in the canonical lake and not in the published one,
+  neither their files nor their names. The clean tables built from them are published, and hold the address and, for
+  documents, the `sha256` of what the source serves.
+
+  | Table | Why | Where its content is |
+  |---|---|---|
+  | `raw.senate.financial_disclosures.report_pages` | Some pages hold signed links into the Senate's file store; whether to republish them is not decided | [The clean tables](../knowledge-base/senate/financial_disclosures/clean_tables.md#deliberately-left-out), and the page at `reports.url` |
+  | `raw.house.disbursement_scans.documents`, `raw.house.printed_financial_disclosures.documents`, neither in the lake yet | Scans of some 3,450 files (estimated), which GPO keeps online | At GPO |
+
+- **Count** (`dd_flock.pages.check_count`): a deployment takes 20,000 files, each of at most 25 MiB. More are refused
+  before anything is uploaded, and from 18,000 on a publish warns.
 - **Manifest** (`dd_flock.pages`): every deployment lists the whole lake, each file by the hash of its content.
   A live file's hash comes from the `manifest.json` the last publish served, or from the snapshot it was
   staged with; only the others are read and hashed, so only they need be on the publishing machine.
@@ -166,7 +178,7 @@ flowchart LR
   checks each against its asset hash. A lake of which one dataset is pulled can scrape and build that dataset.
 - **Check** (`just publish-lake --verify`): `dd-flock verify` compares every table of the
   published lake with the local one: columns and row count always, and a hash of the rows where every
-  file of the table is on this machine.
+  file of the table is on this machine. A table left out must be absent.
 
 ## Schema hierarchy
 

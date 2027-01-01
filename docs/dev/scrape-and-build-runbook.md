@@ -9,7 +9,7 @@ How to bring datasets up to date with their sources, check the result and publis
 | `just scrape --from-scratch SOURCE [DATASET [SUBSET...]]` | Lands everything asked for. Needs no lake file here |
 | `just build SOURCE [DATASET or TABLE...]` | Builds `lake.data` from the current landings. `--year YYYY` limits it for OEWS, QCEW and HMDA |
 | `just pull raw\|clean SOURCE [DATASET]` | Downloads the lake files this machine lacks |
-| `just publish-lake` | Puts the lake online ([publishing](ARCHITECTURE.md#publishing)) |
+| `just publish-lake` | Puts the lake online ([below](#publish)) |
 
 `just scrape --help` lists the datasets, their modes and how a subset is spelled. With no DATASET a command takes all of
 the source's, QCEW included.
@@ -48,7 +48,8 @@ too, although a scrape after it reads `nothing new`.
 3. **The files are here.** `--if-changed` reads the dataset's raw files, and a build reads its raw and clean ones; each
    names the `just pull` to run when some are missing. On a machine with no lake files, `just scrape --from-scratch X`
    works as it is; a build, or a query through `duckdata.current`, then needs `just pull raw X`, and a build
-   `just pull clean X` too. So publish, or stage, before leaving
+   `just pull clean X` too. A table [no publish carries](ARCHITECTURE.md#publishing) cannot be pulled: copy its files from
+   the machine that landed them. So publish, or stage, before leaving
    a machine: until its files are up no other can pull or build that dataset or scrape it `--if-changed`, and no
    command drops from the lake a file that is lost.
 4. **A baseline, to verify against.** Note `select max(snapshot_id) from lake.snapshots()`.
@@ -107,10 +108,10 @@ one fails: run it again until it exits 0.
 **Growth.** Every landing adds its full size, here and online, and none is deleted. One landing of all of SFLP is 1,788
 files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of the Golden Copy 47 and 0.8 GB, of the House's lobbying
 filings 314 and 0.3 GB; any other dataset without documents is under 80 files and 0.4 GB. Documents land once each, but
-are the largest: Senate gift travel has 5,383 files and 88 GB, House gift travel some 2,250 and 39 GB (estimated), House
-financial disclosures some 400 and 6 GB (estimated), House disbursements some 35 and 0.6 GB, both chambers' Members 21
-and 0.3 GB. A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake holds 4,467 files and 69 GB (2027-01-01), before any of the House and the
-Senate, of the 20,000 files a Pages deployment takes.
+are the largest: Senate gift travel some 4,450 files and 88 GB, House gift travel some 2,100 and 40 GB, House
+financial disclosures some 330 and 6 GB (all estimated, at the [17 MB](lake-patterns.md#storage) of `V94`), House
+disbursements 32 and 0.6 GB, both chambers' Members some 20 and 0.3 GB. A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake holds 4,467 files and 69 GB (2027-01-01), before any of the House and the
+Senate, of the 20,000 files a Pages deployment takes: [count them](#publish) before a large landing goes online.
 
 ## Failures
 
@@ -165,6 +166,29 @@ with open_lake("write") as con:
         while con.execute("call ducklake_merge_adjacent_files('lake', ?, schema => ?)", [table, schema]).fetchall():
             pass
 ```
+
+## Publish
+
+`just publish-lake` sends the files written since the last publish and deploys the catalog; `--verify` then compares the
+two lakes, which downloads every table whose files are here. One publish at a time from a checkout.
+
+1. **Count first**, where much has landed: `just publish-lake --dry-run` writes the catalog and the manifest, hashes the
+   new files and sends nothing. It says how many files the deployment would have and how many GB are new, warns from
+   18,000 files and exits 1 above 20,000, or if a file is over 25 MiB. A publish makes the same checks before it uploads.
+2. **The tables left out** are in `UNPUBLISHED` of `packages/dd_flock/src/dd_flock/lakes.py`, each with its reason
+   ([list](ARCHITECTURE.md#publishing)). To add or remove one, change it there, and the dataset's pages with it. When the
+   count comes near 20,000, take the largest documents table that its source still serves.
+3. **A large table in two steps**, so that the rest is online first and a failure costs only the large one:
+
+   ```
+   just publish-lake --verify --without=lake.raw.senate.gift_travel.documents
+   just publish-lake --verify
+   ```
+
+   Nothing else may publish in between, or it sends the table too. At the 4.3 to 5.8 MB/s
+   [measured](lake-patterns.md#publishing), 1 GB takes 3 to 4 minutes.
+4. **After a failure**, run the same command again: what went up stays up, and the lake served is the old one until the
+   deploy. A deployment not up within 5 minutes is reported as failed, and may still come up: look before the rerun.
 
 ## Verification
 

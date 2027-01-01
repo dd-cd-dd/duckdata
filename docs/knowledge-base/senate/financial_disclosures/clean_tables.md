@@ -427,7 +427,7 @@ The command logs the check with the first rows that fail it and exits 1. The nin
 
 ## Deliberately left out
 
-- **The HTML itself**: markup, scripts, menus, help texts, and the addresses behind links such as a ticker's. It stays in `duckdata.raw.senate.financial_disclosures.report_pages`.
+- **The HTML itself**: markup, scripts, menus, help texts, and the addresses behind links such as a ticker's. It stays in `duckdata.raw.senate.financial_disclosures.report_pages`, which the published lake leaves out: eFD serves the page at `reports.url`.
 - **The lines of the 441 annual reports on paper.** They are in images. `annual_reports` names them, `unparsed_scan`.
 - **The questions of the Parts.** They are [today's wording on every report](what_a_report_contains.md#how-the-page-answers), and in `report_text`.
 - **What an attached PDF adds to a Part.** Its text is in `pages`; nothing ties it to a line.

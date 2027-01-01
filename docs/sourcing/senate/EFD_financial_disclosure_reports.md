@@ -89,11 +89,11 @@ HTML, UTF-8. `Content-Type` is `text/html` with no `Last-Modified` or `ETag`. An
 |---|---|---|
 | `searches` | One search of a run (`facet`, `code`, `label`) and the reports the site says it has | With `reports` |
 | `reports` | One report listed: its id, address, title, filer, office and date as sent, and the filer type, report type and state whose searches list it | The whole list, each run |
-| `report_pages` | The page of one report, `html` as served | Once per report |
+| `report_pages` | The page of one report, `html` as served. Not in the published lake, as some hold signed links: eFD serves it at `url` | Once per report |
 | `reports_not_opened` | One report listed whose address does not open, and the answer | Once per report, when first met |
 | `documents` | A part of a file a page shows: `paper/<report_id>/<page>` or `attachment/<report_id>/<file>` | Once per file |
 
-Every column: [data dictionary](../../knowledge-base/senate/financial_disclosures/financial_disclosures_data_dictionary.md). Join them on `report_id`; of a document it is `split_part(document_id, '/', 2)`. A signed link inside `html` has expired: use `documents`.
+Every column: [data dictionary](../../knowledge-base/senate/financial_disclosures/financial_disclosures_data_dictionary.md). Join them on `report_id`; of a document it is `split_part(document_id, '/', 2)`. A signed link inside `html` has expired: use `documents`. Where `report_pages` is at hand:
 
 ```sql
 select r.last_name, r.title, r.date_filed, p.html
