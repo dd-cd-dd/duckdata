@@ -15,8 +15,8 @@ The reports are fixed-width tables in text files. The clean tables hold them thr
 | `printings` | In which files is a report printed? | 8,031 |
 | `text_files` | Which files are held? | 972 |
 | `text_lines` | What exactly does a file say? | 366,317 |
-| `documents`, `pages` | Which PDFs are held, and what is their text? | 970; 5,900, so far |
-| `scanned_reports` | On which page of a scan does a report of 1959 to 1995 begin? | 147 on 14 scans, so far |
+| `documents`, `pages` | Which PDFs are held, and what is their text? | 1,223; 27,251 |
+| `scanned_reports` | On which page of a scan does a report of 1959 to 1995 begin? | 3,033 on 240 of 267 scans |
 | `record_sections` | Which sections of the Record were found? | 1,655 |
 | `clerk_listings`, `quarters` | What does the Clerk's page list? | 473; 132 |
 
@@ -120,7 +120,7 @@ inner join duckdata.data.house.foreign_travel.documents as d on p.document_id = 
 where p.document_id like 'GPO-CRECB-%' and p.page_text ilike '%fountain pen%';
 ```
 
-`scanned_reports` lists the headings that could be read on those pages, by committee and period. One that ends in `Continued` repeats that of an earlier page. On the 13 days of 1994 and 1995 read so far it has 147 headings, continued ones among them, where the texts of the same days have 132 reports; on 2 days it has fewer than the texts.
+`scanned_reports` lists the headings that could be read on those pages, by committee and period. One that ends in `Continued` repeats that of an earlier page. On 18 days of 1994 and 1995 it has 235 headings, continued ones among them, where the texts of the same days have 246 reports; on 2 days it has fewer than the texts (1995-02-09: 9 of 46). On 27 scans no heading was found, all 11 of 1959 and 1960 among them: read those days in `pages`.
 
 ### Traps
 

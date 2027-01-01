@@ -1,6 +1,6 @@
 # House Foreign Travel Reports: clean tables data dictionary (`duckdata.data.house.foreign_travel.*`)
 
-Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a report means: [what_a_report_says.md](what_a_report_says.md). Types from [V77](../../../../incubator/V77__data_house_foreign_travel.sql), comments from it. Counts are of the build of 2027-01-01, while scans were still being fetched.
+Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a report means: [what_a_report_says.md](what_a_report_says.md). Types from [V77](../../../../incubator/V77__data_house_foreign_travel.sql), comments from it. Counts are of the build of 2027-01-01.
 
 ## Tables
 
@@ -13,9 +13,9 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | [`duckdata.data.house.foreign_travel.printings`](#duckdatadatahouseforeign_travelprintings) | Report in a file: (`text_filename`, `printing_no`) | 8,031 | `report_texts` |
 | [`duckdata.data.house.foreign_travel.text_files`](#duckdatadatahouseforeign_traveltext_files) | Text file: `text_filename` | 972 | `report_texts` |
 | [`duckdata.data.house.foreign_travel.text_lines`](#duckdatadatahouseforeign_traveltext_lines) | Line of a file: (`text_filename`, `line_no`) | 366,317 | `report_texts` |
-| [`duckdata.data.house.foreign_travel.scanned_reports`](#duckdatadatahouseforeign_travelscanned_reports) | Heading on a page: (`document_id`, `page_no`, `heading_no`) | 147 | `documents`, `record_sections` |
-| [`duckdata.data.house.foreign_travel.documents`](#duckdatadatahouseforeign_traveldocuments) | PDF: `document_id` | 970 | `documents` |
-| [`duckdata.data.house.foreign_travel.pages`](#duckdatadatahouseforeign_travelpages) | Page of a PDF: (`document_id`, `page_no`) | 5,900 | `documents` |
+| [`duckdata.data.house.foreign_travel.scanned_reports`](#duckdatadatahouseforeign_travelscanned_reports) | Heading on a page: (`document_id`, `page_no`, `heading_no`) | 3,033 | `documents`, `record_sections` |
+| [`duckdata.data.house.foreign_travel.documents`](#duckdatadatahouseforeign_traveldocuments) | PDF: `document_id` | 1,223 | `documents` |
+| [`duckdata.data.house.foreign_travel.pages`](#duckdatadatahouseforeign_travelpages) | Page of a PDF: (`document_id`, `page_no`) | 27,251 | `documents` |
 | [`duckdata.data.house.foreign_travel.record_sections`](#duckdatadatahouseforeign_travelrecord_sections) | Section found: `section_id` | 1,655 | `record_sections` |
 | [`duckdata.data.house.foreign_travel.clerk_listings`](#duckdatadatahouseforeign_travelclerk_listings) | Day listed: (`year`, `quarter`, `row_no`) | 473 | `search_results` |
 | [`duckdata.data.house.foreign_travel.quarters`](#duckdatadatahouseforeign_travelquarters) | Year and quarter of printing: (`year`, `quarter`) | 132 | `searches` |
@@ -67,8 +67,8 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `first_line` | integer | Always. | Its heading there. |
 | `last_line` | integer | Always. | The end of its notes and signature there. |
 | `text_url` | varchar | Always. | Address of that file. |
-| `document_id` | varchar | 3,975. Null: where no PDF has landed, as of 1994 before the scans do. | The PDF that holds it: its pages, the day's whole issue or the scan of its day; joins `documents` and `pages`. |
-| `pdf_url` | varchar | 3,975. Null: likewise. | Address of the PDF. |
+| `document_id` | varchar | All, so far. Null: where no PDF has landed, as of 1994 before the scans do. | The PDF that holds it: its pages, the day's whole issue or the scan of its day; joins `documents` and `pages`. |
+| `pdf_url` | varchar | All, so far. Null: likewise. | Address of the PDF. |
 
 ## `duckdata.data.house.foreign_travel.travel_lines`
 
@@ -201,10 +201,10 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `heading` | varchar | Always. | As the scan's text has it, its lines joined; ends in Continued where the table goes on from the page before. |
 | `body` | varchar | All, so far. | Whose travel, as far as it was read. |
 | `body_kind` | varchar | Always. | committee, delegation or other, as in reports. |
-| `committee_code` | varchar | 76. Null: where the committee has none today, or was misread. | Clerk's code of the committee of today, as in reports. |
-| `period_printed` | varchar | 144. Null: where none was read. | The period in the heading's words. |
-| `period_start` | date | 143. Null: where the dates were not read. | First day of it. |
-| `period_end` | date | 143. Null: where the dates were not read. | Last day of it. |
+| `committee_code` | varchar | 1,784. Null: where the committee has none today, or was misread. | Clerk's code of the committee of today, as in reports. |
+| `period_printed` | varchar | 2,988. Null: where none was read. | The period in the heading's words. |
+| `period_start` | date | 2,985. Null: where the dates were not read. | First day of it. |
+| `period_end` | date | 2,985. Null: where the dates were not read. | Last day of it. |
 
 ## `duckdata.data.house.foreign_travel.documents`
 
@@ -212,12 +212,12 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 |---|---|---|---|
 | `document_id` | varchar | Always. | File name at the publisher; joins `reports`, `scanned_reports`, `clerk_listings` and `record_sections`. |
 | `url` | varchar | Always. | Address it was fetched from. |
-| `media_type` | varchar | Always. | application/pdf. `application/pdf` 970. |
+| `media_type` | varchar | Always. | application/pdf. `application/pdf` 1,223. |
 | `bytes` | bigint | Always. | Size of the file. |
 | `sha256` | varchar | Always. | Of its bytes, in hexadecimal; the same for the same file. |
 | `page_count` | integer | All, so far. | Pages; null where the file could not be read. |
 | `text_page_count` | integer | All, so far. | Pages that have text; null likewise. |
-| `text_status` | varchar | Always. | text: every page has some; partial; none; unreadable; not_pdf. `text` 970. |
+| `text_status` | varchar | Always. | text: every page has some; partial; none; unreadable; not_pdf. `text` 1,221, `partial` 2. |
 
 ## `duckdata.data.house.foreign_travel.pages`
 
