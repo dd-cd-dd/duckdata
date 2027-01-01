@@ -67,7 +67,9 @@ call lake.set_option(
 ``{dataset}`` its ``<source>.<dataset>``.
 
 The last option keeps a file under the 25 MiB that Pages publishes: DuckLake ends a file at the
-first row group past 15 MB, and without it a landing is one row group.
+first row group past the table's target size, and without it a landing is one row group. That
+target is the lake's 15 MB; ``V94`` makes it 17 MB for a table of more than a file or two, which
+then takes fewer.
 """
 COLUMNS: Final = pl.Schema(
     {
