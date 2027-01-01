@@ -91,7 +91,7 @@
         class="block cursor-crosshair touch-pan-y overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
         {...pointing(move, () => (pointed = undefined))}
         {...stepping(
-          () => pointed,
+          () => here && pointed,
           step,
           (to) => (pointed = to),
         )}

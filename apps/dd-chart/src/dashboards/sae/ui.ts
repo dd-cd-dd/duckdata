@@ -47,7 +47,8 @@ const ARROWS: Readonly<Record<string, readonly [x: number, y: number]>> = {
 /**
  * The handlers that move a chart's reading from the keyboard. `next` is where an arrow leads, by its
  * step right and down, or undefined if it leads nowhere, which leaves the key to the page. Esc and
- * leaving the chart `set` no reading.
+ * leaving the chart `set` no reading, if `now` is one: a press on the panel beside reads there before
+ * focus leaves this one.
  */
 export const stepping = <T>(
   now: () => T | undefined,
@@ -63,7 +64,7 @@ export const stepping = <T>(
     set(to);
   },
   onblur: () => {
-    set(undefined);
+    if (now() !== undefined) set(undefined);
   },
 });
 
