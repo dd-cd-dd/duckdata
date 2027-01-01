@@ -1,6 +1,6 @@
 # Reading the volumes
 
-Read from the volumes landed by 2027-01-01: 1988 (volume 1), 1989 (volume 2) and 1991 (volume 3). Page texts had landed for 1991 alone; the others are read from the text in the PDF.
+Read from the volumes landed by 2027-01-01: 1987 (volume 1), 1988 (volume 1), 1989 (volume 2) and 1991 (volume 3). Page texts had landed for 1991 alone; the others are read from the text in the PDF.
 
 ## Order of a volume
 
@@ -15,7 +15,8 @@ There is no list of names and no index.
 
 | Volume | PDF page less printed page | Seen |
 |---|---:|---|
-| 1988, volume 1 | 6 | Printed page 1903 at the end |
+| 1987, volume 1 | 6 | Page 1902 is printed 1896 |
+| 1988, volume 1 | 6 | Page 1909, the last, is printed 1903 |
 | 1989, volume 2 | -1,706 | Page 7 is printed 1713: the numbers go on from volume 1 |
 | 1991, volume 3 | -3,282 | Page 7 is printed 3289; the last, 1741, is 5023 |
 
@@ -55,13 +56,14 @@ How many first pages a rule finds in the text of the PDFs, by either "(Full Name
 
 | Volume | Pages | First pages found | Median distance between them | Longest stretch without one |
 |---|---:|---:|---:|---|
+| 1987, volume 1 | 1,903 | 256 | 6 | 63 pages |
 | 1988, volume 1 | 1,909 | 255 | 6 | 94 pages |
 | 1989, volume 2 | 2,047 | 266 | 5 | 228 pages |
 | 1991, volume 3 | 1,741 | 107 | 12 | 528 pages |
 
 - **Some are amended forms,** some headings the text lost: of 1991 at least three names come twice within a few pages. A count of Members needs the names.
 - **A long stretch is mostly one report with its attachments,** but a first page that was not recognised looks the same. The order of the names shows which.
-- **A form takes five or six pages** on 1988 and 1989, nine and more on 1991.
+- **A form takes five or six pages** on 1987 to 1989, nine and more on 1991.
 - **A Member who files a computer listing** has only "see attached" on the form.
 
 ## Quality of the text
@@ -81,7 +83,7 @@ Page texts of the volume of 1991, made with Tesseract 5.1.0:
 | Typed names, sources, amounts | Well |
 | Handwriting | Not at all, or as noise |
 | A tick in a column of a grid | As `X` with no sign of the column: the band of an asset on 1991 is lost in plain text. Use the place of the `X` in the ALTO, `HPOS`, or the image |
-| Letters written in the column "Category", on 1988 and 1989 | Often, but `A` may be `Aa`, `B` be `BR` |
+| Letters written in the column "Category", on 1987 to 1989 | Often, but `A` may be `Aa`, `B` be `BR` |
 | The Clerk's stamp "Hand delivered", with date | As letters across the name, often upside down |
 | Forms printed sideways, most of the grids of 1991 | By the page; some fail |
 | The form's own words | Always there: filter out examples such as `ABC Corp` and `State College`, which are printed on every form of 1991 |

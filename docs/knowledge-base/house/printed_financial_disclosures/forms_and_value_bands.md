@@ -1,10 +1,10 @@
 # Forms and value bands
 
-What a filer had to write, as the printed forms themselves say. Read from the blank parts of the forms in the volumes of [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) (pages 7 to 10 of the PDF), [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) (7 to 12) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) (7 to 16). Forms on 1982 to 1987 have not been read for this page.
+What a filer had to write, as the printed forms themselves say. Read from the blank parts of the forms in the volumes of [1987](https://www.govinfo.gov/app/details/SERIALSET-13878_00_00-002-0209-0000) and [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) (pages 7 to 10 of the PDF), [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) (7 to 12) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) (7 to 16). The form on 1987 has the sections, thresholds and bands of that on 1988. Forms on 1982 to 1985 have not been read for this page.
 
 ## Sections
 
-| Content | Form A on 1988 and 1989 | Form A on 1991 | Form A to 2012 | Since 2013 |
+| Content | Form A on 1987 to 1989 | Form A on 1991 | Form A to 2012 | Since 2013 |
 |---|---|---|---|---|
 | Spouse and child left out? | I | X | Questions | Questions |
 | Earned income | II-A | I-A | I | C |
@@ -25,7 +25,7 @@ The last two columns are from the [forms and system history](../financial_disclo
 
 ## What had to be reported
 
-| Item | On 1988 and 1989 | On 1991 |
+| Item | On 1987 to 1989 | On 1991 |
 |---|---|---|
 | Earned income | Over $100 from a source: source, type, gross amount; honoraria with the date | $200 or more from a source |
 | A spouse's earned income | Over $1,000: source and type, no amount | Source alone; honoraria with amount |
@@ -39,7 +39,7 @@ The last two columns are from the [forms and system history](../financial_disclo
 | Travel paid for an event | $250 or more: source, route, nature; no amount | $250 or more; a box marks a gift |
 | Positions | All held, up to the day of filing | The same |
 
-Left out on 1988 and 1989:
+Left out on 1987 to 1989:
 
 - a home that earns no rent, and a mortgage on it, second homes too;
 - loans on a car or on household goods up to their price;
@@ -59,7 +59,7 @@ Left out on 1988 and 1989:
 
 Assets, transactions and liabilities:
 
-| Amount | On 1988 and 1989 | On 1991 | Since 2013, assets |
+| Amount | On 1987 to 1989 | On 1991 | Since 2013, assets |
 |---|---|---|---|
 | None | | None | A |
 | $1,000 or less | A, with the next | A | B |
@@ -72,13 +72,13 @@ Assets, transactions and liabilities:
 | $500,001 to $1,000,000 | F | G | H |
 | Over $1,000,000 | F | H | I to L, up to over $50,000,000 |
 
-- **C, D and E are the same** in the reports on 1988, 1989 and 1991. A, B and F are not.
+- **C, D and E are the same** in the reports on 1987 to 1989 and 1991. A, B and F are not.
 - **On 1991 transactions use B to H,** and liabilities the same, with B from $10,001.
 - **To compare 1989 with 1991** put everything above $250,000 together, and everything up to $15,000.
 
 Unearned income:
 
-| Amount | On 1988 and 1989 | On 1991 |
+| Amount | On 1987 to 1989 | On 1991 |
 |---|---|---|
 | None | | None |
 | $200 or less | A, with the next | I |
@@ -101,10 +101,10 @@ Unearned income:
 
 | Limit | Year | Amount |
 |---|---|---|
-| Members' earned income, 30% of their salary | 1988 and 1989 | $26,850; $24,463.31 for those who came in January 1989 |
-| Gifts from anyone with a direct interest in legislation, rule XLIII | 1988 and 1989 | Under $100 a year |
+| Members' earned income, 30% of their salary | 1987; 1988 and 1989 | $25,884.99 for those already in office; $26,850, and $24,463.31 for those who came in January 1989 |
+| Gifts from anyone with a direct interest in legislation, rule XLIII | 1987 to 1989 | Under $100 a year |
 | Gifts from one source, rule XLIII | 1991 | $200 a year "in most instances" |
 | A payment to charity instead of a fee | 1991 | $2,000, the highest seen |
-| Pay that makes an employee a filer, grade GS-16 | January 1988; January 1989; May 1990 | $64,397; $67,038; $69,451 |
+| Pay that makes an employee a filer, grade GS-16 | January 1987, 1988, 1989; May 1990 | $63,135; $64,397; $67,038; $69,451 |
 
 More on these in [law and rules](law_and_rules.md).

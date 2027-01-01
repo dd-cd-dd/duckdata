@@ -6,7 +6,7 @@ The yearly reports in which Members of the House stated their outside income, as
 |---|---|
 | Unit | A package: the scan of one printed volume, with its catalogue record, its PDF and a text file per page |
 | Producer | The [Clerk of the House](https://clerk.house.gov/), under the Ethics in Government Act and the rules of the House. Scanned by the Law Library of Congress and the [Government Publishing Office](https://www.govinfo.gov/app/collection/serialset) (GPO) |
-| Tables | Clean: see [clean_tables.md](clean_tables.md). Raw, in `duckdata.raw.house.printed_financial_disclosures`: `listing`, `packages`, `files`, `documents` |
+| Tables | Clean, in `duckdata.data.house.printed_financial_disclosures`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Members and holdings are not rows yet. Raw, in `duckdata.raw.house.printed_financial_disclosures`: `listing`, `packages`, `files`, `documents` |
 | Time span | Calendar years 1982, 1984, 1985, and parts of 1987, 1988, 1989 and 1991 ([which](volumes_and_coverage.md#the-eight-volumes)) |
 | Size | 8 volumes, 14,596 pages, 5.4 GB of PDFs and 1.0 GB of page texts |
 | Frequency and lag | Yearly, printed in June or July after the year reported |
@@ -16,13 +16,13 @@ The yearly reports in which Members of the House stated their outside income, as
 ## Quirks
 
 1. **Half of the alphabet is missing for some years.** Of 1987, 1988, 1989 and 1991 one volume is on govinfo and the others are not: for 1991 only Members from James H. Quillen on. A Member who is not there may have filed. [Coverage](volumes_and_coverage.md).
-2. **A late report is not in the volume.** It holds what reached the Clerk by May 15 for the volume of 1988, and by June 15 for those of 1989 and 1991. [The cut-off](law_and_rules.md#the-cut-off).
+2. **A late report is not in the volume.** It holds what reached the Clerk by May 15 for the volumes of 1987 and 1988, and by June 15 for those of 1989 and 1991. [The cut-off](law_and_rules.md#the-cut-off).
 3. **A band's letter means another amount after the form of 1991,** and on one form income and assets have letters of their own. Category D of an asset is $50,001 to $100,000, of income $5,001 to $15,000. [Value bands](forms_and_value_bands.md#value-bands).
 4. **The top is open and low:** "over $250,000" for an asset to the reports on 1989, "over $1,000,000" for 1991. [Value bands](forms_and_value_bands.md#value-bands).
 5. **Earned income is in dollars, all else in bands.** [Sections](forms_and_value_bands.md#sections).
 6. **A year of report is the year before it was filed.** The volume of 1991 was filed in 1992. The Clerk's lists of today go by another year: [what `year` means](../financial_disclosures/coverage_and_gaps.md#what-year-means).
 7. **Pages are forms filled in by hand or typewriter,** with brokers' printouts, letters and even probate papers between them: one Member's report can run to 200 pages. Ticks, handwriting and sideways pages do not read well. [Reading](reading_the_volumes.md).
-8. **No exact count of reports comes from the raw tables.** The text finds about 255, 266 and 107 first pages of a form in the volumes of 1988, 1989 and 1991, amended forms among them. [Finding a Member](reading_the_volumes.md#finding-a-member).
+8. **No exact count of reports comes from the raw tables.** The text finds about 256, 255, 266 and 107 first pages of a form in the volumes of 1987, 1988, 1989 and 1991, amended forms among them. [Finding a Member](reading_the_volumes.md#finding-a-member).
 9. **The forms carry home addresses, signatures, and names of spouses and children.** They are in the public record; think before you republish them by themselves. [Use](law_and_rules.md#use-of-the-reports).
 10. **Nothing joins by an id.** [Names and years](related_datasets.md).
 

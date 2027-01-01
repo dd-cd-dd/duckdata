@@ -33,8 +33,8 @@ Measured 2027-01-01, unless dated otherwise.
 - **Not on govinfo:** the other volumes of 1987 to 1989 and 1991, and the years 1978 to 1981, 1983, 1986 and 1990. The House Documents of the 95th to the 119th Congress were read whole, 5,264 titles.
 - **Nothing between 1991 and the Clerk's 2008.** Reports of those years were kept at the [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails) and [are destroyed six years after a Member leaves](https://www.law.cornell.edu/uscode/text/5/13107).
 - **The number of volumes** is in GPO's title, and for 1988 and 1989 only on the printed cover.
-- **Members are in order of name:** volume 1 of 1988 ends with Jerry Lewis, volume 2 of 1989 begins with Paul E. Kanjorski, volume 3 of 1991 with James H. Quillen.
-- **Only what came in on time:** reports filed by May 15 for the volume of 1988, by June 15 for those of 1989 and 1991, of Members and not of staff or candidates ([the rule](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#the-rule-on-printing)).
+- **Members are in order of name:** volume 1 of 1987 ends with Thomas J. Manton, that of 1988 with Jerry Lewis, volume 2 of 1989 begins with Paul E. Kanjorski, volume 3 of 1991 with James H. Quillen.
+- **Only what came in on time:** reports filed by May 15 for the volumes of 1987 and 1988, by June 15 for those of 1989 and 1991, of Members and not of staff or candidates ([the rule](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#the-rule-on-printing)).
 
 ## Links
 
@@ -97,7 +97,7 @@ As for the [scanned disbursement reports](SDS_disbursement_scans.md#landing): li
 | `dd_as_at_date` | `Date` of the page's response | `Last-Modified` of `mods.xml` | `Last-Modified` of `premis.xml` |
 | `dd_sourced_at` | The run's start, whole UTC seconds, kept by `--resume` | The same | The same |
 
-The volume of 1987 has January 1, 1988, because GPO knows its year alone: too early by half a year, if it was printed by the date the rule sets.
+The volume of 1987 has January 1, 1988, because GPO knows its year alone. Its cover says June 27, 1988, so `dd_effective_date` is too early by half a year.
 
 ## Updates and revisions
 
@@ -109,4 +109,4 @@ The volume of 1987 has January 1, 1988, because GPO knows its year alone: too ea
 | Removed | None seen |
 | Vintages | None at the source. The lake keeps every landing |
 | Change detection | As for the [scanned disbursement reports](SDS_disbursement_scans.md#updates-and-revisions) |
-| `dd_effective_date` | The issue date in GPO's record: the day a volume was referred, January 1, 1988 for that of 1987 |
+| `dd_effective_date` | The issue date in GPO's record: the day a volume was referred, January 1, 1988 for that of 1987, printed on June 27 |

@@ -50,7 +50,7 @@ order by q.starts;
 
 ## Annual accounts, 1824 to 1931
 
-"Printed" is GPO's issue date. Six of them are the end of the year reported, not a day of printing: June 30 of 1896 to 1899, 1901 and 1903. "Not stated" is a title without a period; until 1874 such a report covers the year to early December before its date, by the pattern of those that say so.
+"Printed" is GPO's issue date. Six of them are the end of the year reported, not a day of printing: June 30 of 1896 to 1899, 1901 and 1903. The title of eight reports from 1921 to 1931 states no year either: theirs is taken from the reports before and after. "Not stated" is a title without a period; until 1874 such a report covers the year to early December before its date, by the pattern of those that say so.
 
 | Printed | Period | Pages | Report |
 |---|---|---:|---|

@@ -59,10 +59,10 @@ order by date_issued;
 | Date | What it is |
 |---|---|
 | `date_issued` | GPO's date of the document. Usually the day it was referred and ordered printed |
-| Exceptions | January 1 where GPO knows the year alone (7 Serial Set packages; an eighth, of 1861, has that day in its title); the last day of the period, on 8 Serial Set reports ([which](series_and_periods.md#annual-accounts-1824-to-1931)); the first day of the period, on all 14 committee prints |
+| Exceptions | January 1 where GPO knows the year alone (7 Serial Set packages; an eighth, of 1861, has that day in its title); the last day of the period and nothing later, on 9 Serial Set reports ([six annual ones](series_and_periods.md#annual-accounts-1824-to-1931), the Sergeant at Arms' of December 1, 1906, 1987 Q2, 1989 Q1); the first day of the period, on all 14 committee prints |
 | In the title | The day of referral, on most of the Serial Set. Where it disagrees with `date_issued` the title is right but for [one year](series_and_periods.md#semiannual-and-quarterly-reports-1971-to-1994) |
 | `date_ingested` | When GPO put the scan online, 2021-08-11 to 2026-08-13 |
 | `record_change_date` | When the record was last changed, 2024-10-12 to 2026-08-13 |
 | `dd_as_at_date` | When the record file was last written, up to September 2026: later than the two above |
 
-GPO's own field list is its [MODS guide](https://github.com/usgpo/api); the format is the [Library of Congress's](https://www.loc.gov/standards/mods/).
+The format is [MODS](https://www.loc.gov/standards/mods/) of the Library of Congress; what stands in `<extension>` is GPO's own.

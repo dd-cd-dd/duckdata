@@ -48,7 +48,7 @@ Types from [V85](../../../../incubator/V85__raw_house_printed_financial_disclosu
 | `collection_code` | varchar | Always. | `SERIALSET`, the bound Congressional Serial Set. |
 | `doc_class` | varchar | Always. | `HDOC`, House Document. |
 | `title` | varchar | Always. | Title of the volume: calendar year reported and, for all but one, date and committee of referral. The number of volumes is missing for 1988 and 1989: [all eight](volumes_and_coverage.md#the-eight-volumes). |
-| `date_issued` | date | Always. | GPO's date of the report. January 1, 1988 for the volume of 1987, whose day is not known. |
+| `date_issued` | date | Always. | GPO's date of the report. January 1, 1988 for the volume of 1987, whose cover has June 27, 1988. |
 | `page_extent` | varchar | Always. | Pages of the scan: `1700 p.`. |
 | `date_ingested` | date | Always. | When GPO put the package online: 2026-03-14 to 2026-03-31. |
 | `record_change_date` | date | Always. | When the record says it was last changed: 2026-04-11 to 2026-07-16. |

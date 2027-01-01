@@ -185,7 +185,7 @@ order by has_texts desc, has_pdf desc, package_id;
 
 - **The issue date is GPO's:** the day a report was printed or referred, and January 1 where it knows the year alone, as of seven.
 - **A committee print** has the first day of its period as GPO's date, which `date_issued` and `publish_date` keep. Nobody could have read it then, so `dd_effective_date` is the day after the period its title states. When it was printed is not known.
-- **Known to be early,** and with it `dd_effective_date`: eight reports have the last day of their period instead of a later day of printing: the annual ones of June 30 of 1896 to 1899, 1901 and 1903, 1987 Q2 (its title has September 9) and 1989 Q1. `SERIALSET-13686_00_00-002-0165-0000` has January 1, 1986 for a report of February.
+- **Known to be early,** and with it `dd_effective_date`: nine reports have the last day of their period instead of a later day of printing: the annual ones of June 30 of 1896 to 1899, 1901 and 1903, the Sergeant at Arms' of December 1, 1906, 1987 Q2 (its title has September 9) and 1989 Q1. `SERIALSET-13686_00_00-002-0165-0000` has January 1, 1986 for a report of February.
 - **The period a report covers** is in its title.
 
 ## Updates and revisions

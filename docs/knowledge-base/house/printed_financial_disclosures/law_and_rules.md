@@ -21,7 +21,7 @@ The House made the Clerk print what Members filed; the act did not ask for it. I
 
 | In force | Seen in |
 |---|---|
-| The reports on 1988 | Print by July 1 what came in from January 1 to May 15: letter in the [volume](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) |
+| The reports on 1987 and 1988 | Print by July 1 what came in from January 1 to May 15: letters in the volumes of [1987](https://www.govinfo.gov/app/details/SERIALSET-13878_00_00-002-0209-0000) and [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) |
 | The reports on 1989 and 1991 | Print by August 1 what came in to June 15: letters in the volumes of [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) |
 | 1995 to 2006 | The rules of the [104th](https://www.govinfo.gov/content/pkg/HMAN-104/html/HMAN-104-pg774.htm), [107th](https://rules.house.gov/sites/evo-subsites/republicans-rules.house.gov/files/House-Rules-107.pdf) and [109th Congress](https://www.webharvest.gov/congress109th/20061114013609/http://clerk.house.gov/legisAct/legisProc/rules/rule26.html), as rule XXVI in the last two |
 | Gone | The rules of the [114th Congress](https://rules.house.gov/sites/evo-subsites/republicans-rules.house.gov/files/114/PDF/House-Rules-114.pdf) and [today's](https://clerk.house.gov/legislative/house-rules.pdf) |
@@ -30,7 +30,7 @@ When it was dropped, between the 110th and the 114th Congress, is unverified. Si
 
 ### The cut-off
 
-- **On 1988:** a report or amendment that reached the Clerk after May 15, 1989 is not in the volume.
+- **On 1987 and 1988:** a report or amendment that reached the Clerk after May 15 of the next year is not in the volume.
 - **On 1989 and 1991:** after June 15.
 - **An extension can take a Member out of the volume.** The Committee on Standards of Official Conduct gave them on written request. A Member who is missing where the alphabet has a place for the name filed late, or left: the volume does not say which.
 
@@ -56,7 +56,7 @@ The volume of 1988 ends with the form of a Member's employee, which refers to th
 
 ## Earned income and honoraria
 
-- **The limit** on Members' outside earned income was 30% of their salary on the forms of 1988 and 1989. It counts pay for work, not dividends, rent or interest.
+- **The limit** on Members' outside earned income was 30% of their salary on the forms of 1987 to 1989. It counts pay for work, not dividends, rent or interest.
 - **Honoraria** above it could be given to charity; the column "Disposition" says so. Amounts there are gross, and a fee given away was not kept.
 - **Ban:** the Ethics Reform Act [forbade honoraria](https://ethics.house.gov/manual/history-of-the-committee) altogether. From 1991 a sponsor could pay a charity instead, and Part I-B lists these payments. The charities' names went to the Committee in confidence, so they are not in print.
 - **So income falls from 1990 to 1991 by rule.** Look in I-A to 1990 and in I-B after.

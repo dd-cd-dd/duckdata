@@ -6,7 +6,7 @@ What the US House of Representatives paid, to whom and for what, in the printed 
 |---|---|
 | Unit | A package: the scan of one printed report, with its catalogue record, its PDF and a text file per page |
 | Producer | The [Clerk of the House](https://clerk.house.gov/) above all, the Sergeant at Arms and the Committee on House Administration. Scanned by the Law Library of Congress and the [Government Publishing Office](https://www.govinfo.gov/app/collection/serialset) (GPO) |
-| Tables | Clean: see [clean_tables.md](clean_tables.md). Raw, in `duckdata.raw.house.disbursement_scans`: `listing`, `packages`, `files`, `documents` |
+| Tables | Clean, in `duckdata.data.house.disbursement_scans`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Payments are not rows yet. Raw, in `duckdata.raw.house.disbursement_scans`: `listing`, `packages`, `files`, `documents` |
 | Time span | Printed from March 1824 to November 1994, with [gaps](series_and_periods.md#what-is-missing): 1932 to mid 1961, 1970 and most of 1971 to 1981 above all |
 | Size | 229 reports, 109,621 pages, 60.6 GB of PDFs and 10.2 GB of page texts |
 | Frequency and lag | Annual to 1931, then half-yearly, quarterly from 1982 on. A quarterly report was printed 53 days after the quarter in the median |
@@ -61,7 +61,7 @@ Three quarters of the pages are of the 47 quarterly reports.
 
 ## Sample queries
 
-Of raw, current landing only. The list of what can be read now, and what has yet to land, is [in sourcing](../../../sourcing/house/SDS_disbursement_scans.md#raw-tables).
+Of raw, current landing only. The [clean tables](clean_tables.md#how-to-query-it-safely) are the easier start: each report has its period and how well it reads. What has landed and what has not is [in sourcing](../../../sourcing/house/SDS_disbursement_scans.md#raw-tables).
 
 Reports and pages by decade:
 
