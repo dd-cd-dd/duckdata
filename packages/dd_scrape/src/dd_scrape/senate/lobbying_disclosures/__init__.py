@@ -63,7 +63,6 @@ DATASET: Final = Dataset(
         "ids other records name and the list lacks: last)",
         named,
     ),
-    clean=False,
     resumes=True,
     stops=True,
 )
