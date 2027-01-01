@@ -1,0 +1,98 @@
+"""``dd-clean senate build financial_disclosures``: the list of reports and their pages as one."""
+
+from collections.abc import Callable
+from datetime import date
+from typing import Final
+
+import pytest
+from seed_senate_financial_disclosures import AMENDED, DELISTED, GONE, NOTICE, ORIGINAL, PAPER
+
+from dd_clean import cli
+from duckdata import open_lake
+
+type Execute = Callable[[str], object]
+
+RAW: Final = "lake.raw.senate.financial_disclosures"
+
+
+def built(sql: str) -> list[tuple[object, ...]]:
+    """What ``sql`` finds in the clean tables once they are built."""
+    cli.app(["senate", "build", "financial_disclosures"], result_action="return_value")
+    with open_lake() as con:
+        con.execute("use lake.data.senate.financial_disclosures")
+        return con.sql(sql).fetchall()
+
+
+def test_every_report_ever_listed_is_a_row_with_its_kind_filer_and_status(lake: Execute) -> None:
+    toomey = ("Patrick J Toomey", "T000461")
+    assert built(
+        "select report_id, report_kind, filer_name, bioguide_id, page_status, is_listed "
+        "from reports order by report_id"
+    ) == [
+        (ORIGINAL, "annual", *toomey, "held", True),
+        (AMENDED, "annual", *toomey, "held", True),
+        (PAPER, "ptr", "PATRICK J TOOMEY", "T000461", "held", True),
+        (NOTICE, "extension", *toomey, "held", True),
+        (GONE, "candidate", "Lucas T Kunce Jr.", None, "not_opened", True),
+        (DELISTED, "blind_trust", "PATRICK J TOOMEY", "T000461", "not_fetched", False),
+    ]
+
+
+def test_an_amendment_and_what_it_replaces_name_each_other(lake: Execute) -> None:
+    assert built(
+        "select amendment_no, amends_report_id, amended_by_report_id, is_superseded "
+        "from reports where report_year = 2015 order by date_filed"
+    ) == [(None, None, AMENDED, True), (1, ORIGINAL, None, False)]
+
+
+def test_the_head_and_the_comments_of_a_page_are_columns(lake: Execute) -> None:
+    assert built(
+        "select filed_at::varchar, name_on_page, office_on_page, filing_certified, "
+        "filing_omitted_assets, filer_comments from reports where is_amendment"
+    ) == [
+        ("2016-08-13 19:02:00", "The Honorable Patrick J Toomey", "Senator", True, False,
+         "Sold in May & June."),
+    ]  # fmt: skip
+
+
+def test_a_row_of_a_table_is_a_line_of_the_text(lake: Execute) -> None:
+    [(text,)] = built(f"select report_text from report_texts where report_id = '{ORIGINAL}'")  # noqa: S608
+    assert "[x] I certify\n[x] Final\n[ ] Omitted\n" in str(text)
+    assert "\n\tSelf\tCurb Records Nashville, TN\n" in str(text)
+    assert "Print Report" not in str(text)
+
+
+def test_a_notice_is_read_into_columns(lake: Execute) -> None:
+    assert built(
+        "select extended_report_kind, report_year, extension_no, extension_days, new_due_date "
+        "from extension_notices"
+    ) == [("annual", 2016, 1, 90, date(2017, 8, 13))]
+
+
+def test_a_report_leads_to_its_files_and_their_text(lake: Execute) -> None:
+    lake(f"delete from {RAW}.documents where media_type = 'image/gif'")  # noqa: S608
+    assert built(
+        "select report_kind, file_kind, file_title, added_at::varchar, is_held, page_text "
+        "from reports join report_files using (report_id) left join pages using (document_id) "
+        "order by report_kind"
+    ) == [
+        ("annual", "attachment", "Gifts.pdf", "2016-08-12 00:05:00", True, "A watch"),
+        ("ptr", "page_image", None, None, False, None),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("change", "check"),
+    [
+        ("reports set title = 'Gift Report' where title like 'Cand%'", "titles_known"),
+        ("reports set last_name = 'Newcomer' where state_code = 'PA'", "senators_known"),
+        ("reports set date_filed = date '2016-05-17' where title like '%2015 '", "pages_agree"),
+        ("searches set records_total = 6 where facet = 'all'", "counts_reconcile"),
+        ("report_pages set html = replace(html, 'timely', 'late')", "pages_read"),
+    ],
+)
+def test_a_wrong_build_is_refused(lake: Execute, logs: list[str], change: str, check: str) -> None:
+    lake(f"update {RAW}.{change}")
+    with pytest.raises(SystemExit):
+        built("select 1")
+    assert f"failed check {check}" in logs[-1]

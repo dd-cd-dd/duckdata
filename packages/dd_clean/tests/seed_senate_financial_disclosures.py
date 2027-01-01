@@ -1,0 +1,146 @@
+"""What two runs landed of the Senate's eFD: five reports listed, one no longer, two files."""
+
+import hashlib
+from collections.abc import Mapping
+from datetime import UTC, date, datetime, timedelta
+from typing import Final
+
+import polars as pl
+from pdfs import pdf
+
+from dd_scrape._documents import COLUMNS
+from dd_scrape._lineage import LINEAGE_SCHEMA
+from dd_scrape.senate.financial_disclosures import ATTACHMENTS, HOST, IMAGES
+from duckdata.registry import table
+
+ORIGINAL, AMENDED, PAPER, NOTICE, GONE, DELISTED = (
+    f"{letter}2345678-0000-4000-8000-000000000000" for letter in "abcdef"
+)
+RUN: Final = datetime(2026, 12, 31, 22, 33, 33, tzinfo=UTC)
+BEFORE: Final = RUN - timedelta(days=30)
+_GIFTS: Final = f"{ATTACHMENTS}production/Toomey-Pat-1/2015/{AMENDED}/gifts.pdf"
+_IMAGE: Final = f"{IMAGES}2014/000/000/1.gif"
+
+
+def _annual(amendment: str, filed: str, attached: str, comments: str) -> str:
+    """The page of an annual report for 2015, with one table and a break within a cell of it."""
+    return f"""<title>eFD:
+ Annual Report for 2015 - Toomey, Pat</title><main id="content"><h1>Annual Report for
+ Calendar 2015 {amendment}</h1><h2 class="filedReport">The Honorable Patrick J Toomey (Senator)</h2>
+<p>Filed {filed}</p><a href="javascript:window.print()">Print Report</a>
+<label><input type="checkbox" name="filing_certified" checked="checked"/>I certify</label>
+<label><input type="checkbox" name="filing_cannot_be_edited" checked="checked"/>Final</label>
+<label><input type="checkbox" name="filing_omitted_assets" disabled="disabled"/>Omitted</label>
+<table><tr><th></th><th>Who</th><th>Paid by</th></tr>
+<tr><td></td><td>Self</td><td><a title="<b>help</b>">Curb Records<br>Nashville, TN</a></td></tr>
+</table><h3 class="h4">Attachments & Comments</h3>{attached}{comments}</main>"""
+
+
+_PAGES: Final[Mapping[str, str]] = {
+    f"annual/{ORIGINAL}": _annual(
+        "", "05/16/2016 @ 9 AM", "<em>No attachments added.</em>", "<em>No comments added.</em>"
+    ),
+    f"annual/{AMENDED}": _annual(
+        "(Amendment 1)",
+        "08/13/2016 @ 7:02 PM",
+        f"""<table><caption>List of supporting documents for this report.</caption><tbody><tr><td>
+<a href="{_GIFTS}?Signature=x&amp;Expires=1" target="_blank">Gifts.pdf</a> </td>
+<td>08/12/2016 @ 12:05 AM</td></tr></tbody></table>""",
+        '<div><h4 class="h5">Comments</h4> Sold in\n May &amp; June. </div>',
+    ),
+    f"paper/{PAPER}": f"""<main id="content"><h1>Filing Document - Print View</h1>
+<img class="filingImage" src="{_IMAGE}" alt="" /><strong>Page 1 of 1</strong></main>""",
+    f"extension-notice/regular/{NOTICE}": """<main id="content"><h1>Annual Report for 2016 Due
+ Date Extension 1</h1><p>Patrick J Toomey timely requested an extension of time for filing the
+ annual Public Financial Disclosure Report.</p><p>Pursuant to section 101(g) of the Ethics in
+ Government Act of 1978, as amended, a 90-day extension was granted and the new due date for the
+ report is no later than August 13, 2017.</p></main>""",
+}
+
+
+def _rows(columns: pl.Schema, *rows: tuple[object, ...]) -> pl.DataFrame:
+    return pl.DataFrame(rows, {**columns, **LINEAGE_SCHEMA}, orient="row")
+
+
+def _listed(
+    view: str, title: str, name: tuple[str, str], day: date, codes: str, *, run: datetime = RUN
+) -> tuple[object, ...]:
+    """A line of the list; ``codes`` are the filer's type, the report's and the state."""
+    filer, report, *state = codes.split()
+    about = (view.rpartition("/")[2], f"/search/view/{view}/", title, *name, "Senator", day)
+    return (*about, filer, report, "".join(state) or None, day, run, run)
+
+
+def _file(document_id: str, url: str, media: str, body: bytes, day: date) -> tuple[object, ...]:
+    sha256: str = hashlib.sha256(body).hexdigest()
+    return (document_id, url, media, len(body), sha256, 1, 1, body, day, RUN, RUN)
+
+
+_TEXT: Final = pl.String()
+RAW: Final[Mapping[str, pl.DataFrame]] = {
+    table("raw", "senate.financial_disclosures", name): rows
+    for name, rows in {
+        "searches": _rows(
+            pl.Schema({"facet": _TEXT, "code": _TEXT, "label": _TEXT, "records_total": pl.Int64()}),
+            *(
+                (*of, RUN.date(), RUN, RUN)
+                for of in (
+                    ("all", "", "", 5),
+                    ("filer_type", "4", "Candidate", 1),
+                    ("filer_type", "5", "Former Senator", 4),
+                    ("report_type", "7", "Annual", 3),
+                    ("report_type", "10", "Due Date Extension", 1),
+                    ("report_type", "11", "Periodic Transactions", 1),
+                    ("report_type", "14", "Blind Trusts", 0),
+                    ("state", "PA", "Pennsylvania", 4),
+                )
+            ),
+        ),
+        "reports": _rows(
+            pl.Schema(
+                {
+                    **dict.fromkeys(
+                        ("report_id", "path", "title", "first_name", "last_name", "office"), _TEXT
+                    ),
+                    "date_filed": pl.Date(),
+                    **dict.fromkeys(("filer_type_code", "report_type_code", "state_code"), _TEXT),
+                }
+            ),
+            _listed(f"annual/{ORIGINAL}", "Annual Report for CY 2015 ", ("Patrick J", "Toomey"),
+                    date(2016, 5, 16), "5 7 PA"),
+            _listed(f"annual/{AMENDED}", "Annual Report for CY 2015 (Amendment 1)",
+                    ("Patrick J ", "Toomey,"), date(2016, 8, 13), "5 7 PA"),
+            _listed(f"paper/{PAPER}", "Periodic Transaction Report for 03/04/2014",
+                    ("PATRICK J", "TOOMEY"), date(2014, 3, 4), "5 11 PA"),
+            _listed(f"extension-notice/regular/{NOTICE}",
+                    "Annual  Report for 2016 Due Date Extension 1", ("Patrick J", "Toomey"),
+                    date(2017, 5, 2), "5 10 PA"),
+            _listed(f"annual/{GONE}", "Candidate Report ", ("Lucas T", "Kunce, Jr."),
+                    date(2021, 5, 17), "4 7"),
+            _listed(f"paper/{DELISTED}", "Blind Trust", ("PATRICK J", "TOOMEY"),
+                    date(2013, 1, 2), "5 14 PA", run=BEFORE),
+        ),
+        "report_pages": _rows(
+            pl.Schema(dict.fromkeys(("report_id", "url", "html"), _TEXT)),
+            *(
+                (view.rpartition("/")[2], f"{HOST}/search/view/{view}/", page, day, RUN, RUN)
+                for (view, page), day in zip(
+                    _PAGES.items(),
+                    (date(2016, 5, 16), date(2016, 8, 13), date(2014, 3, 4), date(2017, 5, 2)),
+                    strict=True,
+                )
+            ),
+        ),
+        "reports_not_opened": _rows(
+            pl.Schema(dict.fromkeys(("report_id", "url", "answer"), _TEXT)),
+            (GONE, f"{HOST}/search/view/annual/{GONE}/", "302 /search/",
+             date(2021, 5, 17), RUN, RUN),
+        ),
+        "documents": _rows(
+            COLUMNS,
+            _file(f"paper/{PAPER}/1", _IMAGE, "image/gif", b"GIF89a", date(2014, 3, 4)),
+            _file(f"attachment/{AMENDED}/gifts.pdf", _GIFTS, "application/pdf",
+                  pdf(["A watch"]), date(2016, 8, 13)),
+        ),
+    }.items()
+}  # fmt: skip

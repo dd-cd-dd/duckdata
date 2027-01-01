@@ -720,7 +720,6 @@ DATASET: Final = Dataset(
     "some 5 h)",
     _tasks,
     Subset("`list`, the list alone, or ids of reports to open besides it", _named),
-    clean=False,
     resumes=True,
     stops=True,
 )
