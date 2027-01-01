@@ -1,7 +1,8 @@
-"""The clean side of the printed House volumes that GPO has scanned (``dd_scrape.house._govinfo``).
+"""What GPO has scanned of the printed reports of the House and the Senate, as tables.
 
-Both datasets made of them have the same tables. ``volumes``, a row per package, is each dataset's
-own in a few columns; ``build`` makes the rest of it and the others. ``files``, ``listing`` and
+``write_scans`` reads the text of the pages, for ``senate.disbursements`` too. ``build`` makes all
+tables of a dataset of scans alone, the two of ``dd_scrape.house._govinfo``, which are alike but for
+a few columns of ``volumes``, a row per package. ``files``, ``listing`` and
 ``catalogue_fields`` are GPO's records of the packages in full. ``documents`` and ``pages``
 (``dd_clean._documents``), and ``scanned_pages``, ``scanned_words`` and ``scanned_layout`` out of
 GPO's ALTO file for each page, follow the files as they land: they depend on the files alone, and a
@@ -515,7 +516,7 @@ def write_scans(
     }
 
 
-type Basis = Literal["dates", "to a day", "year ending", "fiscal year", "year"]
+type Basis = Literal["dates", "to_a_day", "year_ending", "fiscal_year", "year"]
 
 
 class Period(NamedTuple):
@@ -568,14 +569,14 @@ def period(stated: str) -> Period | None:
     elif ending := re.search(rf"(?:year|months) (?:ending|ended) {_DAY}", text):
         last: date = _on(ending[1], ending[2], ending[3])
         after: date = last + timedelta(days=1)
-        found = Period(after.replace(year=after.year - 1), last, "year ending")
+        found = Period(after.replace(year=after.year - 1), last, "year_ending")
     elif fiscal := re.search(r"Fiscal year (\d{4})|(?i:report of clerk of house), (\d{4})$", text):
         year: int = int(fiscal[1] or fiscal[2])
-        found = Period(date(year - 1, 7, 1), date(year, 6, 30), "fiscal year")
+        found = Period(date(year - 1, 7, 1), date(year, 6, 30), "fiscal_year")
     elif years := re.search(r"from (\d{4}) to (\d{4})", text):
         found = _year(int(years[1]), int(years[2]))
     elif until := re.search(rf"(?:office|up) to {_MONTH} (\d+), (\d{{4}})", text, re.IGNORECASE):
-        found = Period(None, _on(until[1], until[2], until[3]), "to a day")
+        found = Period(None, _on(until[1], until[2], until[3]), "to_a_day")
     elif one := re.search(
         r"(?:year|fund of|contingent fund|Reps\.) (\d{4})|(?<!\d), (1\d{3})(?:\.|$)",
         text,
@@ -602,7 +603,7 @@ class Sent(NamedTuple):
     dd_sourced_at: datetime
 
 
-type IssueBasis = Literal["day", "period end", "period start", "year"]
+type IssueBasis = Literal["day", "period_end", "period_start", "year"]
 
 
 class Record(NamedTuple):
@@ -689,9 +690,9 @@ def record(sent: Sent, root: ET.Element) -> Record:
     elif root.find(f"{MODS}extension/{MODS}dateIssued[@notSpecified]") is not None:
         basis = "year"
     elif covers and sent.date_issued == covers.start:
-        basis = "period start"
+        basis = "period_start"
     elif covers and sent.date_issued == covers.end:
-        basis = "period end"
+        basis = "period_end"
     number: str | None = about.get("documentNumber")
     return Record(
         package_id=sent.package_id,
@@ -760,6 +761,36 @@ consonants or the same vowel three times, as ``ccccsccecscccs`` read for a line 
 is no such consonant: the disclosures have account numbers struck out with it."""
 
 
+def legibility(
+    con: duckdb.DuckDBPyConnection, dataset: KnownDatasetName, files: pl.LazyFrame, version: int
+) -> tuple[pl.LazyFrame, pl.LazyFrame]:
+    """How well the scans read: by ``package_id`` in the page texts, by ``document_id`` in the PDFs.
+
+    ``files`` has the ``document_id`` and ``is_landed`` of each file GPO now records.
+    """
+    scanned: pl.LazyFrame = (
+        read(
+            con,
+            scans(dataset).pages,
+            columns=["document_id", "package_id", "word_count", "mean_confidence"],
+            version=version,
+        )
+        # a page text GPO has replaced is held until the new one lands, and is not counted
+        .join(files.filter("is_landed"), on="document_id", how="semi")
+        .group_by("package_id")
+        .agg(
+            page_texts_landed=pl.len().cast(pl.Int32),
+            # of the words: a page without any has no mean, and weighs nothing
+            mean_confidence=(pl.col("mean_confidence") * pl.col("word_count")).sum()
+            / pl.col("word_count").sum(),
+        )
+        .with_columns(pl.col("mean_confidence").fill_nan(None))
+    )
+    return scanned, pl.DataFrame(
+        con.sql(QUALITY.format(pages=pages_table(dataset).name, version=version))
+    ).lazy()
+
+
 def build[V: pl.DataFrame](
     con: duckdb.DuckDBPyConnection,
     dataset: KnownDatasetName,
@@ -821,7 +852,7 @@ def build[V: pl.DataFrame](
         raise ValueError(
             f"{raw_files.name} is empty: just scrape {dataset.replace('.', ' ')} --from-scratch"
         )
-    texts: pl.LazyFrame = files.filter(pl.col("file_kind") == "page text")
+    texts: pl.LazyFrame = files.filter(pl.col("file_kind") == "page_text")
     counts |= write_scans(con, dataset, texts)
 
     # from here on everything is as of one snapshot, whatever a crawl lands meanwhile
@@ -861,27 +892,7 @@ def build[V: pl.DataFrame](
             is_pdf_landed="is_landed", pdf_page_count="page_count",
         )
     )  # fmt: skip
-    scanned: pl.LazyFrame = (
-        read(
-            con,
-            scans(dataset).pages,
-            columns=["document_id", "package_id", "word_count", "mean_confidence"],
-            version=version,
-        )
-        # a page text GPO has replaced is held until the new one lands, and is not counted
-        .join(files.filter("is_landed"), on="document_id", how="semi")
-        .group_by("package_id")
-        .agg(
-            page_texts_landed=pl.len().cast(pl.Int32),
-            # of the words: a page without any has no mean, and weighs nothing
-            mean_confidence=(pl.col("mean_confidence") * pl.col("word_count")).sum()
-            / pl.col("word_count").sum(),
-        )
-        .with_columns(pl.col("mean_confidence").fill_nan(None))
-    )
-    quality: pl.LazyFrame = pl.DataFrame(
-        con.sql(QUALITY.format(pages=pages_table(dataset).name, version=version))
-    ).lazy()
+    scanned, quality = legibility(con, dataset, files, version)
     known: pl.LazyFrame = (
         pl.LazyFrame(said, RECORD, orient="row")
         .join(
@@ -968,8 +979,8 @@ def numbered(target: str, sent: pl.LazyFrame) -> pl.LazyFrame:
             file_kind=pl.col("media_type").replace_strict(
                 {
                     "application/pdf": "pdf",
-                    "text/xml": "page text",
-                    "image/gif": "page thumbnail",
+                    "text/xml": "page_text",
+                    "image/gif": "page_thumbnail",
                 },
                 default=None,
             ),
@@ -1024,7 +1035,7 @@ def check(
         "page_texts",
         "each package has as many page texts as the catalogue gives it pages.",
         volumes.join(
-            files.filter(pl.col("file_kind") == "page text")
+            files.filter(pl.col("file_kind") == "page_text")
             .group_by("package_id")
             .agg(page_texts=pl.len()),
             on="package_id",

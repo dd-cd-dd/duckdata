@@ -1,6 +1,6 @@
 # Scanned disbursement reports: how the clean tables are derived
 
-Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds to GPO's records, how to query it safely, and what a person does when a build refuses. Every column is in the [clean data dictionary](disbursement_scans_clean_data_dictionary.md). The DDL and comments are [V86](../../../../incubator/V86__data_house_disbursement_scans.sql), the build is [`disbursement_scans.py`](../../../../packages/dd_clean/src/dd_clean/house/disbursement_scans.py) with [`_govinfo_scans.py`](../../../../packages/dd_clean/src/dd_clean/house/_govinfo_scans.py), which the [printed financial disclosures](../printed_financial_disclosures/clean_tables.md) share. The raw tables are in the [sourcing file](../../../sourcing/house/SDS_disbursement_scans.md). On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds to GPO's records, how to query it safely, and what a person does when a build refuses. Every column is in the [clean data dictionary](disbursement_scans_clean_data_dictionary.md). The DDL and comments are [V86](../../../../incubator/V86__data_house_disbursement_scans.sql), the build is [`disbursement_scans.py`](../../../../packages/dd_clean/src/dd_clean/house/disbursement_scans.py) with [`_govinfo_scans.py`](../../../../packages/dd_clean/src/dd_clean/_govinfo_scans.py), which the [printed financial disclosures](../printed_financial_disclosures/clean_tables.md) share. The raw tables are in the [sourcing file](../../../sourcing/house/SDS_disbursement_scans.md). On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 **The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Payees, purposes and amounts still stand in that text: [what reading them out would take](#what-line-items-would-take).
 
@@ -44,7 +44,7 @@ flowchart LR
 | A file `is_landed` if the lake has it with the hash GPO now records | A file GPO has changed since counts as not landed until the scrape fetches it again |
 | A file GPO no longer records is not in `files`, and its rows leave the three `scanned_` tables | Raw keeps it |
 | `is_listed` is false for a report GPO has taken off its list | Its record stays: the scan was there once. None so far |
-| `issue_date_basis` is `year` where the record marks the day as not known, `period start` or `period end` where the date is the first or last day covered and the title does not give that day as the one on which the House took the report up, and `day` for the rest | All 14 committee prints are dated by the first day of their period, and nine reports by the last. Their day of printing is not known |
+| `issue_date_basis` is `year` where the record marks the day as not known, `period_start` or `period_end` where the date is the first or last day covered and the title does not give that day as the one on which the House took the report up, and `day` for the rest | All 14 committee prints are dated by the first day of their period, and nine reports by the last. Their day of printing is not known |
 | `title_date` is the day in the title on which the report was referred, laid on the table or ordered printed; `issue_date` is left as GPO has it | The two differ on two reports: 1987 Q2, where the title is right (September 9, 1987, and not June 30), and 1985 Q4, where both are wrong: the title has February 18, 1985, for 1986, and GPO January 1, 1986 |
 | `pdf_page_count` stands beside `page_count` | A PDF of more or fewer pages than GPO's record says is shown, and logged, not refused. None so far |
 | `report_kind` is read from the title: [below](#kinds) | No field of the record says it |
@@ -57,10 +57,10 @@ flowchart LR
 | `period_basis` | Reports | Stated as | Read as |
 |---|---:|---|---|
 | `dates` | 93 | `from January 1, 1971, to June 30, 1971` | As stated. Of two periods in one title, from the first day to the last |
-| `year ending` | 29 | `for the year ending June 30, 1903` | **The first day is ours:** a year before the day after |
+| `year_ending` | 29 | `for the year ending June 30, 1903` | **The first day is ours:** a year before the day after |
 | `year` | 22 | `contingent fund of 1825` | **Both days are ours:** January 1 to December 31 |
-| `fiscal year` | 11 | `Fiscal year 1962` | July 1 to June 30. **For eight of 1921 to 1931 the year is GPO's,** and that it is the fiscal year is ours: see `catalogue` below |
-| `to a day` | 4 | `receipts and disbursements of his office to December 1, 1894` | The last day alone; `period_start` is null |
+| `fiscal_year` | 11 | `Fiscal year 1962` | July 1 to June 30. **For eight of 1921 to 1931 the year is GPO's,** and that it is the fiscal year is ours: see `catalogue` below |
+| `to_a_day` | 4 | `receipts and disbursements of his office to December 1, 1894` | The last day alone; `period_start` is null |
 | null | 71 | Nowhere | Null. Most are of 1844 to 1905 |
 
 - **`period_source` is `catalogue` for eight reports** whose title has no period. The year is from GPO's contents list of the bound volume, `#251 Annual report of Clerk of House, 1921`. It is read as the year to June 30, as in the titles of the reports between them.
@@ -74,9 +74,9 @@ flowchart LR
 | `report_kind` | Reports | Pages | The title speaks of |
 |---|---:|---:|---|
 | `clerk` | 165 | 109,420 | The Clerk's accounts: the contingent fund, later all that the House paid, and the committee prints |
-| `staff list` | 27 | 78 | Names and pay of clerks and other staff, 1844 to 1874 |
-| `sergeant at arms` | 21 | 38 | The Sergeant at Arms' accounts, Members' pay above all, 1891 to 1918 |
-| `single matter` | 17 | 87 | One payment or fund: stationery, select committees, a raise, a bill for advertising. Also the sums of 1823 to 1835 (H. Doc. 24-74), which hold the yearly accounts again, and any title without the words the rule looks for |
+| `staff_list` | 27 | 78 | Names and pay of clerks and other staff, 1844 to 1874 |
+| `sergeant_at_arms` | 21 | 38 | The Sergeant at Arms' accounts, Members' pay above all, 1891 to 1918 |
+| `single_matter` | 17 | 87 | One payment or fund: stationery, select committees, a raise, a bill for advertising. Also the sums of 1823 to 1835 (H. Doc. 24-74), which hold the yearly accounts again, and any title without the words the rule looks for |
 
 **Add up `clerk` only,** and mind [the years in two parts](series_and_periods.md#before-adding-years-up). The other kinds are in the Clerk's accounts again, or are of another officer's money.
 

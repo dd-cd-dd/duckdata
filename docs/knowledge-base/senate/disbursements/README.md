@@ -12,7 +12,7 @@ What the US Senate spends on itself: for each half-year, the budget and spending
 | Size | 1,528 to 3,142 pages a report; the last has 45,913 payments and 11,030 payroll lines. Scans: 57,280 pages |
 | Frequency and lag | Twice a year, by law within 60 days; 36 to 60 days for 28 of 31 reports, 207 at worst |
 | Revised | No. Corrections are negative lines in a later report |
-| Not in it | Who was behind a card payment; rent, telephones, postage and supplies by payee; employer's contributions by office; party and state; any identifier |
+| Not in it | Who was behind a card payment; rent, telephones, postage and supplies by payee; employer's contributions by office; party and state; any identifier, but the clean tables find the Bioguide ID of a Senator |
 
 Net expenditures by fiscal year, October to September:
 
@@ -34,7 +34,7 @@ By account, April to September 2026, $712.9 million: Senators' offices 45%, sala
 4. **Three budget years run side by side.** Bills are paid for two years after a year ends, so each office has up to three balance sheets. What an office spent of a year is known two years later. [Funding years](accounts_and_categories.md#funding-years).
 5. **A report goes by the date posted,** not by when the service was given or the journey made. [Dates](reading_the_report.md#dates).
 6. **Pay lines are amounts for a half-year, not salaries.** 45% cover part of it; bonuses and final pay are in them. [Staff pay](payees_and_pay.md#staff-pay).
-7. **No identifiers at all.** Staff, firms, Senators and offices are names, spelled more than one way. [Payees](payees_and_pay.md#payees), [Senators](offices_and_senators.md#how-an-office-is-named).
+7. **The reports print no identifiers.** Staff, firms, Senators and offices are names, spelled more than one way. Senators have a Bioguide ID in the clean tables. [Payees](payees_and_pay.md#payees), [Senators](offices_and_senators.md#how-an-office-is-named).
 8. **The labels of payments changed in April 2021 and in April 2022,** and `&` became `AND` in October 2025. Few run through. [The lists side by side](accounts_and_categories.md#descriptions).
 9. **Cards hide the payee.** A bank stands for the airline or shop, and the traveller is not named. [Cards](payees_and_pay.md#cards).
 10. **The Sergeant at Arms pays for much of every office:** computers, telephones, home state offices. A Senator's account is less than the office costs. [Who pays what](law_and_rules.md#a-senators-budget).
@@ -68,12 +68,12 @@ By account, April to September 2026, $712.9 million: Senators' offices 45%, sala
 The offices that spent most on travel in the last half-year, from the clean tables ([more, and what to beware of](clean_tables.md#how-to-query-it-safely)):
 
 ```sql
-select a.office, sum(l.amount_usd)::decimal(12, 2) as travel_usd, count(*) as payments
+select a.office_name, sum(l.amount_usd) as travel_usd, count(*) as payments
 from duckdata.data.senate.disbursements.lines as l
 inner join duckdata.data.senate.disbursements.accounts as a using (document_id, account_no)
 where a.period_end = date '2026-09-30'
-  and l.expense_kind = 'Travel and Transportation of Persons'
-group by a.office
+  and l.object_class = 'Travel and Transportation of Persons'
+group by a.office_name
 order by travel_usd desc
 limit 10;
 ```

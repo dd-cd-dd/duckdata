@@ -2,7 +2,7 @@
 
 Names as printed in Section B of the reports since April 2011, landing of 2027-01-01.
 
-**There is no identifier of any office or person.** Offices are names; the three letters in a [document number](accounts_and_categories.md#document-numbers) are the nearest to a code.
+**The reports print no identifier of an office or a person.** Offices are names; the three letters in a [document number](accounts_and_categories.md#document-numbers) are the nearest to a code. For Senators the clean tables find the [Bioguide ID](#joining-to-other-data-on-senators).
 
 ## How an office is named
 
@@ -20,7 +20,9 @@ Names as printed in Section B of the reports since April 2011, landing of 2027-0
 
 **Who won a seat in mid-year has less than a year's allotment.** Two Senators Graham are in the report to September 30, 2026: Lindsey, and Darline from the middle of 2026.
 
-Joining to other data on Senators: take the surname and the years served, check the two Scotts and two Grahams by hand, and carry a Bioguide ID from there. Party is not in the report; [the state follows from the allotment](#a-senators-state).
+### Joining to other data on Senators
+
+`bioguide_id` is in `accounts`, for a Senator's office and its accounts for interns and protection, in `mail_allocations`, and in `salaries` for a Senator's own pay. It joins [`senate.members` and `house.members`](../members/README.md), and the other House and Senate datasets. It is found by name among those who sat in the year of the money, or a year before; where the surname fits two and nothing tells them apart it is null. [How many have one](../../house/members/clean_tables.md#which-datasets-have-the-id). Party is not in the report; [the state follows from the allotment](#a-senators-state).
 
 ## The Senators' account
 
@@ -109,7 +111,7 @@ Sums from [S.Res. 94](https://www.govinfo.gov/content/pkg/BILLS-119sres94ats/htm
   ```
 
   which reads 2,665 of the 2,777 titles. The others are Ethics, by fiscal year, and 19 of Intelligence under Public Law 113-76.
-- **In the report to March 31, 2021** the resolution is in `office` too, on 38 balance sheets: `ARMED SERVICES - S.RES. 70D(116TH)`. Group those by the words before it.
+- **In the report to March 31, 2021** the resolution is in `office_name` too, on 38 balance sheets: `ARMED SERVICES - S.RES. 70D(116TH)`. Group those by the words before it.
 - **Names change:** `AGRICULTURE, NUTRITION & FORESTRY` became `... AND FORESTRY` in October 2023, and so with six others.
 - **Appropriations** is under Salaries, officers and employees, **Ethics** by fiscal year (`COMMITTEE ON ETHICS - FY 2026`), the Joint Economic Committee an appropriation of its own.
 - **Staff of both parties are in one office.** The report does not tell them apart. By an agreement of the leaders since the 112th Congress, described in S. Rept. 112-9, the minority has at least 40% of the money; Rule XXVII lets it ask for a third of that for staff ([CRS R43160](https://www.everycrsreport.com/reports/R43160.html)).
@@ -146,10 +148,10 @@ The Secretary and the Sergeant at Arms each have two places: pay under 0110, eve
 
 | Dataset | What they share | How to join |
 |---|---|---|
-| [House Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) | The House's counterpart: quarterly, with CSVs and vendor codes. Payees who sell to both | By normalised payee name. Do not add pay: the House's year of a Member is January to January. [Differences](coverage_and_comparability.md#against-the-house) |
-| [Lobbying Disclosure Act filings](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Former staff who lobby say so in `covered position` | By name of a person and title; payroll lines date the job to a half-year |
-| Members of Congress by Bioguide ID | Senators, terms, committees | Surname and years |
-| Senate financial disclosures | Senators, and staff paid above a threshold | By name |
-| Gift rule travel reports | Journeys paid by others, which this report does not have | By Senator's office, traveller and dates |
+| [House Statement of Disbursements](../../house/disbursements/README.md) | The House's counterpart: quarterly, with CSVs and vendor codes. Payees who sell to both | By normalised payee name. Do not add pay: the House's year of a Member is January to January. [Differences](coverage_and_comparability.md#against-the-house) |
+| [Lobbying Disclosure Act filings](../lobbying_disclosures/README.md) | Former staff who lobby say so in `covered position` | By name of a person and title; payroll lines date the job to a half-year |
+| [Members of Congress](../members/README.md) | Senators, terms, committees | `bioguide_id` |
+| [Senate financial disclosures](../financial_disclosures/README.md) | Senators and candidates | `bioguide_id` |
+| [Gift rule travel](../gift_travel/README.md) | Journeys paid by others, which this report does not have | `member_bioguide_id` there, then traveller and dates |
 | Foreign travel in the Congressional Record | Journeys abroad, by committee and quarter. Here only the small `FOREIGN TRAVEL` account | By committee and quarter |
 | [Federal awards](https://www.usaspending.gov/) | Nothing directly: the Senate does not report there (unverified) | Vendor name |

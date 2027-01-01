@@ -1,7 +1,7 @@
 """House: the printed volumes of Members' financial disclosure reports, 1982 to 1991, GPO's scans.
 
 ``lake.raw.house.printed_financial_disclosures`` into ``lake.data.<the same>``: ``volumes``, a row
-per bound volume, and the tables ``dd_clean.house._govinfo_scans`` makes of any such scans.
+per bound volume, and the tables ``dd_clean._govinfo_scans`` makes of any such scans.
 Which Member a page is of, and what it reports, is not read out of it.
 The columns: ``incubator/V87__data_house_printed_financial_disclosures.sql``; the rules:
 ``docs/knowledge-base/house/printed_financial_disclosures/clean_tables.md``.
@@ -13,8 +13,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
+from dd_clean import _govinfo_scans
 from dd_clean._lake import LakeFrame, Table, columns
-from dd_clean.house import _govinfo_scans
 from duckdata.registry import table
 
 

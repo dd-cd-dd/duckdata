@@ -160,7 +160,7 @@ comment on column lake.data.house.printed_financial_disclosures.files.document_i
 comment on column lake.data.house.printed_financial_disclosures.files.package_id is
 'govinfo package it is in';
 comment on column lake.data.house.printed_financial_disclosures.files.file_kind is
-'pdf, page text or page thumbnail';
+'pdf, page_text or page_thumbnail';
 comment on column lake.data.house.printed_financial_disclosures.files.page_no is
 'Page of the PDF, from 1. Null for a PDF';
 comment on column lake.data.house.printed_financial_disclosures.files.volume_image_no is

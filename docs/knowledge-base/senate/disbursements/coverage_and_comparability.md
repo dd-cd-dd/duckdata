@@ -83,17 +83,67 @@ That is what was **paid in** the year, from that year's money and the years' bef
 
 ## Against the House
 
-| | Senate | House, [Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) |
+| | Senate | House, [Statement of Disbursements](../../house/disbursements/README.md) |
 |---|---|---|
 | Period | Half-year | Quarter |
 | Form | PDF | PDF, and CSV since 2016 |
 | Budget year of a Member | October to September | January 3 to January 2 |
 | Itemised | Pay, travel, contracts, assets | All |
 | Members' own pay | In Section C | Not in it |
-| Codes | None | Offices, programs, objects, vendors since 2022 Q4 |
+| Codes | None printed; ours by class of expense | Offices, programs, objects, vendors since 2022 Q4 |
 | Home offices, computers | The Sergeant at Arms pays most | The Member's allowance pays |
 
 So a Senator's account and a Member's allowance are not the same basket.
+
+**The clean tables use the same names** for what both have: `office_name`, `member_name`, `bioguide_id`, `payee_name`, `transaction_date`, `service_start_date`, `service_end_date`, `voucher_no`, `object_class_code`, `amount_usd`, `document_id`, `page_no`. They differ where the reports do:
+
+| | Senate | House |
+|---|---|---|
+| Payments | `lines`, where pay is a sum by class and the people are in `salaries` | `transactions`, pay by person among them |
+| Year of the money | `funding_year`, a fiscal year, or several | `budget_year`, in the sense of `budget_year_type` |
+| `object_class` | In the Senate's words | In the House's |
+| Totals | `net_expenditures_usd`, with a minus sign for what was spent, as printed | `net_disbursements_usd`, without |
+| Scans | In the same dataset | In [`house.disbursement_scans`](../../house/disbursement_scans/README.md), with the same tables of files, pages and words, column for column. `files` has four columns more here, which the lake took from GPO's record for the Senate alone: `format_code`, `format_name`, `signer`, `gpo_object_id` |
+
+What each Chamber spent in fiscal 2026 by class of expense:
+
+```sql
+with house as (
+    select
+        if(object_class_code in ('11', '12', '13'), 'pay', object_class_code) as class,
+        sum(amount_usd) as house_usd
+    from duckdata.data.house.disbursements.transactions
+    where quarter in ('2025Q4', '2026Q1', '2026Q2', '2026Q3')
+    group by class
+),
+senate as (
+    select
+        if(e.object_class = 'Net Payroll Expenses', 'pay', e.object_class_code) as class,
+        -sum(e.net_expenditures_usd) as senate_usd
+    from duckdata.data.senate.disbursements.account_expenses as e
+    inner join duckdata.data.senate.disbursements.accounts as a using (document_id, account_no)
+    where a.period_end in (date '2026-03-31', date '2026-09-30')
+    group by class
+)
+select class, house_usd, senate_usd
+from house full join senate using (class)
+order by class;
+```
+
+| `class` | | House, $ million | Senate, $ million |
+|---|---|---:|---:|
+| 21 | Travel | 41.4 | 18.0 |
+| 22 | Transport of things | 0.1 | 0.7 |
+| 23 | Rent, communications, utilities, and the House's franked mail | 104.0 | 36.2 |
+| 24 | Printing | 57.1 | 0.05 |
+| 25 | Other services | 161.9 | 85.4 |
+| 26 | Supplies | 50.3 | 25.0 |
+| 31 | Equipment | 61.9 | 87.9 |
+| 32, 41, 42 | Land, grants, claims | 0.0003 | 2.9 |
+| `pay` | Pay and benefits | 1,462.8 | 793.4 |
+| null | Protection of Senators 11.4, and money back | | 7.7 |
+
+**The pay is not alike:** $398.8 million of the House's are benefits, class 12. The Senate's [contributions as employer](accounts_and_categories.md#agency-contributions) are in `appropriations` and under no office, so not here.
 
 ## Two editions of seven reports
 

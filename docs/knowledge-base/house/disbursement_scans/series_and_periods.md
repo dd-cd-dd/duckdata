@@ -18,7 +18,7 @@ Every report with the period it covers, and what is missing between them. Period
 - **The subject grows.** To the 1870s the long reports are of the contingent fund alone. "Receipts and disbursements of the House" are in the titles from fiscal 1893. Clerks to Members are in them from fiscal 1920, which took the volume from 366 to 662 pages.
 - **Committee prints and the Clerk's reports of 1964 to 1970 are two series:** the [prints have the contingent fund](accounts_and_categories.md#the-contingent-fund) without Members' payroll. The Clerk's own half-yearly reports of those years are not on govinfo.
 
-- **The [sum of 1823 to 1835](https://www.govinfo.gov/app/details/SERIALSET-00288_00_00-017-0074-0000) holds the years before it again.** In the clean tables it is a `single matter`, so a sum over `clerk` leaves it out.
+- **The [sum of 1823 to 1835](https://www.govinfo.gov/app/details/SERIALSET-00288_00_00-017-0074-0000) holds the years before it again.** In the clean tables it is a `single_matter`, so a sum over `clerk` leaves it out.
 
 ## What is missing
 

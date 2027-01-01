@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from seed_senate_disbursements import SCAN, SERIES, SIGNED, VOLUME_1, VOLUME_2
@@ -42,7 +43,7 @@ def test_each_report_is_counted_once(lake: Execute) -> None:
 
 def test_a_file_that_has_not_landed_is_said_to_be(lake: Execute) -> None:
     assert built(
-        "select is_landed, page_count, scan_page_count, scan_pages_landed from report_parts "
+        "select is_pdf_landed, pdf_page_count, page_count, page_texts_landed from report_parts "
         "where package_id like 'SERIALSET-14088%'"
     ) == [(False, None, 1, 0)]
 
@@ -55,9 +56,9 @@ def test_a_cover_page_is_with_its_pdf(lake: Execute) -> None:
 
 def test_a_period_the_title_lacks_is_from_a_page(lake: Execute) -> None:
     assert built(
-        "select period_start, period_end, period_basis, period_source from reports "
-        "where period_source <> 'title'"
-    ) == [(date(1845, 12, 6), date(1846, 12, 5), "year ending", "page 1")]
+        "select period_start, period_end, period_basis, period_page_no from reports "
+        "where period_source = 'page'"
+    ) == [(date(1845, 12, 6), date(1846, 12, 5), "year_ending", 1)]
 
 
 def test_a_page_has_its_lines_words_and_boxes(lake: Execute) -> None:
@@ -86,18 +87,19 @@ def test_a_page_gpo_has_no_more_goes(lake: Execute) -> None:
 
 def test_a_report_is_read_line_by_line(lake: Execute) -> None:
     assert built(
-        "select page_no, office, funding_year, expense_kind, document_number, document_line_no, "
-        "payee, service_end, description, detail, amount_usd from lines order by line_no"
+        "select page_no, office_name, funding_year, object_class, object_class_code, voucher_no, "
+        "voucher_line_no, payee_name, service_end_date, description, detail, "
+        "amount_usd from lines order by line_no"
     ) == [
         (2, "SENATOR JANE ROE", "2026", kind, *rest)
         for kind, *rest in (
-            ("Travel and Transportation of Persons", "DV1", 1, "CITIBANK", date(2026, 4, 2),
+            ("Travel and Transportation of Persons", "21", "DV1", 1, "CITIBANK", date(2026, 4, 2),
              "TRAIN", "WASHINGTON TO DOVER", 40),
-            ("Travel and Transportation of Persons", "DV1", 2, "CITIBANK", date(2026, 4, 2),
+            ("Travel and Transportation of Persons", "21", "DV1", 2, "CITIBANK", date(2026, 4, 2),
              "TAXI", None, 20),
-            (None, "DV2", 1, "THE SERGEANT", None, "TAXI", None, 5),
-            (None, "DV2", 2, "THE SERGEANT", None, "TAXI", None, -5),
-            ("Net Payroll Expenses", None, None, None, None,
+            (None, None, "DV2", 1, "THE SERGEANT", None, "TAXI", None, 5),
+            (None, None, "DV2", 2, "THE SERGEANT", None, "TAXI", None, -5),
+            ("Net Payroll Expenses", "11", None, None, None, None,
              "PERSONNEL COMP. FULL-TIME PERMANENT", None, 700),
         )
     ]  # fmt: skip
@@ -105,12 +107,23 @@ def test_a_report_is_read_line_by_line(lake: Execute) -> None:
 
 def test_the_mail_is_by_office_and_quarter(lake: Execute) -> None:
     assert built(
-        "select quarter_end, office, allocation_usd, pieces, pieces_per_capita, cost_usd "
+        "select period_end, office_name, allocation_usd, pieces, pieces_per_capita, cost_usd "
         "from mail_allocations order by line_no"
     ) == [
-        (date(2026, 6, 30), "ROE", 41_000, 1_200, 0.01, 20.5),
+        (date(2026, 6, 30), "ROE", 41_000, 1_200, Decimal("0.01"), 20.5),
         (date(2026, 6, 30), "RULES COMMITTEE", None, 0, None, 0),
     ]
+
+
+@pytest.mark.usefixtures("name_keys")
+def test_a_senators_office_and_mail_have_the_senators_id() -> None:
+    assert (
+        built(
+            "select member_name, bioguide_id from accounts union all "
+            "from mail_allocations select 'JANE ROE', bioguide_id where allocation_usd > 0"
+        )
+        == [("JANE ROE", "R000002")] * 2
+    )
 
 
 def test_an_account_has_the_number_and_years_of_its_money(lake: Execute) -> None:
@@ -140,16 +153,16 @@ def test_a_page_typed_by_hand_has_its_figures() -> None:
 
 def test_pay_is_by_person(lake: Execute) -> None:
     assert built(
-        "select employee, position, days_worked, period_end, amount_usd from salaries"
+        "select employee_name, position, days_worked, period_end, amount_usd from salaries"
     ) == [("DOE, JOHN Q", "CLERK", "FROM JUL. 1", date(2026, 9, 30), 700)]
 
 
 def test_a_sum_that_is_not_that_of_its_lines_is_told(lake: Execute) -> None:
     assert built(
-        "select parse_status, sum_count, matched_sum_count, lines_match, sheet_matches, "
-        "salaries_match, summary_matches from parsed_documents "
+        "select parse_status, sums_checked, sums_reconciled, lines_match, sheet_matches, "
+        "salaries_match, summary_matches from parses "
         "join lake.data.senate.disbursements.accounts using (document_id)"
-    ) == [("differs", 2, 1, False, True, True, True)]
+    ) == [("checks_failed", 2, 1, False, True, True, True)]
 
 
 def test_a_pdf_that_is_not_read_says_why(lake: Execute) -> None:
@@ -157,11 +170,11 @@ def test_a_pdf_that_is_not_read_says_why(lake: Execute) -> None:
         "update lake.raw.senate.disbursements.package_files "
         "set sha256 = 'another' where file_name = 'GPO-CDOC-119sdoc8.pdf'"
     )
-    assert built("select document_id, parse_status from parsed_documents order by all") == [
-        (f"{SIGNED}.pdf", "not landed"),
-        (f"{SCAN}.pdf", "not parsed"),
-        (f"{VOLUME_1}.pdf", "not parsed"),
-        (f"{VOLUME_2}.pdf", "not landed"),
+    assert built("select document_id, parse_status from parses order by all") == [
+        (f"{SIGNED}.pdf", "not_landed"),
+        (f"{SCAN}.pdf", "unparsed_scan"),
+        (f"{VOLUME_1}.pdf", "unparsed_scan"),
+        (f"{VOLUME_2}.pdf", "not_landed"),
     ]
 
 
@@ -185,13 +198,14 @@ def test_a_report_without_its_files_is_refused(lake: Execute, delete: str, messa
         build(con)
 
 
-def test_a_period_the_senate_gives_otherwise_is_refused(lake: Execute) -> None:
+def test_a_period_the_senate_gives_otherwise_is_beside_the_title_s(lake: Execute) -> None:
     lake(
         "update lake.raw.senate.disbursements.report_files "
         "set period = 'April 1, 2026 to October 30, 2026'"
     )
-    with open_lake("write") as con, pytest.raises(CheckError, match="the Senate's page gives"):
-        build(con)
+    assert built("select period_end, senate_period from reports where senate_period <> ''") == [
+        (date(2026, 9, 30), "April 1, 2026 to October 30, 2026")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -204,6 +218,6 @@ def test_a_period_the_senate_gives_otherwise_is_refused(lake: Execute) -> None:
     ],
 )
 def test_a_title_states_its_period(title: str, start: date, end: date) -> None:
-    found: Period | None = period(title, "receipts and expenditures")
+    found: Period | None = period(title, "receipts_and_expenditures")
     assert found is not None
     assert (found.start, found.end) == (start, end)

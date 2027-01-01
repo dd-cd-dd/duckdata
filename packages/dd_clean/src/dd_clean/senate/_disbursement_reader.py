@@ -9,6 +9,7 @@ so the reader adds up what it has read. What it has no place for it keeps as ``u
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from decimal import Decimal
 from itertools import pairwise
 from typing import Final, Literal, NamedTuple
 
@@ -144,10 +145,10 @@ class Mail(NamedTuple):
     allocation: int | None
     """Of the whole fiscal year, in cents. Only a Senator's office has one, and the shares."""
     pieces: int
-    pieces_per_head: float | None
+    pieces_per_head: Decimal | None
     cost: int
     """In cents."""
-    cost_per_head: float | None
+    cost_per_head: Decimal | None
 
 
 class Report(NamedTuple):
@@ -428,8 +429,8 @@ def _mail(
             case [given, pieces, each, cost, a_head] if office and pieces.isdigit():
                 found.append(
                     Mail(
-                        page_no, quarter, office, cents(given), int(pieces), float(each),
-                        cents(cost), float(a_head),
+                        page_no, quarter, office, cents(given), int(pieces), Decimal(each),
+                        cents(cost), Decimal(a_head),
                     )
                 )  # fmt: skip
             case [pieces, cost] if office and pieces.isdigit():

@@ -111,4 +111,4 @@ The dollars are those of the day. CRS has medians by year for its own set of tit
 
 ## Senators' own pay
 
-Section C, in `salaries` under the office `COMPENSATION OF MEMBERS` to March 2021 and `MEMBER COMPENSATION` since, both with `appropriation_no` 0100 in `accounts`: `SENATOR`, $87,000 for the half-year, half of $174,000. 94 lines have exactly that in the report to September 30, 2026; leaders have more, those who came or went less. The Vice President is in it as well, at $115,350 a half-year in 2011 and $117,549.96 since April 2021.
+Section C, in `salaries` under the office `COMPENSATION OF MEMBERS` to March 2021 and `MEMBER COMPENSATION` since, both with `appropriation_no` 0100 in `accounts`: `SENATOR`, $87,000 for the half-year, half of $174,000. 94 lines have exactly that in the report to September 30, 2026; leaders have more, those who came or went less. `bioguide_id` says whose it is. The Vice President is in it as well, at $115,350 a half-year in 2011 and $117,549.96 since April 2021.

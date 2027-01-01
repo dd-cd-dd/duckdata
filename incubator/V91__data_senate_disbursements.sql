@@ -20,6 +20,7 @@ create table lake.data.senate.disbursements.reports (
     period_end date,
     period_basis varchar,
     period_source varchar,
+    period_page_no integer,
     issue_date date not null,
     issue_date_basis varchar not null,
     page_count integer,
@@ -55,7 +56,7 @@ comment on column lake.data.senate.disbursements.reports.document_no is
 comment on column lake.data.senate.disbursements.reports.title is
 'As GPO catalogues it; long for scans, with what the Senate did with it';
 comment on column lake.data.senate.disbursements.reports.report_kind is
-'receipts and expenditures, contingent fund, staff, property, index or other';
+'receipts_and_expenditures, contingent_fund, staff_list, property, index or other';
 comment on column lake.data.senate.disbursements.reports.has_property is
 'Whether the title names a list of the property in the Secretary''s hands';
 comment on column lake.data.senate.disbursements.reports.period_start is
@@ -63,13 +64,15 @@ comment on column lake.data.senate.disbursements.reports.period_start is
 comment on column lake.data.senate.disbursements.reports.period_end is
 'Last day covered; the day itself for a list of property';
 comment on column lake.data.senate.disbursements.reports.period_basis is
-'How stated: dates, year ending (then the start is ours), year, month or day';
+'How stated: dates, year_ending (then the start is ours), year, month or day';
 comment on column lake.data.senate.disbursements.reports.period_source is
-'title, or the page that says so where the title does not: page 1';
+'title, or page: read by a person in the report, where the title lacks it';
+comment on column lake.data.senate.disbursements.reports.period_page_no is
+'Page of the PDF that says so, from 1. Null where the title does';
 comment on column lake.data.senate.disbursements.reports.issue_date is
 'GPO''s date of issue: see issue_date_basis';
 comment on column lake.data.senate.disbursements.reports.issue_date_basis is
-'day; year: only the year is known; period end: may stand in for the day';
+'day; year: only the year is known; period_end: may stand in for the day';
 comment on column lake.data.senate.disbursements.reports.page_count is
 'Pages of its counted PDFs. Null until they land, if it is no scan';
 comment on column lake.data.senate.disbursements.reports.package_count is
@@ -94,14 +97,18 @@ create table lake.data.senate.disbursements.report_parts (
     edition varchar not null,
     part_no integer,
     is_counted boolean not null,
-    is_landed boolean not null,
     page_count integer,
-    scan_page_count integer,
-    scan_pages_landed integer,
+    pdf_page_count integer,
+    is_pdf_landed boolean not null,
+    are_page_texts_landed boolean,
+    page_texts_landed integer,
     text_status varchar,
-    url varchar not null,
-    bytes bigint not null,
-    sha256 varchar not null,
+    text_page_share double,
+    garbled_word_share double,
+    mean_confidence double,
+    pdf_url varchar not null,
+    pdf_bytes bigint not null,
+    pdf_sha256 varchar not null,
     serial_set_no varchar,
     serial_set_title varchar,
     package_title varchar not null,
@@ -121,7 +128,7 @@ comment on table lake.data.senate.disbursements.report_parts is
 One row per PDF: document_id, which joins documents and pages.
 Filter is_counted to read each report once: the recent ones are there
 whole and in two parts, and seven again in a second edition.
-Only is_landed rows have pages yet.';
+Only is_pdf_landed rows have pages yet.';
 comment on column lake.data.senate.disbursements.report_parts.document_id is
 'File name of the PDF; joins documents, pages and files';
 comment on column lake.data.senate.disbursements.report_parts.report_id is
@@ -129,27 +136,35 @@ comment on column lake.data.senate.disbursements.report_parts.report_id is
 comment on column lake.data.senate.disbursements.report_parts.package_id is
 'govinfo package the file is in; joins files and catalogue_fields';
 comment on column lake.data.senate.disbursements.report_parts.edition is
-'signed report, congressional series or scan';
+'signed_report, congressional_series or scan';
 comment on column lake.data.senate.disbursements.report_parts.part_no is
 'As GPO names it, 1 or 2; null for the whole. A scan''s lone Part 1 is both';
 comment on column lake.data.senate.disbursements.report_parts.is_counted is
 'True for the PDFs that together hold the report once';
-comment on column lake.data.senate.disbursements.report_parts.is_landed is
-'Whether the lake has the file, as GPO now records it';
 comment on column lake.data.senate.disbursements.report_parts.page_count is
-'Pages of the PDF. Null until it lands, if it is no scan';
-comment on column lake.data.senate.disbursements.report_parts.scan_page_count is
-'Pages GPO has machine-read text of. Null if it is no scan';
-comment on column lake.data.senate.disbursements.report_parts.scan_pages_landed is
-'Those of them in scanned_pages. Null if it is no scan';
+'Pages: of a scan as GPO has texts of them, else of the PDF. Null until it lands';
+comment on column lake.data.senate.disbursements.report_parts.pdf_page_count is
+'Pages in the PDF, for a scan as many as page_count. Null until it lands';
+comment on column lake.data.senate.disbursements.report_parts.is_pdf_landed is
+'Whether the lake has the PDF, as GPO now records it: pages has its text';
+comment on column lake.data.senate.disbursements.report_parts.are_page_texts_landed is
+'Whether scanned_pages has every page. Null if it is no scan';
+comment on column lake.data.senate.disbursements.report_parts.page_texts_landed is
+'Pages that scanned_pages has: 0 to page_count. Null if it is no scan';
 comment on column lake.data.senate.disbursements.report_parts.text_status is
 'Whether the PDF has text, as in documents. Null until it lands';
-comment on column lake.data.senate.disbursements.report_parts.url is
+comment on column lake.data.senate.disbursements.report_parts.text_page_share is
+'Share of the PDF''s pages with any text. Null until it lands';
+comment on column lake.data.senate.disbursements.report_parts.garbled_word_share is
+'Share of its words no one would write. Null until it lands or without words';
+comment on column lake.data.senate.disbursements.report_parts.mean_confidence is
+'How sure GPO''s program was of its words, 0 to 1. Null until page texts land';
+comment on column lake.data.senate.disbursements.report_parts.pdf_url is
 'The PDF on govinfo';
-comment on column lake.data.senate.disbursements.report_parts.bytes is
-'Size of the file';
-comment on column lake.data.senate.disbursements.report_parts.sha256 is
-'Hash of the file, by GPO''s record';
+comment on column lake.data.senate.disbursements.report_parts.pdf_bytes is
+'Size of the PDF';
+comment on column lake.data.senate.disbursements.report_parts.pdf_sha256 is
+'Hash of the PDF, by GPO''s record';
 comment on column lake.data.senate.disbursements.report_parts.serial_set_no is
 'Volume of the Congressional Serial Set scanned: 12670-2. Null if no scan';
 comment on column lake.data.senate.disbursements.report_parts.serial_set_title is
@@ -206,7 +221,7 @@ comment on column lake.data.senate.disbursements.files.document_id is
 comment on column lake.data.senate.disbursements.files.package_id is
 'govinfo package it is in';
 comment on column lake.data.senate.disbursements.files.file_kind is
-'pdf, cover page, page text or page thumbnail';
+'pdf, cover_page, page_text or page_thumbnail';
 comment on column lake.data.senate.disbursements.files.page_no is
 'Page of the PDF, from 1. Null for a PDF and a cover page';
 comment on column lake.data.senate.disbursements.files.volume_image_no is
@@ -273,7 +288,7 @@ comment on column lake.data.senate.disbursements.catalogue_fields.dd_sourced_at 
 'Start of the scrape that landed the row';
 
 create table lake.data.senate.disbursements.senate_documents (
-    url varchar not null,
+    pdf_url varchar not null,
     package_id varchar not null,
     report_id varchar,
     citation varchar,
@@ -296,11 +311,11 @@ create table lake.data.senate.disbursements.senate_documents (
 comment on table lake.data.senate.disbursements.senate_documents is
 'All numbered Senate documents on govinfo since 1817
 
-One row per PDF: url. 26,000 documents by many senders, the reports
+One row per PDF: pdf_url. 26,000 documents by many senders, the reports
 among them (report_id is not null).
 For a statement of the Secretary''s under another title. Only the
-reports'' files are in the lake: open url for the others.';
-comment on column lake.data.senate.disbursements.senate_documents.url is
+reports'' files are in the lake: open pdf_url for the others.';
+comment on column lake.data.senate.disbursements.senate_documents.pdf_url is
 'The PDF on govinfo';
 comment on column lake.data.senate.disbursements.senate_documents.package_id is
 'govinfo package; recent ones have a PDF per part';
@@ -466,6 +481,7 @@ create table lake.data.senate.disbursements.scanned_layout (
     box_kind varchar not null,
     block_type varchar,
     language varchar,
+    is_corrected boolean not null,
     left_px integer not null,
     top_px integer not null,
     width_px integer not null,
@@ -497,6 +513,8 @@ comment on column lake.data.senate.disbursements.scanned_layout.block_type is
 'As sent: container, table, separatorsBox. Null where not said';
 comment on column lake.data.senate.disbursements.scanned_layout.language is
 'Language a block was read in, en-US. Null where the file does not say';
+comment on column lake.data.senate.disbursements.scanned_layout.is_corrected is
+'Whether the file marks the box as corrected by hand (CS)';
 comment on column lake.data.senate.disbursements.scanned_layout.left_px is
 'Left edge, from the left of the page';
 comment on column lake.data.senate.disbursements.scanned_layout.top_px is
@@ -590,7 +608,7 @@ alter table lake.data.senate.disbursements.reports set sorted by (period_end, re
 alter table lake.data.senate.disbursements.report_parts set sorted by (document_id);
 alter table lake.data.senate.disbursements.files set sorted by (document_id);
 alter table lake.data.senate.disbursements.catalogue_fields set sorted by (package_id, field_no);
-alter table lake.data.senate.disbursements.senate_documents set sorted by (congress, url);
+alter table lake.data.senate.disbursements.senate_documents set sorted by (congress, pdf_url);
 alter table lake.data.senate.disbursements.scanned_pages set sorted by (document_id);
 alter table lake.data.senate.disbursements.scanned_words set sorted by (document_id, word_no);
 alter table lake.data.senate.disbursements.scanned_layout set sorted by (document_id, box_no);

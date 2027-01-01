@@ -48,9 +48,9 @@ A piece cost $0.33 in 2011 Q2 and $0.41 in 2026 Q3.
 Who sent most in a quarter:
 
 ```sql
-select office, pieces, cost_usd, pieces_per_capita
+select office_name, pieces, cost_usd, pieces_per_capita
 from duckdata.data.senate.disbursements.mail_allocations
-where quarter_end = date '2026-09-30' and pieces > 0
+where period_end = date '2026-09-30' and pieces > 0
 order by pieces desc;
 ```
 

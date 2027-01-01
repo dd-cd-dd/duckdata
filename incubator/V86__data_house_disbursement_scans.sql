@@ -60,13 +60,13 @@ comment on column lake.data.house.disbursement_scans.volumes.collection_code is
 comment on column lake.data.house.disbursement_scans.volumes.title is
 'As GPO catalogues it, with what the House did with it';
 comment on column lake.data.house.disbursement_scans.volumes.report_kind is
-'clerk, sergeant at arms, staff list or single matter, by the title';
+'clerk, sergeant_at_arms, staff_list or single_matter, by the title';
 comment on column lake.data.house.disbursement_scans.volumes.period_start is
 'First day covered. Null where the title does not say';
 comment on column lake.data.house.disbursement_scans.volumes.period_end is
 'Last day covered. Null where the title does not say';
 comment on column lake.data.house.disbursement_scans.volumes.period_basis is
-'dates; year ending, fiscal year, year: a day is ours; to a day: no start';
+'dates; year_ending, fiscal_year, year: a day is ours; to_a_day: no start';
 comment on column lake.data.house.disbursement_scans.volumes.period_source is
 'title, or catalogue: GPO''s contents list of the bound volume';
 comment on column lake.data.house.disbursement_scans.volumes.congress is
@@ -92,7 +92,7 @@ comment on column lake.data.house.disbursement_scans.volumes.committee_name is
 comment on column lake.data.house.disbursement_scans.volumes.issue_date is
 'GPO''s date of issue: see issue_date_basis';
 comment on column lake.data.house.disbursement_scans.volumes.issue_date_basis is
-'day; year: the day is not known; period start or end: may stand in for it';
+'day; year: the day is not known; period_start, period_end: may stand in';
 comment on column lake.data.house.disbursement_scans.volumes.title_date is
 'Day the House took it up, in the title. Null where it has none';
 comment on column lake.data.house.disbursement_scans.volumes.page_count is
@@ -159,7 +159,7 @@ comment on column lake.data.house.disbursement_scans.files.document_id is
 comment on column lake.data.house.disbursement_scans.files.package_id is
 'govinfo package it is in';
 comment on column lake.data.house.disbursement_scans.files.file_kind is
-'pdf, page text or page thumbnail';
+'pdf, page_text or page_thumbnail';
 comment on column lake.data.house.disbursement_scans.files.page_no is
 'Page of the PDF, from 1. Null for a PDF';
 comment on column lake.data.house.disbursement_scans.files.volume_image_no is

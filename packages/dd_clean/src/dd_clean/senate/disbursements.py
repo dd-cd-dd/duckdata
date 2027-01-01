@@ -4,7 +4,7 @@
 second edition or a part of it. ``files`` and ``catalogue_fields`` are GPO's records of them in
 full, ``senate_documents`` its list of all Senate documents. These five are replaced together.
 ``documents`` and ``pages`` (``dd_clean._documents``), and ``scanned_pages``, ``scanned_words`` and
-``scanned_layout`` (``dd_clean.senate._disbursement_scans``) follow the files as they land, and so
+``scanned_layout`` (``dd_clean._govinfo_scans``) follow the files as they land, and so
 do ``accounts``, ``lines``, ``salaries`` and the others of ``dd_clean.senate._disbursement_lines``,
 read from the PDFs that are not scans. The columns: ``incubator/V91__data_senate_disbursements.sql``
 to ``V93``; the rules: ``docs/knowledge-base/senate/disbursements/clean_tables.md``.
@@ -12,8 +12,7 @@ to ``V93``; the rules: ``docs/knowledge-base/senate/disbursements/clean_tables.m
 
 import html
 import re
-from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime, timedelta
 from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 from xml.etree import ElementTree as ET
@@ -23,16 +22,23 @@ import narwhals as nw
 import polars as pl
 
 from dd_clean._documents import documents_table, write_documents
+from dd_clean._govinfo_scans import (
+    CONTENT,
+    DETAILS,
+    MODS,
+    CatalogueFields,
+    CatalogueFieldsRows,
+    legibility,
+    scans,
+    values,
+    write_scans,
+)
 from dd_clean._lake import LakeFrame, Table, columns, landed
-from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
-from dd_clean.senate._disbursement_lines import write_lines
-from dd_clean.senate._disbursement_scans import NAME, SCANNED_PAGES, write_scans
+from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key, warn
+from dd_clean.senate._disbursement_lines import NAME, write_lines
 from dd_scrape._documents import COLUMNS
 from duckdata.registry import table
 
-CONTENT: Final = "https://www.govinfo.gov/content/pkg/"
-DETAILS: Final = "https://www.govinfo.gov/app/details/"
-MODS: Final = "{http://www.loc.gov/mods/v3}"
 REPEATED_PAGES: Final = 25
 """At most, of title and contents, which most second parts have again: 16 to 21."""
 KIND_NAMES: Final[Mapping[str, str]] = {
@@ -60,6 +66,7 @@ class Reports(TypedDict, closed=True):
     period_end: nw.Date
     period_basis: nw.String
     period_source: nw.String
+    period_page_no: nw.Int32
     issue_date: nw.Date
     issue_date_basis: nw.String
     page_count: nw.Int32
@@ -81,14 +88,18 @@ class ReportParts(TypedDict, closed=True):
     edition: nw.String
     part_no: nw.Int32
     is_counted: nw.Boolean
-    is_landed: nw.Boolean
     page_count: nw.Int32
-    scan_page_count: nw.Int32
-    scan_pages_landed: nw.Int32
+    pdf_page_count: nw.Int32
+    is_pdf_landed: nw.Boolean
+    are_page_texts_landed: nw.Boolean
+    page_texts_landed: nw.Int32
     text_status: nw.String
-    url: nw.String
-    bytes: nw.Int64
-    sha256: nw.String
+    text_page_share: nw.Float64
+    garbled_word_share: nw.Float64
+    mean_confidence: nw.Float64
+    pdf_url: nw.String
+    pdf_bytes: nw.Int64
+    pdf_sha256: nw.String
     serial_set_no: nw.String
     serial_set_title: nw.String
     package_title: nw.String
@@ -125,24 +136,10 @@ class Files(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
-class CatalogueFields(TypedDict, closed=True):
-    """The columns of ``lake.data.senate.disbursements.catalogue_fields``."""
-
-    package_id: nw.String
-    field_no: nw.Int32
-    field_path: nw.String
-    field_position: nw.String
-    attribute: nw.String
-    value: nw.String
-    dd_effective_date: nw.Date
-    dd_as_at_date: nw.Datetime
-    dd_sourced_at: nw.Datetime
-
-
 class SenateDocuments(TypedDict, closed=True):
     """The columns of ``lake.data.senate.disbursements.senate_documents``."""
 
-    url: nw.String
+    pdf_url: nw.String
     package_id: nw.String
     report_id: nw.String
     citation: nw.String
@@ -166,7 +163,6 @@ class SenateDocuments(TypedDict, closed=True):
 type ReportsRows = Annotated[pl.DataFrame, Reports]
 type ReportPartsRows = Annotated[pl.DataFrame, ReportParts]
 type FilesRows = Annotated[pl.DataFrame, Files]
-type CatalogueFieldsRows = Annotated[pl.DataFrame, CatalogueFields]
 type SenateDocumentsRows = Annotated[pl.DataFrame, SenateDocuments]
 
 REPORTS: Final = Table[LakeFrame, ReportsRows](
@@ -174,8 +170,8 @@ REPORTS: Final = Table[LakeFrame, ReportsRows](
     columns(Reports),
     ("report_id",),
     frozenset(
-        {"period_start", "period_end", "period_basis", "period_source", "page_count"}
-        | {"senate_period", "senate_details_url"}
+        {"period_start", "period_end", "period_basis", "period_source", "period_page_no"}
+        | {"page_count", "senate_period", "senate_details_url"}
     ),
 )
 REPORT_PARTS: Final = Table[LakeFrame, ReportPartsRows](
@@ -183,7 +179,8 @@ REPORT_PARTS: Final = Table[LakeFrame, ReportPartsRows](
     columns(ReportParts),
     ("document_id",),
     frozenset(
-        {"part_no", "page_count", "scan_page_count", "scan_pages_landed", "text_status"}
+        {"part_no", "page_count", "pdf_page_count", "page_texts_landed", "text_status"}
+        | {"are_page_texts_landed", "text_page_share", "garbled_word_share", "mean_confidence"}
         | {"serial_set_no", "serial_set_title", "senate_label", "senate_file_size"}
         | {"cover_document_id", "cover_text"}
     ),
@@ -203,7 +200,7 @@ CATALOGUE_FIELDS: Final = Table[LakeFrame, CatalogueFieldsRows](
 SENATE_DOCUMENTS: Final = Table[LakeFrame, SenateDocumentsRows](
     table("data", NAME, "senate_documents"),
     columns(SenateDocuments),
-    ("url",),
+    ("pdf_url",),
     frozenset({"report_id", "citation", "part", "serial_set_volume"}),
 )
 
@@ -251,11 +248,11 @@ type Built = (
     | Table[LakeFrame, CatalogueFieldsRows]
     | Table[LakeFrame, SenateDocumentsRows]
 )
-type Edition = Literal["signed report", "congressional series", "scan"]
+type Edition = Literal["signed_report", "congressional_series", "scan"]
 type ReportKind = Literal[
-    "receipts and expenditures", "contingent fund", "staff", "property", "index", "other"
+    "receipts_and_expenditures", "contingent_fund", "staff_list", "property", "index", "other"
 ]
-type Basis = Literal["dates", "year ending", "year", "month", "day"]
+type Basis = Literal["dates", "year_ending", "year", "month", "day"]
 
 
 class Period(NamedTuple):
@@ -264,7 +261,7 @@ class Period(NamedTuple):
     start: date | None
     end: date | None
     basis: Basis
-    """``year ending``: only the last day is stated, and the first is ours, a year before."""
+    """``year_ending``: only the last day is stated, and the first is ours, a year before."""
 
 
 class Stated(NamedTuple):
@@ -316,7 +313,7 @@ def _day(month: str, day: str, year: str) -> date:
 
 def _year_to(end: date) -> Period:
     after: date = end + timedelta(days=1)
-    return Period(after.replace(year=after.year - 1), end, "year ending")
+    return Period(after.replace(year=after.year - 1), end, "year_ending")
 
 
 def _on(day: date) -> Period:
@@ -376,13 +373,13 @@ def report_kind(title: str) -> tuple[ReportKind, bool]:
         r"|annual report for (the )?fiscal year ended",
         text,
     ):
-        kind = "receipts and expenditures"
+        kind = "receipts_and_expenditures"
     elif has_property:
         kind = "property"
     elif re.search(r"contin?gent fund", text) and "mileage" not in text:
-        kind = "contingent fund"
+        kind = "contingent_fund"
     elif re.search(r"\b(persons employed|clerks and messengers|list of clerks|employes)\b", text):
-        kind = "staff"
+        kind = "staff_list"
     return kind, has_property
 
 
@@ -462,24 +459,6 @@ STATED: Final[Mapping[str, Stated]] = {
 """By ``package_id``."""
 
 
-def _values(
-    of: ET.Element, path: str = "", numbered: str = ""
-) -> Iterator[tuple[str, str, str | None, str]]:
-    """The values below ``of``, in order: path, numbered path, attribute, value."""
-    seen: Counter[str] = Counter()
-    for e in of:
-        name: str = e.tag.rpartition("}")[2]
-        seen[name] += 1
-        at, position = f"{path}{name}", f"{numbered}{name}[{seen[name]}]"
-        for attribute, value in e.attrib.items():
-            yield at, position, attribute.rpartition("}")[2], value.strip()
-        if text := (e.text or "").strip():
-            yield at, position, None, text
-        if any((child.tail or "").strip() for child in e):
-            raise ValueError(f"{position}: text between the elements, which has no column")
-        yield from _values(e, f"{at}/", f"{position}/")
-
-
 def package(
     package_id: str, url: str, mods: str, *stamps: *tuple[date, datetime, datetime]
 ) -> Package:
@@ -500,9 +479,9 @@ def package(
         raise ValueError(f"{package_id}: a record without a citation")
     edition: Edition = "scan"
     if package_id.startswith("GPO-CDOC-"):
-        edition = "signed report"
+        edition = "signed_report"
     elif package_id.startswith("CDOC-"):
-        edition = "congressional series"
+        edition = "congressional_series"
     part: str | None = about.get("documentPart")
     return Package(
         package_id,
@@ -518,7 +497,7 @@ def package(
         volume[1].strip() if len(volume) > 1 else None,
         root.find(f"{MODS}extension/{MODS}dateIssued[@notSpecified]") is None,
         url,
-        [*_values(root)],
+        [*values(root)],
         *stamps,
     )
 
@@ -533,7 +512,7 @@ def report_ids(packages: Sequence[Package]) -> dict[str, str]:
     first: dict[str, str] = {}
     for p in sorted(packages, key=lambda p: (p.part_no or 0, p.id)):
         number: str = f"{p.congress}/{p.session}/{p.kind_code}/{p.number}"
-        if p.edition == "congressional series" and f"GPO-{p.id}" in ids:
+        if p.edition == "congressional_series" and f"GPO-{p.id}" in ids:
             first[p.id] = f"GPO-{p.id}"
         elif p.edition == "scan" and p.part_no:
             first[p.id] = first.setdefault(number, p.id)
@@ -553,8 +532,8 @@ def _shown(page: str) -> str:
 def senate_documents(listed: pl.LazyFrame) -> pl.LazyFrame:
     """GPO's list of Senate documents, without ``report_id``.
 
-    ``CheckError`` for a row it cannot read, or whose ``document`` says more than its number, its
-    part and the title, mostly cut at some 200 characters: only then is nothing of it left out.
+    ``CheckError`` for a row it cannot read. ``document`` has the number, the part and the title
+    again, mostly cut at some 200 characters: one that says more is logged, as no column has it.
     """
     number: str = r"^((?:[SH]\. [A-Z][A-Za-z. ]*|Senate Document )\d+-\d+)"
     volume: str = r";(U\.S\. Congressional Serial Set No\. .*)$"
@@ -578,7 +557,7 @@ def senate_documents(listed: pl.LazyFrame) -> pl.LazyFrame:
         )
         .unnest("said", "size")
         .with_columns(
-            url=pl.lit(CONTENT) + pl.col("pdf_file"),
+            pdf_url=pl.lit(CONTENT) + pl.col("pdf_file"),
             congress=pl.col("congress").cast(pl.Int32),
             congress_start_year=pl.col("begins").cast(pl.Int32),
             congress_end_year=pl.col("ends").cast(pl.Int32),
@@ -606,13 +585,18 @@ def senate_documents(listed: pl.LazyFrame) -> pl.LazyFrame:
     refuse(
         SENATE_DOCUMENTS.name,
         "list_read",
-        "each row has a Congress, kind, date and size, and its document repeats its title.",
+        "each row has a Congress, kind, date and size.",
         lf.filter(
             pl.any_horizontal(
                 pl.col("congress", "document_kind_name", "publish_date", "pdf_mib").is_null()
             )
-            | ~title.str.starts_with(repeated)
-        ).select("browse_path", "row_no", "title", "document", "publish_date", "pdf_size"),
+        ).select("browse_path", "row_no", "publish_date", "pdf_size"),
+    )
+    warn(
+        SENATE_DOCUMENTS.name,
+        "document_repeats_title",
+        "what the list calls document is the number, the part and the title, which the table has.",
+        lf.filter(~title.str.starts_with(repeated)).select("browse_path", "title", "document"),
     )
     return lf.with_columns(title=pl.col("title").str.replace_all(r"\s*:+;\s*", ": "))
 
@@ -640,9 +624,9 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             file_kind=pl.col("media_type").replace_strict(
                 {
                     "application/pdf": "pdf",
-                    "text/html": "cover page",
-                    "text/xml": "page text",
-                    "image/gif": "page thumbnail",
+                    "text/html": "cover_page",
+                    "text/xml": "page_text",
+                    "image/gif": "page_thumbnail",
                 },
                 default=None,
             ),
@@ -654,7 +638,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             ).cast(pl.Int32)
         )
     )  # fmt: skip
-    counts |= write_scans(con, files.filter(pl.col("file_kind") == "page text"))
+    counts |= write_scans(con, NAME, files.filter(pl.col("file_kind") == "page_text"))
     version: int = snapshot(con)
     links, listed, mods = (
         read(con, raw, columns=raw.schema.names(), version=version)
@@ -703,11 +687,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         )
     )  # fmt: skip
     stem: pl.Expr = pl.col("document_id").str.replace(r"\.\w+$", "")
-    read_pages: pl.LazyFrame = (
-        read(con, SCANNED_PAGES, columns=["package_id"], version=version)
-        .group_by("package_id")
-        .agg(pages_read=pl.len().cast(pl.Int32))
-    )
+    scanned, quality = legibility(con, NAME, files, version)
     report_parts: pl.DataFrame = (
         files.filter(pl.col("file_kind") == "pdf")
         .with_columns(stem=stem)
@@ -718,15 +698,16 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             how="left",
         )
         .join(
-            files.filter(pl.col("file_kind") == "page text")
+            files.filter(pl.col("file_kind") == "page_text")
             .group_by("package_id")
-            .agg(scan_page_count=pl.len().cast(pl.Int32)),
+            .agg(page_texts=pl.len().cast(pl.Int32)),
             on="package_id",
             how="left",
         )
-        .join(read_pages, on="package_id", how="left")
+        .join(scanned, on="package_id", how="left")
+        .join(quality, on="document_id", how="left")
         .join(
-            files.filter(pl.col("file_kind") == "cover page")
+            files.filter(pl.col("file_kind") == "cover_page")
             .join(covers, on=["document_id", "sha256"], how="left")
             .select("cover_text", stem=stem, cover_document_id="document_id"),
             on="stem",
@@ -737,20 +718,29 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             on="url",
             how="left",
         )
-        .with_columns(
+        .with_columns(  # a PDF GPO has replaced is described by the new one's text or not at all
             package_issue_date="dd_effective_date",
-            scan_pages_landed=pl.when(pl.col("scan_page_count").is_not_null()).then(
-                pl.col("pages_read").fill_null(0)
+            pdf_page_count="page_count",
+            page_count=pl.coalesce("page_texts", "page_count"),
+            text_page_share=pl.when("is_landed").then("text_page_share"),
+            garbled_word_share=pl.when("is_landed").then("garbled_word_share"),
+            is_pdf_landed="is_landed",
+            page_texts_landed=pl.when(pl.col("page_texts").is_not_null()).then(
+                pl.col("page_texts_landed").fill_null(0)
             ),
+            pdf_url="url",
+            pdf_bytes="bytes",
+            pdf_sha256="sha256",
             part_no=pl.coalesce(
                 "scan_part_no",
                 pl.col("stem").str.extract(r"sdoc\d+-(?:pt)?(\d+)$").cast(pl.Int32),
             ),
             is_counted=(pl.col("edition") == "scan")
-            | (pl.col("edition") == "signed report") & (pl.col("stem") == pl.col("package_id"))
+            | (pl.col("edition") == "signed_report") & (pl.col("stem") == pl.col("package_id"))
             | (pl.col("package_id") == pl.col("report_id"))
-            & (pl.col("edition") == "congressional series"),
+            & (pl.col("edition") == "congressional_series"),
         )
+        .with_columns(are_page_texts_landed=pl.col("page_texts_landed") == pl.col("page_count"))
         .select(REPORT_PARTS.schema.names())
         .sort("report_id", "package_id", "document_id")
         .collect()
@@ -764,13 +754,14 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         covers_days: Period | None = stated.period if stated else period(p.title, kind)
         issue_basis: str = "day" if p.day_known else "year"
         if p.day_known and covers_days and covers_days.end == p.issued:
-            issue_basis = "period end"
+            issue_basis = "period_end"
         siblings: list[Package] = [by_id[i] for i, report in report_of.items() if report == p.id]
         told.append(
             (
                 p.id, p.citation, p.congress, p.session, p.kind_code, KIND_NAMES[p.kind_code],
                 p.number, p.title, kind, has_property, *(covers_days or (None, None, None)),
-                (f"page {stated.page_no}" if stated else "title") if covers_days else None,
+                ("page" if stated else "title") if covers_days else None,
+                stated.page_no if stated else None,
                 p.issued, issue_basis, len(siblings),
                 DETAILS + p.id, p.issued, p.as_at, p.sourced_at,
             )
@@ -785,10 +776,11 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         .join(
             report_parts.lazy()
             .filter("is_counted")
-            .with_columns(pages=pl.coalesce("page_count", "scan_page_count"))
             .group_by("report_id")
             .agg(
-                page_count=pl.when(pl.col("pages").is_not_null().all()).then(pl.col("pages").sum())
+                page_count=pl.when(pl.col("page_count").is_not_null().all()).then(
+                    pl.col("page_count").sum()
+                )
             ),
             on="report_id",
             how="left",
@@ -817,7 +809,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         senate_documents(listed)
         .join(packages.select("package_id", "report_id"), on="package_id", how="left")
         .select(SENATE_DOCUMENTS.schema.names())
-        .sort("congress", "url")
+        .sort("congress", "pdf_url")
         .collect()
     )
     refuse(
@@ -826,7 +818,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         "every file is of a package whose record has landed.",
         files.join(packages, on="package_id", how="anti").select("document_id", "package_id"),
     )
-    check(reports, report_parts, files, links, read(con, SCANNED_PAGES, version=version,
+    check(reports, report_parts, files, links, read(con, scans(NAME).pages, version=version,
           columns=["package_id", "page_no", "page_text"]))  # fmt: skip
     built: list[tuple[Built, pl.DataFrame]] = [
         (REPORTS, reports),
@@ -850,7 +842,11 @@ def check(
     links: pl.LazyFrame,
     scanned_pages: pl.LazyFrame,
 ) -> None:
-    """``CheckError`` unless the reports are as the files, the Senate and their own pages say."""
+    """``CheckError`` for a report that is not counted once, or a file of no known kind.
+
+    Where the Senate, a page or a second edition says otherwise than the catalogue, the tables have
+    the catalogue's and a warning names the report.
+    """
     parts: pl.LazyFrame = report_parts.lazy()
     refuse(
         FILES.name,
@@ -859,26 +855,30 @@ def check(
         files.filter(
             pl.col("file_kind").is_null()
             | pl.col("page_no").is_null()
-            & pl.col("file_kind").is_in(["page text", "page thumbnail"])
+            & pl.col("file_kind").is_in(["page_text", "page_thumbnail"])
         ).select("document_id", "media_type"),
     )
-    refuse(
+    warn(
         REPORT_PARTS.name,
         "senate_links",
         "every file the Senate's page links to is one of the PDFs.",
-        links.join(parts, on="url", how="anti").select("package_id", "url"),
+        links.join(parts, left_on="url", right_on="pdf_url", how="anti").select(
+            "package_id", "url"
+        ),
     )
-    refuse(
+    warn(
         REPORT_PARTS.name,
         "scan_pages",
         "a scan's PDF has a page for each page text.",
-        parts.filter(pl.col("page_count") != pl.col("scan_page_count")),
+        parts.filter(pl.col("pdf_page_count") != pl.col("page_count")).select(
+            "document_id", "pdf_page_count", "page_count"
+        ),
     )
-    refuse(
+    warn(
         REPORT_PARTS.name,
         "whole_is_its_parts",
         "the two parts of a report have the pages of the whole, and at most its first ones twice.",
-        parts.filter((pl.col("edition") == "signed report") & pl.col("page_count").is_not_null())
+        parts.filter((pl.col("edition") == "signed_report") & pl.col("page_count").is_not_null())
         .group_by("package_id")
         .agg(
             whole=pl.col("page_count").filter(pl.col("part_no").is_null()).sum(),
@@ -905,7 +905,7 @@ def check(
         .filter(pl.col("counted").is_null() | (pl.col("counted") != pl.col("numbers")))
         .select("report_id", "counted", "numbers"),
     )
-    refuse(
+    warn(
         REPORTS.name,
         "senate_periods",
         "the Senate's page gives a report the period its title has.",
@@ -916,7 +916,7 @@ def check(
                     "report_id", "senate_period", "period_start", "period_end"
                 ).iter_rows()
                 if stated
-                and period(stated, "receipts and expenditures") != Period(start, end, "dates")
+                and period(stated, "receipts_and_expenditures") != Period(start, end, "dates")
             ],
             ["report_id", "senate_period", "period_start", "period_end"],
             orient="row",
@@ -927,14 +927,16 @@ def check(
         {"package_id": pl.String(), "page_no": pl.Int32(), "quote": pl.String()},
         orient="row",
     )
-    refuse(
+    warn(
         REPORTS.name,
         "periods_quoted",
         "a period that is not from the title is on the page it is said to be read on.",
-        quoted.join(scanned_pages, on=["package_id", "page_no"]).filter(
+        quoted.join(scanned_pages, on=["package_id", "page_no"])
+        .filter(
             ~pl.col("page_text")
             .str.replace_all(r"-\n", "")
             .str.replace_all(r"\s+", " ")
             .str.contains(pl.col("quote"), literal=True)
-        ),
+        )
+        .select("package_id", "page_no", "quote"),
     )

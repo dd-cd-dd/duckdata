@@ -7,8 +7,8 @@ import pytest
 from seed_house_disbursement_scans import LETTER, PRINT, VOLUME
 
 from dd_clean import cli
+from dd_clean._govinfo_scans import Period, period
 from dd_clean._polars import CheckError
-from dd_clean.house._govinfo_scans import Period, period
 from dd_clean.house.disbursement_scans import build
 from duckdata import open_lake
 from duckdata.registry import KnownDatasetName
@@ -107,9 +107,9 @@ def test_a_volume_of_disclosures_has_its_number(lake: Execute) -> None:
         ),
         (
             "for the year ending June 30, 1903",
-            Period(date(1902, 7, 1), date(1903, 6, 30), "year ending"),
+            Period(date(1902, 7, 1), date(1903, 6, 30), "year_ending"),
         ),
-        ("of his office to December 1, 1894", Period(None, date(1894, 12, 1), "to a day")),
+        ("of his office to December 1, 1894", Period(None, date(1894, 12, 1), "to_a_day")),
         ("session employes after the 6th of July, 1892. July 18, 1892. -- Referred", None),
     ],
 )

@@ -1,7 +1,7 @@
 """House: the printed reports of what the House paid and to whom, 1823 to 1994, as scanned by GPO.
 
 ``lake.raw.house.disbursement_scans`` into ``lake.data.house.disbursement_scans``: ``volumes``, a
-row per printed report, and the tables ``dd_clean.house._govinfo_scans`` makes of any such scans.
+row per printed report, and the tables ``dd_clean._govinfo_scans`` makes of any such scans.
 The lines of the accounts are not read out of the pages.
 The columns: ``incubator/V86__data_house_disbursement_scans.sql``; the rules:
 ``docs/knowledge-base/house/disbursement_scans/clean_tables.md``.
@@ -13,8 +13,8 @@ import duckdb
 import narwhals as nw
 import polars as pl
 
+from dd_clean import _govinfo_scans
 from dd_clean._lake import LakeFrame, Table, columns
-from dd_clean.house import _govinfo_scans
 from duckdata.registry import table
 
 
@@ -82,7 +82,7 @@ _TITLE: Final = pl.col("title").str
 REPORT_KIND: Final[pl.Expr] = (
     # H. Doc. 24-74 sums up thirteen years, each of which has its own report
     pl.when(_TITLE.contains(r"from \d{4} to \d{4}"))
-    .then(pl.lit("single matter"))
+    .then(pl.lit("single_matter"))
     .when(
         _TITLE.contains(
             r"(?i)^(?:annual report|detailed statement of disbursements"
@@ -95,13 +95,13 @@ REPORT_KIND: Final[pl.Expr] = (
             r"(?i)^(?:financial report|receipts and disb|report of sergeant|letter from the serg)"
         )
     )
-    .then(pl.lit("sergeant at arms"))
+    .then(pl.lit("sergeant_at_arms"))
     .when(
         _TITLE.contains(
             r"(?i)condition of the cont|certain amounts|investigation|select committees"
         )
     )
-    .then(pl.lit("single matter"))
+    .then(pl.lit("single_matter"))
     .when(
         _TITLE.contains(
             r"(?i)contingent (?:expenses|fund)|disbursements|expenditures?\b|payments and"
@@ -115,11 +115,11 @@ REPORT_KIND: Final[pl.Expr] = (
             r"|clerks of standing"
         )
     )
-    .then(pl.lit("staff list"))
-    .otherwise(pl.lit("single matter"))
+    .then(pl.lit("staff_list"))
+    .otherwise(pl.lit("single_matter"))
 )
 """Whose account it is, by the words of the title: no field of the record says it. A title with none
-of the words is a ``single matter``."""
+of the words is a ``single_matter``."""
 
 
 def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:

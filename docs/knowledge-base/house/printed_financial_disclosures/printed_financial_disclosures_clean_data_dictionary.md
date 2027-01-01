@@ -147,7 +147,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 |---|---|---|---|
 | `document_id` | varchar | Always. | File name, unique on govinfo. |
 | `package_id` | varchar | Always. | govinfo package it is in. |
-| `file_kind` | varchar | Always. | `page text` 14,596, `page thumbnail` 14,596, `pdf` 8. |
+| `file_kind` | varchar | Always. | `page_text` 14,596, `page_thumbnail` 14,596, `pdf` 8. |
 | `page_no` | integer | 29,192 of 29,200. Null for a PDF. | Page of the PDF, from 1. |
 | `volume_image_no` | integer | 29,192 of 29,200. Null for a PDF. | Number of the page's image in the bound volume. |
 | `url` | varchar | Always. | The file on govinfo. |

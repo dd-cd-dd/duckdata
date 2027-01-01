@@ -30,10 +30,10 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `package_id` | varchar | Always. | govinfo package, stable; joins every other table here, and is the id in GPO's API. `SERIALSET-12948_02_00-002-0155-0000`, `CPRT-91HPRT32075`. |
 | `collection_code` | varchar | Always. | `SERIALSET` 216, `CPRT` 14. The Congressional Serial Set, or committee prints. |
 | `title` | varchar | Always. | As GPO catalogues it, with what the House did with it. |
-| `report_kind` | varchar | Always. | `clerk` 165, `staff list` 27, `sergeant at arms` 21, `single matter` 17. Whose account, read from the title: [kinds](clean_tables.md#kinds). |
-| `period_start` | date | 155 of 230. Null where the title does not say. | First day covered. Ours where `period_basis` is `year ending`, `fiscal year` or `year`; null too where it is `to a day`: [periods](clean_tables.md#periods). |
-| `period_end` | date | 159 of 230. Null where the title does not say. | Last day covered. Ours where `period_basis` is `fiscal year` or `year`; can then be after `issue_date`. |
-| `period_basis` | varchar | 159 of 230. | `dates` 93, `year ending` 29, `year` 22, `fiscal year` 11, `to a day` 4. [What each means](clean_tables.md#periods). |
+| `report_kind` | varchar | Always. | `clerk` 165, `staff_list` 27, `sergeant_at_arms` 21, `single_matter` 17. Whose account, read from the title: [kinds](clean_tables.md#kinds). |
+| `period_start` | date | 155 of 230. Null where the title does not say. | First day covered. Ours where `period_basis` is `year_ending`, `fiscal_year` or `year`; null too where it is `to_a_day`: [periods](clean_tables.md#periods). |
+| `period_end` | date | 159 of 230. Null where the title does not say. | Last day covered. Ours where `period_basis` is `fiscal_year` or `year`; can then be after `issue_date`. |
+| `period_basis` | varchar | 159 of 230. | `dates` 93, `year_ending` 29, `year` 22, `fiscal_year` 11, `to_a_day` 4. [What each means](clean_tables.md#periods). |
 | `period_source` | varchar | 159 of 230. | `title` 151, `catalogue` 8. `catalogue`: GPO's list of what the bound volume holds. |
 | `congress` | integer | Always. | Congress it was printed for. |
 | `session` | integer | Always. | Session of the Congress. |
@@ -46,7 +46,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `serial_set_title` | varchar | 216 of 230. Null for a committee print. | That volume's name. |
 | `committee_name` | varchar | 89 of 230. Null where GPO names none. | Committee it went to or is from. |
 | `issue_date` | date | Always. | GPO's date of issue: see issue_date_basis. |
-| `issue_date_basis` | varchar | Always. | `day` 200, `period start` 14, `period end` 9, `year` 7. `year`: only the year is known, the date is January 1. `period start`, all the committee prints: GPO dates them by the first day covered. `period end`: the date is the last day covered and the title has not that day: it stands in for the day of printing. |
+| `issue_date_basis` | varchar | Always. | `day` 200, `period_start` 14, `period_end` 9, `year` 7. `year`: only the year is known, the date is January 1. `period_start`, all the committee prints: GPO dates them by the first day covered. `period_end`: the date is the last day covered and the title has not that day: it stands in for the day of printing. |
 | `title_date` | date | 201 of 230. Null where it has none. | Day the House took it up, in the title. |
 | `page_count` | integer | Always. | Pages, as the catalogue and the page texts agree. |
 | `pdf_page_count` | integer | 5 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
@@ -147,7 +147,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 |---|---|---|---|
 | `document_id` | varchar | Always. | File name, unique on govinfo. |
 | `package_id` | varchar | Always. | govinfo package it is in. |
-| `file_kind` | varchar | Always. | `page text` 109,623, `page thumbnail` 106,099, `pdf` 230. |
+| `file_kind` | varchar | Always. | `page_text` 109,623, `page_thumbnail` 106,099, `pdf` 230. |
 | `page_no` | integer | 215,722 of 215,952. Null for a PDF. | Page of the PDF, from 1. |
 | `volume_image_no` | integer | 215,722 of 215,952. Null for a PDF. | Number of the page's image in the bound volume. |
 | `url` | varchar | Always. | The file on govinfo. |
