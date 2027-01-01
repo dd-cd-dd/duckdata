@@ -335,7 +335,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 
 | Field | Type | Presence | Semantics | Raw |
 |---|---|---|---|---|
-| `registrant_id` | bigint | Always. | LDA.gov's id; registrant_senate_id in the House's copy. | `id` |
+| `registrant_id` | bigint | Always. | LDA.gov's id; `registrant_id` in the House's copy too. | `id` |
 | `registrant_house_id` | varchar | Null in 39%. | The House's number, where it has one; a few are on two registrants. [Identifiers](identifiers_and_matching.md#registrants). | `house_registrant_id` |
 | `registrant_name` | varchar | Always. | The organisation, or the person who lobbies alone. | `name` |
 | `registrant_description` | varchar | Null in 55%. | Its business, in its words. | `description` |

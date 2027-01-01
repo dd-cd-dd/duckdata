@@ -972,7 +972,7 @@ comment on table lake.data.senate.lobbying_disclosures.registrants is
 
 A row per registrant, in the last state read.';
 comment on column lake.data.senate.lobbying_disclosures.registrants.registrant_id is
-'LDA.gov''s id; registrant_senate_id in the House''s copy';
+'LDA.gov''s id; registrant_id in the House''s copy too';
 comment on column lake.data.senate.lobbying_disclosures.registrants.registrant_house_id is
 'The House''s number, where it has one; a few are on two registrants';
 comment on column lake.data.senate.lobbying_disclosures.registrants.registrant_name is

@@ -5,7 +5,7 @@ without its titles on a page of 115-6, and one page of S. Doc. 118-8 has its let
 shapes. Each is in ``_disbursement_pictures.txt`` once, and ``typed`` gives it as the runs of text
 the page would have, so that ``_disbursement_reader`` reads and adds it up as any other.
 
-A page to add is one that ``parsed_documents.unread_text`` calls a picture: open it, type it below
+A page to add is one that ``parses.unread_lines`` calls a picture: open it, type it below
 a line ``== <package> <page of the PDF>``, and raise ``PARSER``. A blank page has that line only.
 
 - An appropriation is its number and title. Below it each funding year has a line, a ``|`` and the

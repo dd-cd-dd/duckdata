@@ -178,6 +178,7 @@ A build that is refused changes no table.
 | `submit_url_blank` | A `submit_url` that says something; all are blank | Give it a column in a new migration |
 | `no report type known`, `no filer type known` | A code that gives no period, or no filer | Find out what it means, add it to `_tables.py` and to [codes.md](codes.md) |
 | `neither yes nor no`, `no number` | A box or an amount filled by the filing system with another text | Read the rows in raw, extend `ticked` or `number` |
+| `Could not convert string` ... `to INT64` | A Senate registrant number on an LD-203 that is no number; all 664,654 are, or blank | Read it in `senate_reg_id` of raw. Teach `registrant_id` in `_tables.py` the form, and keep the text in a column of its own |
 | `column_emptied` | A column that had values and now has none. `xml_error`, the contacts, `signer_email`, `lobbyist_house_id` and the addresses on LD-203 may: a few filings have them, and the House can take them out | The House has stopped sending it, or renamed it. Compare with the landing before. If it is so, add the column to `sparse` of its table in `_tables.py` |
 | `the migration has ..., the build ...` | A select whose columns or types are not the table's | A change to one without the other |
 | A not-null constraint | A filing without a name or year | If it is real, allow the null in a new migration, and in the dictionary |
