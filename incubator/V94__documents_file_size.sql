@@ -14,6 +14,7 @@ call lake.set_option('target_file_size', '17MB', schema => 'raw.house.members', 
 call lake.set_option(
     'target_file_size', '17MB', schema => 'raw.house.printed_financial_disclosures', table_name => 'documents'
 );
+call lake.set_option('target_file_size', '17MB', schema => 'raw.senate.disbursements', table_name => 'documents');
 call lake.set_option('target_file_size', '17MB', schema => 'raw.senate.financial_disclosures', table_name => 'documents');
 call lake.set_option('target_file_size', '17MB', schema => 'raw.senate.gift_travel', table_name => 'documents');
 call lake.set_option('target_file_size', '17MB', schema => 'raw.senate.lobbying_disclosures', table_name => 'documents');
