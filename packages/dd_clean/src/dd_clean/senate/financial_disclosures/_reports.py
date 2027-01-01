@@ -320,7 +320,7 @@ class Built(NamedTuple):
     search_filters: SearchFiltersRows
 
 
-def _staged[F: LakeFrame, D: pl.DataFrame](of: Table[F, D], rows: pl.LazyFrame) -> D:
+def staged[F: LakeFrame, D: pl.DataFrame](of: Table[F, D], rows: pl.LazyFrame) -> D:
     """``rows`` as ``of`` has them, checked: its key is one, and null is only what may be."""
     built: pl.DataFrame = rows.select(of.schema.names()).sort(of.key).collect()
     if not of.staged(built):  # only narrows the type: the select above gives the columns
@@ -685,8 +685,8 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
     noticed: pl.LazyFrame = of.filter(pl.col("extension_days").is_not_null())
     of_page = {c: pl.col(f"{c}_page") for c in (AS_AT_DATE, SOURCED_AT)}
     return Built(
-        reports=_staged(REPORTS, of.join(_versions(of), on="report_id", how="left")),
-        extension_notices=_staged(
+        reports=staged(REPORTS, of.join(_versions(of), on="report_id", how="left")),
+        extension_notices=staged(
             EXTENSION_NOTICES,
             noticed.with_columns(
                 extended_report_kind=pl.col("title")
@@ -698,17 +698,15 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
                 **of_page,
             ),
         ),
-        report_files=_staged(
+        report_files=staged(
             REPORT_FILES,
             files.lazy()
             .join(held.with_columns(is_held=pl.lit(value=True)), on="document_id", how="left")
             .join(pages.lazy().select("report_id", *LINEAGE), on="report_id")
             .with_columns(pl.col("is_held").fill_null(value=False)),
         ),
-        report_texts=_staged(
-            REPORT_TEXTS, pages.lazy().filter(pl.col("report_text").is_not_null())
-        ),
-        search_filters=_staged(
+        report_texts=staged(REPORT_TEXTS, pages.lazy().filter(pl.col("report_text").is_not_null())),
+        search_filters=staged(
             SEARCH_FILTERS,
             filters.lazy().rename({"label": "name", "records_total": "report_count"}),
         ),

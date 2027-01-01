@@ -76,7 +76,7 @@ class Page(NamedTuple):
     or ``[ ]`` for a box."""
 
 
-def _words(markup: str) -> str:
+def words(markup: str) -> str:
     return " ".join(html.unescape(TAG.sub(" ", markup)).split())
 
 
@@ -92,7 +92,7 @@ def read_page(report_id: str, path: str, page: str) -> tuple[Page, list[File]]:
     kind: str = path.split("/")[3]
     main: str = CUT.sub("", page.partition('id="content"')[2].partition("</main>")[0])
     main = main[main.index("<h1") :]
-    heading: str = _words(main.partition("</h1>")[0])
+    heading: str = words(main.partition("</h1>")[0])
     files: list[File] = [
         File(file.id, report_id, "page_image", n, None, None, file.url)
         for n, file in enumerate(files_of(path, page, date.min)[0], 1)
@@ -130,7 +130,7 @@ def read_page(report_id: str, path: str, page: str) -> tuple[Page, list[File]]:
         asked.add("filing_omitted_assets")
     window = re.match(
         r"eFD: Annual Report for (\d{4}) -",
-        _words(page.partition("<title>")[2].partition("</title>")[0]),
+        words(page.partition("<title>")[2].partition("</title>")[0]),
     )
     comments = COMMENTS.search(main.rpartition("Attachments & Comments")[2])
     if (
@@ -148,7 +148,7 @@ def read_page(report_id: str, path: str, page: str) -> tuple[Page, list[File]]:
         )
         files = [
             file._replace(
-                file_kind="attachment", file_title=_words(title), added_at=_clock(_words(added))
+                file_kind="attachment", file_title=words(title), added_at=_clock(words(added))
             )
             for file, (title, added) in zip(files, rows, strict=True)
         ]
@@ -166,6 +166,6 @@ def read_page(report_id: str, path: str, page: str) -> tuple[Page, list[File]]:
         filing_certified=boxes["filing_certified"],
         filing_cannot_be_edited=boxes["filing_cannot_be_edited"],
         filing_omitted_assets=boxes.get("filing_omitted_assets"),
-        filer_comments=_words(comments[1]) or None if comments and comments[1] else None,
+        filer_comments=words(comments[1]) or None if comments and comments[1] else None,
         report_text=text,
     ), files

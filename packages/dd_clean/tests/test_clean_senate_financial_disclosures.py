@@ -5,7 +5,16 @@ from datetime import date
 from typing import Final
 
 import pytest
-from seed_senate_financial_disclosures import AMENDED, DELISTED, GONE, NOTICE, ORIGINAL, PAPER
+from seed_senate_financial_disclosures import (
+    AMENDED,
+    DELISTED,
+    GONE,
+    NOTICE,
+    ORIGINAL,
+    PAPER,
+    RETRADED,
+    TRADES,
+)
 
 from dd_clean import cli
 from duckdata import open_lake
@@ -29,6 +38,8 @@ def test_every_report_ever_listed_is_a_row_with_its_kind_filer_and_status(lake: 
         "select report_id, report_kind, filer_name, bioguide_id, page_status, is_listed "
         "from reports order by report_id"
     ) == [
+        (TRADES, "ptr", *toomey, "held", True),
+        (RETRADED, "ptr", *toomey, "held", True),
         (ORIGINAL, "annual", *toomey, "held", True),
         (AMENDED, "annual", *toomey, "held", True),
         (PAPER, "ptr", "PATRICK J TOOMEY", "T000461", "held", True),
@@ -48,7 +59,8 @@ def test_an_amendment_and_what_it_replaces_name_each_other(lake: Execute) -> Non
 def test_the_head_and_the_comments_of_a_page_are_columns(lake: Execute) -> None:
     assert built(
         "select filed_at::varchar, name_on_page, office_on_page, filing_certified, "
-        "filing_omitted_assets, filer_comments from reports where is_amendment"
+        "filing_omitted_assets, filer_comments from reports "
+        "where is_amendment and report_kind = 'annual'"
     ) == [
         ("2016-08-13 19:02:00", "The Honorable Patrick J Toomey", "Senator", True, False,
          "Sold in May & June."),
@@ -78,6 +90,40 @@ def test_a_report_leads_to_its_files_and_their_text(lake: Execute) -> None:
     ) == [
         ("annual", "attachment", "Gifts.pdf", "2016-08-12 00:05:00", True, "A watch"),
         ("ptr", "page_image", None, None, False, None),
+    ]
+
+
+def test_a_line_of_a_ptr_is_a_transaction_of_its_filer(lake: Execute) -> None:
+    assert built(
+        "select line_no, transaction_no, transaction_date, owner, transaction_type, ticker, "
+        "asset_name, received_ticker, received_asset_name, asset_type, amount_low, amount_high, "
+        "bond_coupon_percent, bond_maturity, bond_maturity_date, comment, bioguide_id, date_filed "
+        "from ptr_transactions where is_superseded is not true order by line_no"
+    ) == [
+        (1, 2, date(2015, 1, 15), "Self", "Exchange", None, "Time Warner", "T", "AT&T Inc.",
+         "Stock", 50_000_000, None, None, None, None, None, "T000461", date(2015, 3, 2)),
+        (2, 1, date(2015, 1, 14), "Child", "Purchase", None, "Penn Turnpike", None, None,
+         None, 1_001, 15_000, 5.0, "12/01/29", date(2029, 12, 1), "My son's", "T000461",
+         date(2015, 3, 2)),
+    ]  # fmt: skip
+
+
+def test_every_ptr_says_whether_its_trades_were_read(lake: Execute) -> None:
+    lake(
+        f"update {RAW}.report_pages set html = case report_id "  # noqa: S608
+        f"when '{TRADES}' then replace(html, '(2 transactions', '(3 transactions') "
+        f"when '{RETRADED}' then replace(html, 'Over $50,000,000', 'Unknown') "
+        "else html end"
+    )
+    assert built(
+        "select r.report_id, parse_status, parse_error is null, transaction_count, "
+        "stated_transaction_count, r.amends_report_id, count(t.report_id) "
+        "from ptr_reports as r left join ptr_transactions as t using (report_id) "
+        "group by all order by r.report_id"
+    ) == [
+        (TRADES, "totals_differ", False, 2, 3, None, 2),
+        (RETRADED, "failed", False, None, None, TRADES, 0),
+        (PAPER, "unparsed_scan", True, None, None, None, 0),
     ]
 
 

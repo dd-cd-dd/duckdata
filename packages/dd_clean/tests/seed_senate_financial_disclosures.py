@@ -1,4 +1,4 @@
-"""What two runs landed of the Senate's eFD: five reports listed, one no longer, two files."""
+"""What two runs landed of the Senate's eFD: seven reports listed, one no longer, two files."""
 
 import hashlib
 from collections.abc import Mapping
@@ -13,8 +13,8 @@ from dd_scrape._lineage import LINEAGE_SCHEMA
 from dd_scrape.senate.financial_disclosures import ATTACHMENTS, HOST, IMAGES
 from duckdata.registry import table
 
-ORIGINAL, AMENDED, PAPER, NOTICE, GONE, DELISTED = (
-    f"{letter}2345678-0000-4000-8000-000000000000" for letter in "abcdef"
+TRADES, RETRADED, ORIGINAL, AMENDED, PAPER, NOTICE, GONE, DELISTED = (
+    f"{letter}2345678-0000-4000-8000-000000000000" for letter in "89abcdef"
 )
 RUN: Final = datetime(2026, 12, 31, 22, 33, 33, tzinfo=UTC)
 BEFORE: Final = RUN - timedelta(days=30)
@@ -36,7 +36,29 @@ def _annual(amendment: str, filed: str, attached: str, comments: str) -> str:
 </table><h3 class="h4">Attachments & Comments</h3>{attached}{comments}</main>"""
 
 
+def _ptr(amendment: str, filed: str, comment: str) -> str:
+    """The page of a PTR with two lines: an exchange of shares, and a bond bought."""
+    names = ("&#35;", "Transaction Date", "Owner", "Ticker", "Asset Name", "Asset Type", "Type")
+    header: str = "".join(f'<th scope="col">{name}</th>' for name in (*names, "Amount", "Comment"))
+    return f"""<title>eFD: Periodic Transaction Report</title><main id="content"><h1>Periodic
+ Transaction Report for 02/10/2015 {amendment}</h1><h2 class="filedReport">The Honorable Patrick J
+ Toomey (Senator)</h2><p>Filed {filed}</p>
+<label><input type="checkbox" name="filing_certified" checked="checked"/>I certify</label>
+<label><input type="checkbox" name="filing_cannot_be_edited" checked="checked"/>Final</label>
+<ul><li>(2 transactions total)</li> <li>1 Self</li> <li>0 Joint</li> <li>0 Spouse</li>
+<li>1 Dependent Child</li></ul>
+<table><thead><tr class="header">{header}</tr></thead><tbody><tr><td>2</td><td> 01/15/2015 </td>
+<td>Self</td><td>-- <br/> <a href="https://finance.yahoo.com/quote/T" target="_blank">T</a></td>
+<td>Time Warner (Exchanged) <br/> AT&amp;T Inc. (Received)</td><td>Stock</td><td>Exchange</td>
+<td>Over $50,000,000</td><td>--</td></tr>
+<tr><td>1</td><td>01/14/2015</td><td>Child</td><td>--</td><td>Penn Turnpike <div class="text-muted">
+<em>Rate/Coupon:</em> 5.0%<br> <em>Matures:</em> 12/01/29</div></td><td></td><td>Purchase</td>
+<td>$1,001 - $15,000</td><td>{comment}</td></tr></tbody></table></main>"""
+
+
 _PAGES: Final[Mapping[str, str]] = {
+    f"ptr/{TRADES}": _ptr("", "02/10/2015 @ 5:36 PM", "--"),
+    f"ptr/{RETRADED}": _ptr("(Amendment 1)", "03/02/2015 @ 1 PM", "My son&#x27;s"),
     f"annual/{ORIGINAL}": _annual(
         "", "05/16/2016 @ 9 AM", "<em>No attachments added.</em>", "<em>No comments added.</em>"
     ),
@@ -85,14 +107,14 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
             *(
                 (*of, RUN.date(), RUN, RUN)
                 for of in (
-                    ("all", "", "", 5),
+                    ("all", "", "", 7),
                     ("filer_type", "4", "Candidate", 1),
-                    ("filer_type", "5", "Former Senator", 4),
+                    ("filer_type", "5", "Former Senator", 6),
                     ("report_type", "7", "Annual", 3),
                     ("report_type", "10", "Due Date Extension", 1),
-                    ("report_type", "11", "Periodic Transactions", 1),
+                    ("report_type", "11", "Periodic Transactions", 3),
                     ("report_type", "14", "Blind Trusts", 0),
-                    ("state", "PA", "Pennsylvania", 4),
+                    ("state", "PA", "Pennsylvania", 6),
                 )
             ),
         ),
@@ -106,6 +128,10 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
                     **dict.fromkeys(("filer_type_code", "report_type_code", "state_code"), _TEXT),
                 }
             ),
+            _listed(f"ptr/{TRADES}", "Periodic Transaction Report for 02/10/2015",
+                    ("Patrick J", "Toomey"), date(2015, 2, 10), "5 11 PA"),
+            _listed(f"ptr/{RETRADED}", "Periodic Transaction Report for 02/10/2015 (Amendment 1)",
+                    ("Patrick J", "Toomey"), date(2015, 3, 2), "5 11 PA"),
             _listed(f"annual/{ORIGINAL}", "Annual Report for CY 2015 ", ("Patrick J", "Toomey"),
                     date(2016, 5, 16), "5 7 PA"),
             _listed(f"annual/{AMENDED}", "Annual Report for CY 2015 (Amendment 1)",
@@ -126,7 +152,8 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
                 (view.rpartition("/")[2], f"{HOST}/search/view/{view}/", page, day, RUN, RUN)
                 for (view, page), day in zip(
                     _PAGES.items(),
-                    (date(2016, 5, 16), date(2016, 8, 13), date(2014, 3, 4), date(2017, 5, 2)),
+                    (date(2015, 2, 10), date(2015, 3, 2), date(2016, 5, 16), date(2016, 8, 13),
+                     date(2014, 3, 4), date(2017, 5, 2)),
                     strict=True,
                 )
             ),
