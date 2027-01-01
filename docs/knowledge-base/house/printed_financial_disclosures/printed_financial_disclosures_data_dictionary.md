@@ -67,6 +67,8 @@ Types from [V85](../../../../incubator/V85__raw_house_printed_financial_disclosu
 
 ## `duckdata.raw.house.printed_financial_disclosures.documents`
 
+Not in the published lake, for its size: GPO serves each file at its `url`, which the clean [`documents`](clean_tables.md) has too, with the `sha256`.
+
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | The file's name, as `files.file_name`. |

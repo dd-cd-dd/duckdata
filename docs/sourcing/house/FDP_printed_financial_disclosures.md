@@ -13,7 +13,7 @@ One package is the scan of one printed volume: the reports that Members of the H
 | `listing` | The packages, as GPO's browse pages list them | 8 |
 | `packages` | GPO's catalogue record of each, whole, with its main fields | 8 |
 | `files` | Every file GPO serves of each, with size and SHA-256 | 29,200 |
-| `documents` | The PDFs, and the text of each page | 8 PDFs and 14,596 texts listed, 6.4 GB |
+| `documents` | The PDFs, and the text of each page. Not in the published lake: GPO serves it at `url` | 8 PDFs and 14,596 texts listed, 6.4 GB |
 
 Measured 2027-01-01, unless dated otherwise.
 
@@ -67,7 +67,7 @@ As for the [scanned disbursement reports](SDS_disbursement_scans.md#format).
 
 ## Raw tables
 
-The columns, the refusal of unknown shapes and the joins are those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables); every column is described in the [data dictionary](../../knowledge-base/house/printed_financial_disclosures/printed_financial_disclosures_data_dictionary.md). The volumes, and whether the PDF and the page texts of each have landed:
+The columns, the refusal of unknown shapes and the joins are those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables); every column is described in the [data dictionary](../../knowledge-base/house/printed_financial_disclosures/printed_financial_disclosures_data_dictionary.md). The volumes, and whether the PDF and the page texts of each have landed, on the lake that landed them (in the published one: `is_pdf_landed` and `page_texts_landed` of [`volumes`](../../knowledge-base/house/printed_financial_disclosures/clean_tables.md#shape)):
 
 ```sql
 with served as (

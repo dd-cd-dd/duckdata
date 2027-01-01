@@ -6,7 +6,7 @@ What the US House of Representatives paid, to whom and for what, in the printed 
 |---|---|
 | Unit | A package: the scan of one printed report, with its catalogue record, its PDF and a text file per page |
 | Producer | The [Clerk of the House](https://clerk.house.gov/) above all, the Sergeant at Arms and the Committee on House Administration. Scanned by the Law Library of Congress and the [Government Publishing Office](https://www.govinfo.gov/app/collection/serialset) (GPO) |
-| Tables | Clean, in `duckdata.data.house.disbursement_scans`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Payments are not rows yet. Raw, in `duckdata.raw.house.disbursement_scans`: `listing`, `packages`, `files`, `documents` |
+| Tables | Clean, in `duckdata.data.house.disbursement_scans`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Payments are not rows yet. Raw, in `duckdata.raw.house.disbursement_scans`: `listing`, `packages`, `files`, and `documents`, whose bytes the published lake [leaves out](clean_tables.md): GPO serves each file at the `url` of the clean `documents` |
 | Time span | Printed from March 1824 to November 1994, with [gaps](series_and_periods.md#what-is-missing): 1932 to mid 1961, 1970 and most of 1971 to 1981 above all |
 | Size | 230 reports, 109,623 pages, 60.6 GB of PDFs and 10.2 GB of page texts |
 | Frequency and lag | Annual to 1931, then half-yearly, quarterly from 1982 on. A quarterly report was printed 55 days after the quarter in the median, 98 at most |
@@ -30,7 +30,7 @@ Three quarters of the pages are of the 47 quarterly reports.
 
 ## Quirks
 
-1. **The facts are on pages, not in columns.** The raw tables describe documents; amounts are in `documents.content`, as images with text under them. [How to read a page](reading_the_volumes.md).
+1. **The facts are on pages, not in columns.** The raw tables describe documents; amounts are in the PDFs, as images with text under them. [How to read a page](reading_the_volumes.md).
 2. **A report's period is only in its title.** `date_issued` is the day of printing, for committee prints the first day of the period, and for some reports the last. [Dates](catalogue_records.md#dates-in-a-record).
 3. **One year can take two reports,** from 1875 to 1896, and neighbours overlap by a day or so. [Before adding years up](series_and_periods.md#before-adding-years-up).
 4. **The subject widens.** At first only the contingent fund, from fiscal 1893 all receipts and disbursements by title, from fiscal 1920 also Members' clerks. A rise may be a wider report. [Series](series_and_periods.md).
@@ -43,7 +43,7 @@ Three quarters of the pages are of the 47 quarterly reports.
 11. **A citation is not unique:** 208 for 216 Serial Set packages. [Numbers](catalogue_records.md#numbers-of-a-report).
 12. **Cash, not accrual:** a report holds what was paid in its period, for goods and days before it. [Who checked it](law_and_rules.md#who-checked-it).
 13. **GPO serves no thumbnails of the 14 committee prints,** so their `files` have a PDF and texts alone.
-14. **A PDF can be there before its texts.** Look in `files` for what is listed and in `documents` for what has landed.
+14. **A PDF can be there before its texts.** `is_pdf_landed` and `page_texts_landed` of `volumes` say what has landed.
 
 ## Files in this directory
 
@@ -83,7 +83,7 @@ group by decade
 order by decade;
 ```
 
-One report's PDF, to a file (`copy` of DuckDB 1.4 and later writes a blob as it is):
+One report's PDF, to a file (`copy` of DuckDB 1.4 and later writes a blob as it is). It reads the raw `documents`, which the published lake lacks: there, take the PDF from `pdf_url` of `volumes`.
 
 ```sql
 copy (

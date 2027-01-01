@@ -6,7 +6,7 @@ What changed in the law, the forms, the guidance and the filing system, and what
 
 | When | Change | Effect in the data |
 |---|---|---|
-| 1978-10 | [Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13103) (Pub. L. 95-521) | Reports on paper, printed in volumes of the House |
+| 1978-10 | [Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13103) (Pub. L. 95-521) | Reports on paper, printed in volumes of the House: eight of them, of 1982 to 1991, are [scanned](../printed_financial_disclosures/README.md) |
 | 2007-09-14 | [Pub. L. 110-81](https://www.law.cornell.edu/uscode/text/2/4712): Members' reports received from this day go online, the first by August 2008 | The lists begin with folder 2008 |
 | 2012-04-04 | [STOCK Act](https://www.govinfo.gov/content/pkg/PLAW-112publ105/html/PLAW-112publ105.htm) signed. [Members' home mortgages](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf) from the reports filed in May 2012; notices of extensions public | Schedule of debts grows for Members; type `X` begins |
 | 2012-07-03 | [PTRs begin](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf), for trades from this day by the filer, alone or jointly | First PTRs, in the searches only |

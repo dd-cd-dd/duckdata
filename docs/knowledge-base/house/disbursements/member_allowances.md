@@ -4,7 +4,7 @@ One budget a year for each Member's staff, travel, offices and mail, the MRA ([2
 
 ## Amounts by year
 
-From the table in the year's first-quarter book (2009: third). Totals are the sum of its rows, vacant seats included.
+From the table in the year's first-quarter book (2009: third). Totals are the sum of its rows, vacant seats included. The [allowances before 1995](../disbursement_scans/member_allowances.md) were several, each with its own rule.
 
 | Year | Lowest $ | Median $ | Highest $ | Total, $ million | Change |
 |---|---:|---:|---:|---:|---|

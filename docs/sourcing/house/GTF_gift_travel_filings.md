@@ -34,7 +34,7 @@ Which trips are filed at all, and which go elsewhere: [coverage](../../knowledge
 | [2 U.S.C. 4712](https://uscode.house.gov/us/usc/t2/s4712/) | Why the Clerk posts them, how soon, for how long |
 | [House Rule XXV](https://www.govinfo.gov/content/pkg/HMAN-119/html/HMAN-119-pg1011.htm) | Clause 5: what is disclosed |
 | [Member list](https://clerk.house.gov/xml/lists/MemberData.xml), [guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) | Current Members with Bioguide ID and `statedistrict`, for a join. Collected: [Members of Congress](MEM_member_lists.md) |
-| [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) | A separate Clerk dataset: official foreign travel paid with public funds. Not collected |
+| [Foreign Travel Reports](FTR_foreign_travel_reports.md) | Separate Clerk dataset, collected: official foreign travel paid with public funds ([knowledge base](../../knowledge-base/house/foreign_travel/README.md)) |
 | [Howard Center project](https://www.ire.org/2025/09/30/student-built-database-shows-lawmakers-skirting-travel-rules/), [its explorer](https://cnsmaryland.org/interactives/fall-2024/congressional_travel_explorer/trip/500017485.html) | 17,000 trips of 2012 to 2023, read from the PDFs by OCR. No bulk download found |
 | [LegiStorm trips](https://www.legistorm.com/trip/about/section/about.html) | Commercial trip database; coverage unverified |
 | [Archived 2012 index](http://web.archive.org/web/20200804193508id_/https://disclosures-clerk.house.gov/public_disc/gift-pdfs/2012Travel.ZIP) | The Internet Archive holds index ZIPs of removed years, 2007 to 2019: a crosscheck, not a source |

@@ -59,7 +59,7 @@ The House's files hold neither LDA.gov's `filing_uuid` nor any link to it. A fil
 - **The two not found:** an LD-203 amendment that the House does not have, and a report the House states 10 seconds earlier.
 - **Always compare type, year and name too.** Where they differ on the same second, the filing was still the same in all cases but one: names are typed anew at LDA.gov (`Riot Platforms` for `Riot Blockchain`, `Thomas` for `Tom`). The one is a termination for 2015 here and a fourth quarter of 2017 there.
 - **Without type and name,** four of the 181 had a second filing of the registrant in the same minute.
-- **Unverified:** how many filings are on one side only. The sample went from the Senate to the House, and only by days on which the House has files.
+- **On one side only,** for 2016: 222 of the Senate's 72,193 LD-1 and LD-2 are not here, and 1,219 of the House's 73,190 are not at LDA.gov ([compared whole](../../senate/lobbying_disclosures/coverage_and_comparability.md#against-the-houses-copy)).
 - **The key within the House:** registrant and second leave 100 of 1,011,885 LD-2 reports with a time not told apart, sent by one registrant in the same second for two clients. With the client's name every one is alone.
 - **118,987 reports of up to early 2015 have a day and no time,** and 581,458 of those with a time were signed before March 2022.
 

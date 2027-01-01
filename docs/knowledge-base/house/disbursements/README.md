@@ -11,7 +11,7 @@ What the US House of Representatives spends on itself, line by line: staff pay b
 | Size | 7,412,465 lines worth $24.7 billion net, 4,661,539 of them from CSVs, 94,000 to 138,000 a quarter since 2023; books of 2,400 to 3,900 pages |
 | Frequency and lag | Quarterly, within 60 days of the quarter's end ([details](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)) |
 | Revised | Errors are corrected by new lines in a later quarter; a few files were replaced in place |
-| Not in it | Members' own salaries; who was behind a card payment; what was bought beyond a coded label; the Senate, which reports [separately](offices_and_members.md#the-senate) |
+| Not in it | Members' own salaries; who was behind a card payment; what was bought beyond a coded label; the Senate, which reports [separately](offices_and_members.md#the-senate); anything before 2009 Q3: there are [scanned reports of 1824 to 1994](../disbursement_scans/README.md) |
 
 Spending by calendar year, all offices:
 

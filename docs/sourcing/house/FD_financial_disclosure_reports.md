@@ -39,7 +39,7 @@ One record is one filing with the Clerk: an annual, new-filer, candidate, termin
 | [E-filing manual](https://fd.house.gov/Help/Financial%20Disclosure-toc.htm) | One topic per schedule; explains the fields of e-filed PDFs. No login |
 | [Members, XML](https://clerk.house.gov/xml/lists/MemberData.xml) | Current Members with `bioguideID` and a `statedistrict` in the form of `state_dst` (`AL01`) |
 | [congress-legislators](https://github.com/unitedstates/congress-legislators) | Third party: past and current names, terms and districts to Bioguide, LIS and FEC IDs |
-| [Printed reports, 1991](https://www.govinfo.gov/content/pkg/SERIALSET-14117_00_00-002-0366-0000/pdf/SERIALSET-14117_00_00-002-0366-0000.pdf) (535 MB) | One of eight Serial Set volumes ([Not collected](#not-collected)) |
+| [Printed reports, 1991](https://www.govinfo.gov/content/pkg/SERIALSET-14117_00_00-002-0366-0000/pdf/SERIALSET-14117_00_00-002-0366-0000.pdf) (535 MB) | One of eight Serial Set volumes ([FDP](FDP_printed_financial_disclosures.md)) |
 | [CRS R42495](https://www.everycrsreport.com/files/20130412_R42495_dc9a274cf7a8d9f6533ec414abd17300248957a7.html), [CRS R48641](https://www.everycrsreport.com/reports/R48641.html) | History to April 2013; bills in the 119th Congress to limit Members' financial activities |
 | [Congressional Stock Trades](https://huggingface.co/datasets/austin-starks/congressional-stock-trades), and its [parser](https://github.com/austin-starks/congressional-disclosures) | Third party: a parse of PTRs of both chambers with Bioguide IDs, which decrypts House PDFs and OCRs scans. For comparison, not a source |
 
@@ -77,7 +77,7 @@ All on `disclosures-clerk.house.gov`; the asset codes are on `fd.house.gov`. No 
 
 ### Not collected
 
-- **Printed reports, 1983 to 1992:** eight Serial Set volumes on [govinfo](https://www.govinfo.gov/) (`collection:(SERIALSET) AND title:("financial disclosure")`), 535 to 811 MB each and not a full run. Text quality unverified.
+- **Printed reports on 1982 to 1991:** eight Serial Set volumes on govinfo, not a full run, are a dataset of their own: [printed volumes](FDP_printed_financial_disclosures.md).
 - **Board members of the Office of Congressional Ethics:** they file with the Clerk each year by [House Rule 26, clause 3](https://clerk.house.gov/legislative/house-rules.pdf), on a form of their own. The Clerk has the reports printed, not put in this database, and they are neither Members nor candidates. On govinfo (`collection:(CDOC) AND title:("financial disclosure report")`) are those printed in [2009](https://www.govinfo.gov/content/pkg/CDOC-111hdoc76/pdf/CDOC-111hdoc76.pdf), [2019](https://www.govinfo.gov/content/pkg/CDOC-116hdoc49/pdf/CDOC-116hdoc49.pdf), [2024](https://www.govinfo.gov/content/pkg/CDOC-118hdoc154/pdf/CDOC-118hdoc154.pdf) and [2025](https://www.govinfo.gov/content/pkg/CDOC-119hdoc70/pdf/CDOC-119hdoc70.pdf), 2 to 4 MB each; no others were found.
 - **Staff reports:** not online.
 - **Blank forms, guides and memoranda** of the Committee on Ethics: linked in the knowledge base.

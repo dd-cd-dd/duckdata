@@ -6,8 +6,11 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 
 - [Financial disclosures](#financial-disclosures): assets, income, debts, posts and trades of Members and candidates since 2008
 - [Gift travel](#gift-travel): trips that private sponsors paid for, since 2020
+- [Foreign travel reports](#foreign-travel-reports): official travel abroad, who went where, when and at what reported cost, since 1994; scans from 1959
 - [Lobbying disclosures](#lobbying-disclosures): who lobbies the federal government, for whom, on what and for how much, and what lobbyists gave
 - [Statement of Disbursements](#statement-of-disbursements): what the House spends on itself, line by line, since July 2009
+- [Scanned disbursement reports](#scanned-disbursement-reports): what the House spent, as printed from 1824 to 1994, with gaps
+- [Printed financial disclosures](#printed-financial-disclosures): Members' disclosure reports for seven years from 1982 to 1991, as printed
 - [Members](#members): who sat in the House and the Senate since 1789, with the Bioguide ID that joins the other datasets
 - [Post-employment notifications](#post-employment-notifications): who left the House since 2007, and until when they may not lobby it
 
@@ -95,6 +98,52 @@ limit 3;
 ```
 
 What did a trip cost? That takes some care: [the query](gift_travel/clean_tables.md#querying-safely).
+
+## Foreign travel reports
+
+What House committees, delegations and travelers spent on official foreign travel, paid with public funds, as the Congressional Record prints it, `duckdata.data.house.foreign_travel`: 4,048 reports with 82,178 lines since 1994, and scans from 1959. Start with `travel_lines`. Counts are of 2027-01-01. Overview and quirks: [foreign_travel/README.md](foreign_travel/README.md); how the tables are derived and queried: [clean_tables.md](foreign_travel/clean_tables.md); every column: [clean](foreign_travel/foreign_travel_clean_data_dictionary.md) and [raw](foreign_travel/foreign_travel_data_dictionary.md) data dictionaries.
+
+| Tables | Hold |
+|---|---|
+| `travel_lines` | One row per traveler and country, or per cost under a traveler: who went where, when and at what cost |
+| `reports` | One row per report: the committee, delegation or traveler, the period, the sum, and what a later report did to it |
+| `report_totals`, `report_notes` | The totals as printed, compared with the lines above them, and the footnotes |
+| `printings`, `text_files`, `text_lines` | Each report in the Clerk's and GPO's files, and their full text with what each line was read as |
+| `documents`, `pages`, `scanned_reports` | The PDFs, their text by page, and the page on which each report of 1959 to 1995 begins |
+| `record_sections`, `clerk_listings`, `quarters` | What the two publishers list |
+
+### Key details
+- **Not the full cost of a trip.** Military aircraft, embassy support and the trip's purpose [are not in the reports](foreign_travel/what_a_report_says.md).
+- **Self-reported and late.** Half are printed within 50 days of the period's end, nine in ten within 132.
+- **Count a dollar once with `is_counted`.** An amended report may replace the first or add to it, and a trip can stand in two reports ([rules](foreign_travel/clean_tables.md#later-reports)).
+- **Before 1994** there are scans only: what was spent is on the page, not in a table.
+
+### Usage
+What did each committee spend in a fiscal year?
+
+```sql
+select
+    year(r.period_end + interval 3 month) as fiscal_year,
+    r.committee_code,
+    any_value(r.body) as body,
+    count(distinct t.traveler_name) as travelers,
+    round(sum(t.spent_usd)) as usd
+from duckdata.data.house.foreign_travel.travel_lines as t
+inner join duckdata.data.house.foreign_travel.reports as r on t.report_id = r.report_id
+where t.is_counted and r.body_kind = 'committee'
+group by fiscal_year, r.committee_code
+order by fiscal_year desc, usd desc;
+```
+
+Where did one person travel? Names are as printed, so search with `ilike`.
+
+```sql
+select t.arrival_date, t.departure_date, t.country, t.spent_usd, r.body, r.text_url
+from duckdata.data.house.foreign_travel.travel_lines as t
+inner join duckdata.data.house.foreign_travel.reports as r on t.report_id = r.report_id
+where t.is_counted and t.kind = 'visit' and t.traveler_name ilike '%Pelosi%'
+order by t.arrival_date;
+```
 
 ## Lobbying disclosures
 
@@ -196,6 +245,44 @@ where budget_year = 2025
 group by office_name
 order by amount_usd desc
 limit 10;
+```
+
+## Scanned disbursement reports
+
+What the House spent, as printed from 1824 to 1994, with gaps, `duckdata.data.house.disbursement_scans`: 230 reports, 109,623 pages, scanned by GPO. The text of pages, not rows of payments. Start with `volumes`. Overview and quirks: [disbursement_scans/README.md](disbursement_scans/README.md); how the tables are derived and queried: [clean_tables.md](disbursement_scans/clean_tables.md); every column: [clean](disbursement_scans/disbursement_scans_clean_data_dictionary.md) and [raw](disbursement_scans/disbursement_scans_data_dictionary.md) data dictionaries.
+
+### Key details
+- **Nobody has corrected the text.** The quarters of 1982 to 1994 read best, the printout of 1971 worst.
+- **Files land over time:** `is_pdf_landed` and `page_texts_landed` say what is there.
+- **The files themselves are at GPO,** at the `url` of `documents`: the published lake [leaves their bytes out](disbursement_scans/clean_tables.md).
+
+### Usage
+How much is there of the Clerk's reports, by decade?
+
+```sql
+select year(period_end) // 10 * 10 as decade, count(*) as reports, sum(page_count) as pages
+from duckdata.data.house.disbursement_scans.volumes
+where report_kind = 'clerk' and period_end is not null
+group by all
+order by decade;
+```
+
+## Printed financial disclosures
+
+Members' yearly financial disclosure reports on 1982, 1984, 1985, 1987 to 1989 and 1991, as printed, `duckdata.data.house.printed_financial_disclosures`: 8 volumes, 14,596 pages. The text of pages, not rows of holdings. Start with `volumes`. Overview and quirks: [printed_financial_disclosures/README.md](printed_financial_disclosures/README.md); how the tables are derived and queried: [clean_tables.md](printed_financial_disclosures/clean_tables.md); every column: [clean](printed_financial_disclosures/printed_financial_disclosures_clean_data_dictionary.md) and [raw](printed_financial_disclosures/printed_financial_disclosures_data_dictionary.md) data dictionaries.
+
+### Key details
+- **Not a full run:** of four of the seven years only some Members are there ([coverage](printed_financial_disclosures/volumes_and_coverage.md)).
+- **Most forms are filled in by hand or typewriter,** and handwriting comes out as noise in the text.
+- **The files themselves are at GPO,** at the `url` of `documents`: the published lake [leaves their bytes out](printed_financial_disclosures/clean_tables.md).
+
+### Usage
+Which volume has which Members' reports?
+
+```sql
+select year(period_end) as reports_of, volume_no, citation, page_count, is_pdf_landed, pdf_url
+from duckdata.data.house.printed_financial_disclosures.volumes
+order by period_end, volume_no;
 ```
 
 ## Members

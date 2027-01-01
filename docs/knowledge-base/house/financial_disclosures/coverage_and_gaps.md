@@ -98,7 +98,7 @@ order by year desc, folder;
 | Missing | Why |
 |---|---|
 | Staff reports | [Not online since the law of 2013](law_and_deadlines.md#public-access) |
-| Reports filed before 2008 | The Clerk's duty to post began then. Printed volumes for 1983 to 1992 are [on govinfo](../../../sourcing/house/FD_financial_disclosure_reports.md#not-collected) |
+| Reports filed before 2008 | The Clerk's duty to post began then. Eight printed volumes, of 1982 to 1991, are [a dataset of their own](../printed_financial_disclosures/README.md) |
 | Extensions before 2012 | [Not public](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf) |
 | Candidates' type of their own before 2013 | They are `O` |
 | Late fees, waivers of them, the Committee's questions | Confidential |

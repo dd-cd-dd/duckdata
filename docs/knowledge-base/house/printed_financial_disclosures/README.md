@@ -6,7 +6,7 @@ The yearly reports in which Members of the House stated their outside income, as
 |---|---|
 | Unit | A package: the scan of one printed volume, with its catalogue record, its PDF and a text file per page |
 | Producer | The [Clerk of the House](https://clerk.house.gov/), under the Ethics in Government Act and the rules of the House. Scanned by the Law Library of Congress and the [Government Publishing Office](https://www.govinfo.gov/app/collection/serialset) (GPO) |
-| Tables | Clean, in `duckdata.data.house.printed_financial_disclosures`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Members and holdings are not rows yet. Raw, in `duckdata.raw.house.printed_financial_disclosures`: `listing`, `packages`, `files`, `documents` |
+| Tables | Clean, in `duckdata.data.house.printed_financial_disclosures`: start with `volumes`, then the text in `pages` ([clean_tables.md](clean_tables.md)). Members and holdings are not rows yet. Raw, in `duckdata.raw.house.printed_financial_disclosures`: `listing`, `packages`, `files`, and `documents`, whose bytes the published lake [leaves out](clean_tables.md): GPO serves each file at the `url` of the clean `documents` |
 | Time span | Calendar years 1982, 1984, 1985, and parts of 1987, 1988, 1989 and 1991 ([which](volumes_and_coverage.md#the-eight-volumes)) |
 | Size | 8 volumes, 14,596 pages, 5.4 GB of PDFs and 1.0 GB of page texts |
 | Frequency and lag | Yearly, printed in June or July after the year reported |
@@ -43,7 +43,7 @@ The numbers of a package, the fields of its catalogue record and its dates are a
 
 ## Sample queries
 
-Of raw, current landing only. The volumes, and how much of each has landed:
+Of raw, current landing only, and with its `documents`, which the published lake lacks: there, use `volumes` and the text in `pages` of the [clean tables](clean_tables.md). The volumes, and how much of each has landed:
 
 ```sql
 with volumes as (

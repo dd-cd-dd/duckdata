@@ -34,8 +34,8 @@ A registrant below the threshold for a quarter need not register. The amounts ar
 | 1996 | $5,000 | $20,000 | Half-year | [Public Law 104-65](https://www.govinfo.gov/content/pkg/PLAW-104publ65/html/PLAW-104publ65.htm), section 4 |
 | 2008 | $2,500 | $10,000 | Quarter | [Public Law 110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm), section 201 |
 | 2009 | $3,000 | $11,500 | Quarter | [CRS RL34377](https://www.everycrsreport.com/files/2021-11-29_RL34377_4dbf02d95d7468071a6d76b7fb49660f888cda57.html), table 1 |
-| 2013 | $3,000 | $12,500 or $13,000 | Quarter | The sources disagree: $12,500 in the same CRS report, $13,000 in the [Clerk's notice](https://lobbyingdisclosure.house.gov/) of February 2013 |
-| 2017 | $3,000 | not confirmed | Quarter | The [Clerk's notice](https://lobbyingdisclosure.house.gov/) of January 2017 names no amount |
+| 2013 | $3,000 | $12,500 | Quarter | GAO's audits [for 2013](https://www.gao.gov/assets/gao-14-485.pdf) and [for 2016](https://www.gao.gov/assets/gao-17-385.pdf). The [Clerk's notice](https://lobbyingdisclosure.house.gov/) of February 2013 says $13,000 |
+| 2017 | $3,000 | $13,000 | Quarter | [GAO's audit for 2017](https://www.gao.gov/assets/gao-18-388.pdf) |
 | 2021 | $3,000 | $14,000 | Quarter | [Clerk's notice](https://lobbyingdisclosure.house.gov/), March 2021 |
 | 2025 | $3,500 | $16,000 | Quarter | [Clerk's notice](https://lobbyingdisclosure.house.gov/), April 2025; next change 2029-01-01 |
 

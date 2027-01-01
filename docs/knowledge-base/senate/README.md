@@ -6,6 +6,7 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 
 - [Financial disclosure reports](#financial-disclosure-reports): assets, income, debts, posts and trades of Senators and candidates since 2012
 - [Gift rule travel](#gift-rule-travel): trips that private sponsors paid for, received since 2023
+- [Lobbying disclosures](#lobbying-disclosures): who lobbies for whom, on what and for how much since 1999, and what lobbyists gave to politicians since 2008
 - [Members](#members): every Senator since 1789 and the seat held, and today's Senators and their committees
 - [Post-employment reports](#post-employment-reports): who left the Senate since 2007, and until when they may not lobby it
 
@@ -93,6 +94,46 @@ where trip_filing_no = 1 and member_bioguide_id is not null
 group by member_bioguide_id
 order by trips desc
 limit 10;
+```
+
+## Lobbying disclosures
+
+Registrations, activity reports and contribution reports under the Lobbying Disclosure Act, as LDA.gov serves them, `duckdata.data.senate.lobbying_disclosures`. Start with `filings`, and ask `coverage` first which years are here. Overview and quirks: [lobbying_disclosures/README.md](lobbying_disclosures/README.md); how the tables are derived and queried: [clean_tables.md](lobbying_disclosures/clean_tables.md); every column: [clean](lobbying_disclosures/lobbying_disclosures_clean_data_dictionary.md) and [raw](lobbying_disclosures/lobbying_disclosures_data_dictionary.md) data dictionaries.
+
+| Tables | Hold |
+|---|---|
+| `filings` | One row per registration or activity report: who pays whom, and how much |
+| `activities`, `activity_lobbyists`, `activity_government_entities` | The issue areas of a filing; the lobbyists on each; the bodies of government contacted |
+| `foreign_entities`, `affiliated_organizations`, `convictions` | Who stands behind a client; a listed lobbyist's conviction |
+| `contribution_reports`, `contributions` | The LD-203 reports, and the gifts on them |
+| `registrants`, `clients`, `lobbyists`, `codes` | What a number or code stands for |
+| `coverage` | One row per part of the crawl: is a year here, and whole |
+| `documents`, `pages` | The filings as files: empty so far |
+
+### Key details
+- **Amendments stand beside what they amend.** Filter `is_latest`.
+- **Income and expenses overlap,** and a null amount is not zero.
+- **Registrant and client are as they stand today,** not as filed.
+- **The [House's copy](../house/README.md#lobbying-disclosures) has the same filings,** nearly none from before late 2012.
+
+### Usage
+Which firms earned most from lobbying in the last quarter of 2016?
+
+```sql
+select registrant_name, sum(income_usd) as income_usd, count(distinct client_id) as clients
+from duckdata.data.senate.lobbying_disclosures.filings
+where is_latest and report_year = 2016 and report_period = 'Q4'
+group by registrant_id, registrant_name
+order by income_usd desc nulls last
+limit 10;
+```
+
+Which years are here, and whole?
+
+```sql
+select part, is_complete, records_stated, records_here
+from duckdata.data.senate.lobbying_disclosures.coverage
+order by part;
 ```
 
 ## Members

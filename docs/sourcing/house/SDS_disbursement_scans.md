@@ -13,7 +13,7 @@ One package is the scan of one printed report: what the House paid, to whom and 
 | `listing` | The packages, as GPO's browse pages list them | The browse tree | 230 |
 | `packages` | GPO's catalogue record of each, whole, with its main fields | `mods.xml` | 230 |
 | `files` | Every file GPO serves of each, with size and SHA-256 | `premis.xml` | 215,952 |
-| `documents` | The PDFs, and the text of each page | The PDF and a zip | 230 PDFs and 109,623 texts listed, 70.8 GB |
+| `documents` | The PDFs, and the text of each page. Not in the published lake: GPO serves it at `url` | The PDF and a zip | 230 PDFs and 109,623 texts listed, 70.8 GB |
 
 Measured 2027-01-01, unless dated otherwise.
 
@@ -110,7 +110,7 @@ Text is as sent, and `''` where GPO gives none; no column is null.
 - **`documents`:** a file in parts of at most 4 MiB. Join the `content` of a `document_id` by `part_no`.
 - **An unknown shape is refused:** another form of the browse pages, a record without a field or of another package, a file of an unknown format.
 
-The reports, largest first, with how much of each the lake has:
+The reports, largest first, with how much of each the lake has. This query and the [next](#page-texts) read `documents`, so they run on the lake that landed it; in the published one `is_pdf_landed` and `page_texts_landed` of [`volumes`](../../knowledge-base/house/disbursement_scans/clean_tables.md#shape) say it:
 
 ```sql
 with reports as (

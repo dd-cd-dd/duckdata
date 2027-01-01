@@ -51,7 +51,7 @@ None needed.
 
 ### Not collected
 
-- **LDA.gov**, the Senate's copy, with a `filing_uuid` and IDs for lobbyists: [its page](../senate/LDA_lobbying_disclosure.md), and [how the two match](../../knowledge-base/house/lobbying_disclosures/identifiers_and_matching.md#matching-the-senates-copy).
+- **LDA.gov**, the Senate's copy, is [a dataset of its own](../senate/LDA_lobbying_disclosure.md): [how the two match](../../knowledge-base/house/lobbying_disclosures/identifiers_and_matching.md#matching-the-senates-copy).
 - **The filings as printed.** The House gives XML alone, no PDF. LDA.gov has a print of each.
 - **Contact details and lobbyist IDs:** [left out of the files](../../knowledge-base/house/lobbying_disclosures/reading_the_fields.md#contact-details-are-withheld) by the House.
 
