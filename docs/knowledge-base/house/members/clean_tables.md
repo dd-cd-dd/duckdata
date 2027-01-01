@@ -113,6 +113,11 @@ Their builds do the above, so their clean tables have the ID as `bioguide_id` wh
 | `senate.gift_travel.filings` | `member_bioguide_id` | The same, a Senator | First day of the trip, 70 days | 1,986 of 1,992 |
 | `house.disbursements.offices` | `bioguide_id` | Member whose office it is | Budget year | 59,034 of 59,198 |
 | `house.disbursements.allowances` | `bioguide_id` | Member who has the allowance | Year, with the State | 30,782 of 30,811 |
+| `house.foreign_travel.travel_lines` | `bioguide_id` | Traveler with `Hon.` | First day of the trip, 70 days | 33,800 of 34,933 |
+| `house.foreign_travel.reports` | `signer_bioguide_id` | Who signed, with `Hon.` or a title | Day of signing, 70 days | 3,095 of 3,231 |
+| `senate.disbursements.accounts` | `bioguide_id` | Senator whose office it is, or its interns or protection | Year of the money, 365 days | 14,523 of 14,540 |
+| `senate.disbursements.mail_allocations` | `bioguide_id` | Senator who has the allocation | Quarter, 365 days | 6,525 of 6,552 |
+| `senate.disbursements.salaries` | `bioguide_id` | Senator whose own pay it is | Half-year, 183 days | 3,058 of 3,067 |
 | `house.post_employment.notifications` | `bioguide_id` | Who left, if a Member | Last day, 5 days | 672 of 681 |
 | | `office_member_bioguide_id` | Member whose office was left | Last day, 70 days | 2,784 of 2,797 |
 | `senate.post_employment.notifications` | `bioguide_id` | Who left, if a Senator | Last day, 5 days | 120 of 121 |

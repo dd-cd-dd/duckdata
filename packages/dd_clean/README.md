@@ -48,7 +48,8 @@ builds as Arrow, never as Python objects.
   - `house/disbursements.py`: the quarters, from the CSVs or the books, with `_disbursement_books.py` (the lines of a
     book), `_disbursement_tables.py` and `_disbursement_tables_build.py` (the other tables of a book, and their checks).
   - `house/disbursement_scans.py` and `house/printed_financial_disclosures.py`: the volumes GPO has scanned. Both make
-    their tables with `_govinfo_scans.py`, which reads the catalogue records, the PDFs and the ALTO page texts.
+    their tables with `_govinfo_scans.py` beside the two sources, which reads the catalogue records, the PDFs and the ALTO
+    page texts, and reads the Senate's too.
   - `house/financial_disclosures/`: `_filings.py` (the Clerk's three lists as one), `_forms.py` (a PDF as it is drawn),
     `_trades.py`, `_schedules.py` and `_notices.py` (what the PDFs of each kind say), `_reading.py` (which PDFs are new),
     `_ptrs.py` and `_reports.py` (the tables made of them).
@@ -68,6 +69,9 @@ builds as Arrow, never as Python objects.
     once for all), `_registrants.py`, `_returns.py`, `_clients.py`, `_files.py`, `_accounts.py` and
     `_accounts_figures.py` (the figures a person read in the statements of accounts), `_write.py` (all thirteen from one
     snapshot: the register's tables are replaced together or not at all, those of the statements on their own).
+  - `senate/disbursements.py`: the Report of the Secretary of the Senate, with `_typeset_pages.py` (words by their place
+    on a page), `_disbursement_reader.py` (a report's accounts and lines), `_disbursement_lines.py` (the line tables, a
+    transaction a report) and `_disbursement_pictures.py` (pages typed by a person).
   - `senate/financial_disclosures/`: `_pages.py` (reading eFD's HTML), `_reports.py` (reports, versions, files, notices),
     `_ptrs.py` (trades), `_annuals.py` (Parts 1 to 10).
   - `senate/gift_travel.py`: the Senate's gift travel filings, with `_gift_travel_first_pages.py`, the filings seen to

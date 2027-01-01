@@ -9,6 +9,7 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 - [Lobbying disclosures](#lobbying-disclosures): who lobbies for whom, on what and for how much since 1999, and what lobbyists gave to politicians since 2008
 - [Members](#members): every Senator since 1789 and the seat held, and today's Senators and their committees
 - [Post-employment reports](#post-employment-reports): who left the Senate since 2007, and until when they may not lobby it
+- [Report of the Secretary of the Senate](#report-of-the-secretary-of-the-senate): what the Senate spends on itself, payment by payment since April 2011, and scans back to 1823
 
 The clean tables have the [Bioguide ID](../house/members/clean_tables.md#which-datasets-have-the-id) of the Senators they name, and where the House publishes the same thing its table has [the same columns and words](financial_disclosures/clean_tables.md#words-shared-with-the-house).
 
@@ -220,4 +221,69 @@ from (
 where person_kind <> 'test' and repeats_notification_id is null
 group by all
 order by barred_from, chamber;
+```
+
+## Report of the Secretary of the Senate
+
+What the Senate spends on itself, half-year by half-year, `duckdata.data.senate.disbursements`: the budget and spending of every Senator's office, committee, leader and officer, staff pay by name and title, and travel, contracts and purchases payment by payment, April 2011 to September 2026 without a gap; and the scans of 191 older reports, 1823 to 1994, as text. Start with `reports`. Counts are of 2027-01-01. Overview and quirks: [disbursements/README.md](disbursements/README.md); how the tables are derived and queried: [clean_tables.md](disbursements/clean_tables.md); every column: [clean](disbursements/disbursements_clean_data_dictionary.md) and [raw](disbursements/disbursements_data_dictionary.md) data dictionaries.
+
+| Tables | Hold |
+|---|---|
+| `reports`, `report_parts` | 221 reports with the days they cover; their 296 PDFs, and which to count |
+| `lines`, `salaries` | 1,265,900 payments and sums of pay; 281,056 rows of pay by person, Senators' own among them |
+| `accounts`, `account_expenses` | The balance sheet of each office and funding year, and what it spent by kind |
+| `appropriations`, `mail_allocations` | The summary in front of each report; mail money and mass mail by office and quarter |
+| `parses` | How far each report could be read, and whether its sums hold |
+| `documents`, `pages`, `scanned_pages`, `scanned_words`, `scanned_layout` | The files landed, and the text of each page; of scans, each word with its place |
+| `files`, `catalogue_fields`, `senate_documents` | GPO's records of the files and packages, and its list of all Senate documents since 1817 |
+
+### Key details
+- **Counted, not modeled,** and by the day a payment was posted, not the day of the service.
+- **The offices do not add up to the total:** the employer's share of benefits, a fifth of all, is in `appropriations` only.
+- **Pay is there twice,** by person in `salaries` and by class in `lines`. Never add the two.
+- **Senators have a Bioguide ID,** in `accounts`, `salaries` and `mail_allocations`. Staff, firms and committees are names as printed.
+- **Against the House:** [one query for both Chambers](disbursements/coverage_and_comparability.md#against-the-house), by `object_class_code`.
+- **Twice a year,** in May and November, 36 to 60 days after the half-year as a rule, 207 at worst. Never revised: corrections are negative lines later.
+- **Missing:** 1995 to March 2011, and most half-years of 1967 to 1983.
+
+### Usage
+What the offices of today's report spent, and how much of it on pay:
+
+```sql
+select
+    a.office_name,
+    -sum(e.net_expenditures_usd)::decimal(14, 2) as spent_usd,
+    -sum(e.net_expenditures_usd) filter (e.object_class = 'Net Payroll Expenses')::decimal(14, 2) as pay_usd
+from duckdata.data.senate.disbursements.accounts as a
+inner join duckdata.data.senate.disbursements.account_expenses as e using (document_id, account_no)
+where a.period_end = date '2026-09-30'
+group by a.office_name
+order by spent_usd desc
+limit 20;
+```
+
+The largest payees of a fiscal year, without pay:
+
+```sql
+select l.payee_name, count(*) as payments, sum(l.amount_usd)::decimal(14, 2) as paid_usd
+from duckdata.data.senate.disbursements.lines as l
+inner join duckdata.data.senate.disbursements.accounts as a using (document_id, account_no)
+where l.object_class is distinct from 'Net Payroll Expenses'
+    and a.period_end in (date '2026-03-31', date '2026-09-30')
+group by l.payee_name
+order by paid_usd desc
+limit 20;
+```
+
+Each appropriation by half-year:
+
+```sql
+select r.period_end, a.appropriation_no, any_value(a.appropriation) as appropriation,
+    -sum(a.net_expenditures_usd)::decimal(14, 2) as spent_usd
+from duckdata.data.senate.disbursements.appropriations as a
+inner join duckdata.data.senate.disbursements.report_parts as f using (document_id)
+inner join duckdata.data.senate.disbursements.reports as r using (report_id)
+where not a.is_total
+group by r.period_end, a.appropriation_no
+order by r.period_end, spent_usd desc;
 ```

@@ -20,6 +20,7 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 [House post-employment](../knowledge-base/house/post_employment/clean_tables.md),
 [House printed financial disclosures](../knowledge-base/house/printed_financial_disclosures/clean_tables.md),
 [RCL](../knowledge-base/orcl/rcl/clean_tables.md),
+[Senate disbursements](../knowledge-base/senate/disbursements/clean_tables.md),
 [Senate financial disclosures](../knowledge-base/senate/financial_disclosures/clean_tables.md),
 [Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md),
 [Senate lobbying disclosures](../knowledge-base/senate/lobbying_disclosures/clean_tables.md),
@@ -124,6 +125,8 @@ Every table that says how far a document or page was read into columns uses thes
 | [House gift travel](../knowledge-base/house/gift_travel/clean_tables.md#what-the-forms-give) | `trip_documents`, `traveler_forms`, `sponsor_forms`, `trip_approvals` | `unparsed_blank`: the form's words are text and the answers are not; `no_form` |
 | [Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md#shape) | `trip_documents` | None |
 | [House disbursements](../knowledge-base/house/disbursements/clean_tables.md#books-read-for-their-lines) | `parses`, `table_parses` | `part_of_book`: a volume, whose book is read whole elsewhere; `not_printed`: the book has no such table |
+| [Senate disbursements](../knowledge-base/senate/disbursements/clean_tables.md#the-lines-of-a-report) | `parses` | `not_landed`: GPO lists the PDF and it has not been fetched |
+| [House foreign travel](../knowledge-base/house/foreign_travel/clean_tables.md#how-well-it-reconciles) | `reports` | `nothing_spent`: the form's box for no expenditures; `no_lines`: an empty table |
 
 `text_status` of the `documents` tables is another question, whether a file has text, not what was made of it. A scan is `none` there and `unparsed_scan` here; a file that cannot be opened is `unreadable` there and `unparsed_file` here.
 

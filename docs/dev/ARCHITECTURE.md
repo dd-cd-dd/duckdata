@@ -276,7 +276,8 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   `raw.house.gift_travel`, the list and pages of `raw.senate.financial_disclosures`, the roll calls and committee sheet of
   `raw.house.members`, the web pages in `documents` of it and of `raw.senate.members`, the `reports` and `pages` of
   `raw.senate.post_employment`, the lists of `raw.house.foreign_travel`, the `listing` of `raw.house.disbursement_scans` and
-  `raw.house.printed_financial_disclosures`, all of `raw.senate.lobbying_disclosures`): the response's `Date`, the time of the download.
+  `raw.house.printed_financial_disclosures`, `report_files`, `senate_documents` and the Senate's page in `documents` of
+  `raw.senate.disbursements`, all of `raw.senate.lobbying_disclosures`): the response's `Date`, the time of the download.
 - **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
   also the stamp of the run's [cache](#cache) directories. It is never a build's own clock.
 
@@ -303,7 +304,7 @@ observation by and its availability is the `realtime_start` column
 ([as_at_dates.md](../knowledge-base/fred/series/as_at_dates.md)).
 
 Each dataset has exactly one rule, cited in the final table of its sourcing file. The rules take
-ten shapes:
+eleven shapes:
 
 | Kind of row | Rule | Example |
 |---|---|---|
@@ -316,6 +317,7 @@ ten shapes:
 | a list of Members, a roll call, an issue or volume (`raw.house.members`, `raw.senate.members`; the day of the Congressional Record in `raw.house.foreign_travel`) | the day the list is of, of the vote or of issue, with no lag; where none is stated, the UTC date of `dd_as_at_date` | `publish-date` `December 22, 2026` -> `2026-12-22` |
 | a notice dated by what it tells of (`raw.house.post_employment`, `raw.senate.post_employment.separations`) | the day the person left, in the Senate the first day barred, with no lag; for the Senate's `reports` and `pages`, the UTC date of `dd_as_at_date` | `12/03/2026` -> `2026-12-03` |
 | a printed volume (`raw.house.disbursement_scans`, `raw.house.printed_financial_disclosures`) | the day of issue in GPO's record, with no lag; for a committee print, which GPO dates by the first day of its period, the day after that period | January to June 1969 -> `1969-07-01` |
+| a printed report (`raw.senate.disbursements`) | the day of issue in GPO's record, with no lag; for a scan without a known day GPO puts January 1, or the end of the period; for `senate_documents`, GPO's `publish_date` | S. Doc. 119-8 -> `2026-11-24` |
 | a filing whose day is not stated, with a legal deadline (`raw.house.gift_travel`) | the day it was due: the return date plus 15 days, not moved for weekends; a withdrawn filing, without a date, takes the UTC date of `dd_as_at_date` | return `12/14/2026` -> `2026-12-29` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
@@ -345,7 +347,8 @@ What follows is the same for every dataset:
   `raw.house.gift_travel.search_results`, `raw.senate.financial_disclosures` (all but `documents`), and the roll calls,
   committee sheet and web pages of `raw.house.members` and `raw.senate.members`, `reports` and `pages` of
   `raw.senate.post_employment`, the lists of `raw.house.foreign_travel`, the `listing` of `raw.house.disbursement_scans`
-  and `raw.house.printed_financial_disclosures`, and all of `raw.senate.lobbying_disclosures`, whose crawl lasts days, and in the
+  and `raw.house.printed_financial_disclosures`, `report_files`, `senate_documents` and the Senate's page in `documents`
+  of `raw.senate.disbursements`, and all of `raw.senate.lobbying_disclosures`, whose crawl lasts days, and in the
   tables of `data` built from them; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
   each page on request and its other hosts send only `Date`, so a stamp falls near its download,
   mostly after the run's start
@@ -363,7 +366,7 @@ What follows is the same for every dataset:
   by the day of publication, report or registration, nor in `raw` and `data` of `house.financial_disclosures`,
   `house.gift_travel`, `house.lobbying_disclosures`, `senate.financial_disclosures`, `senate.gift_travel` and
   `senate.lobbying_disclosures`, dated by the day a filing was filed, received, signed, posted or due, nor of `house.members`, `senate.members`,
-  `house.foreign_travel`, `house.disbursement_scans` and `house.printed_financial_disclosures`, dated by the day of
+  `house.foreign_travel`, `house.disbursement_scans`, `house.printed_financial_disclosures` and `senate.disbursements`, dated by the day of
   a list, vote or issue, of `house.post_employment` and `senate.post_employment`, by the day somebody left, and of
   `house.disbursements`, 60 days after the quarter's end).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
@@ -442,6 +445,8 @@ have one meaning here and in the other docs.
 | `senate.members` | The five list tables together: one snapshot | The greatest `dd_sourced_at` |
 | `senate.post_employment`: `reports` | The table | The greatest `dd_sourced_at` |
 | `senate.post_employment`: `separations`, `pages` | A `filename` | The greatest `dd_sourced_at` |
+| `senate.disbursements`: `report_files`, `senate_documents` | The table | The greatest `dd_sourced_at`, in each table on its own |
+| `senate.disbursements`: `packages`, `package_files` | A `package_id` | The greatest `dd_sourced_at` |
 | `senate.financial_disclosures`: `searches`, `reports` | The table | The greatest `dd_sourced_at` |
 | `senate.financial_disclosures`: `report_pages`, `reports_not_opened` | A `report_id` | The greatest `dd_sourced_at` |
 | `senate.lobbying_disclosures` | A `filing_uuid` in `filings` and `contributions`; an `id` in `registrants`, `clients` and `lobbyists`; a `list` in `constants`; a `listing` in `listings`; an `endpoint` and `id` in `unlisted` | The greatest `dd_sourced_at`, without records that `unlisted` names later |
@@ -510,6 +515,7 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 | `house.members` | A list of the Clerk's whose rows equal the current landing's; a record of GPO's whose sitemap date has not moved; a roll call held; a document with the same `Last-Modified` or the same bytes | A roll call corrected after its year was read once the session had ended: `--from-scratch` asks again |
 | `senate.members` | The whole snapshot, when the rows of its five tables are unchanged but for when the files were written; a document with the same bytes | A change made and undone between two runs |
 | `senate.post_employment` | A report whose rows, mark and footnote equal the current landing's. All are downloaded to tell | A change to a page's other text |
+| `senate.disbursements` | A package whose MODS and PREMIS records GPO answers 304 to or sends unchanged, a list equal to the one held, and a file whose SHA-256 the lake has | A title corrected in GPO's list while its counts stay the same |
 | `senate.financial_disclosures` | The list, where its rows equal the last landed and no page or file is missing. A page or file held | Nothing known: a filed report cannot be edited, and an amendment is a report of its own |
 | `senate.gift_travel` | The index, where its rows equal those last landed. A PDF held, unless its filing has changed or is dated after the file held, and its `Last-Modified` has moved | A PDF replaced with no change to its filing: `--from-scratch` finds it |
 | `senate.lobbying_disclosures` | Filings posted and registrants updated up to the last day covered, and lobbyists and clients up to the last new id held, unasked | An old filing, client or lobbyist edited in place: `--from-scratch` finds it |

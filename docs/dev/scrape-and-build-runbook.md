@@ -67,7 +67,7 @@ and its build 8 GB, so run each alone. `gleif` without a dataset is both of GLEI
 `house financial_disclosures` and `house gift_travel` ask the same host: each keeps its own pace, and the two together
 stay at about one request a second, so never run either twice at once. `house post_employment` asks it too, once a run, and
 `house foreign_travel` every 8 seconds. `house foreign_travel`, `house disbursement_scans`, `house
-printed_financial_disclosures` and `house members` all ask `www.govinfo.gov`: one of them at a time. `senate
+printed_financial_disclosures`, `house members` and `senate disbursements` all ask `www.govinfo.gov`: one of them at a time. `senate
 lobbying_disclosures` needs `lda.gov` to itself, as its limit is per address.
 
 ## Datasets
@@ -96,6 +96,7 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `house post_employment` | both | Seconds, 1 request (2027-01-01) | 2 s |
 | `house printed_financial_disclosures` | both | List and records 8 min, PDFs about 2 h for 8 files (2027-01-01) | 3 s with nothing new; 33 min for all pages on a busy machine (2027-01-01) |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
+| `senate disbursements` | both | If changed, about 30 min and 600 requests with nothing new (estimated). From scratch about 1 h for the lists and records, 9 h for 25.6 GB of PDFs, and the page texts as GPO builds its zips: 8 min to over 100 min each (2027-01-01). Needs `US_PROXY` outside the US for one page. Go on after a stop with `--from-scratch ... --resume`. A subset is package ids: `just scrape --if-changed senate disbursements GPO-CDOC-119sdoc8` | 3 s with nothing new; 16 min to read the lines of all 31 reports; about 1 h 35 min for everything (computed, 2027-01-01) |
 | `senate financial_disclosures` | both | From scratch some 6 h: the list 310 requests and 11 min, 5,745 pages two seconds apart, over 7,400 page images and attachments. If changed, the list, then what is new. Needs `US_PROXY` outside the US. Reports are taken off eFD: scrape before the January after an election, when Senators' six years end | 16 s for all 21 tables (2027-01-01) |
 | `senate gift_travel` | both | 80 min for 1,992 PDFs, 90.8 GB, two downloads at a time (2026-12-31); 9 min replayed from a cache. Seconds with nothing new. From scratch also asks for the date of every PDF held, about 35 min (computed) | 29 min for all PDFs with two processes, 4 s with none new (2027-01-01) |
 | `senate lobbying_disclosures` | both | From scratch about 118,000 requests, 6 days without a key, under a day with `LDA_API_KEY` (computed); goes on with `--resume`. If changed about 100 requests and what is new. The limit is per IP address: run nothing else against lda.gov meanwhile. A subset is parts: `just scrape --if-changed senate lobbying_disclosures filings_2026` | 10 s, 1.8 GB for 103,691 filings (2027-01-01); with 15 times as many the selects alone took 38 s and 4.1 GB |
@@ -118,7 +119,8 @@ files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of the Golden Cop
 filings 314 and 0.3 GB; any other dataset without documents is under 80 files and 0.4 GB. Documents land once each, but
 are the largest: Senate gift travel some 4,450 files and 88 GB, House gift travel some 2,100 and 40 GB, House
 financial disclosures some 330 and 6 GB (all estimated, at the [17 MB](lake-patterns.md#storage) of `V94`), House
-disbursements 32 and 0.6 GB, both chambers' Members some 20 and 0.3 GB, House foreign travel 425 and 8.4 GB. The two sets of GPO's
+disbursements 32 and 0.6 GB, both chambers' Members some 20 and 0.3 GB, House foreign travel 425 and 8.4 GB, Senate disbursements
+some 1,550 and 31 GB (estimated). The two sets of GPO's
 scans, 77 GB, are [not published](ARCHITECTURE.md#publishing). A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake holds 4,467 files and 69 GB (2027-01-01), before any of the House and the
 Senate, of the 20,000 files a Pages deployment takes: [count them](#publish) before a large landing goes online.
 

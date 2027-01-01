@@ -44,7 +44,7 @@ Party and state are the Senator's, and not in this data. Take them as of the tri
 - **Two people of one name are one,** and one person with two spellings is two. Neither shows in the index. 618 names occur once; the most frequent has 18 filings.
 - **48 names stand under more than one office,** and one more under two spellings of the same: a new job, a committee with a new chairman, or two people.
 - **The title and the duty station** are on the sponsor's certification when the portal printed it, and in the list of invitees.
-- **Salaries and dates of employment** of Senate staff are in the [Report of the Secretary of the Senate](https://www.senate.gov/legislative/common/generic/report_secsen.htm), by office and name, twice a year. A join on name and period can tell a committee's staff from the Senator's, and namesakes apart. We do not collect it.
+- **Salaries and dates of employment** of Senate staff are in the [Report of the Secretary of the Senate](../disbursements/README.md), by office and name, twice a year: `duckdata.data.senate.disbursements.salaries`. A join on name and period can tell a committee's staff from the Senator's, and namesakes apart.
 
 ## Trips and groups
 
