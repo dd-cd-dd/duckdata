@@ -26,7 +26,7 @@ What Members of the US House, former Members and candidates for it file about th
 9. **One filing can be thousands of trades.** 20035402 of 2026 lists 3,013, back to 2019: 41% of the trades on that year's e-filed trade reports. Count trades by trade date, not by filing. [Late and bulk filings](periodic_transaction_reports.md#when-trades-reach-the-list).
 10. **The owner may be blank.** `SP`, `DC` and `JT` are optional, so blank does not prove that the filer owns it: 40% of the trades of 2026. The owner of the account, in `investment_vehicles`, settles a few. [Owner labels](schedules_and_value_bands.md#owner-labels).
 11. **Names are typed, and there is no id.** Joining on seat and last name matches 113 of the 117 people with a trade report in 2026. Seats are renumbered and mistyped. [Joining people](identifiers_and_joins.md#people).
-12. **A missing PDF is not a missing filing.** The Clerk lists some filings whose PDF answers 404, and the first crawl of the PDFs, begun on 2026-12-31, may still be adding others. [Missing PDFs](coverage_and_gaps.md#listed-but-not-served).
+12. **A missing PDF is not a missing filing.** Of 63 of the 43,314 filings listed the PDF answers 404. [Missing PDFs](coverage_and_gaps.md#listed-but-not-served).
 13. **A third of the index is of candidates:** 10,467 reports `C` and 3,552 notices `D` and `W`, beside their extensions and amendments. Filter on the type, or on the office in the searches, before counting Members. [Types](filing_types.md).
 14. **The August peak is an extension.** In 2020 and 2021 everybody had until August 13. [Deadlines](law_and_deadlines.md#deadlines).
 

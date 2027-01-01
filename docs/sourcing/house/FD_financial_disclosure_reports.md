@@ -15,7 +15,7 @@ One record is one filing with the Clerk: an annual, new-filer, candidate, termin
 | `candidate_search` | The same for candidates | One request | 18,232 |
 | `asset_type_codes` | The codes e-filed PDFs print after an asset | One page | 48 |
 | `documents` | The PDF of each filing, in parts of at most 4 MiB | One request each | 43,314 PDFs named |
-| `documents_missing` | The PDFs named but not there | The same | Grows with the crawl |
+| `documents_missing` | The PDFs named but not there | The same | 63 |
 
 ## Coverage and limitations
 
@@ -60,7 +60,7 @@ All on `disclosures-clerk.house.gov`; the asset codes are on `fd.house.gov`. No 
 - **`Last-Modified`** is on the ZIPs and the PDFs, not on the searches or the codes. `If-Modified-Since` works (304), `If-None-Match` does not.
 - **Take the folder of a PDF from the link** or from the index's `year`, never from the year searched.
 - **Pace:** one request per 1.5 seconds, from one process at a time. No limit was met at one or two a second. A 401, 403 or 429 stops the run.
-- **Cost:** 25 requests for the lists. All PDFs take about 18 hours and an estimated 6 GB, a day's new ones some minutes.
+- **Cost:** 25 requests for the lists. All PDFs take about 19 hours and 7.4 GB, a day's new ones some minutes.
 
 ### Policy
 
@@ -121,7 +121,7 @@ The current landing of the searches and codes is the table's greatest `dd_source
 
 - **The lists are read as one.** A reading counts only if the ZIPs were built within 10 minutes of each other, the newest is unchanged after the searches, and the search for Members answers the same before and after that for candidates. If not, it is read again after 2 minutes; after three readings the run fails and nothing lands.
 - **The four lists land in one transaction,** then the PDFs, the newest folder year first and its PTRs before the rest. Each folder's year is committed on its own, with what it lacked in `documents_missing`; a large one in several commits, of at most 5,000 PDFs or 512 MiB each.
-- **One `dd_sourced_at` for the run,** kept by `--resume`. The run that began at 2026-12-31 22:23:30 UTC landed the lists first and has been adding PDFs since. A PDF in neither table has not been asked for yet.
+- **One `dd_sourced_at` for the run,** kept by `--resume`. The run that began at 2026-12-31 22:23:30 UTC landed the lists first and the last PDFs at 17:17 UTC the next day. A PDF in neither table has not been asked for yet.
 - **`--if-changed`** lands an index file, a search or the codes only if its rows changed, whatever their order, and asks only for PDFs the lake does not hold, with those recorded as missing. It never sees a PDF the Clerk has replaced.
 - **`--from-scratch financial-pdfs/2020`** asks for that year's PDFs again, at 40 a minute, and lands those whose bytes changed. The lists then land only if changed. Go through the folders and years in turn.
 

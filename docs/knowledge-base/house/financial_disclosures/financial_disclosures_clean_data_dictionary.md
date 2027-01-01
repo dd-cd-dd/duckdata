@@ -7,23 +7,23 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.house.financial_disclosures`) |
 |---|---|---:|---|
 | [`duckdata.data.house.financial_disclosures.filings`](#duckdatadatahousefinancial_disclosuresfilings) | One row per filing: `document_id`. | 43,314 | `yearly_index`, `member_search`, `candidate_search`, `documents_missing`, and the days of `documents` |
-| [`duckdata.data.house.financial_disclosures.documents`](#duckdatadatahousefinancial_disclosuresdocuments) | One row per PDF held: `document_id`. | One per PDF landed | `documents` |
-| [`duckdata.data.house.financial_disclosures.pages`](#duckdatadatahousefinancial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`). | One per page | `documents` |
-| [`duckdata.data.house.financial_disclosures.ptr_transactions`](#duckdatadatahousefinancial_disclosuresptr_transactions) | One row per trade in an e-filed Periodic Transaction Report (PTR): (`document_id`, `line_no`). | 15,058 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.ptr_reports`](#duckdatadatahousefinancial_disclosuresptr_reports) | One row per PTR held, scans too: `document_id`. | One per PTR landed | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_a_assets`](#duckdatadatahousefinancial_disclosuresschedule_a_assets) | One row per asset in an e-filed annual, new filer, candidate or termination report, or an amendment: (`document_id`, `line_no`). | 73,550 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_b_transactions`](#duckdatadatahousefinancial_disclosuresschedule_b_transactions) | One row per trade in them. Key as above. | 17,414 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_c_earned_income`](#duckdatadatahousefinancial_disclosuresschedule_c_earned_income) | One row per source of earned income. Key as above. | 4,870 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_d_liabilities`](#duckdatadatahousefinancial_disclosuresschedule_d_liabilities) | One row per debt. Key as above. | 4,374 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_e_positions`](#duckdatadatahousefinancial_disclosuresschedule_e_positions) | One row per position held outside the House. Key as above. | 4,734 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_f_agreements`](#duckdatadatahousefinancial_disclosuresschedule_f_agreements) | One row per agreement. Key as above. | 790 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_g_gifts`](#duckdatadatahousefinancial_disclosuresschedule_g_gifts) | One row per gift. Key as above. | 7 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_h_travel`](#duckdatadatahousefinancial_disclosuresschedule_h_travel) | One row per trip that others paid for. Key as above. | 409 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_i_charity_payments`](#duckdatadatahousefinancial_disclosuresschedule_i_charity_payments) | One row per payment to a charity instead of a fee. Key as above. | 1 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_j_compensation`](#duckdatadatahousefinancial_disclosuresschedule_j_compensation) | One row per payer of over $5,000. Key as above. | 1,686 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.investment_vehicles`](#duckdatadatahousefinancial_disclosuresinvestment_vehicles) | One row per account, trust or company listed at the end of such a report or of a PTR. Key as above. | 8,015 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.schedule_reports`](#duckdatadatahousefinancial_disclosuresschedule_reports) | One row per such report held, scans too: `document_id`. | One per report landed | `documents` |
-| [`duckdata.data.house.financial_disclosures.notices`](#duckdatadatahousefinancial_disclosuresnotices) | One row per letter held (types `X`, `W`, `D`, `E`, `G`, `R`, `B`), scans too: `document_id`. | 1,362 in folder years 2025 and 2026 | `documents` |
+| [`duckdata.data.house.financial_disclosures.documents`](#duckdatadatahousefinancial_disclosuresdocuments) | One row per PDF held: `document_id`. | 43,251 | `documents` |
+| [`duckdata.data.house.financial_disclosures.pages`](#duckdatadatahousefinancial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`). | 259,808 | `documents` |
+| [`duckdata.data.house.financial_disclosures.ptr_transactions`](#duckdatadatahousefinancial_disclosuresptr_transactions) | One row per trade in an e-filed Periodic Transaction Report (PTR): (`document_id`, `line_no`). | 61,387 | `documents` |
+| [`duckdata.data.house.financial_disclosures.ptr_reports`](#duckdatadatahousefinancial_disclosuresptr_reports) | One row per PTR held, scans too: `document_id`. | 9,503 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_a_assets`](#duckdatadatahousefinancial_disclosuresschedule_a_assets) | One row per asset in an e-filed annual, new filer, candidate or termination report, or an amendment: (`document_id`, `line_no`). | 508,330 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_b_transactions`](#duckdatadatahousefinancial_disclosuresschedule_b_transactions) | One row per trade in them. Key as above. | 157,656 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_c_earned_income`](#duckdatadatahousefinancial_disclosuresschedule_c_earned_income) | One row per source of earned income. Key as above. | 30,188 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_d_liabilities`](#duckdatadatahousefinancial_disclosuresschedule_d_liabilities) | One row per debt. Key as above. | 30,698 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_e_positions`](#duckdatadatahousefinancial_disclosuresschedule_e_positions) | One row per position held outside the House. Key as above. | 28,010 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_f_agreements`](#duckdatadatahousefinancial_disclosuresschedule_f_agreements) | One row per agreement. Key as above. | 5,620 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_g_gifts`](#duckdatadatahousefinancial_disclosuresschedule_g_gifts) | One row per gift. Key as above. | 383 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_h_travel`](#duckdatadatahousefinancial_disclosuresschedule_h_travel) | One row per trip that others paid for. Key as above. | 4,493 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_i_charity_payments`](#duckdatadatahousefinancial_disclosuresschedule_i_charity_payments) | One row per payment to a charity instead of a fee. Key as above. | 217 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_j_compensation`](#duckdatadatahousefinancial_disclosuresschedule_j_compensation) | One row per payer of over $5,000. Key as above. | 8,318 | `documents` |
+| [`duckdata.data.house.financial_disclosures.investment_vehicles`](#duckdatadatahousefinancial_disclosuresinvestment_vehicles) | One row per account, trust or company listed at the end of such a report or of a PTR. Key as above. | 49,409 | `documents` |
+| [`duckdata.data.house.financial_disclosures.schedule_reports`](#duckdatadatahousefinancial_disclosuresschedule_reports) | One row per such report held, scans too: `document_id`. | 23,819 | `documents` |
+| [`duckdata.data.house.financial_disclosures.notices`](#duckdatadatahousefinancial_disclosuresnotices) | One row per letter held (types `X`, `W`, `D`, `E`, `G`, `R`, `B`), scans too: `document_id`. | 9,929 | `documents` |
 | [`duckdata.data.house.financial_disclosures.asset_types`](#duckdatadatahousefinancial_disclosuresasset_types) | One row per asset code: `asset_type_code`. | 48 | `asset_type_codes` |
 
 | All tables | |
@@ -147,7 +147,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `amount_low` | double | Always. | Lower end in dollars. For `Over $1,000,000` it is 1000000; for an exact amount, that. |
 | `amount_high` | double | Null where the band is "over". | Upper end in dollars. For an exact amount the same as `amount_low`. |
 | `capital_gain_over_200` | boolean | On all of 2025 and 2026. Null where the form has no such box: by the samples, to January 2018. | Whether the box "Cap. Gains > $200?" is ticked: 2,522. |
-| `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `⇒` between levels: `W.S.B Trust ⇒ UBS Financial Services 26`. The `vehicle` of a row in `investment_vehicles`, without exception so far. |
+| `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `⇒` between levels: `W.S.B Trust ⇒ UBS Financial Services 26`. The `vehicle` of a row in `investment_vehicles`, but for 79 of the 48,360 of all years: on 75, of 2014 to 2016, it has `>` for `⇒`. |
 | `description` | varchar | 2,020. | The filer's words, as one line: terms of an option, rate of a bond. |
 | `location` | varchar | 267. | Place of an asset, mostly just `US`. |
 | `comment` | varchar | 306. | The filer's words on this trade, as one line. |
@@ -366,7 +366,7 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 | `initial_public_offering` | boolean | On form A. | The answer to whether shares were bought in an initial public offering. |
 | `trust_excluded` | boolean | On parsed reports. | The answer to whether details of a blind or excepted trust are left out: yes on 30. |
 | `assets_excluded` | boolean | On parsed reports. | The answer to whether a spouse's or child's assets, income, trades or debts are left out as exempt: yes on 36. |
-| `certified` | boolean | On parsed reports. | Whether the box under "I CERTIFY" is ticked: always so far. |
+| `certified` | boolean | On parsed reports. | Whether the box under "I CERTIFY" is ticked: on all 16,046. |
 | `signed_by` | varchar | On parsed reports. | Name under "Digitally Signed". |
 | `signed_date` | date | On parsed reports. | Day under "Digitally Signed". |
 | `filer_comments` | varchar | 38. | The filer's words on the whole report, as one line. |

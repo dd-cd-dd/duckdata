@@ -83,14 +83,14 @@ Sources: the summaries for the [112th](https://www.govinfo.gov/content/pkg/CRPT-
 
 ## Listed but not served
 
-The Clerk lists a filing whose PDF is not there. `documents_missing` holds each such answer, with the day it was asked. Known so far: all 36 above, by samples, and some 4-digit `W`, 11 of the 161 asked of folder years 2024 to 2026. A filing in neither `documents` nor `documents_missing` has not been asked for yet: the first crawl of the PDFs began on 2026-12-31, newest first. To see how far it is:
+The Clerk lists a filing whose PDF is not there. `documents_missing` holds each such answer, with the day it was asked, and `filings.pdf_status` is `missing`. On 2027-01-01, once all 43,314 had been asked for, they were 63: the 36 above, and 27 withdrawals, 26 of them with a 4-digit number. 37 are in folder year 2019.
 
 ```sql
-select split_part(document_id, '/', 1) as folder, split_part(document_id, '/', 2) as year,
-    count(distinct document_id) as pdfs
-from duckdata.raw.house.financial_disclosures.documents
+select folder_year, filing_type_code, count(*) as filings, min(pdf_url) as example
+from duckdata.data.house.financial_disclosures.filings
+where pdf_status = 'missing'
 group by all
-order by year desc, folder;
+order by folder_year, filing_type_code;
 ```
 
 ## Not there at all

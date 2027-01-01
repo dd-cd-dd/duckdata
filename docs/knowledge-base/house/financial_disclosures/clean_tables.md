@@ -177,18 +177,30 @@ A PTR prints no totals, so a report is checked against itself. It is `parsed` on
 
 ### Trades read, by folder year
 
-Of the PDFs held on 2027-01-01, while the crawl was still running:
+The filings listed on 2026-12-31, after the crawl had ended on 2027-01-01:
 
-| Folder year | PTRs listed | Held | Parsed | Scans | Trades |
-|---|---:|---:|---:|---:|---:|
-| 2026 | 539 | 539 | 466 | 73 | 7,391 |
-| 2025 | 515 | 515 | 449 | 66 | 7,667 |
-| 2024 | 451 | 451 | 394 | 57 | 2,738 |
-| 2012 to 2023 | 7,998 | 0 | | | |
+| Folder year | PTRs listed | Held | Parsed | With gaps | Scans | Other | Trades |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2026 | 539 | 539 | 466 | 0 | 73 | 0 | 7,391 |
+| 2025 | 515 | 515 | 449 | 0 | 66 | 0 | 7,667 |
+| 2024 | 451 | 451 | 394 | 0 | 57 | 0 | 2,738 |
+| 2023 | 460 | 460 | 388 | 0 | 72 | 0 | 4,211 |
+| 2022 | 624 | 624 | 504 | 1 | 119 | 0 | 3,625 |
+| 2021 | 680 | 680 | 556 | 9 | 115 | 0 | 5,541 |
+| 2020 | 733 | 733 | 579 | 17 | 136 | 1 | 6,995 |
+| 2019 | 683 | 683 | 510 | 10 | 163 | 0 | 5,272 |
+| 2018 | 830 | 830 | 526 | 7 | 297 | 0 | 4,284 |
+| 2017 | 801 | 801 | 504 | 2 | 295 | 0 | 3,838 |
+| 2016 | 765 | 765 | 442 | 8 | 315 | 0 | 3,943 |
+| 2015 | 728 | 728 | 381 | 9 | 338 | 0 | 3,952 |
+| 2014 | 708 | 708 | 280 | 5 | 423 | 0 | 1,930 |
+| 2013 | 788 | 788 | 0 | 0 | 788 | 0 | 0 |
+| 2012 | 198 | 198 | 0 | 0 | 198 | 0 | 0 |
+| All | 9,503 | 9,503 | 5,979 | 68 | 3,455 | 1 | 61,387 |
 
-- **All 1,309 e-filed reports held are `parsed`,** none with gaps. Counted another way, by pairs of dates in `page_text`, they have the same 17,796 trades, report by report.
-- **The day signed is the index's `filing_date` on all 1,309,** and the seat and last name are the index's.
-- **Before 2024 the parser has met one e-filed report a year,** 2014 to 2023, and read all ten whole. Both layouts are among them, but rarer forms of the years to 2021 may turn up as `parsed_with_gaps` or `unparsed_layout`.
+- **5,979 of the 6,048 e-filed reports are `parsed`.** Of 67 only the answer on public offerings is missing, in the one opened because the question ends a page and its boxes begin the next. One has a label of its own, and `ptr-pdfs/2020/20005968` names two fonts alike and is `unparsed_layout`.
+- **Counted another way,** by pairs of dates in `page_text`, the 1,309 of folder years 2024 to 2026 have the same 17,796 trades, report by report.
+- **The day signed is the index's `filing_date` on all 5,979,** and the seat and last name are the index's.
 
 This gives the table as it stands now:
 
@@ -236,30 +248,44 @@ The reports of types `O`, `A`, `T`, `H` and `C` go the same way, by where things
 
 Two programs have drawn the forms: one on all reports sampled that were filed to 2022-03-29, the other on all from 2022-04-10. Both are read, and the heads of the tables have hardly changed: `days_at_own_expense` is missing in 2013 and on a few reports of 2015, and the codes of assets begin in April 2018.
 
-Of the PDFs in the lake on 2027-01-01, while the crawl was still running:
+The filings listed on 2026-12-31, after the crawl had ended on 2027-01-01:
 
-| Folder year | Type | Listed | Held | Parsed | With gaps | Scans | Assets | Trades |
-|---|---|---:|---:|---:|---:|---:|---:|---:|
-| 2026 | `C` | 904 | 904 | 863 | 0 | 41 | 23,139 | |
-| 2026 | `A`, `H`, `T` | 53 | 53 | 52 | 0 | 1 | 3,121 | 288 |
-| 2025 | `O` | 431 | 431 | 399 | 2 | 30 | 19,029 | 15,315 |
-| 2025 | `C` | 930 | 930 | 904 | 0 | 26 | 19,606 | |
-| 2025 | `A` | 136 | 136 | 129 | 0 | 7 | 6,439 | 620 |
-| 2025 | `H`, `T` | 56 | 56 | 51 | 0 | 5 | 2,216 | 1,191 |
-| 2024 | `O` | 372 | 372 | 344 | 0 | 28 | 13,296 | 7,594 |
-| 2024 | `C` | 666 | 666 | 637 | 0 | 29 | 15,506 | |
-| 2024 | `A` | 143 | 143 | 129 | 0 | 14 | 5,213 | 1,308 |
-| 2024 | `H`, `T` | 73 | 73 | 72 | 0 | 1 | 5,981 | 78 |
-| 2003 to 2023 | all | 20,057 | 0 | | | | | |
+| Folder year | Reports listed | Held | Parsed | With gaps | Scans | Other | Assets | Trades |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 2026 | 957 | 957 | 915 | 0 | 42 | 0 | 26,260 | 288 |
+| 2025 | 1,553 | 1,553 | 1,483 | 2 | 68 | 0 | 47,290 | 17,126 |
+| 2024 | 1,254 | 1,254 | 1,182 | 0 | 72 | 0 | 39,996 | 8,980 |
+| 2023 | 1,260 | 1,260 | 1,179 | 3 | 78 | 0 | 38,914 | 13,010 |
+| 2022 | 1,495 | 1,495 | 1,380 | 2 | 113 | 0 | 41,436 | 9,436 |
+| 2021 | 1,402 | 1,402 | 1,296 | 1 | 105 | 0 | 35,759 | 15,607 |
+| 2020 | 1,379 | 1,379 | 1,255 | 2 | 122 | 0 | 39,759 | 14,075 |
+| 2019 | 1,685 | 1,685 | 1,461 | 2 | 222 | 0 | 41,530 | 17,592 |
+| 2018 | 1,758 | 1,758 | 1,448 | 2 | 306 | 2 | 50,168 | 8,403 |
+| 2017 | 1,742 | 1,742 | 1,396 | 3 | 343 | 0 | 49,373 | 12,145 |
+| 2016 | 1,387 | 1,386 | 1,015 | 1 | 370 | 0 | 28,339 | 8,328 |
+| 2015 | 1,103 | 1,103 | 767 | 3 | 333 | 0 | 26,531 | 14,292 |
+| 2014 | 1,531 | 1,529 | 816 | 3 | 709 | 1 | 26,025 | 7,611 |
+| 2013 | 1,760 | 1,760 | 423 | 6 | 1,331 | 0 | 16,950 | 10,763 |
+| 2012 | 874 | 874 | 0 | 0 | 874 | 0 | 0 | 0 |
+| 2011 | 796 | 796 | 0 | 0 | 796 | 0 | 0 | 0 |
+| 2010 | 643 | 643 | 0 | 0 | 643 | 0 | 0 | 0 |
+| 2009 | 655 | 655 | 0 | 0 | 655 | 0 | 0 | 0 |
+| 2008 | 576 | 576 | 0 | 0 | 576 | 0 | 0 | 0 |
+| 2007 | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
+| 2006 | 4 | 4 | 0 | 0 | 4 | 0 | 0 | 0 |
+| 2005 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| 2004 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| 2003 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| 2103 | 1 | 1 | 0 | 0 | 1 | 0 | 0 | 0 |
+| All | 23,822 | 23,819 | 16,016 | 30 | 7,770 | 3 | 508,330 | 157,656 |
 
-- **3,580 of the 3,582 e-filed reports are `parsed`.** In the two others the filer's form itself lacks something: two trades without a type, and a sale without its box.
-- **595 of folder years 2013 to 2024 were read ahead of the crawl,** 33 to 53 a year, all types among them, and all are `parsed`: 24,181 assets and 9,235 trades. They are a sample of 13,650, so rarer forms may still turn up.
-- **By the kind of `doc_id`, 16,050 of the 23,822 reports listed can be read.** The other 7,772 are scans, among them every report to folder year 2012, three in four of 2013, and fewer than one in ten since 2020.
-- **Nothing is lost between page and table.** On 2,995 of them, the letters of the schedules and those of the rows were counted against each other: they differ only in parts of a footnote that the end of a page cuts.
-- **The reports agree with the lists.** The day filed is the index's on 3,581 of 3,582, one day off on the other; the last name on all. The seat differs on 45: the index has another district, on three of them in another state.
+- **16,016 of the 16,049 e-filed reports are `parsed`.** In most of the 30 with gaps the filer's form itself lacks something, in 21 of them only on Schedule B, mostly the type or the box of a trade in a college savings plan. The other three print no Schedule A.
+- **7,770 are scans,** among them every report to folder year 2012, three in four of 2013, and fewer than one in ten since 2020.
+- **Nothing is lost between page and table.** On 2,995 reports, the letters of the schedules and those of the rows were counted against each other: they differ only in parts of a footnote that the end of a page cuts.
+- **The reports agree with the lists.** The day filed is the index's on 16,045 of 16,046, and the last name on all but Nydia Velázquez's five, which the index spells `Velasquez`. The seat differs on 287.
 - **They agree with the PTRs.** Of 7,014 trades in shares with a ticker that Members dated 2025 on a PTR, Schedule B of the same Member's annual report has 6,984 with the same day, type and ticker.
 
-This gives the table as it stands now:
+The same by type of report, as it stands now:
 
 ```sql
 select
@@ -542,6 +568,8 @@ A later landing moves them; no check holds them.
 | `is_amendment` true, null | 3,830, 8,517 |
 | Distinct `doc_id` | 43,309 |
 | `asset_types` | 48 |
+| PDFs held, their bytes and pages; PDFs not there | 43,251, 7,394,711,514, 259,808; 63 |
+| `ptr_transactions`, `ptr_reports`; `schedule_reports`, `schedule_a_assets`, `schedule_b_transactions`; `notices` | 61,387, 9,503; 23,819, 508,330, 157,656; 9,929 |
 | `ptr-pdfs/2026`: `documents`, `pages`, `ptr_transactions` | 539, 1,828, 7,391 |
 | `ptr-pdfs/2025`: `documents`, `ptr_transactions` | 515, 7,667 |
 | `ptr-pdfs/2024`: `documents`, `ptr_transactions` | 451, 2,738 |
