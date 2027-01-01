@@ -45,7 +45,7 @@
     <Key
       items={[
         ...LENDER_KEY.filter((k) => leads.includes(k.colour)),
-        { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
+        { label: "Others", colour: ink.axis },
       ]}
       mark="line"
       label="Line colours"
