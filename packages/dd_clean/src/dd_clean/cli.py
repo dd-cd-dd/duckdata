@@ -16,11 +16,10 @@ from dd_clean.house import disbursements as house_disbursements
 from dd_clean.house import financial_disclosures as house_financial_disclosures
 from dd_clean.house import gift_travel as house_gift_travel
 from dd_clean.house import lobbying_disclosures as house_lobbying_disclosures
+from dd_clean.house import members as house_members
 from dd_clean.orcl import rcl
 from dd_clean.senate import financial_disclosures as senate_financial_disclosures
 from dd_clean.senate import gift_travel as senate_gift_travel
-from dd_clean.house import members as house_members
-from dd_clean.orcl import rcl
 from dd_clean.senate import members as senate_members
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
