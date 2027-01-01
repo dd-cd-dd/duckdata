@@ -45,7 +45,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `organization_code` | varchar | 1,848,707. | Code of the office: LA04JOM is Louisiana 4 and three characters. Null before 2022Q4 and on rows without one, mostly government contributions. |
 | `member_name` | varchar | 5,922,970. | Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH DISTRICT OF TEXAS) included. |
 | `coded_district` | varchar | 1,567,985. | State and district in the code of a Member's or vacant seat's office: LA04, 00 at large, AQ American Samoa. Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4. |
-| `appropriation` | varchar | 7,412,430. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
+| `appropriation` | varchar | 7,412,430. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here: repair marks those rows. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | Always. | Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. |
 | `program_code` | varchar | 1,950,764. | Code of program, as OTHER. Null before 2022Q4. |
 | `object_class` | varchar | Always. | Kind of spending, one of 14, single-spaced: TRAVEL, RENT COMMUNICATION UTILITIES (without the commas of the book). |
@@ -63,7 +63,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `service_start_date` | date | 7,408,362. | First day the goods or services are for. Until 2015Q4 two digits of the year are printed: 70 to 99 are read as 19xx, all others as 20xx. |
 | `service_end_date` | date | 7,408,360. | Last day they are for; can be years ahead, or before the start, as sent. |
 | `amount_usd` | decimal(18,2) | Always. | Dollars charged to the office; below zero for a refund or correction. |
-| `repair` | varchar | 12. | What the build mended in the row: cells_shifted (a comma in the payee had split it) or century (a service date sent with the year 0026, 1818 or 3019). Null where nothing. |
+| `repair` | varchar | 40,608. | What the build mended in the row: cells_shifted (a comma in the payee had split it), century (a service date sent with the year 0026, 1818 or 3019) or appropriation_inferred (the book leaves the heading out and prints the row under the one before: appropriation is told by program or office). Several stand with a comma between. Null where nothing. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents, pages and, with organization, office_pages. |
 | `page_no` | integer | 7,412,430. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |

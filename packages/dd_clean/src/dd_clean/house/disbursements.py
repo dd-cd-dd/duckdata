@@ -311,8 +311,8 @@ CAO_OFFICES: Final = (
     "|OFFICE OF FINANCE"
 )
 """The offices the 2009 Q3 book prints under ``HOUSE LEADERSHIP`` and that are not of it."""
-FOUND_IN_BOOK: Final = ("appropriation", "page_no", "payee_printed")
-"""What no CSV has and its line in the book does."""
+FOUND_IN_BOOK: Final = ("appropriation", "page_no", "payee_printed", "repair")
+"""What no CSV has and its line in the book does; ``repair`` there is of the appropriation."""
 IN_BOOK: Final = {
     "2019 OFFICE OF THE DEMOCRATIC WHIP": "2019 OFFICE OF THE MINORITY WHIP",
     "2020 OFFICE OF THE DEMOCRATIC WHIP": "2020 OFFICE OF THE MINORITY WHIP",
@@ -732,8 +732,10 @@ def build_book(
                     "object_class_code",
                     "object_code",
                     "vendor_id",
-                    "repair",
                 )
+            ),
+            repair=pl.when(pl.col("appropriation").ne_missing(_text("fund"))).then(
+                pl.lit("appropriation_inferred")
             ),
             description=_text("description"),
             transaction_date=pl.when(of_quarter == int(quarter[-1])).then(day).str.to_date(),
@@ -1056,6 +1058,10 @@ def with_book(quarter: str, built: Built, printed: Built) -> tuple[Built, int]:
             [*charge, "payee_name", "description"],
             [*charge, "voucher_no"],
             [*office, "voucher_no", "payee_name"],
+        ).with_columns(
+            repair=pl.concat_str(
+                built.transactions["repair"], "repair", separator=", ", ignore_nulls=True
+            ).replace("", None)
         ),
         located(built.totals, printed.totals, ["file_kind", "total_of", *office, "ytd_amount_usd"]),
         located(built.summary, printed.summary, [*office, "ytd_amount_usd"]),

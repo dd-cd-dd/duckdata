@@ -54,7 +54,7 @@ def test_the_later_layout_says_whose_office_it_is(lake: Execute) -> None:
             "RENT COMMUNICATION UTILITIES",
             "33707",
             date(2024, 10, 14),
-            "century",
+            "century, appropriation_inferred",
             "2024Q4/single_volume",
         )
     ]
@@ -95,9 +95,10 @@ def test_a_row_of_a_csv_has_the_appropriation_and_page_of_its_line_in_the_book(
     ]
 
 
-def test_a_heading_the_book_leaves_out_is_put_back(lake: Execute) -> None:
+def test_a_heading_the_book_leaves_out_is_put_back_and_marked(lake: Execute) -> None:
     assert built(
-        "select distinct program, appropriation from transactions where quarter = '2024Q4'"
+        "select program, appropriation from transactions "
+        "where contains(repair, 'appropriation_inferred')"
     ) == [("OFFICIAL EXPENSES OF MEMBERS", "MEMBERS REPRESENTATIONAL ALLOW")]
 
 

@@ -76,7 +76,8 @@ comment on column lake.data.house.disbursements.transactions.coded_district is
 'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';
 comment on column lake.data.house.disbursements.transactions.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here: repair marks those rows. Null on the few rows from 2016Q1 not found in '
+'the book';
 comment on column lake.data.house.disbursements.transactions.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES';
 comment on column lake.data.house.disbursements.transactions.program_code is
@@ -120,8 +121,9 @@ comment on column lake.data.house.disbursements.transactions.service_end_date is
 comment on column lake.data.house.disbursements.transactions.amount_usd is
 'Dollars charged to the office; below zero for a refund or correction';
 comment on column lake.data.house.disbursements.transactions.repair is
-'What the build mended in the row: cells_shifted (a comma in the payee had split it) or century (a service date '
-'sent with the year 0026, 1818 or 3019). Null where nothing';
+'What the build mended in the row: cells_shifted (a comma in the payee had split it), century (a service date sent '
+'with the year 0026, 1818 or 3019) or appropriation_inferred (the book leaves the heading out and prints the row under '
+'the one before: appropriation is told by program or office). Several stand with a comma between. Null where nothing';
 comment on column lake.data.house.disbursements.transactions.file_name is
 'File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address';
 comment on column lake.data.house.disbursements.transactions.document_id is
