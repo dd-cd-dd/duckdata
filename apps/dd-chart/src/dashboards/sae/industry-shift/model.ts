@@ -1,4 +1,4 @@
-import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
+import type { Bool, Float64, Int16, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { SECTORS, SHORT_SECTORS, TOTAL, isSector } from "../data";
 import { formatChange } from "../format";
@@ -52,12 +52,12 @@ export async function loadShift(): Promise<Shift> {
     code: Utf8;
     fips: Utf8;
     name: Utf8;
-    year: Int32;
+    year: Int16;
     share: Float64;
     change: Float64;
     filled: Bool;
   }>(`with jobs as (
-  select year::int as year, state_fips as fips, state_name as name, industry_code as code,
+  select year, state_fips as fips, state_name as name, industry_code as code,
     employment_not_seasonally_adjusted as jobs
   from lake.data.bls.sae.state_annual
   where industry_level in ('total', 'supersector')

@@ -57,17 +57,17 @@ export async function loadSeasons(): Promise<Seasons> {
   const lastYear = latest.month === 12 ? latest.year : latest.year - 1;
   const firstYear = lastYear - YEARS + 1;
   const rows = await query<{ code: Utf8; name: Utf8; factors: List<Float64> }>(
-    `select code, any_value(name) as name, list(factor order by month) as factors
+    `select code, name, list(factor order by month) as factors
 from (
-  select metro_code as code, any_value(metro_name) as name, month(date) as month,
+  select metro_code as code, metro_name as name, month(date) as month,
     avg(employment_not_seasonally_adjusted / employment_seasonally_adjusted) - 1 as factor
   from lake.data.bls.sae.metro_monthly
   where date between '${String(firstYear)}-01-01' and '${String(lastYear)}-12-01'
-    and industry_code = '${TOTAL}' and employment_seasonally_adjusted > 0
-  group by metro_code, month(date)
-  having count(*) = ${String(YEARS)}
+    and industry_code = '${TOTAL}'
+  group by all
+  having count(employment_seasonally_adjusted) = ${String(YEARS)}
 )
-group by code
+group by all
 having count(*) = 12
 order by code`,
   );

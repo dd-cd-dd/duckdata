@@ -1,4 +1,4 @@
-import type { Int32, Utf8 } from "apache-arrow";
+import type { Int16, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 import { ink, palette } from "../../../palette";
 import { SECTORS, isSector, type Sector } from "../data";
@@ -90,22 +90,19 @@ export async function loadNycIndustries(): Promise<NycIndustries> {
       code: Utf8;
       name: Utf8;
       sector: Utf8;
-      first: Int32;
-      last: Int32;
+      first: Int16;
+      last: Int16;
       before: Int32;
       after: Int32;
-    }>(`with t as (
-  from lake.data.bls.sae.new_york_city_annual where industry_level not in ('total', 'aggregate')
-)
-select industry_code as code, industry_name as name, supersector_code || '000000' as sector,
-  min(year)::int as first, max(year)::int as last,
+    }>(`select industry_code as code, industry_name as name, supersector_code || '000000' as sector,
+  min(year) as first, max(year) as last,
   arg_min(employment_not_seasonally_adjusted, year)::int as before,
   arg_max(employment_not_seasonally_adjusted, year)::int as after
-from t
-where year in (select unnest([min(year), max(year)]) from t)
-group by all
-having count(*) = 2`),
-    query<{ year: Int32; jobs: Int32 }>(`select year::int as year,
+from lake.data.bls.sae.new_york_city_annual
+where industry_level not in ('total', 'aggregate')
+group by code, name, sector
+qualify first = min(first) over () and last = max(last) over ()`),
+    query<{ year: Int16; jobs: Int32 }>(`select year,
   employment_not_seasonally_adjusted::int as jobs
 from lake.data.bls.sae.new_york_city_annual
 where industry_level = 'total'

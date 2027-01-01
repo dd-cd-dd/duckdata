@@ -1,4 +1,4 @@
-import type { Bool, Float64, Int32, Null, Utf8 } from "apache-arrow";
+import type { Bool, Float64, Int16, Int32, Null, Utf8 } from "apache-arrow";
 import { query } from "../../access";
 
 // The reads more than one chart shares. Each runs once per page; DuckDB caches the files they read.
@@ -56,7 +56,7 @@ type Nullable = Float64 | Null;
 /** Reads the measures and then `rest`: the area's columns, and which rows. */
 async function read(rest: string): Promise<AreaRow[]> {
   const rows = await query<{
-    year: Int32;
+    year: Int16;
     area: Utf8;
     name: Utf8;
     code: Utf8;
@@ -64,7 +64,7 @@ async function read(rest: string): Promise<AreaRow[]> {
     hours: Nullable;
     hourly: Nullable;
     weekly: Nullable;
-  }>(`select year::int as year, industry_code as code,
+  }>(`select year, industry_code as code,
   employment_not_seasonally_adjusted::double as jobs, avg_weekly_hours as hours,
   avg_hourly_earnings as hourly, avg_weekly_earnings as weekly, ${rest}`);
   if (rows.length === 0) throw new Error(`No rows for ${rest}`);

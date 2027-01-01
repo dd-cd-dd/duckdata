@@ -50,7 +50,7 @@ export async function loadShock(): Promise<Shock> {
     fall: Float64;
     since: Float64;
     before: Float64;
-  }>(`select metro_code as code, any_value(metro_name) as name,
+  }>(`select metro_code as code, metro_name as name,
   ${at("2020-02-01")}::double as jobs,
   ${at("2020-04-01")} / jobs - 1 as fall,
   ${at(now)} / jobs - 1 as since,
@@ -59,7 +59,7 @@ from lake.data.bls.sae.metro_monthly
 where industry_code = '${TOTAL}'
   and date in ('2015-02-01', '2020-02-01', '2020-04-01', '${now}')
   and metro_name not like '%, PR'
-group by metro_code
+group by all
 having count(employment_seasonally_adjusted) = 4
 order by jobs desc, code`);
   if (metros.length === 0)
