@@ -9,7 +9,7 @@ Trips that private sponsors paid for, taken by Members of the US House, its offi
 | Tables | Clean: `duckdata.data.house.gift_travel`; start with `filings`. Raw: three in `duckdata.raw.house.gift_travel` |
 | Time span | Filing years 2020 to 2026, a rolling window of six years at the source |
 | Size | 10,004 filings online, 387 of them amendments; 1,841 in the Members' folder, 8,163 in the staff's |
-| Frequency and lag | Due 15 days after the trip. The PDF is posted a median of 14 to 17 days after it (2020 to 2022) |
+| Frequency and lag | Due 15 days after the trip. The PDF is posted a median of 13 to 17 days after it |
 | Revised | By a further filing, marked as an amendment. The index is also edited in place |
 | Only in the PDFs | Costs, relatives, approval and agenda; the clean tables have them for forms that are not scans: [coverage](clean_tables.md#what-the-forms-give) |
 | Not in it | trips paid for by governments, campaigns or friends |

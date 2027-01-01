@@ -38,8 +38,8 @@ All join on `document_id`, the Clerk's `DocID`.
 
 - **Count trips with `trip_filing_no = 1`.** Of 10,007 filings not withdrawn, 9,603 are the first of their trip. 387 are amendments, and 84 more are second originals.
 - **The match can miss.** 67 amendments are the first of their trip here: the original is older than the window, or gives other dates or another spelling of the name. Five trips have filings under two Members: a correction, or two people of one name.
-- **For the latest word on a trip** take `trip_filing_no = trip_filing_count`, but not for its cost: an amendment can be [the corrected page alone](coverage_and_comparability.md#amendments-and-repeats). Of 62 trips with several PDFs held and a cost in any, 9 have it only in an earlier one.
-- **The cost of an amended trip may be the old one.** Of 49 amendments with a sponsor's form that could be read, 37 have it ticked `Original` and 4 `Amendment`. `may_be_superseded` in the query below marks them; the PDF decides.
+- **For the latest word on a trip** take `trip_filing_no = trip_filing_count`, but not for its cost: an amendment can be [the corrected page alone](coverage_and_comparability.md#amendments-and-repeats). Of 168 trips with several filings and a cost in any, 30 have it only in an earlier one.
+- **The cost of an amended trip may be the old one.** Of 124 amendments with a sponsor's form that could be read, 80 have it ticked `Original` and 29 `Amendment`. `may_be_superseded` in the query below marks them; the PDF decides.
 - **Group by `member_bioguide_id`,** not by `member_name`, which the Clerk writes anew when a Member's name changes. It is the Member who signs for the traveller, or is the traveller.
 - **Count filings, not rows, of `destinations`:** `count(distinct document_id)`. 970 filings in the search name several places.
 - **Match sponsors by pattern:** `sponsor ilike '%aspen institute%'`. There are 848 spellings, and no id.
@@ -109,12 +109,12 @@ Only forms with text of their own are read. A scan is not, even where a scanner 
 | `unparsed_scan` | It is a scan | No form is read: they are scans, or on pages without text |
 | `unparsed_layout` | The form is laid out like none known | No form is read, for that reason |
 | `unparsed_blank` | The form's own words are text, the answers are not | No form is read, for that reason |
-| `no_form` | | Every page has text, and none is a form. One: a portfolio, its forms in files inside it |
+| `no_form` | | Every page has text, and none is a post-travel form. Six, one of them a portfolio, its forms in files inside it |
 | `unparsed_file` | | pypdf cannot open the file, or it is no PDF. None so far. A page it cannot read is named in the log, and the others are read |
 
 The answers asked for are name, dates, destination and sponsors of a traveler's form; sponsors, destination, dates, travelers and expenses of a sponsor's; date, destination, dates and sponsors of a letter. A `signed_date` is mostly typed but can be written by hand, so its absence alone leaves a form `parsed`.
 
-Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, and 134 of 2023. "In the text" counts PDFs in which the form or letter was recognised at all.
+Coverage of the PDFs, all 10,004 that the Clerk listed on 2026-12-31. "In the text" counts PDFs in which the form or letter was recognised at all.
 
 | Filing year, folder | PDFs | With any text | Pages with text | `parsed` | `parsed_with_gaps` | Neither |
 |---|---:|---:|---:|---:|---:|---:|
@@ -124,24 +124,33 @@ Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, 
 | 2021, `ST` | 639 | 47% | 24% | 34 | 117 | 488 |
 | 2022, `MT` | 327 | 55% | 42% | 31 | 99 | 197 |
 | 2022, `ST` | 1,263 | 65% | 45% | 85 | 446 | 732 |
-| 2023, `MT`, part | 45 | 53% | 44% | 2 | 12 | 31 |
-| 2023, `ST`, part | 89 | 69% | 55% | 9 | 38 | 42 |
+| 2023, `MT` | 324 | 69% | 55% | 23 | 122 | 179 |
+| 2023, `ST` | 1,078 | 71% | 50% | 88 | 417 | 573 |
+| 2024, `MT` | 370 | 72% | 54% | 16 | 126 | 228 |
+| 2024, `ST` | 1,743 | 70% | 44% | 106 | 499 | 1,138 |
+| 2025, `MT` | 334 | 78% | 55% | 0 | 52 | 282 |
+| 2025, `ST` | 1,375 | 73% | 55% | 46 | 357 | 972 |
+| 2026, `MT` | 292 | 83% | 67% | 3 | 132 | 157 |
+| 2026, `ST` | 1,764 | 82% | 62% | 209 | 755 | 800 |
 
 | Filing year | PDFs | Traveler's form: in the text, `parsed`, `parsed_with_gaps` | Sponsor's form | Approval letter |
 |---|---:|---:|---:|---:|
 | 2020 | 362 | 0 | 0 | 0 |
 | 2021 | 772 | 96, 59, 16 | 189, 164, 7 | 318, 300, 1 |
 | 2022 | 1,590 | 271, 190, 24 | 640, 529, 70 | 905, 872, 3 |
-| 2023, part | 134 | 23, 20, 0 | 56, 45, 9 | 76, 75, 0 |
+| 2023 | 1,402 | 324, 208, 27 | 668, 453, 125 | 913, 893, 3 |
+| 2024 | 2,113 | 431, 251, 27 | 888, 507, 126 | 1,371, 1,364, 2 |
+| 2025 | 1,709 | 390, 175, 23 | 616, 282, 40 | 1,188, 1,177, 1 |
+| 2026 | 2,056 | 640, 396, 45 | 1,164, 796, 159 | 1,616, 1,612, 0 |
 
-- **Why a PDF is `parsed_with_gaps`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 511 of 742 have the sponsor's form in full and no traveler's form in their text.
+- **Why a PDF is `parsed_with_gaps`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 1,774 of 3,152 have the sponsor's form in full and no traveler's form in their text.
 - **Why a form is:** dates without a year (`October 13`), or "See Attached" for the other expenses. Neither is filled in from elsewhere.
-- **Why a form is `unparsed_layout`:** somebody has made the form anew instead of filling in the Committee's. Eight of the nine sponsor's forms of this kind are of one event, the Partnership for a Secure America's of September 2022.
-- **Why a form is `unparsed_blank`:** its answers are drawn as the outlines of letters, with no characters behind them; the page looks typed, and only OCR would read it. 3 forms in the coverage above, but 5 of 24 PDFs tried of 2024 to 2026, not chosen at random, have one on the form of 7/2023. Expect it more in the later years.
-- **Checked against the Clerk's list:** both dates agree on 268 of 282 traveler's forms, 774 of 820 sponsor's forms and 1,177 of 1,260 letters. In the five forms opened beside their PDF, the paper itself says something else than the list, mostly by a slip: a wrong month, a day for a year. A letter can be for other days than the trip took.
+- **Why a form is `unparsed_layout`:** somebody has made the form anew instead of filling in the Committee's. Of the 45 sponsor's forms of this kind 17 are Stanford University's and 8 are of one event, the Partnership for a Secure America's of September 2022. The 243 traveler's forms are of many hands.
+- **Why a form is `unparsed_blank`:** its answers are drawn as the outlines of letters, with no characters behind them; the page looks typed, and only OCR would read it. 1,023 forms in 913 PDFs, 3 of them before 2023: in 635 PDFs nothing else could be read.
+- **Checked against the Clerk's list:** both dates agree on 1,222 of 1,331 traveler's forms, 2,819 of 3,125 sponsor's forms and 6,092 of 6,255 letters. In the five forms opened beside their PDF, the paper itself says something else than the list, mostly by a slip: a wrong month, a day for a year. A letter can be for other days than the trip took.
 - **Totals in a cell** (`$641.85 (airfare) + $217 (coach bus) = $858.85`) are left out when the other amounts add up to them. When they do not, the cell is `unread`. The forms have no total of their own.
 - **A rate** (`$735 ($245/night)`) is part of the description, never an amount.
-- **`official_purpose`** is from question 8 of the Traveler Form and only where that is filled in as fields: 122 PDFs. The post-travel forms do not ask for a purpose; `meetings_attended` is the nearest.
+- **`official_purpose`** is from question 8 of the Traveler Form and only where that is filled in as fields: 555 PDFs. The post-travel forms do not ask for a purpose; `meetings_attended` is the nearest.
 
 ## How it is written
 
@@ -149,7 +158,7 @@ Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, 
 just build house gift_travel
 ```
 
-The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It reads the forms in them the same way, about 2,200 PDFs in 2 minutes; those without any text are not opened. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. The first 873 PDFs (3.8 GB, 21,268 pages) took 4 minutes.
+The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It reads the forms in them the same way; those without any text are not opened. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. All 10,004 PDFs (43 GB, 276,835 pages) took 87 minutes on a busy machine, the last 10 for the forms, with 2 GB of memory (2027-01-01).
 
 After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_layout`: if there are many, of several sponsors, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
 

@@ -12,7 +12,7 @@ One record is one post-travel disclosure by a House Member, officer or employee,
 |---|---|---|---:|
 | `yearly_index` | The index: filer, Member, seat, places, dates, sponsor | Nine yearly ZIPs | 10,173 |
 | `search_results` | The filings now online, each with the address of its PDF | The search, asked for everything | 10,004 |
-| `documents` | The PDFs: costs, purpose, relatives, agenda | One request each | 10,004 PDFs listed, about 39 GB |
+| `documents` | The PDFs: costs, purpose, relatives, agenda | One request each | 10,004 PDFs, 43.1 GB |
 
 Measured 2026-12-31, unless dated otherwise.
 
@@ -81,7 +81,7 @@ Each ZIP holds `{year}Travel.xml` and `{year}Travel.txt` (tab, header, CRLF, UTF
 - **Dates** are `M/D/YYYY` without zero padding in the files, `MM/DD/YYYY - MM/DD/YYYY` in the search.
 - **The search result's order** changes from one request to the next. Raw is sorted by `doc_id`.
 - **Relative links:** the search gives a PDF's path from the site's root, not from `/GiftTravelFilings/`.
-- **PDF sizes:** the mean is 3.8 MB for 2020, 4.6 MB for 2021 and 4.1 MB for 2022. The largest seen, `600010195`, has 73,366,820 bytes for 19 pages.
+- **PDF sizes:** 43.1 GB in all. The mean is between 3.8 MB for 2020 and 2026 and 5.4 MB for 2025. The largest, `500031071`, has 88,220,760 bytes for 46 pages.
 
 ## Raw tables
 

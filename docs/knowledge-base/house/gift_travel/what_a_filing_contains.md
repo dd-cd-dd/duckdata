@@ -1,6 +1,6 @@
 # House gift travel: what a filing contains
 
-The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`, its forms in columns from [`trip_documents`](clean_tables.md#what-the-forms-give) on, where they are not scans. Figures on PDFs are of the 2,858 landed by 2027-01-01 01:21 UTC, all of 2020 to 2022 and part of 2023, unless they name others.
+The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`, its forms in columns from [`trip_documents`](clean_tables.md#what-the-forms-give) on, where they are not scans. Figures on PDFs are of all 10,004 that the Clerk listed on 2026-12-31, unless they name others.
 
 ## The forms
 
@@ -71,7 +71,7 @@ An example, [`500022694`](https://disclosures-clerk.house.gov/gtimages/MT/2020/5
 ## Reading the PDFs
 
 - **Order:** usually the traveller's form, the sponsor's costs, page 2 of the Traveler Form, the sponsor's form, the approval letter, then lists and agendas. Do not rely on a page number.
-- **Length:** median 24 pages, mean 27, from 1 to 158.
+- **Length:** median 24 pages, mean 28, from 1 to 352.
 - **Scans:** all 362 PDFs of 2020 are scans without text. The form of 12/2018 had to be handed in at the Clerk's office, which [stamped it](coverage_and_comparability.md#how-late-filings-are). Those since are to be [sent by email](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Employee-Post-Travel-2023-new-logo.pdf), and from 2021 many PDFs have text on some pages.
 
 | Filing year | PDFs read | No text at all | Text on some pages | Text on every page |
@@ -79,11 +79,14 @@ An example, [`500022694`](https://disclosures-clerk.house.gov/gtimages/MT/2020/5
 | 2020 | 362 | 362 | 0 | 0 |
 | 2021 | 772 | 416 | 312 | 44 |
 | 2022 | 1,590 | 588 | 912 | 90 |
-| 2023, part | 134 | 49 | 78 | 7 |
+| 2023 | 1,402 | 418 | 845 | 139 |
+| 2024 | 2,113 | 627 | 1,329 | 157 |
+| 2025 | 1,709 | 439 | 1,155 | 115 |
+| 2026 | 2,056 | 377 | 1,404 | 275 |
 
-- **Text may be the printed form without the answers.** They can be in form fields or notes, which the text of a page leaves out: of the 1,166 post-travel forms with text of their own, 681 are filled in by field. Those answers are in `form_entries`. Or they are handwriting or a picture, and nowhere.
-- **Text may be out of date.** In [`500028218`](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2, the amended form, shows $7,539.78 for transport and has only the printed form as text; page 3, the original, yields $7,171.58. Look at every sponsor form in a bundle and read its box. Of the 49 filings listed as amendments whose sponsor's form could be read, 37 have one ticked `Original`, 8 one without a readable tick, and 4 one ticked `Amendment`. So the costs the clean tables have for an amendment may be the old ones: [how to tell](clean_tables.md#querying-safely).
-- **Portfolios:** [`500023302`](https://disclosures-clerk.house.gov/gtimages/MT/2021/500023302.pdf) is a container of 7 files. Its one page says to open it in Acrobat, and that sentence is all its text. The forms are the files attached inside: take them out with `pdfdetach -saveall`. It is the only one among 2,911 PDFs checked, all of 2020 to 2022 and some since. One other, `500025878`, holds a file beside its own pages, an Additional Sponsor Form.
+- **Text may be the printed form without the answers.** They can be in form fields or notes, which the text of a page leaves out: of the 6,090 post-travel forms with text of their own, 2,845 are filled in by field. Those answers are in `form_entries`. Or they are handwriting or a picture, and nowhere.
+- **Text may be out of date.** In [`500028218`](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2, the amended form, shows $7,539.78 for transport and has only the printed form as text; page 3, the original, yields $7,171.58. Look at every sponsor form in a bundle and read its box. Of the 124 filings listed as amendments whose sponsor's form could be read, 80 have one ticked `Original`, 15 one without a readable tick, and 29 one ticked `Amendment`. So the costs the clean tables have for an amendment may be the old ones: [how to tell](clean_tables.md#querying-safely).
+- **Portfolios:** [`500023302`](https://disclosures-clerk.house.gov/gtimages/MT/2021/500023302.pdf) is a container of 7 files. Its one page says to open it in Acrobat, and that sentence is all its text. The forms are the files attached inside: take them out with `pdfdetach -saveall`. It is the only one whose text says so. Another, `500025878`, holds a file beside its own pages, an Additional Sponsor Form.
 - **The footer dates the form:** `Version date 12/2018`, `05/2019` and `3/2021` before `last updated 7/2023`. Old versions go on being used: a bundle of 2023 can hold forms of both 2021 and 2023.
 - **Forms before April 2021** tell "grantmaking" from "non-grantmaking" sponsors. Since then there is one Additional Sponsor Form.
 - **Personal details:** page 1 of the Traveler Form, with office telephone and address, should be left out and sometimes is not.

@@ -66,17 +66,20 @@ The lists give no date of receipt. What comes near it:
 | Where | What | How good |
 |---|---|---|
 | A stamp on page 1 of filings handed in on paper, `LEGISLATIVE RESOURCE CENTER 2020 JAN -7 PM 3:05` on [`500022698`](https://disclosures-clerk.house.gov/gtimages/ST/2020/500022698.pdf) | The day and minute of receipt | The true date, but only as an image: no table has it. Seen on all 5 PDFs of 2020 opened for it, on none of 18 of February 2021 to July 2022 |
-| `documents.dd_as_at_date`, the PDF's `Last-Modified` | When the Clerk's office scanned or posted it (inferred): on a weekday, mostly in office hours, and in the filing year but for three of late December 2022, filed under 2023 | Every filing. Not before receipt; two days after the stamp on `500022698` |
+| `documents.dd_as_at_date`, the PDF's `Last-Modified` | When the Clerk's office scanned or posted it (inferred): mostly in office hours, on a weekday but for 48 of 2025, and in the filing year but for eight of late December, filed under the next | Every filing. Not before receipt; two days after the stamp on `500022698` |
 | `traveler_forms.signed_date` | When the traveller signed | A lower bound, for forms read with a typed date. It can be long before: `500023060` is signed 3 March 2020 and stamped 17 December |
 
-The stamp ends because the channel changed: the form of 12/2018 is to be filed at the Clerk's office in the Cannon building, that of 3/2021 by email. By the date of the PDF, for those landed by 2027-01-01 01:21 UTC:
+The stamp ends because the channel changed: the form of 12/2018 is to be filed at the Clerk's office in the Cannon building, that of 3/2021 by email. By the date of the PDF, for all 10,004 that the Clerk listed on 2026-12-31:
 
 | Filing year | PDFs | Days from return to PDF, median | Middle half | Later than the 15th day |
 |---|---:|---:|---|---:|
 | 2020 | 362 | 17 | 12 to 39 | 204 |
 | 2021 | 772 | 15 | 11 to 19 | 364 |
 | 2022 | 1,590 | 14 | 11 to 18 | 625 |
-| 2023, part | 134 | 12 | 9 to 16 | 38 |
+| 2023 | 1,402 | 13 | 10 to 17 | 463 |
+| 2024 | 2,113 | 13 | 10 to 17 | 628 |
+| 2025 | 1,709 | 13 | 10 to 17 | 559 |
+| 2026 | 2,056 | 13 | 10 to 16 | 579 |
 
 The last column is an upper bound of late filings: posting comes after receipt, and a deadline on a weekend moves.
 
@@ -95,7 +98,7 @@ limit 10;
 
 ## Amendments and repeats
 
-An amendment is a filing of its own, with its own `DocID` and PDF. Nothing names the original, and the PDF need not be complete: it can be the corrected form alone, such as the one page of [`500022698`](https://disclosures-clerk.house.gov/gtimages/ST/2020/500022698.pdf), with no costs, letter or agenda. Of the 174 amendments among the PDFs landed by 2027-01-01 01:21 UTC, 21 have at most two pages and 28 at most five; of the 2,684 originals, 8 and 11. Read an amendment together with the filing it amends.
+An amendment is a filing of its own, with its own `DocID` and PDF. Nothing names the original, and the PDF need not be complete: it can be the corrected form alone, such as the one page of [`500022698`](https://disclosures-clerk.house.gov/gtimages/ST/2020/500022698.pdf), with no costs, letter or agenda. Of the 387 amendments 21 have at most two pages and 28 at most five; of the 9,617 originals, 23 and 46. Read an amendment together with the filing it amends.
 
 - **By traveller and departure,** ignoring case and spaces, 327 of 387 amendments match an original; 318 also agree on the return. Two more, `500022722` and `500023917`, match another amendment only.
 - **What it changes:** of 330 pairs, the sponsor differs in 44, the destination in 24, the return date in 9. In the rest these are the same, so the change is in the PDF: probably the cost, or a missing part.
@@ -138,9 +141,11 @@ Dates are typed from the forms. Most lengths are lawful: 7,083 of 10,004 filings
 | `500024806` | 2021-05-04 to 2022-05-05 | Year |
 | `500026690` | 2023-06-29 to 2023-07-30 | Month |
 | `500033814` | 2026-03-06 to 2026-04-02 | Month |
-| `600010150`, `600010151` | 13 to 15 December 2026 | Month: the PDFs say November |
+| `500029761` | 2025-04-14 to 2025-04-16 | Month: posted 17 March 2025 |
+| `500033312` | 2025-10-24 to 2025-10-25 | Posted five days before |
+| `600010150` to `600010158`, `600010168` | 12 to 24 December 2026 | Month: posted on 1 and 7 December; the forms and letters in eight of the ten say November |
 
-The fault is inferred but for the first and the last two, whose PDFs were read. A PDF posted before its listed departure is a sure sign: of the 2,858 landed by 2027-01-01 01:21 UTC, only `500022784` was. One more, `500023560`, was posted before its listed return. `dd_effective_date` is reckoned from the return date as listed, so it is wrong with it.
+The fault is inferred but for `500022784` and those eight, whose PDFs say so. A PDF posted before its listed departure is a sure sign: 13 of 10,004 were, `500022784` and the last twelve. One more, `500023560`, was posted before its listed return. `dd_effective_date` is reckoned from the return date as listed, so it is wrong with it.
 
 ## The index is rewritten
 
