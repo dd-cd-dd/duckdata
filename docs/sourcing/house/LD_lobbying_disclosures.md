@@ -43,7 +43,7 @@ No schema or description of the XML was found. The filing system's help, `lda.co
 
 ### Policy
 
-[House website privacy policy](https://www.house.gov/privacy-policy), the only terms linked from the download page. It sets no condition on using the data. `disclosurespreview.house.gov/robots.txt` gets the 500 of 75 bytes that this host gives for every file it does not have, so there is none; `lobbyingdisclosure.house.gov/robots.txt` answers 404. The law has the Clerk offer the filings online, free to search, sort and download ([2 USC 1605](https://uscode.house.gov/us/usc/t2/s1605/)).
+[House website privacy policy](https://www.house.gov/privacy-policy), the only terms linked from the download page. It sets no condition on using the data. `disclosurespreview.house.gov/robots.txt` gets the 500 of 75 bytes that this host gives for every file it does not have, so there is none; `lobbyingdisclosure.house.gov/robots.txt` answers 404.
 
 ### Keys and accounts
 

@@ -116,7 +116,7 @@ Traps, each of which cost a debugging session:
 | Pattern | Status | Why, and what was observed |
 |---|---|---|
 | Replacing a clean table, a partition or a year in one transaction | Used | The replaced files stay on disk for time travel, so each rebuild adds a full copy (10.1 GB on disk for 3.1 GB live after rebuilding 20 years) |
-| Every raw landing kept live | Used | Unlike a replaced copy, an older landing is live rows, not a dead file: expire and cleanup do not remove it and the published lake carries it. Each landing adds its full size: a Fannie Mae release 1,788 files and 28 GB, where the published lake holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment takes |
+| Every raw landing kept live | Used | Unlike a replaced copy, an older landing is live rows, not a dead file: expire and cleanup do not remove it and the published lake carries it. Each landing adds its full size: a Fannie Mae release 1,788 files and 28 GB, where the published lake holds 4,467 files (2027-01-01) of the 20,000 a Pages deployment takes |
 | `ducklake_expire_snapshots` + `ducklake_cleanup_old_files` | Not done | They work (187 MB of dead copies removed, every row left), but they act on the whole lake and end time travel for every table: a policy to decide, not a step of a build |
 | DuckLake snapshots as the record of when a table was written | Used | Hence no `dd_built_at` or `dd_cleaned_at` column |
 | `target_file_size` 15 MB lake-wide (`V11`; `V1` set 20 MB) | Used | DuckLake rolls to a new file only once a write has passed the target, so a file overshoots it by up to one row group: at 20 MB, 67 HMDA files were 25.0 to 26.3 MiB, over the Pages limit of 25 MiB. At 15 MB the largest live file is 22.6 MiB |

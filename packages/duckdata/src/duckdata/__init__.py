@@ -123,11 +123,11 @@ def current(
     """The current landing of each unit of the lake table ``name``, as SQL to follow ``from``.
 
     That is the unit's landing with the latest ``dd_as_at_date``, then the latest
-    ``dd_sourced_at``. Where a source is crawled (FRED, the Electoral Commission, ORCL), it is the
-    one with the latest ``dd_sourced_at``: its pages are stamped one by one, and the latest stamp
-    of a crawl can be earlier than that of the crawl before it. So it is for GLEIF's code lists:
-    the list last read is the one GLEIF publishes, even where it went back to an older file. And
-    for documents, which land only when they have changed.
+    ``dd_sourced_at``. Of a dataset in ``_LAST_READ`` it is the one with the latest
+    ``dd_sourced_at``. Most are crawled: their pages are stamped one by one, and the latest stamp
+    of a crawl can be earlier than that of the crawl before it. Of others, such as GLEIF's code
+    lists, the list last read is the one published, even where it went back to an older file. So it
+    is for documents, which land only when they have changed.
     ``<name> where true`` where every row counts.
 
     It ends in a ``where``, so a query may go on with ``and ...``; put it in parentheses to join or
