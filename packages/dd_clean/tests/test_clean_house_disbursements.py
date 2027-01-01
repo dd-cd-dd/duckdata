@@ -95,6 +95,12 @@ def test_a_row_of_a_csv_has_the_appropriation_and_page_of_its_line_in_the_book(
     ]
 
 
+def test_a_heading_the_book_leaves_out_is_put_back(lake: Execute) -> None:
+    assert built(
+        "select distinct program, appropriation from transactions where quarter = '2024Q4'"
+    ) == [("OFFICIAL EXPENSES OF MEMBERS", "MEMBERS REPRESENTATIONAL ALLOW")]
+
+
 def test_a_quarter_whose_book_has_not_landed_has_the_rows_of_its_csvs(lake: Execute) -> None:
     lake(
         "delete from lake.raw.house.disbursements.documents "

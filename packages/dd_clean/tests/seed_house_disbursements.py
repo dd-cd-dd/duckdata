@@ -168,7 +168,7 @@ BOOKS: Final[Mapping[str, bytes]] = {
         _front("October 1", "December 31", 2024),
         [
             HEAD,
-            "MEMBERS REPRESENTATIONAL ALLOW",
+            "INTERN ALLOWANCES",  # of an office before: the book leaves out the heading of this one
             "2024 HON. MIKE JOHNSON",
             "OFFICIAL EXPENSES OF MEMBERS",
             "RENT, COMMUNICATION, UTILITIES ........ 480.45 120.45",
