@@ -150,6 +150,7 @@ create table lake.data.house.disbursements.totals (
     object_class varchar,
     amount_usd decimal(18, 2) not null,
     ytd_amount_usd decimal(18, 2),
+    repair varchar,
     file_name varchar not null,
     document_id varchar not null,
     page_no integer,
@@ -181,7 +182,7 @@ comment on column lake.data.house.disbursements.totals.total_of is
 'What it adds up: object_class (within a program, detail only), program or office';
 comment on column lake.data.house.disbursements.totals.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here: repair marks those rows. Null on a few rows of 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.totals.program is
 'Program added up, single-spaced; null for an office';
 comment on column lake.data.house.disbursements.totals.object_class is
@@ -190,6 +191,8 @@ comment on column lake.data.house.disbursements.totals.amount_usd is
 'Total of the quarter, in dollars';
 comment on column lake.data.house.disbursements.totals.ytd_amount_usd is
 'Total of the budget year to the end of the quarter; null where file_kind is detail';
+comment on column lake.data.house.disbursements.totals.repair is
+'appropriation_inferred where the book leaves the heading out, so the build tells it. Null where nothing was mended';
 comment on column lake.data.house.disbursements.totals.file_name is
 'File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address';
 comment on column lake.data.house.disbursements.totals.document_id is
@@ -217,6 +220,7 @@ create table lake.data.house.disbursements.summary (
     object_class varchar not null,
     amount_usd decimal(18, 2) not null,
     ytd_amount_usd decimal(18, 2) not null,
+    repair varchar,
     file_name varchar not null,
     document_id varchar not null,
     page_no integer,
@@ -252,7 +256,7 @@ comment on column lake.data.house.disbursements.summary.member_name is
 'DISTRICT OF TEXAS) included';
 comment on column lake.data.house.disbursements.summary.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here: repair marks those rows. Null on a few rows of 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.summary.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. Null on 10 rows until 2010Q3, '
 'where the book prints none';
@@ -262,6 +266,8 @@ comment on column lake.data.house.disbursements.summary.amount_usd is
 'Spent in the quarter, in dollars';
 comment on column lake.data.house.disbursements.summary.ytd_amount_usd is
 'Spent of the budget year to the end of the quarter, in dollars';
+comment on column lake.data.house.disbursements.summary.repair is
+'appropriation_inferred where the book leaves the heading out, so the build tells it. Null where nothing was mended';
 comment on column lake.data.house.disbursements.summary.file_name is
 'File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address';
 comment on column lake.data.house.disbursements.summary.document_id is

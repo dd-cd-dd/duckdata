@@ -49,7 +49,7 @@ Before 2016 there are no CSVs: the rows of 2009 Q3 to 2015 Q4, 2,750,926 of `tra
 
 All are made in the build; raw keeps what was sent. The 12 rows of the CSVs with `cells_shifted` or `century` in `repair` are printed in the book as mended, each checked by voucher and amount.
 
-| Repair | Rows | `repair` |
+| Repair | Rows of `transactions` | `repair` |
 |---|---:|---|
 | A comma split the payee, so the cells after it sit one column to the right: they are moved back and the payee gets its comma again, where the book prints a semicolon. One row in each of 2020 Q3, 2021 Q1, 2021 Q4, 2022 Q1, 2022 Q2, 2022 Q3, 2023 Q3 and 2025 Q3 | 8 | `cells_shifted` |
 | A service date has the year 1818 (2018 Q3), 3019 (2019 Q1) or 0026 (two in 2026 Q2): read as 2018, 2019 and 2026, which the row's other date bears out | 4 | `century` |
@@ -65,7 +65,7 @@ All are made in the build; raw keeps what was sent. The 12 rows of the CSVs with
 | 2019 Q3, 2019 Q4, 2020 Q2, 2020 Q3 | `INTERN ALLOWANCES` | `MEMBERS REPRESENTATIONAL ALLOW`: official expenses of Members | 32,015 |
 | 2021 Q1 | `MEMBERS REPRESENTATIONAL ALLOW` | `SPECIAL & SELECT COMMITTEES`: committees | 4,778 |
 
-So mended, the lines of each appropriation differ from the balances at the front of those books by no more than in other quarters. `repair` marks each of these rows of `transactions`, and the table above has the heading they are printed under. `summary` and `totals` are mended by the same rule and have no such column: tell theirs by book, program and office.
+So mended, the lines of each appropriation differ from the balances at the front of those books by no more than in other quarters. `repair` marks each of these rows of `transactions`, and by the same rule 1,951 of `summary` and 4,154 of `totals`. The table above has the heading they are printed under.
 
 ```sql
 select quarter, appropriation, count(*) as lines, sum(amount_usd) as amount_usd

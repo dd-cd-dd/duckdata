@@ -94,6 +94,7 @@ class Totals(TypedDict, closed=True):
     object_class: nw.String
     amount_usd: nw.Decimal
     ytd_amount_usd: nw.Decimal
+    repair: nw.String
     file_name: nw.String
     document_id: nw.String
     page_no: nw.Int32
@@ -118,6 +119,7 @@ class Summary(TypedDict, closed=True):
     object_class: nw.String
     amount_usd: nw.Decimal
     ytd_amount_usd: nw.Decimal
+    repair: nw.String
     file_name: nw.String
     document_id: nw.String
     page_no: nw.Int32
@@ -486,6 +488,7 @@ def build_summary(
             object_class=_label("description"),
             amount_usd=_usd("qtd_amount"),
             ytd_amount_usd=_usd("ytd_amount"),
+            repair=pl.lit(None, _TEXT),
         )
         .join(types, on="organization", how="left")
         .with_columns(budget_year_type=pl.coalesce("told", _year_type(pl.lit(None, pl.String()))))
@@ -540,6 +543,7 @@ def build_totals(
         .with_columns(*_office(document_id, ""))
         .with_columns(
             file_name=pl.col("file"),
+            repair=pl.lit(None, _TEXT),
             total_of=pl.when(of == "OFFICE")
             .then(pl.lit("office"))
             .when((of == _label("named")) & ~((of == program) & second))
@@ -711,6 +715,11 @@ def build_book(
             .then(pl.lit("detail"))
             .otherwise(pl.lit("summary")),
         )
+        .with_columns(
+            repair=pl.when(pl.col("appropriation").ne_missing(_text("fund"))).then(
+                pl.lit("appropriation_inferred")
+            )
+        )
     )
     above: pl.Expr = (
         pl.when(pl.col("payee").ne_missing("DO"))
@@ -736,9 +745,6 @@ def build_book(
                     "object_code",
                     "vendor_id",
                 )
-            ),
-            repair=pl.when(pl.col("appropriation").ne_missing(_text("fund"))).then(
-                pl.lit("appropriation_inferred")
             ),
             description=_text("description"),
             transaction_date=pl.when(of_quarter == int(quarter[-1])).then(day).str.to_date(),

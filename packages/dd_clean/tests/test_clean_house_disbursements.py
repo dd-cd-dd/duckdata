@@ -98,7 +98,9 @@ def test_a_row_of_a_csv_has_the_appropriation_and_page_of_its_line_in_the_book(
 def test_a_heading_the_book_leaves_out_is_put_back_and_marked(lake: Execute) -> None:
     assert built(
         "select program, appropriation from transactions "
-        "where contains(repair, 'appropriation_inferred')"
+        "where contains(repair, 'appropriation_inferred') union "
+        "from summary select program, appropriation "
+        "where repair = 'appropriation_inferred'"
     ) == [("OFFICIAL EXPENSES OF MEMBERS", "MEMBERS REPRESENTATIONAL ALLOW")]
 
 

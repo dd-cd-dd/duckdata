@@ -99,11 +99,12 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `budget_year` | integer | Always. | Budget year charged, from organization. Late bills are charged to earlier years than that of the quarter. |
 | `budget_year_type` | varchar | 284,692. | legislative (January 3 to January 2) or fiscal (from October 1). Null before 2022Q4 where organization does not tell: neither HON. nor FISCAL YEAR. |
 | `member_name` | varchar | 257,187. | Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH DISTRICT OF TEXAS) included. |
-| `appropriation` | varchar | 295,379. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
+| `appropriation` | varchar | 295,379. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here: repair marks those rows. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | 295,397. | Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. Null on 10 rows until 2010Q3, where the book prints none. |
 | `object_class` | varchar | Always. | Kind of spending, one of 14, single-spaced: TRAVEL, RENT COMMUNICATION UTILITIES (without the commas of the book). |
 | `amount_usd` | decimal(18,2) | Always. | Spent in the quarter, in dollars. |
 | `ytd_amount_usd` | decimal(18,2) | Always. | Spent of the budget year to the end of the quarter, in dollars. |
+| `repair` | varchar | 1,951. Null for others. | `appropriation_inferred`, as in `transactions`: the book leaves the heading out and prints the row under the one before, so the build tells `appropriation` by program or office. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents and pages. |
 | `page_no` | integer | 295,379. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |
@@ -119,11 +120,12 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `organization` | varchar | Always. | Office under one budget year, as sent: 2026 HON. ADAM SMITH, FISCAL YEAR 2026 CLERK OF THE HOUSE. Has its commas until 2015Q4. |
 | `office_name` | varchar | Always. | organization without its year, single-spaced: groups an office over budget years. Spellings vary. |
 | `total_of` | varchar | Always. | What it adds up: object_class (within a program, detail only), program or office. |
-| `appropriation` | varchar | 683,156. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
+| `appropriation` | varchar | 683,156. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here: repair marks those rows. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | 547,900. | Program added up, single-spaced; null for an office. |
 | `object_class` | varchar | 401,021. | Kind of spending added up, single-spaced; null for a program or an office. |
 | `amount_usd` | decimal(18,2) | Always. | Total of the quarter, in dollars. |
 | `ytd_amount_usd` | decimal(18,2) | 105,162. | Total of the budget year to the end of the quarter; null where file_kind is detail. |
+| `repair` | varchar | 4,154. Null for others. | `appropriation_inferred`, as in `transactions`: the book leaves the heading out and prints the row under the one before, so the build tells `appropriation` by program or office. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents and pages. |
 | `page_no` | integer | 683,156. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |
