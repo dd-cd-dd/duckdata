@@ -102,7 +102,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     def require(check: str, invariant: str, offending: str) -> None:
         refuse(target, check, invariant, pl.DataFrame(con.sql(offending)).lazy())
 
-    con.execute("set memory_limit = '6GB'; set threads = 4; set preserve_insertion_order = false")
+    con.execute("set memory_limit = '4GB'; set threads = 4; set preserve_insertion_order = false")
     con.execute(MACROS)
     version: int = snapshot(con)
     for leaf in ("listings", "archives"):
