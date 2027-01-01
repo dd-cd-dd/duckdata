@@ -847,7 +847,6 @@ def dataset(series: Series) -> Dataset:
             "packages by GPO's id; id/pdf is the PDF alone, id/alto the page texts one by one",
             package,
         ),
-        clean=False,
         resumes=True,
         stops=True,
     )

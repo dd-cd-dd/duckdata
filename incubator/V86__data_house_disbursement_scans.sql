@@ -1,0 +1,516 @@
+-- The House's printed reports of what it paid and to whom, 1823 to 1994, cleaned: what
+-- `dd-clean house build disbursement_scans` writes from raw.house.disbursement_scans. The reports, GPO's records of
+-- them, and the text and layout of their pages. See docs/knowledge-base/house/disbursement_scans/clean_tables.md.
+create schema lake.data.house.disbursement_scans;
+
+call lake.set_option('parquet_compression', 'zstd', schema => 'data.house.disbursement_scans');
+
+create table lake.data.house.disbursement_scans.volumes (
+    package_id varchar not null,
+    collection_code varchar not null,
+    title varchar not null,
+    report_kind varchar not null,
+    period_start date,
+    period_end date,
+    period_basis varchar,
+    period_source varchar,
+    congress integer not null,
+    session integer not null,
+    citation varchar,
+    document_kind_code varchar not null,
+    document_kind_name varchar not null,
+    document_no integer,
+    jacket_no varchar,
+    serial_set_no varchar,
+    serial_set_title varchar,
+    committee_name varchar,
+    issue_date date not null,
+    issue_date_basis varchar not null,
+    page_count integer not null,
+    is_listed boolean not null,
+    is_pdf_landed boolean not null,
+    are_page_texts_landed boolean not null,
+    page_texts_landed integer not null,
+    text_page_share double,
+    garbled_word_share double,
+    mean_confidence double,
+    pdf_document_id varchar not null,
+    pdf_url varchar not null,
+    pdf_bytes bigint not null,
+    details_url varchar not null,
+    ingested_date date not null,
+    record_changed_date date not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.volumes is
+'The House''s printed reports of what it paid, 1823 to 1994
+
+One row per printed report: package_id. Its text is in pages.
+Read garbled_word_share before a search: some are badly machine-read.
+Payments stand in the text of the pages and are no rows yet.
+There are gaps: none of fiscal 1932 to 1961, nor of mid 1972 to 1981.';
+comment on column lake.data.house.disbursement_scans.volumes.package_id is
+'govinfo package; joins every other table here';
+comment on column lake.data.house.disbursement_scans.volumes.collection_code is
+'SERIALSET, or CPRT for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.title is
+'As GPO catalogues it, with what the House did with it';
+comment on column lake.data.house.disbursement_scans.volumes.report_kind is
+'clerk, sergeant at arms, staff list or single matter, by the title';
+comment on column lake.data.house.disbursement_scans.volumes.period_start is
+'First day covered. Null where the title does not say';
+comment on column lake.data.house.disbursement_scans.volumes.period_end is
+'Last day covered. Null where the title does not say';
+comment on column lake.data.house.disbursement_scans.volumes.period_basis is
+'dates; year ending, fiscal year, year: a day is ours; to a day: no start';
+comment on column lake.data.house.disbursement_scans.volumes.period_source is
+'title, or catalogue: GPO''s contents list of the bound volume';
+comment on column lake.data.house.disbursement_scans.volumes.congress is
+'Congress it was printed for';
+comment on column lake.data.house.disbursement_scans.volumes.session is
+'Session of the Congress';
+comment on column lake.data.house.disbursement_scans.volumes.citation is
+'H. Doc. 99-76. Null for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.document_kind_code is
+'HDOC, HMDOC or HPRT';
+comment on column lake.data.house.disbursement_scans.volumes.document_kind_name is
+'House Document, House Miscellaneous Document or House Committee Print';
+comment on column lake.data.house.disbursement_scans.volumes.document_no is
+'Number in its series, which begins anew. Null for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.jacket_no is
+'GPO''s number of the print job. Null but for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.serial_set_no is
+'Bound volume of the Serial Set. Null for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.serial_set_title is
+'That volume''s name. Null for a committee print';
+comment on column lake.data.house.disbursement_scans.volumes.committee_name is
+'Committee it went to or is from. Null where GPO names none';
+comment on column lake.data.house.disbursement_scans.volumes.issue_date is
+'GPO''s date of issue: see issue_date_basis';
+comment on column lake.data.house.disbursement_scans.volumes.issue_date_basis is
+'day; year: the day is not known; period start or end: may stand in for it';
+comment on column lake.data.house.disbursement_scans.volumes.page_count is
+'Pages, as the catalogue, the page texts and the PDF agree';
+comment on column lake.data.house.disbursement_scans.volumes.is_listed is
+'Whether GPO''s list still has it';
+comment on column lake.data.house.disbursement_scans.volumes.is_pdf_landed is
+'Whether the lake has the PDF, as GPO now records it: pages has its text';
+comment on column lake.data.house.disbursement_scans.volumes.are_page_texts_landed is
+'Whether scanned_pages has every page';
+comment on column lake.data.house.disbursement_scans.volumes.page_texts_landed is
+'Pages that scanned_pages has: 0 to page_count';
+comment on column lake.data.house.disbursement_scans.volumes.text_page_share is
+'Share of the PDF''s pages with any text. Null until it lands';
+comment on column lake.data.house.disbursement_scans.volumes.garbled_word_share is
+'Share of the PDF''s words no one would write. Null as above or no words';
+comment on column lake.data.house.disbursement_scans.volumes.mean_confidence is
+'GPO''s program''s own, 0 to 1, of the words landed. Null before any is';
+comment on column lake.data.house.disbursement_scans.volumes.pdf_document_id is
+'File name of the PDF; joins documents and pages';
+comment on column lake.data.house.disbursement_scans.volumes.pdf_url is
+'The PDF on govinfo';
+comment on column lake.data.house.disbursement_scans.volumes.pdf_bytes is
+'Size of the PDF';
+comment on column lake.data.house.disbursement_scans.volumes.details_url is
+'Its page on govinfo';
+comment on column lake.data.house.disbursement_scans.volumes.ingested_date is
+'Day GPO took the scan in';
+comment on column lake.data.house.disbursement_scans.volumes.record_changed_date is
+'Day GPO last changed the record, as the record says';
+comment on column lake.data.house.disbursement_scans.volumes.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.volumes.dd_as_at_date is
+'When GPO last changed the package''s catalogue record';
+comment on column lake.data.house.disbursement_scans.volumes.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.files (
+    document_id varchar not null,
+    package_id varchar not null,
+    file_kind varchar not null,
+    page_no integer,
+    volume_image_no integer,
+    url varchar not null,
+    media_type varchar not null,
+    bytes bigint not null,
+    sha256 varchar not null,
+    is_landed boolean not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.files is
+'Every file GPO has of the reports, with size and hash
+
+One row per file: document_id. The PDF of each package, and of each page
+its machine-read text and mostly a thumbnail.
+For where a file is and whether the lake has it.
+Thumbnails are never landed: open url.';
+comment on column lake.data.house.disbursement_scans.files.document_id is
+'File name, unique on govinfo';
+comment on column lake.data.house.disbursement_scans.files.package_id is
+'govinfo package it is in';
+comment on column lake.data.house.disbursement_scans.files.file_kind is
+'pdf, page text or page thumbnail';
+comment on column lake.data.house.disbursement_scans.files.page_no is
+'Page of the PDF, from 1. Null for a PDF';
+comment on column lake.data.house.disbursement_scans.files.volume_image_no is
+'Number of the page''s image in the bound volume. Null for a PDF';
+comment on column lake.data.house.disbursement_scans.files.url is
+'The file on govinfo';
+comment on column lake.data.house.disbursement_scans.files.media_type is
+'application/pdf, text/xml or image/gif';
+comment on column lake.data.house.disbursement_scans.files.bytes is
+'Size of the file';
+comment on column lake.data.house.disbursement_scans.files.sha256 is
+'Hash of the file, as GPO states it';
+comment on column lake.data.house.disbursement_scans.files.is_landed is
+'Whether the lake has the file, as GPO now records it';
+comment on column lake.data.house.disbursement_scans.files.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.files.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.files.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.listing (
+    package_id varchar not null,
+    title varchar not null,
+    browse_line1 varchar not null,
+    browse_line2 varchar not null,
+    publish_date date not null,
+    pdf_url varchar not null,
+    pdf_mib double not null,
+    browse_path varchar not null,
+    browse_row_no integer not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.listing is
+'GPO''s list of the reports, as its browse page words it
+
+One row per package: package_id. volumes has the same from the catalogue
+record, and is the one to read.
+For the heading and caption GPO shows, and where in its tree they are.';
+comment on column lake.data.house.disbursement_scans.listing.package_id is
+'govinfo package; joins volumes';
+comment on column lake.data.house.disbursement_scans.listing.title is
+'As listed: ends with the Serial Set volume, after a semicolon';
+comment on column lake.data.house.disbursement_scans.listing.browse_line1 is
+'Heading shown: citation and title, cut at about 200 characters';
+comment on column lake.data.house.disbursement_scans.listing.browse_line2 is
+'Caption shown: Serial Set volume, committee, date';
+comment on column lake.data.house.disbursement_scans.listing.publish_date is
+'GPO''s date of issue: issue_date in volumes';
+comment on column lake.data.house.disbursement_scans.listing.pdf_url is
+'The PDF on govinfo';
+comment on column lake.data.house.disbursement_scans.listing.pdf_mib is
+'Size of the PDF in MiB, as listed: rounded to a tenth of its unit';
+comment on column lake.data.house.disbursement_scans.listing.browse_path is
+'Where GPO''s list has it: Congress, kind, range of numbers';
+comment on column lake.data.house.disbursement_scans.listing.browse_row_no is
+'Its place there, from 1';
+comment on column lake.data.house.disbursement_scans.listing.dd_effective_date is
+'Day the list was read';
+comment on column lake.data.house.disbursement_scans.listing.dd_as_at_date is
+'When GPO''s list was read: it says no more';
+comment on column lake.data.house.disbursement_scans.listing.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.catalogue_fields (
+    package_id varchar not null,
+    field_no integer not null,
+    field_path varchar not null,
+    field_position varchar not null,
+    attribute varchar,
+    value varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.catalogue_fields is
+'GPO''s catalogue record of every package, field by field
+
+One row per value of the MODS XML: (package_id, field_no).
+For what volumes leaves out: subjects, notes, library identifiers,
+other titles. Filter field_path and attribute.';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.package_id is
+'govinfo package; joins volumes';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.field_no is
+'Place of the value in the record, from 1';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.field_path is
+'Element below mods, by name: relatedItem/titleInfo/title';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.field_position is
+'The same numbered, to tell repeats: relatedItem[3]/titleInfo[1]/title[1]';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.attribute is
+'Attribute the value is of. Null for the element''s text';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.value is
+'As sent, without the spaces around it';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.dd_as_at_date is
+'When GPO last changed the package''s catalogue record';
+comment on column lake.data.house.disbursement_scans.catalogue_fields.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.scanned_pages (
+    document_id varchar not null,
+    package_id varchar not null,
+    pdf_document_id varchar not null,
+    page_no integer not null,
+    page_text varchar not null,
+    word_count integer not null,
+    mean_confidence double,
+    width_px integer not null,
+    height_px integer not null,
+    ocr_software varchar not null,
+    ocr_date date,
+    image_file varchar,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.scanned_pages is
+'The machine-read text of each page, where it has landed
+
+One row per page: (package_id, page_no) or document_id.
+pages has the same reading out of the PDF, which as a rule lands sooner.
+For how sure the program was, and for columns of figures: scanned_words.';
+comment on column lake.data.house.disbursement_scans.scanned_pages.document_id is
+'File the text is from; joins files and scanned_words';
+comment on column lake.data.house.disbursement_scans.scanned_pages.package_id is
+'govinfo package; joins volumes';
+comment on column lake.data.house.disbursement_scans.scanned_pages.pdf_document_id is
+'PDF of the scan; joins, with page_no, pages';
+comment on column lake.data.house.disbursement_scans.scanned_pages.page_no is
+'Page of the PDF, from 1';
+comment on column lake.data.house.disbursement_scans.scanned_pages.page_text is
+'A line per line read, a blank one between blocks; '''' if nothing was read';
+comment on column lake.data.house.disbursement_scans.scanned_pages.word_count is
+'Words read; 0 for a blank page or one taken for a picture';
+comment on column lake.data.house.disbursement_scans.scanned_pages.mean_confidence is
+'Mean of scanned_words.confidence, 0 to 1. Null where no word was read';
+comment on column lake.data.house.disbursement_scans.scanned_pages.width_px is
+'Width of the page image';
+comment on column lake.data.house.disbursement_scans.scanned_pages.height_px is
+'Height of the page image';
+comment on column lake.data.house.disbursement_scans.scanned_pages.ocr_software is
+'What read the page, with its version';
+comment on column lake.data.house.disbursement_scans.scanned_pages.ocr_date is
+'Day it was read. Null where the file does not say';
+comment on column lake.data.house.disbursement_scans.scanned_pages.image_file is
+'Image it was read from, as the file names it. Null where it does not';
+comment on column lake.data.house.disbursement_scans.scanned_pages.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.scanned_pages.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.scanned_pages.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.scanned_words (
+    document_id varchar not null,
+    package_id varchar not null,
+    page_no integer not null,
+    word_no integer not null,
+    line_box_no integer not null,
+    word varchar not null,
+    left_px integer not null,
+    top_px integer not null,
+    width_px integer not null,
+    height_px integer not null,
+    confidence double not null,
+    style varchar,
+    hyphen_part integer,
+    whole_word varchar,
+    has_hyphen boolean not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.scanned_words is
+'Each word of the pages, with its place on the page
+
+One row per word: (document_id, word_no). Filter package_id and page_no.
+To put the columns of a table together again: words of one printed row
+have about the same top_px, those of one column the same left_px.';
+comment on column lake.data.house.disbursement_scans.scanned_words.document_id is
+'File the word is from; joins scanned_pages';
+comment on column lake.data.house.disbursement_scans.scanned_words.package_id is
+'govinfo package; joins volumes';
+comment on column lake.data.house.disbursement_scans.scanned_words.page_no is
+'Page of the PDF, from 1';
+comment on column lake.data.house.disbursement_scans.scanned_words.word_no is
+'Place of the word in the file, from 1: block by block, not row by row';
+comment on column lake.data.house.disbursement_scans.scanned_words.line_box_no is
+'Line it is in: box_no in scanned_layout';
+comment on column lake.data.house.disbursement_scans.scanned_words.word is
+'As read, marks included';
+comment on column lake.data.house.disbursement_scans.scanned_words.left_px is
+'Left edge, from the left of the page';
+comment on column lake.data.house.disbursement_scans.scanned_words.top_px is
+'Top edge, from the top of the page';
+comment on column lake.data.house.disbursement_scans.scanned_words.width_px is
+'Width of the word';
+comment on column lake.data.house.disbursement_scans.scanned_words.height_px is
+'Height of the word';
+comment on column lake.data.house.disbursement_scans.scanned_words.confidence is
+'How sure the software was, 0 to 1';
+comment on column lake.data.house.disbursement_scans.scanned_words.style is
+'subscript, superscript and the like. Null for plain';
+comment on column lake.data.house.disbursement_scans.scanned_words.hyphen_part is
+'1 or 2: half of a word broken over two lines. Null for a whole word';
+comment on column lake.data.house.disbursement_scans.scanned_words.whole_word is
+'The broken word put together. Null for a whole word';
+comment on column lake.data.house.disbursement_scans.scanned_words.has_hyphen is
+'Whether a hyphen follows at the line''s end; word is without it';
+comment on column lake.data.house.disbursement_scans.scanned_words.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.scanned_words.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.scanned_words.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.scanned_layout (
+    document_id varchar not null,
+    package_id varchar not null,
+    page_no integer not null,
+    box_no integer not null,
+    parent_box_no integer,
+    box_kind varchar not null,
+    block_type varchar,
+    language varchar,
+    is_corrected boolean not null,
+    left_px integer not null,
+    top_px integer not null,
+    width_px integer not null,
+    height_px integer not null,
+    polygon varchar,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.scanned_layout is
+'The boxes of the pages: blocks, lines, rules
+
+One row per box: (document_id, box_no). Filter package_id and page_no.
+For the parts of a page that are no word: a graphic is mostly a rule
+between columns or rows, an illustration often a page not read as text.';
+comment on column lake.data.house.disbursement_scans.scanned_layout.document_id is
+'File the box is from; joins scanned_pages';
+comment on column lake.data.house.disbursement_scans.scanned_layout.package_id is
+'govinfo package; joins volumes';
+comment on column lake.data.house.disbursement_scans.scanned_layout.page_no is
+'Page of the PDF, from 1';
+comment on column lake.data.house.disbursement_scans.scanned_layout.box_no is
+'Place of the box in the file, from 1; a box comes before those in it';
+comment on column lake.data.house.disbursement_scans.scanned_layout.parent_box_no is
+'Box it is in. Null for the margins and the print space';
+comment on column lake.data.house.disbursement_scans.scanned_layout.box_kind is
+'As ALTO names it: PrintSpace, TextBlock, TextLine, GraphicalElement ...';
+comment on column lake.data.house.disbursement_scans.scanned_layout.block_type is
+'As sent: container, table, separatorsBox. Null where not said';
+comment on column lake.data.house.disbursement_scans.scanned_layout.language is
+'Language a block was read in. Null where the file does not say';
+comment on column lake.data.house.disbursement_scans.scanned_layout.is_corrected is
+'Whether the file marks the box as corrected by hand (CS)';
+comment on column lake.data.house.disbursement_scans.scanned_layout.left_px is
+'Left edge, from the left of the page';
+comment on column lake.data.house.disbursement_scans.scanned_layout.top_px is
+'Top edge, from the top of the page';
+comment on column lake.data.house.disbursement_scans.scanned_layout.width_px is
+'Width of the box';
+comment on column lake.data.house.disbursement_scans.scanned_layout.height_px is
+'Height of the box';
+comment on column lake.data.house.disbursement_scans.scanned_layout.polygon is
+'Corners of a block that is no rectangle, as sent. Null for the others';
+comment on column lake.data.house.disbursement_scans.scanned_layout.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.scanned_layout.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.scanned_layout.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.documents (
+    document_id varchar not null,
+    url varchar not null,
+    media_type varchar not null,
+    bytes bigint not null,
+    sha256 varchar not null,
+    page_count integer,
+    text_page_count integer,
+    text_status varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on table lake.data.house.disbursement_scans.documents is
+'Every file landed, and whether its text could be read
+
+One row per file: document_id. Written as files land, so not yet all.
+text_status is of PDFs: not_pdf are the machine-read texts of single
+pages, which are in scanned_pages.';
+comment on column lake.data.house.disbursement_scans.documents.document_id is
+'File name on govinfo; joins files';
+comment on column lake.data.house.disbursement_scans.documents.url is
+'Where the file is served';
+comment on column lake.data.house.disbursement_scans.documents.media_type is
+'application/pdf or text/xml';
+comment on column lake.data.house.disbursement_scans.documents.bytes is
+'Size of the file';
+comment on column lake.data.house.disbursement_scans.documents.sha256 is
+'Hash of the file';
+comment on column lake.data.house.disbursement_scans.documents.page_count is
+'Pages of the PDF. Null if it is none';
+comment on column lake.data.house.disbursement_scans.documents.text_page_count is
+'Those with text. Null if it is no PDF';
+comment on column lake.data.house.disbursement_scans.documents.text_status is
+'text: every page has some; partial; none; unreadable; not_pdf';
+comment on column lake.data.house.disbursement_scans.documents.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.documents.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.documents.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+create table lake.data.house.disbursement_scans.pages (
+    document_id varchar not null,
+    page_no integer not null,
+    page_text varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+call lake.set_option(
+    'parquet_row_group_size_bytes', '16MB', schema => 'data.house.disbursement_scans', table_name => 'pages'
+);
+comment on table lake.data.house.disbursement_scans.pages is
+'The text of each page of the reports'' PDFs
+
+One row per page: (document_id, page_no). Join volumes on
+document_id = pdf_document_id. A machine''s reading of a scan, often poor:
+garbled_word_share in volumes says how poor.';
+comment on column lake.data.house.disbursement_scans.pages.document_id is
+'PDF the page is of; pdf_document_id in volumes';
+comment on column lake.data.house.disbursement_scans.pages.page_no is
+'Page of the PDF, from 1; not the number printed on it';
+comment on column lake.data.house.disbursement_scans.pages.page_text is
+'In the order of the file; '''' for a page without text';
+comment on column lake.data.house.disbursement_scans.pages.dd_effective_date is
+'GPO''s date of issue, or of a print the day after its period';
+comment on column lake.data.house.disbursement_scans.pages.dd_as_at_date is
+'When GPO last changed the record the file is in';
+comment on column lake.data.house.disbursement_scans.pages.dd_sourced_at is
+'Start of the scrape that landed the row';
+
+alter table lake.data.house.disbursement_scans.volumes set sorted by (issue_date, package_id);
+alter table lake.data.house.disbursement_scans.files set sorted by (document_id);
+alter table lake.data.house.disbursement_scans.listing set sorted by (package_id);
+alter table lake.data.house.disbursement_scans.catalogue_fields set sorted by (package_id, field_no);
+alter table lake.data.house.disbursement_scans.scanned_pages set sorted by (document_id);
+alter table lake.data.house.disbursement_scans.scanned_words set sorted by (document_id, word_no);
+alter table lake.data.house.disbursement_scans.scanned_layout set sorted by (document_id, box_no);
+alter table lake.data.house.disbursement_scans.documents set sorted by (document_id);
+alter table lake.data.house.disbursement_scans.pages set sorted by (document_id, page_no);
