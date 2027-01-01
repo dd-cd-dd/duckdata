@@ -147,18 +147,21 @@
         {/each}
       {/each}
 
-      {#each marks as group, i (i)}
-        <polyline
-          points={group.map((m) => `${String(m.x)},${String(m.y)}`).join(" ")}
-          fill="none"
-          stroke={MARKED}
-          stroke-width="2"
-          stroke-linejoin="round"
-        />
-        {#each group as m (m.y)}
-          <circle cx={m.x} cy={m.y} r={4} fill={MARKED} />
+      <!-- No target: a press takes these away, and a click whose target has gone never comes. -->
+      <g pointer-events="none">
+        {#each marks as group, i (i)}
+          <polyline
+            points={group.map((m) => `${String(m.x)},${String(m.y)}`).join(" ")}
+            fill="none"
+            stroke={MARKED}
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          {#each group as m (m.y)}
+            <circle cx={m.x} cy={m.y} r={4} fill={MARKED} />
+          {/each}
         {/each}
-      {/each}
+      </g>
     </svg>
 
     {#if at}
