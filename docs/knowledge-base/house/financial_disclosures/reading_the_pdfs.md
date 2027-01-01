@@ -42,9 +42,10 @@ By the rule 14,192 of 42,343 index rows are scans:
 | Schedule A: Assets and "Unearned" Income | `scheDule a: aSSetS anD "unearneD" income` | `S A: A "U I` |
 | Investment Vehicle Details | `aSSet claSS DetailS` | `I V D` |
 
+- **To 2021 capitals in names and tickers change case too:** the text of a file says `General Electric Company (gE)`. The page shows `GE`, and so does `ptr_transactions`, which goes by the number of the glyph.
 - **So search without regard to case,** and for both forms. `Filing ID #`, `Name:`, `Status:`, `State/District:`, the column heads, the amounts and "None disclosed." survive in all.
 - **Rows wrap.** An asset's name, its code and the upper end of its band can stand on the next line: `$15,001 -` and below it `$50,000`. A page break repeats the column heads in the middle of a row.
-- **Check boxes are drawn,** with stray letters (`j k l m n`) around them in older files. Which box is ticked does not come out as text.
+- **Check boxes are drawn,** with stray letters (`j k l m n`) around them in older files. Which box is ticked does not come out as plain text: it is a letter of the font Marlett to 2021 (`b` after `gfedc`, `i` after `nmlkj`) and a drawn line since.
 
 ## An annual, candidate or termination report
 
@@ -69,7 +70,7 @@ F      S     : New
 S           O : Merrill Lynch Investment Account #025
 ```
 
-Every trade has one status line, so the two counts check a parser: 7,391 and 7,391 in the e-filed PTRs of 2026.
+Every trade has one status line, so the two counts check a parser: 7,391 and 7,391 in the e-filed PTRs of 2026. The trades are in [`ptr_transactions`](clean_tables.md#how-the-trades-are-read).
 
 ## Notices
 

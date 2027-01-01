@@ -2,7 +2,7 @@
 
 Type `P`: the trades of a Member, spouse and dependent children, reported within weeks. Required since [July 3, 2012](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf) by section 6 of the [STOCK Act](https://www.govinfo.gov/content/pkg/PLAW-112publ105/html/PLAW-112publ105.htm), now [5 U.S.C. 13105(l)](https://www.law.cornell.edu/uscode/text/5/13105).
 
-Trades are in the PDFs only. The figures on their contents are our count by pattern over the 466 e-filed PTRs in the folder of 2026, held in the lake on 2026-12-31: 7,391 trades. The 73 scans of that folder are not in them.
+The Clerk gives the trades in the PDFs only. Those of the e-filed ones are in `duckdata.data.house.financial_disclosures.ptr_transactions`, a row each ([how they are read](clean_tables.md#how-the-trades-are-read)). The figures below are of the 466 e-filed PTRs in the folder of 2026: 7,391 trades. The 73 scans of that folder are not in them.
 
 ## What is reported
 
@@ -33,7 +33,7 @@ A purchase, sale or exchange of over $1,000, gross, whatever the gain or loss. E
 | Date | Day of the trade | Typed: one of 2026 says 2028 |
 | Notification date | Day the filer heard of it | The deadline runs from it |
 | Amount | [Band](schedules_and_value_bands.md#value-bands) | 6,220 of 7,391 are $1,001 to $15,000 |
-| Cap. gains > $200? | A box | On the form since between July 2021 and June 2022, by the samples |
+| Cap. gains > $200? | A box | On the form since between January 2018 and February 2019, by the samples |
 | Filing status | `New`, `Amended`, `Deleted` | 7,373, 17 and 1 in 2026 |
 | Subholding of | Account or vehicle | "Merrill Lynch Investment Account #025" |
 | Description, Location, Comments | Free text | The guide asks for an option's strike price, expiry and put or call, in the asset or here |
@@ -43,7 +43,7 @@ Below the trades: the vehicles' details, a question on initial public offerings,
 ## Amendments
 
 - **No list marks one since 2014.** The index says `P`, the search `PTR Original`. The search has 80 rows `PTR Amendment`, all of 2012 and 2013.
-- **E-filed: read each trade's filing status.** `Amended` replaces the trade with that ID, `Deleted` removes it. In 2026, 14 of 466 filings have such a trade. [20035196](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20035196.pdf) amends one and deletes another.
+- **E-filed: read each trade's filing status.** `Amended` replaces the trade with that ID, `Deleted` removes it. In 2026, 14 of 466 filings have such a trade: `ptr_reports.is_amendment`. [20035196](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20035196.pdf) amends one and deletes another.
 - **The ID does not lead to the original.** Originals print none, so the earlier trade is found by asset, date and owner only.
 - **On paper: a box** "Amendment" with the date of the report it amends, or a [letter](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2024/8221334.pdf).
 - **A filer can also file the same trades anew.** A long PTR that covers old years may repeat trades reported in their time, all marked `New`. Compare on filer, asset, date, type and amount before adding up.

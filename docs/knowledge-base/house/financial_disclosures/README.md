@@ -6,21 +6,21 @@ What Members of the US House, former Members and candidates for it file about th
 |---|---|
 | Unit | A filing: one report, amendment, trade report or notice of one person, with one PDF |
 | Producer | The filers declare; the [Clerk of the House](https://disclosures-clerk.house.gov/FinancialDisclosure) receives and publishes; the [Committee on Ethics](https://ethics.house.gov/financial-disclosure/) sets the forms and reviews them, under [title I of the Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13104) |
-| Tables | Clean, in `duckdata.data.house.financial_disclosures`: `filings`, `documents`, `pages`, `asset_types`; start with `filings`. Raw: six in `duckdata.raw.house.financial_disclosures` |
+| Tables | Clean, in `duckdata.data.house.financial_disclosures`: `filings`, `ptr_transactions`, `ptr_reports`, `documents`, `pages`, `asset_types`; start with `filings`, or for trades with `ptr_transactions`. Raw: six in `duckdata.raw.house.financial_disclosures` |
 | Time span | Filings the Clerk files under 2008 to 2026, trade reports from 2012. The first report is of calendar year 2007 |
 | Size | 43,314 filings: 42,343 rows in the yearly index, 42,776 in the two searches. About 9,500 trade reports |
 | Frequency and lag | The index is rebuilt on weekdays. Annual reports are due May 15, or by mid-August with an extension; trades within 45 days |
 | Revised | By a new filing beside the old one. The PDF of a filing is rarely replaced |
-| Not in it | Reports of staff, exact amounts, any identifier of a person or a company, the contents as data: they are in the PDFs only |
+| Not in it | Reports of staff, exact amounts, any identifier of a person or a company, the contents of the annual reports as data: they are in the PDFs only |
 
 ## Quirks
 
-1. **The lists hold no money.** Name, seat, type and date are data; assets, trades and amounts are in the PDFs. [How to read them](reading_the_pdfs.md).
+1. **The lists hold no money.** Name, seat, type and date are data; assets, trades and amounts are in the PDFs. The trades of the e-filed trade reports are read out of them into [`ptr_transactions`](clean_tables.md#how-the-trades-are-read); for all else, [how to read them](reading_the_pdfs.md).
 2. **A third of the PDFs are scans** without text, all of those filed to 2012 among them. A 7-digit `doc_id` is a scan, a 4 or 8-digit one has text. [Scans](reading_the_pdfs.md#scans-and-text).
 3. **Amounts are bands.** The lowest band of a trade, $1,001 to $15,000, holds five in six trades of 2026. For a spouse's or child's own assets the top band is "over $1,000,000". [Bands](schedules_and_value_bands.md#value-bands).
 4. **`year` changes meaning.** To 2012 it is the year of filing; from 2014 an annual report carries the year it covers. 2013 holds both rounds, so twice the reports. [The year](coverage_and_gaps.md#what-year-means).
 5. **No single list is whole.** The index lacks 978 trade reports of 2012 and 2013; the searches lack 557 filings of the index. [The three lists](coverage_and_gaps.md#three-lists-that-disagree).
-6. **An amended trade report looks like an original.** Since 2014 no list marks it; only the PDF says `Amended` or `Deleted` beside a trade. Adding filings up counts trades twice. [Amendments](periodic_transaction_reports.md#amendments).
+6. **An amended trade report looks like an original.** Since 2014 no list marks it; only the PDF says `Amended` or `Deleted` beside a trade, and after it `ptr_reports.is_amendment` and `ptr_transactions.filing_status`. Adding filings up counts trades twice. [Amendments](periodic_transaction_reports.md#amendments).
 7. **Trades are reported twice by law:** on a trade report within 45 days, and again in Schedule B of the annual report. [Which to use](periodic_transaction_reports.md#trades-are-in-two-reports).
 8. **No trade report does not mean no trades.** Funds, ETFs, real estate and Treasury redemptions are not on them, and candidates file none. [What is left out](periodic_transaction_reports.md#what-is-reported).
 9. **One filing can be thousands of trades.** 20035402 of 2026 lists 3,013, back to 2019: 41% of the trades on that year's e-filed trade reports. Count trades by trade date, not by filing. [Late and bulk filings](periodic_transaction_reports.md#when-trades-reach-the-list).

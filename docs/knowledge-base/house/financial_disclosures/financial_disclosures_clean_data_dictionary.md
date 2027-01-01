@@ -1,6 +1,6 @@
 # House financial disclosures: clean tables data dictionary (`duckdata.data.house.financial_disclosures.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comments: [V43](../../../../incubator/V43__data_house_financial_disclosures.sql). Counts are of the lists read on 2026-12-31.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comments: [V43](../../../../incubator/V43__data_house_financial_disclosures.sql), and for the PTRs [V44](../../../../incubator/V44__data_house_ptr_transactions.sql). Counts are of the lists read on 2026-12-31.
 
 ## Tables
 
@@ -9,11 +9,13 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | [`duckdata.data.house.financial_disclosures.filings`](#duckdatadatahousefinancial_disclosuresfilings) | One row per filing: `document_id`. | 43,314 | `yearly_index`, `member_search`, `candidate_search`, `documents_missing`, and the days of `documents` |
 | [`duckdata.data.house.financial_disclosures.documents`](#duckdatadatahousefinancial_disclosuresdocuments) | One row per PDF held: `document_id`. | One per PDF landed | `documents` |
 | [`duckdata.data.house.financial_disclosures.pages`](#duckdatadatahousefinancial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`). | One per page | `documents` |
+| [`duckdata.data.house.financial_disclosures.ptr_transactions`](#duckdatadatahousefinancial_disclosuresptr_transactions) | One row per trade in an e-filed Periodic Transaction Report (PTR): (`document_id`, `transaction_no`). | 15,058 in folder years 2025 and 2026 | `documents` |
+| [`duckdata.data.house.financial_disclosures.ptr_reports`](#duckdatadatahousefinancial_disclosuresptr_reports) | One row per PTR held, scans too: `document_id`. | One per PTR landed | `documents` |
 | [`duckdata.data.house.financial_disclosures.asset_types`](#duckdatadatahousefinancial_disclosuresasset_types) | One row per asset code: `asset_type_code`. | 48 | `asset_type_codes` |
 
 | All tables | |
 |---|---|
-| Rebuilt | `filings` and `asset_types` whole, together. `documents` and `pages` only for PDFs that are new or replaced. |
+| Rebuilt | `filings` and `asset_types` whole, together. The others only for PDFs that are new or replaced. |
 | Presence | "Always" is a not-null constraint. A null says that the source states nothing. |
 | Row order | Not guaranteed: use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). |
@@ -27,7 +29,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | `folder_year` | bigint | Always. | Year the Clerk files it under. To 2012 mostly the year of filing; from 2014 the year an annual report covers, but the year a PTR was filed. `2103` is mistyped on one. |
 | `filing_type_code` | varchar | Always. | [Letter of the index](#filing-types). Where only a search names the filing, the letter that its label has in the index. |
 | `filing_type_name` | varchar | Always. | Label of the search. Where only the index names the filing, the label that its letter has in the searches. |
-| `is_amendment` | boolean | 34,797. Null on the 8,517 PTRs from folder year 2014. | True on the 3,830 labelled `FD Amendment` or `PTR Amendment`. Since 2014 the lists call every PTR an original: only its PDF says that it amends one. |
+| `is_amendment` | boolean | 34,797. Null on the 8,517 PTRs from folder year 2014. | True on the 3,830 labelled `FD Amendment` or `PTR Amendment`. Since 2014 the lists call every PTR an original: only its PDF says that it amends one: `ptr_reports.is_amendment`. |
 | `filing_date` | date | 41,613. Null on 711 the index gives none, most of type `W`, and on the 990 that only a search names. | As the index has it, 2008-04-22 on. One is mistyped, `3013-06-14`. |
 | `filer_name` | varchar | Always. | `first_name`, `last_name` and `name_suffix`. The Clerk gives no id of a person. |
 | `name_prefix` | varchar | 26,983. | As typed: `Hon.` and `HONORABLE` for Members, `Mr.`, `Dr.`, `Ms.`. |
@@ -97,6 +99,64 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | `document_id` | varchar | Always. | Joins `filings` and `documents`. |
 | `page_no` | integer | Always. | From 1. |
 | `page_text` | varchar | Always. | Text in the order the file draws it, not by column. Empty on a page without text, as all of a scan. Small capitals are lost: `Filing ID` reads `F I`. |
+| `dd_effective_date` | date | Always. | That of the filing. |
+| `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
+| `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
+
+## `duckdata.data.house.financial_disclosures.ptr_transactions`
+
+Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `page_no` is for a PTR with `parse_status` `parsed`: in one with gaps any of them can be null.
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PTR. Joins `ptr_reports` and `filings`, which has the `filing_date`. |
+| `transaction_no` | bigint | Always. | Place in the PTR, from 1. |
+| `page_no` | bigint | Always. | Page of the PDF on which the trade begins; joins `pages`. |
+| `filer_name` | varchar | Always. | As printed on the PTR, with the title: `Hon. Julia Letlow`. |
+| `filer_status` | varchar | Always. | As printed: `Member`, `Former Member`. |
+| `state_district` | varchar | Always. | As printed: `LA05`. |
+| `transaction_id` | varchar | On the 27 that amend or delete. | Ten digits, the filing system's number of the trade that is corrected. The original does not show it. |
+| `filing_status` | varchar | Always. | `New` 15,031, `Amended` 22: a correction of a trade reported before, `Deleted` 5: one withdrawn. |
+| `owner_code` | varchar | 8,315. Null where left blank. | `SP` 5,865, `JT` 1,827, `DC` 623. [Blank need not mean the filer](schedules_and_value_bands.md#owner-labels). |
+| `owner_name` | varchar | As `owner_code`. | `spouse`, `joint`, `dependent child`. |
+| `asset` | varchar | Always. | The whole cell as one line, ticker and code included: `3M Company Common Stock (MMM) [ST]`. |
+| `asset_type_code` | varchar | Always since 2018; not on the forms before. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset`, chosen by the filer: `ST` 13,540, `GS` 879, `OT` 238. |
+| `asset_type_name` | varchar | As `asset_type_code`, if it is in `asset_types`. | The House's words for it. |
+| `ticker` | varchar | 13,684: every `ST` and `OP`, 70 of the 238 `OT`. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
+| `transaction_type_code` | varchar | Always. | As written: `P` 7,690, `S` 4,372, `S (partial)` 2,924, `E` 72. |
+| `transaction_type_name` | varchar | Always. | `purchase`, `sale`, `partial sale`, `exchange`. |
+| `transaction_date` | date | Always. | Day of the trade as typed: one is in 2028. |
+| `notification_date` | date | Always. | Day the filer heard of it, as typed: 49 are before the trade. |
+| `amount` | varchar | Always. | As written: a [band](schedules_and_value_bands.md#value-bands), on 17 an exact amount, on 13 `Spouse/DC Over $1,000,000`. |
+| `amount_low` | double | Always. | Lower end in dollars. For `Over $1,000,000` it is 1000000; for an exact amount, that. |
+| `amount_high` | double | Null where the band is "over". | Upper end in dollars. For an exact amount the same as `amount_low`. |
+| `capital_gain_over_200` | boolean | Always since 2019; null where the form has no such box. | Whether the box "Cap. Gains > $200?" is ticked: 2,522. |
+| `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `>` between levels: `W.S.B Trust > UBS Financial Services 26`. |
+| `description` | varchar | 2,020. | The filer's words, as one line: terms of an option, rate of a bond. |
+| `location` | varchar | 267. | Place of an asset, mostly just `US`. |
+| `comments` | varchar | 306. | The filer's words on this trade, as one line. |
+| `dd_effective_date` | date | Always. | That of the filing: the day the PTR was filed. |
+| `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
+| `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
+
+## `duckdata.data.house.financial_disclosures.ptr_reports`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | Key. Joins `filings`, `documents` and `ptr_transactions`. |
+| `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps`, `unparsed_scan`, `unparsed_layout` or `unparsed_file`: [what each means](clean_tables.md#how-the-trades-are-read). |
+| `parse_problems` | varchar | Where the status is `parsed_with_gaps` or `unparsed_layout`. | What was not understood, a line each, with the page. |
+| `transaction_count` | bigint | Always. | Its rows in `ptr_transactions`. 0 on a PTR that was not parsed, which does have trades. |
+| `is_amendment` | boolean | Null on a PTR not parsed, or whose statuses were not all read. | Whether any of its trades is `Amended` or `Deleted`. True on 20 of 915. |
+| `filer_name` | varchar | On parsed PTRs, as all below. | As printed, with the title. |
+| `filer_status` | varchar | On parsed PTRs. | `Member` 914, `Former Member` 1. |
+| `state_district` | varchar | On parsed PTRs. | As printed: `LA05`. |
+| `signed_by` | varchar | On parsed PTRs. | Name under "Digitally Signed". |
+| `signed_date` | date | On parsed PTRs. | Day under "Digitally Signed", the `filing_date` of the index on all 915. |
+| `initial_public_offering` | boolean | On parsed PTRs. | The answer to whether shares were bought in an initial public offering: yes on 3. |
+| `comments` | varchar | 21. | The filer's words on the whole report, as one line, such as that an adviser trades without asking. |
+| `sha256` | varchar | Always. | Of the PDF that was read, as in `documents`. |
+| `parser_version` | bigint | Always. | Of our parser. |
 | `dd_effective_date` | date | Always. | That of the filing. |
 | `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
 | `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
