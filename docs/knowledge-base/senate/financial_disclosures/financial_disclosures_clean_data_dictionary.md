@@ -1,12 +1,14 @@
 # Senate financial disclosure reports: clean tables data dictionary (`duckdata.data.senate.financial_disclosures.*`)
 
-Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and comments: [V47](../../../../incubator/V47__data_senate_financial_disclosures.sql). Counts are of the list read on 2026-12-31. "With its page" means that the value comes from the report's page: null where `page_status` is not `held`.
+Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and comments: [V47](../../../../incubator/V47__data_senate_financial_disclosures.sql), [V48](../../../../incubator/V48__data_senate_ptr_transactions.sql). Counts are of the list read on 2026-12-31. "With its page" means that the value comes from the report's page: null where `page_status` is not `held`.
 
 ## Tables
 
 | Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.senate.financial_disclosures`) |
 |---|---|---:|---|
 | [`duckdata.data.senate.financial_disclosures.reports`](#duckdatadatasenatefinancial_disclosuresreports) | One row per report that any landing of the list names: `report_id`. | 5,745 | `reports`, `searches`, `report_pages`, `reports_not_opened` |
+| [`duckdata.data.senate.financial_disclosures.ptr_reports`](#duckdatadatasenatefinancial_disclosuresptr_reports) | One row per periodic transaction report (PTR) of `reports`, read or not: `report_id`. | 2,448 | `reports`, `report_pages` |
+| [`duckdata.data.senate.financial_disclosures.ptr_transactions`](#duckdatadatasenatefinancial_disclosuresptr_transactions) | One row per trade on a PTR filed online whose page is held: (`report_id`, `line_no`). | 7,577 from the first 583 of 1,843 PTRs online | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.extension_notices`](#duckdatadatasenatefinancial_disclosuresextension_notices) | One row per notice made online whose page is held: `report_id`. | 752 when all are held | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.report_files`](#duckdatadatasenatefinancial_disclosuresreport_files) | One row per file that a page held shows: `document_id`. | One per image or attachment | `report_pages`, `documents` |
 | [`duckdata.data.senate.financial_disclosures.report_texts`](#duckdatadatasenatefinancial_disclosuresreport_texts) | One row per report filed online whose page is held: `report_id`. | 4,630 less those that do not open | `report_pages` |
@@ -78,6 +80,63 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | `page_status` | varchar | Always. | `held`: read into this row. `not_opened`: listed, but the site leads back to the search. `not_fetched`: not asked for yet. |
 | `not_opened_answer` | varchar | Reports that did not open when last asked for. | `302 /search/`, on all. With `page_status` `held` the page was read at another time. |
 | `is_listed` | boolean | Always. | In the list as last read. False once the site takes the report down: eFD drops Senators six years after they leave. |
+
+## `duckdata.data.senate.financial_disclosures.ptr_reports`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | Key. Joins `reports` and `ptr_transactions`. |
+| `parse_status` | varchar | Always. | `parsed`: every line is in `ptr_transactions`, as many as the page states. `totals_differ`: every line is, but the page states others. `failed`: not as known, no lines. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#trades). |
+| `parse_error` | varchar | `failed` and `totals_differ`. | The line that could not be read, or the two sets of counts: all, self, joint, spouse, child. |
+| `transaction_count` | bigint | `parsed` and `totals_differ`. | Its rows in `ptr_transactions`. |
+| `stated_transaction_count` | bigint | As `transaction_count`. | `(181 transactions total)` above the table of the page. |
+| `stated_self_count`, `stated_joint_count`, `stated_spouse_count`, `stated_child_count` | bigint | As `transaction_count`. | `13 Self`, `52 Joint`, `116 Spouse`, `0 Dependent Child` beside it. |
+| `title` | varchar | Always. | As in `reports`: `Periodic Transaction Report for 05/20/2015 (Amendment 1)`. |
+| `date_filed` | date | Always. | As in `reports`. |
+| `filer_name` | varchar | Always. | As in `reports`. |
+| `bioguide_id` | varchar | On all listed. | As in `reports`. |
+| `state_code` | varchar | As in `reports`. | As in `reports`. |
+| `is_amendment` | boolean | Always. | As in `reports`: 191 online, 32 on paper. |
+| `amendment_no` | bigint | Amendments online. | As in `reports`. |
+| `amends_report_id`, `amended_by_report_id` | varchar | 176 each, online only. | The version before and the one after. [Rule](clean_tables.md#versions-of-a-report). |
+| `is_superseded` | boolean | Null where unclear. | As in `reports`. |
+| `url` | varchar | Always. | As in `reports`. |
+
+## `duckdata.data.senate.financial_disclosures.ptr_transactions`
+
+Counts are of the 7,577 rows from pages landed by 2027-01-01 01:06 UTC. What the page shows: [periodic_transactions.md](periodic_transactions.md#how-the-page-shows-a-trade).
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | The report whose page has the line. Joins `ptr_reports` and `reports`. Key with `line_no`. |
+| `line_no` | bigint | Always. | Place on the page, from 1 at the top. |
+| `transaction_no` | bigint | Always. | `#` on the page, mostly from the highest down. Not a key: one report has a number twice. |
+| `transaction_date` | date | Always. | Day of the trade as the filer gives it. 5 are after the day of filing: slips of the filer, kept. |
+| `owner` | varchar | Always. | `Joint` 4,279, `Spouse` 2,789, `Self` 485, `Child` 24. |
+| `transaction_type` | varchar | Always. | `Purchase` 3,782, `Sale (Partial)` 2,044, `Sale (Full)` 1,709, `Exchange` 42. |
+| `ticker` | varchar | 5,860. | Symbol as on the page, of its day. Of an exchange that of the asset given. |
+| `asset_name` | varchar | Always. | As the filer has it. Of an exchange the asset given. |
+| `asset_type` | varchar | All but 188, filed in 2014 and 2015. | `Stock` 6,019, `Other` 782, `Corporate Bond` 243, `Municipal Security` 182, `Stock Option` 122, `Non-Public Stock` 37, `Cryptocurrency` 4. |
+| `amount` | varchar | Always. | [Band](what_a_report_contains.md#bands) as written: `$1,001 - $15,000`. |
+| `amount_low` | bigint | Always. | Lower bound in dollars, 1,001. 50,000,000 for `Over $50,000,000`, which the amount is above. |
+| `amount_high` | bigint | All but those of an open band, 1. | Upper bound in dollars, 15,000. |
+| `comment` | varchar | 878. | The filer's words: an account, a correction, an explanation. |
+| `received_ticker` | varchar | Some exchanges. | Symbol of the asset received. |
+| `received_asset_name` | varchar | 33 of 42 exchanges. | The asset received. |
+| `bond_coupon` | varchar | Corporate bonds and municipal securities. | `Rate/Coupon` as typed: `5.0%`, `3.25`. |
+| `bond_coupon_percent` | double | 399 of 425 bonds. | The rate in percent. Null if it was typed without the sign. |
+| `bond_maturity` | varchar | Corporate bonds and municipal securities. | `Matures` as typed: `12/01/2029`, `08/15/31`. |
+| `bond_maturity_date` | date | All but 1 bond, typed with a year of three digits. | That day; two digits of a year are 20xx. |
+| `option_type` | varchar | Stock options. | `Put` 115, `Neither` 7; no `Call` yet. Not whether the option was bought or written. |
+| `option_strike_price` | double | Stock options. | `Strike price`, in dollars. |
+| `option_expiry` | varchar | Stock options. | `Expires` as typed. |
+| `option_expiry_date` | date | Stock options. | That day, read as `bond_maturity_date` is. |
+| `company` | varchar | Non-public stock, and some of type `Other`. | `Company`. |
+| `company_location` | varchar | Where given: 57 of 61. | The place in parentheses after it: `Philadelphia, PA`, `Bengaluru, India`. |
+| `asset_description` | varchar | Non-public stock, and some of type `Other`. | `Description`. |
+| `crypto_platform` | varchar | Cryptocurrency. | `Exchange/Platform`: `OTC`. |
+| `filer_name`, `bioguide_id`, `state_code`, `date_filed`, `url` | as in `reports` | As in `reports`. | Of the report. |
+| `is_amendment`, `amendment_no`, `amends_report_id`, `is_superseded` | as in `reports` | As in `reports`. | Of the report. An amendment repeats the trades it does not change: count with `is_superseded is not true`. |
 
 ## `duckdata.data.senate.financial_disclosures.extension_notices`
 

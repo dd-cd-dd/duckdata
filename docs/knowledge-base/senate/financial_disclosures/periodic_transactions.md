@@ -4,6 +4,8 @@ The trades a Senator must report within weeks: what is reportable, how the page 
 
 2,448 reports on 2026-12-31: 1,843 online, 605 on paper. Counts of trades are of the 488 online PTRs held on 2027-01-01 at 00:29 UTC, 6,235 lines, **mostly of former Senators**, whose pages were read first. They say how the data looks, not how the Senate trades.
 
+The trades of those filed online are rows of `duckdata.data.senate.financial_disclosures.ptr_transactions`, and `ptr_reports` says which PTRs could be read: [how](clean_tables.md#trades).
+
 ## What must be reported
 
 A purchase, sale or exchange of over $1,000 in stocks, bonds, commodity futures or other securities, by the filer, the spouse or a dependent child ([13105(l)](https://www.law.cornell.edu/uscode/text/5/13105), p. 43). That includes non-public stock, municipal and agency bonds, and cryptocurrency.

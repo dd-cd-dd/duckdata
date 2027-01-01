@@ -2,8 +2,8 @@
 
 Four layouts, told apart by the address: an annual report, a periodic transaction report (PTR), a
 notice that a due date was extended, and the viewer of a report filed on paper, which says nothing
-but where its images are. The parts of an annual report and the trades of a PTR are not taken apart
-here: their words are in ``Page.report_text``.
+but where its images are. The parts of an annual report are not taken apart: their words are in
+``Page.report_text``. The trades of a PTR are, in ``_ptrs``.
 """
 
 import html
