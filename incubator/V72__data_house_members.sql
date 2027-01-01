@@ -1298,10 +1298,10 @@ create table lake.data.house.members.hearings (
     session tinyint,
     issued_date date not null,
     held_dates date[] not null,
-    hearing_type varchar not null,
-    is_appropriation boolean not null,
-    is_nomination boolean not null,
-    is_errata boolean not null,
+    hearing_type varchar,
+    is_appropriation boolean,
+    is_nomination boolean,
+    is_errata boolean,
     fiscal_year varchar,
     heading varchar,
     part varchar,
@@ -1309,20 +1309,20 @@ create table lake.data.house.members.hearings (
     book varchar,
     document_no varchar,
     preferred_citation varchar,
-    jacket_id varchar not null,
+    jacket_id varchar,
     sudocs varchar,
     serial_nos varchar[] not null,
     hasc_no varchar,
     other_hosts varchar[] not null,
     witnesses varchar[] not null,
     pages varchar,
-    search_title varchar not null,
-    granule_class varchar not null,
+    search_title varchar,
+    granule_class varchar,
     submitted_metadata varchar,
     wais_database_name varchar,
     graphics_in_pdf boolean,
     text_in_pdf boolean,
-    ingested_date date not null,
+    ingested_date date,
     pdf_url varchar,
     details_url varchar not null,
     sitemap_changed_at timestamptz not null,
@@ -1348,13 +1348,13 @@ comment on column lake.data.house.members.hearings.issued_date is
 comment on column lake.data.house.members.hearings.held_dates is
 'Days it was held; empty where GPO gives none';
 comment on column lake.data.house.members.hearings.hearing_type is
-'GPO''s letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty';
+'GPO''s letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; null where GPO does not say';
 comment on column lake.data.house.members.hearings.is_appropriation is
-'Whether GPO marks it as of appropriations';
+'Whether GPO marks it as of appropriations; null where GPO does not say';
 comment on column lake.data.house.members.hearings.is_nomination is
-'Whether GPO marks it as of a nomination';
+'Whether GPO marks it as of a nomination; null where GPO does not say';
 comment on column lake.data.house.members.hearings.is_errata is
-'Whether it corrects another volume';
+'Whether it corrects another volume; null where GPO does not say';
 comment on column lake.data.house.members.hearings.fiscal_year is
 'Fiscal year it is of; null for none';
 comment on column lake.data.house.members.hearings.heading is
@@ -1370,7 +1370,7 @@ comment on column lake.data.house.members.hearings.document_no is
 comment on column lake.data.house.members.hearings.preferred_citation is
 'How to cite it; null for none';
 comment on column lake.data.house.members.hearings.jacket_id is
-'GPO''s printing job';
+'GPO''s printing job; null where GPO does not say';
 comment on column lake.data.house.members.hearings.sudocs is
 'Superintendent of Documents number; null for none';
 comment on column lake.data.house.members.hearings.serial_nos is
@@ -1384,9 +1384,9 @@ comment on column lake.data.house.members.hearings.witnesses is
 comment on column lake.data.house.members.hearings.pages is
 'Number of pages in words; null where not given';
 comment on column lake.data.house.members.hearings.search_title is
-'GPO''s title for searching';
+'GPO''s title for searching; null where GPO does not say';
 comment on column lake.data.house.members.hearings.granule_class is
-'GPO''s kind of part';
+'GPO''s kind of part; null where GPO does not say';
 comment on column lake.data.house.members.hearings.submitted_metadata is
 'historical where GPO scanned it; null for others';
 comment on column lake.data.house.members.hearings.wais_database_name is
@@ -1396,7 +1396,7 @@ comment on column lake.data.house.members.hearings.graphics_in_pdf is
 comment on column lake.data.house.members.hearings.text_in_pdf is
 'Whether GPO says that the PDF has text; null where it does not say';
 comment on column lake.data.house.members.hearings.ingested_date is
-'Day GPO took it in';
+'Day GPO took it in; null where GPO does not say';
 comment on column lake.data.house.members.hearings.pdf_url is
 'Its PDF, not held here; null for none';
 comment on column lake.data.house.members.hearings.details_url is

@@ -86,7 +86,7 @@ PEOPLE: Final[Mapping[str, Build]] = {
             from w_seats where name is not null
             union all select bioguide_id,
                 tidy(last) || ', ' || tidy(first) || coalesce(', ' || tidy(suffix), ''),
-                999, 1, {CARRIED} from s_senators_lis
+                999, 5, {CARRIED} from s_senators_lis
             union all select bioguide_id, name, 0, 6, d.* from s_died cross join {_page(DIED)}
             union all select bioguide_id, name, 0, 6, d.* from s_former cross join {_page(LIVING)}
             union all select bioguide_id, surname || ', ' || replace(name, surname, '')
