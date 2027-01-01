@@ -103,6 +103,13 @@ def snapshot(run: Run) -> dict[str, Page]:
         url: fetch(url, source)
         for url in (CONTACTS, LIS, *(f"{SENATE}/{MEMBERSHIPS}{code}.xml" for code in codes))
     }
+    named: set[str] = set(re.findall(r'code="([A-Z]{4})00"', pages[LIS].body.decode()))
+    for code in sorted(named.difference(codes)):  # a committee that has ended has left the menu
+        url: str = f"{SENATE}/{MEMBERSHIPS}{code}.xml"
+        try:
+            pages[url] = fetch(url, source)
+        except ValueError as e:
+            logger.warning(f"{code}: a Senator's committee without a file of its own: {e}")
     if not held:
         for url in [*pages][:3]:
             if (now := modified(url)) != pages[url].as_at:
@@ -231,7 +238,7 @@ def files(run: Run, _: Mode) -> list[Landed]:
     )
 
 
-def named(token: str) -> Part:
+def part_of(token: str) -> Part:
     """The part of that name, else a ``ValueError``."""
     for part in PARTS:
         if part == token:
@@ -242,14 +249,14 @@ def named(token: str) -> Part:
 def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
     """A task for each part named, or for both."""
     scrapes = {"lists": lists, "documents": files}
-    return [Task(p, scrapes[p]) for p in dict.fromkeys(map(named, subset)) or PARTS]
+    return [Task(p, scrapes[p]) for p in dict.fromkeys(map(part_of, subset)) or PARTS]
 
 
 DATASET: Final = Dataset(
     "Senators by Bioguide ID, today's lists and committees as one snapshot, and the Senate's "
     "historical lists as files (about 85 requests, 2 min)",
     tasks,
-    Subset(f"parts ({', '.join(PARTS)})", named),
+    Subset(f"parts ({', '.join(PARTS)})", part_of),
     clean=False,
     resumes=True,
 )

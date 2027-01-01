@@ -16,7 +16,7 @@ Raw tables, in `duckdata.raw.senate.members`, scraped by `just scrape --from-scr
 | `documents` | a part of a file kept as served |
 
 Today's 100 Senators with their Bioguide IDs, the LIS IDs that Senate roll call votes use, and the
-members of the 26 committees. Senators of the past are in
+members of the 27 committees that have a file. Senators of the past are in
 [the Congressional Directory](../house/MEM_member_lists.md#the-congressional-directory).
 
 ## Files
@@ -25,13 +25,13 @@ members of the 26 committees. Senators of the past are in
 |---|---|---|
 | [`senators_cfm.xml`](https://www.senate.gov/general/contact_information/senators_cfm.xml) | 100 Senators | when a Senator changes; `last_updated` is 2026-12-15 |
 | [`cvc_member_data.xml`](https://www.senate.gov/legislative/LIS_MEMBER/cvc_member_data.xml) | 100 Senators, 445 committee places | every morning, about 05:00 Washington time |
-| `https://www.senate.gov/general/committee_membership/committee_memberships_{code}.xml`, 26 files | 96 committees and subcommittees, 1,377 places | every morning, about 05:15 |
+| `https://www.senate.gov/general/committee_membership/committee_memberships_{code}.xml`, 27 files | 97 committees and subcommittees, 1,380 places | every morning, about 05:15 |
 
-- The codes come from the menu of the membership page. Joint committees list their Senators only.
+- The codes come from the menu of the membership page, and from the LIS list for a committee that has
+  ended: `JSIK`, the inaugural ceremonies of 2024, was last written on 2026-09-03. Joint committees list their Senators only.
 - `committee_members` has no ID, only a first name, last name, state and party.
   `senators_lis_committees` has the IDs, for full committees and not subcommittees.
-- The two agree on every place on a full committee but three: only the LIS list still has the Joint
-  Congressional Committee on Inaugural Ceremonies of 2024 (`JSIK00`), which the menu omits.
+- The two agree on all 445 places on a full committee (2026-12-31).
 - Spaces inside and after names are the Senate's own and are kept.
 - The files are one snapshot and land in one transaction, or none does. The first file of each kind
   is asked after again when all are read: if its `Last-Modified` moved, the scrape stops and keeps
