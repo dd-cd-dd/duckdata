@@ -120,7 +120,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `owner_code` | varchar | 8,315. Null where left blank. | `SP` 5,865, `JT` 1,827, `DC` 623. [Blank need not mean the filer](schedules_and_value_bands.md#owner-labels). |
 | `owner_name` | varchar | As `owner_code`. | `spouse`, `joint`, `dependent child`. |
 | `asset` | varchar | Always. | The whole cell as one line, ticker and code included: `3M Company Common Stock (MMM) [ST]`. |
-| `asset_type_code` | varchar | Always since 2018; not on the forms before. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset`, chosen by the filer: `ST` 13,540, `GS` 879, `OT` 238. |
+| `asset_type_code` | varchar | On all of 2025 and 2026. By one sample a year, not on the forms to January 2018, and on those since February 2019. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset`, chosen by the filer: `ST` 13,540, `GS` 879, `OT` 238. |
 | `asset_type_name` | varchar | As `asset_type_code`, if it is in `asset_types`. | The House's words for it. |
 | `ticker` | varchar | 13,684: every `ST` and `OP`, 70 of the 238 `OT`. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
 | `transaction_type_code` | varchar | Always. | As written: `P` 7,690, `S` 4,372, `S (partial)` 2,924, `E` 72. |
@@ -130,7 +130,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `amount` | varchar | Always. | As written: a [band](schedules_and_value_bands.md#value-bands), on 17 an exact amount, on 13 `Spouse/DC Over $1,000,000`. |
 | `amount_low` | double | Always. | Lower end in dollars. For `Over $1,000,000` it is 1000000; for an exact amount, that. |
 | `amount_high` | double | Null where the band is "over". | Upper end in dollars. For an exact amount the same as `amount_low`. |
-| `capital_gain_over_200` | boolean | Always since 2019; null where the form has no such box. | Whether the box "Cap. Gains > $200?" is ticked: 2,522. |
+| `capital_gain_over_200` | boolean | On all of 2025 and 2026. Null where the form has no such box: by the samples, to January 2018. | Whether the box "Cap. Gains > $200?" is ticked: 2,522. |
 | `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `>` between levels: `W.S.B Trust > UBS Financial Services 26`. |
 | `description` | varchar | 2,020. | The filer's words, as one line: terms of an option, rate of a bond. |
 | `location` | varchar | 267. | Place of an asset, mostly just `US`. |
