@@ -22,7 +22,7 @@
   const title = (c?: Clients): string =>
     c === undefined
       ? "UK clients of lobbyists, by the country of their ultimate parent"
-      : `${listed(c.rows.slice(1, 4).flatMap((r) => r.labels.slice(0, 1).map((l) => l.client)))} are among ${formatCount(c.abroad)} UK clients of lobbyists with a parent abroad`;
+      : `${listed(c.rows.slice(1, 4).flatMap((r) => r.labels.slice(0, 1).map((l) => l.client)))} are among ${formatCount(c.abroad)} UK lobbying clients with a parent abroad`;
   const note = (c?: Clients): string => {
     if (c === undefined)
       return "Those that name no ultimate parent need not be UK owned. Not every client name was matched.";
