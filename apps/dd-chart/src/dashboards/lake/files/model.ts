@@ -6,6 +6,7 @@ import {
   formatCount,
   formatRatio,
   formatRatioShort,
+  plural,
 } from "../format";
 import { kindLine, resolve, within, type Lake, type LakeNode, type SchemaNode } from "../hierarchy";
 import { nodeFacts, type Fact } from "../ui";
@@ -154,7 +155,7 @@ export function buildView(
     const count = new Set(own.map((file) => file.table)).size;
     const path = node.path.slice(scope.path.length);
     const [prefix, separator, strong] = folded
-      ? [path, ": ", `${formatCount(count)} small tables`]
+      ? [path, ": ", plural(count, "table")]
       : [path.slice(0, -1), ".", node.name];
     const dim = prefix.length === 0 ? "" : `${prefix.join(".")}${separator}`;
     const held: Fact[] = [
