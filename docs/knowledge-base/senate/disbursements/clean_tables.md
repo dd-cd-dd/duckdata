@@ -1,8 +1,8 @@
 # Report of the Secretary of the Senate: how the clean tables are derived
 
-Why `duckdata.data.senate.disbursements` has its shape, how three publications of a report become one row, how to query it safely, and what a person does when a build refuses. Every column is in the [clean data dictionary](disbursements_clean_data_dictionary.md). The DDL and comments are [V91](../../../../incubator/V91__data_senate_disbursements.sql), the build is [`disbursements.py`](../../../../packages/dd_clean/src/dd_clean/senate/disbursements.py) with [`_disbursement_scans.py`](../../../../packages/dd_clean/src/dd_clean/senate/_disbursement_scans.py) for the text of the scans. The raw tables are in the [sourcing file](../../../sourcing/senate/RSS_report_of_the_secretary_of_the_senate.md). On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.senate.disbursements` has its shape, how three publications of a report become one row, how to query it safely, and what a person does when a build refuses. Every column is in the [clean data dictionary](disbursements_clean_data_dictionary.md). The DDL and comments are [V91](../../../../incubator/V91__data_senate_disbursements.sql) and, for the lines, [V92](../../../../incubator/V92__data_senate_disbursements_lines.sql). The build is [`disbursements.py`](../../../../packages/dd_clean/src/dd_clean/senate/disbursements.py) with [`_disbursement_scans.py`](../../../../packages/dd_clean/src/dd_clean/senate/_disbursement_scans.py) for the text of the scans and [`_disbursement_lines.py`](../../../../packages/dd_clean/src/dd_clean/senate/_disbursement_lines.py) for the lines. The raw tables are in the [sourcing file](../../../sourcing/senate/RSS_report_of_the_secretary_of_the_senate.md). On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
-**The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Offices, payees and amounts still stand in that text.
+**Payments and pay are rows for April 2011 to September 2026,** all 31 reports. Of the scans of 1823 to 1994 there is the text only: [why](#what-is-not-read).
 
 **Nor have all files landed.** Figures marked † are of 2027-01-01, when 121 of the 296 PDFs and 10,178 of the 57,280 page texts had. `report_parts.is_landed` and `scan_pages_landed` say what is there. The other figures do not change as files land.
 
@@ -12,6 +12,12 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 |---|---|---:|
 | **`reports`** | **Which reports there are, and what days each covers. Start here** | 221 |
 | `report_parts` | The PDFs of each report, and which to count | 296 |
+| **`lines`** | **Each payment, with payee, dates and amount; and pay by class** | 1,265,875 |
+| **`salaries`** | **Each person's pay, by half-year and office** | 280,752 |
+| `accounts` | The balance sheet of each office and funding year | 27,960 |
+| `account_expenses` | What each of them spent by kind, beside the sum of its lines | 115,311 |
+| `appropriations` | The summary at the front of each report | 2,208 |
+| `parsed_documents` | How far each PDF could be read | 222 |
 | `pages` | The text of each page of those PDFs | 176,041 † |
 | `documents` | Every file landed, and whether its text could be read | 10,312 † |
 | `scanned_pages` | The text of each page of a scan, as GPO's program read it | 10,178 † |
@@ -24,6 +30,12 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 ```mermaid
 flowchart LR
   reports -- report_id --> report_parts
+  report_parts -- document_id --> parsed_documents
+  parsed_documents -- document_id --> accounts
+  parsed_documents -- document_id --> appropriations
+  accounts -- "document_id, account_no" --> account_expenses
+  accounts -- "document_id, account_no" --> lines
+  accounts -- "document_id, account_no" --> salaries
   report_parts -- document_id --> pages
   report_parts -- document_id --> documents
   report_parts -- "document_id = pdf_document_id" --> scanned_pages
@@ -85,6 +97,110 @@ flowchart LR
 
 What these are: [the older reports](older_reports.md#what-the-series-is).
 
+## The lines of a report
+
+The PDFs are the only source, so each row is read off the page by where its parts stand: `payee` is what is below `PAYEE NAME`. The places come from the PDF itself, through `pypdf`. Nothing is read from a picture, and nothing is guessed: what fits no column is kept in `parsed_documents.unread_text`, 29 lines in all.
+
+| `parse_status` | PDFs | Means |
+|---|---:|---|
+| `exact` | 20 | Every sum printed below lines is the sum of those lines, to the cent, and no line of print was left over |
+| `differs` | 11 | Some sum is not, or something was left over. All else of the report is as good |
+| `failed` | 0 | A page unlike the others. Nothing of the report is in the tables |
+| `not parsed` | 16 † | A scan |
+| `not landed` | 175 † | A scan whose file is not here yet |
+
+**Why not from `pages`.** Its text has lost the columns. Of the 20 reports to March 2021 it has 3% to 16% of the payroll lines as name, title and amount on one line; the rest is run together out of order, as `29,666.66SENIOR POLICY ADVISOR FROM MAY. 2 TO JUL. 31SEIDMAN, LINDSEY WARD`. Since April 2021 each cell stands on a line of its own and nothing says which column it is from, and S. Doc. 118-2 and 118-8 lack most spaces.
+
+### Layouts
+
+| Reports | Layout | Read |
+|---|---|---|
+| April 2011 to March 2021, 20 reports | People first, then payments by kind, then the classes of pay | Yes |
+| Since April 2021, 11 reports | People, classes of pay, payments | Yes |
+| Committees, October 2016 to March 2017 | A sum of the people too, `PERSONNEL COMPENSATION` | Yes: a row of its own in `account_expenses` |
+| Pay of Members (Section C) | Names, one sum | Yes |
+| Summary of appropriations (Section A) | A table over six or seven pages | In 25 reports. In six it is pictures or a broken font, and `status_note` says so |
+| Mail allocations (Section D), letter, notes | | No: in `pages` |
+
+### Rules of the lines
+
+| Rule | Why |
+|---|---|
+| A line without a document number, below one that has it, is a further line of that document: number, days and payee are filled in and `document_line_no` counts | The report prints them once |
+| A line without an amount is the `detail` of the line above it | It is the route of a journey, mostly |
+| `expense_kind` is the name of the sum below a line | The report has no heading above |
+| A name or title broken over two lines is put together | The file has its parts one after the other |
+| `office` and `funding_year` are those of the last balance sheet | So is the report laid out |
+| Days and names are as printed, misprints too | `04/24/3013` is 3013-04-24 |
+| The title and the days worked are apart in `salaries`: `CLERK FROM JUL. 1` is `CLERK` and `FROM JUL. 1` | Else every start gives a title of its own |
+
+### Pay is there twice
+
+`lines` has pay by class and `salaries` by person. **Never add the two.** The classes, all with `expense_kind = 'Net Payroll Expenses'`:
+
+| `description` | People named |
+|---|---|
+| `PERSONNEL COMP. FULL-TIME PERMANENT` | Yes |
+| `OTHER PERSONNEL COMPENSATION`, `RE-EMPLOYED ANNUITANTS`, `WHEN ACTUALLY EMPLOYED (WAE)` | In some accounts |
+| `PERSONNEL BENEFITS` and the rarer ones | No |
+
+So salaries are less than net payroll: 9,178.7 of 9,455.5 million dollars over the 31 reports. Members' pay is in `salaries` only under `COMPENSATION OF MEMBERS`, with the position `SENATOR`.
+
+### How the reading is checked
+
+| Check | Column | Accounts checked | Hold |
+|---|---|---:|---:|
+| The rows of a balance sheet come to its totals | `accounts.sheet_adds_up` | 27,960 | 27,959 |
+| **Lines come to the sums printed below them** | `accounts.lines_match` | 12,806 | 12,779 (99.8%) |
+| Those sums are the figures of the balance sheet | `accounts.sheet_matches` | 12,806 | 11,293 (88.2%) |
+| The people come to the classes of pay | `accounts.salaries_match` | 6,301 | 5,324 (84.5%) |
+| The appropriations come to their total | `parsed_documents.summary_matches` | 21 reports | 20 |
+
+By fiscal year, in reports and accounts that have lines:
+
+| Fiscal year | Reports | `exact` | Accounts with lines | `lines_match` | `sheet_matches` | With people | `salaries_match` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 2011, April to September | 1 | 0 | 327 | 327 (100.0%) | 326 (99.7%) | 154 | 121 (78.6%) |
+| 2012 | 2 | 1 | 686 | 686 (100.0%) | 682 (99.4%) | 306 | 211 (69.0%) |
+| 2013 | 2 | 1 | 749 | 749 (100.0%) | 747 (99.7%) | 329 | 215 (65.3%) |
+| 2014 | 2 | 2 | 680 | 680 (100.0%) | 677 (99.6%) | 309 | 225 (72.8%) |
+| 2015 | 2 | 2 | 729 | 729 (100.0%) | 726 (99.6%) | 321 | 214 (66.7%) |
+| 2016 | 2 | 2 | 717 | 717 (100.0%) | 709 (98.9%) | 307 | 242 (78.8%) |
+| 2017 | 2 | 1 | 733 | 732 (99.9%) | 721 (98.4%) | 317 | 223 (70.3%) |
+| 2018 | 2 | 1 | 695 | 695 (100.0%) | 691 (99.4%) | 311 | 225 (72.3%) |
+| 2019 | 2 | 2 | 951 | 951 (100.0%) | 942 (99.1%) | 482 | 381 (79.0%) |
+| 2020 | 2 | 2 | 908 | 908 (100.0%) | 821 (90.4%) | 488 | 415 (85.0%) |
+| 2021 | 2 | 1 | 974 | 974 (100.0%) | 816 (83.8%) | 490 | 443 (90.4%) |
+| 2022 | 2 | 1 | 933 | 932 (99.9%) | 709 (76.0%) | 486 | 454 (93.4%) |
+| 2023 | 2 | 0 | 959 | 957 (99.8%) | 713 (74.3%) | 501 | 494 (98.6%) |
+| 2024 | 2 | 1 | 895 | 875 (97.8%) | 665 (74.3%) | 494 | 479 (97.0%) |
+| 2025 | 2 | 2 | 958 | 958 (100.0%) | 674 (70.4%) | 511 | 493 (96.5%) |
+| 2026 | 2 | 1 | 912 | 909 (99.7%) | 674 (73.9%) | 495 | 489 (98.8%) |
+| All | 31 | 20 | 12,806 | 12,779 (99.8%) | 11,293 (88.2%) | 6,301 | 5,324 (84.5%) |
+
+Of the 30,590 sums printed below lines 30,563 (99.9%) are those of the lines, and in 25 of the 31 reports all are. Sum and sheet differ little: the median gap is a few thousand dollars for net payroll since April 2021 and under $100 before.
+
+**Where they fail, it is the report that differs,** in every case we looked up on the page:
+
+| What | Where |
+|---|---|
+| Sums of travel that are not those of the lines above, by up to $15,611 | S. Doc. 118-11, 20 offices; one each in 117-10 and 118-2, three in 119-8 |
+| A sum of contracts $61,855 above its lines | S. Doc. 118-8, page 354 |
+| Pages bound out of order | S. Doc. 115-5, Foreign Relations, pages 2207 to 2214 |
+| Net payroll on the sheet is not the sum of the classes | 936 sums since April 2021, 15 before |
+| Fees moved between travel and other services, on the sheet but not below the lines | S. Doc. 116-14, 82 accounts |
+| People come to more or less than their classes | Mostly leaders, the Sergeant at Arms and the Secretary before 2021: 897 of 977 |
+| Misprinted numbers in the summary, such as `13,070.028.09` | S. Doc. 117-5: 12 lines unread. In 115-6 the 13 lines of page 11 have no titles or years in the text, and one more is misread |
+
+### What is not read
+
+| Reports | Why |
+|---|---|
+| October 1983 to September 1994, scans | Lines like today's, but read by a machine with errors in the amounts. Of four books tried, 4 of 449 offices have salaries that come to the total printed below them (October 1991 to September 1994, `scanned_words`). The check that holds for the others would fail nearly everywhere |
+| 1823 to 1972, scans | A dozen forms of table over 150 years, some in prose, and a poorer text still: [layouts](older_reports.md) |
+
+Both would need the pages to be read again from the pictures, by a better program, and a check of each sum. The words and their places are in `scanned_words`.
+
 ## The two texts of a scan
 
 | | `pages` | `scanned_pages`, `scanned_words` |
@@ -101,6 +217,41 @@ What these are: [the older reports](older_reports.md#what-the-series-is).
 - **An empty `page_text`** is a blank page, or one the program took for a picture: see `Illustration` in `scanned_layout`.
 
 ## How to query it safely
+
+**What was paid to whom,** without pay:
+
+```sql
+select payee, count(*) as payments, round(sum(amount_usd), 2) as paid_usd
+from duckdata.data.senate.disbursements.lines
+where expense_kind is distinct from 'Net Payroll Expenses' and posted_date >= date '2025-10-01'
+group by payee
+order by paid_usd desc
+limit 20;
+```
+
+**A Senator's office over time,** of all its funding years:
+
+```sql
+select period_end, count(*) as funding_years, round(-sum(net_expenditures_usd), 2) as spent_usd
+from duckdata.data.senate.disbursements.accounts
+where office = 'SENATOR SUSAN M. COLLINS'
+group by period_end
+order by period_end;
+```
+
+Look up first how the office is written: `select distinct office ... where office ilike '%collins%'`.
+
+**Pay by title,** of those there the whole half-year:
+
+```sql
+select period_end, count(*) as people, median(amount_usd) as median_usd
+from duckdata.data.senate.disbursements.salaries
+where position = 'LEGISLATIVE DIRECTOR' and days_worked is null
+group by period_end
+order by period_end;
+```
+
+**The page a row is from** opens at `report_parts.url || '#page=' || page_no`, by `document_id`.
 
 **One text per page,** each report once:
 
@@ -151,16 +302,17 @@ where field_path = 'physicalDescription/extent' and attribute is null;
 ```
 
 - **Full accounts only:** `report_kind = 'receipts and expenditures'`, since December 1869. Before, the contingent fund and the pay of the staff are reports of their own.
-- **Time series:** `period_end`, not `issue_date`. GPO dates a report up to 11 months after its last day.
+- **Time series:** `period_end`, not `issue_date`. GPO dates a report up to 11 months after its last day. For payments `lines.posted_date`.
+- **Only what is checked:** join `accounts` and filter `lines_match`, or `parsed_documents` with `parse_status = 'exact'`.
 - **Count pages** with `reports.page_count`. It is null for a signed report whose PDF has not landed.
 
 ## Joining
 
 | To | On |
 |---|---|
+| [Senators](offices_and_senators.md), committees and lobbyists | No id: `accounts.office`, `lines.payee` and `salaries.employee` are names as printed |
 | The House's statements of disbursements | `period_start` and `period_end`: two quarters of the House make one half-year here. [What compares](coverage_and_comparability.md#against-the-house) |
 | Other Senate documents, by the sender | `senate_documents`, by `citation`, and before 1905 by date too |
-| [Senators](offices_and_senators.md), committees and lobbyists | Not yet: names stand in the text of the pages |
 | govinfo | `details_url`, `url`; `package_id` is the id of GPO's API too |
 
 ## How it is written
@@ -174,11 +326,15 @@ just build senate disbursements
 2. The three `scanned_` tables do the same, 2,000 files to a transaction: some 10,000 pages a minute.
 3. The other five are made from one snapshot of the lake, checked, and replaced together in two or three seconds.
 
-A build may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes three seconds.
+4. The lines are read from the reports that are new or whose file has changed, a transaction to each: about half a minute a report with two processes. Raise `PARSER` in `_disbursement_lines.py` with every change of the reader, and the next build reads all 31 again.
+
+A build may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes about ten seconds.
 
 ## What a person does when a check refuses
 
-Nothing of the five tables is replaced then. What steps 1 and 2 wrote stays, and is right.
+A report that cannot be read stops nothing: look at `parsed_documents` after a build for `failed`. `a balance sheet unlike the others` and the page mean a new layout, for which `_disbursement_reader.py` must be extended.
+
+When a check refuses, nothing of the five tables is replaced, and no report is read. What steps 1 and 2 wrote stays, and is right.
 
 | Message | Refuses | What to do |
 |---|---|---|
@@ -222,7 +378,8 @@ One warning refuses nothing: `in no column`, with the names and number of elemen
 
 ## Deliberately left out
 
-- **Lines of payments and pay, and the totals of the summaries.** They have to be read from the text, which is a work of its own.
+- **The lines of the scans,** and the mail allocations of the recent reports: [what is not read](#what-is-not-read).
+- **Any matching** of payees, people or offices over the years. They are names as printed.
 - **The bytes of the files,** `documents.content`, with `part_no` and `parts`. They stay in raw.
 - **Thumbnails** were never collected. `files.url` opens one.
 - **Of a page text:** the boxes of the spaces between words, which the places of the words tell; the program's ids of elements, for which `box_no`, `word_no` and `line_box_no` stand; the page's `PHYSICAL_IMG_NR` and the other attributes of the `Page` element but its size; the name of the schema.

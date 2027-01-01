@@ -1,6 +1,6 @@
 # Report of the Secretary of the Senate: clean tables data dictionary (`duckdata.data.senate.disbursements.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V91](../../../../incubator/V91__data_senate_disbursements.sql). Counts are of 2027-01-01. Those marked † grow while the scans land.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V91](../../../../incubator/V91__data_senate_disbursements.sql) and [V92](../../../../incubator/V92__data_senate_disbursements_lines.sql). Counts are of 2027-01-01. Those marked † grow while the scans land.
 
 ## Tables
 
@@ -8,6 +8,12 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 |---|---|---:|---|
 | [`duckdata.data.senate.disbursements.reports`](#duckdatadatasenatedisbursementsreports) | One row per report: `report_id` | 221 | `packages`, `report_files` |
 | [`duckdata.data.senate.disbursements.report_parts`](#duckdatadatasenatedisbursementsreport_parts) | One row per PDF: `document_id`; also `url` | 296 | `package_files`, `packages`, `report_files`, `documents` |
+| [`duckdata.data.senate.disbursements.lines`](#duckdatadatasenatedisbursementslines) | One row per line with an amount: (`document_id`, `line_no`) | 1,265,875 | `documents` |
+| [`duckdata.data.senate.disbursements.salaries`](#duckdatadatasenatedisbursementssalaries) | One row per line of pay: (`document_id`, `salary_no`) | 280,752 | `documents` |
+| [`duckdata.data.senate.disbursements.accounts`](#duckdatadatasenatedisbursementsaccounts) | One row per balance sheet: (`document_id`, `account_no`) | 27,960 | `documents` |
+| [`duckdata.data.senate.disbursements.account_expenses`](#duckdatadatasenatedisbursementsaccount_expenses) | One row per kind of expense on one: (`document_id`, `account_no`, `expense_no`) | 115,311 | `documents` |
+| [`duckdata.data.senate.disbursements.appropriations`](#duckdatadatasenatedisbursementsappropriations) | One row per line of the summary in front: (`document_id`, `line_no`) | 2,208 | `documents` |
+| [`duckdata.data.senate.disbursements.parsed_documents`](#duckdatadatasenatedisbursementsparsed_documents) | One row per PDF that counts: `document_id` | 222 | `documents` |
 | [`duckdata.data.senate.disbursements.pages`](#duckdatadatasenatedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`) | 176,041 † | `documents` |
 | [`duckdata.data.senate.disbursements.documents`](#duckdatadatasenatedisbursementsdocuments) | One row per file landed: `document_id` | 10,312 † | `documents` |
 | [`duckdata.data.senate.disbursements.scanned_pages`](#duckdatadatasenatedisbursementsscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 10,178 † | `documents`, `package_files` |
@@ -19,7 +25,8 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 
 | All tables | |
 |---|---|
-| Rebuilt | `documents`, `pages` and the three `scanned_` tables take in the files landed since the last build. The other five are replaced whole, together. |
+| Rebuilt | `documents`, `pages`, the three `scanned_` tables and the six of `lines` take in the files landed since the last build. The other five are replaced whole, together. |
+| Dollars | Columns in `_usd` are dollars of the day, to the cent, held as double: round a sum to 2 places before comparing it. |
 | Presence | "Always" is a not-null constraint. |
 | Row order | Not guaranteed: use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). What they say here is in the last table. |
@@ -77,6 +84,127 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 | `cover_document_id` | varchar | 12: all of the congressional series. | GPO's web page for the PDF, in files. For the congressional series only. |
 | `cover_text` | varchar | Null where `cover_document_id` is, and until it has landed. | What that page says: title page, period, day tabled. Not the report. |
 | `catalogue_url` | varchar | Always. | The package's catalogue record (MODS), all in `catalogue_fields`. |
+
+## `duckdata.data.senate.disbursements.lines`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PDF. Joins `parsed_documents`, `report_parts` and `pages`. |
+| `line_no` | integer | Always. | Place in the PDF, from 1. `salaries` has numbers of its own. |
+| `page_no` | integer | Always. | Page of the PDF, from 1: joins `pages`. Not the number printed on it. |
+| `account_no` | integer | Always. | Joins `accounts`, with `document_id`. |
+| `office` | varchar | Always. | `accounts.office`. |
+| `funding_year` | varchar | Null where a resolution is named instead. | `accounts.funding_year`. |
+| `expense_kind` | varchar | 79 nulls: no sum is printed below. They come to nothing in each account. | `Travel and Transportation of Persons`, `Other Contractual Services`, `Acquisition of Assets`, or `Net Payroll Expenses`: [classes of pay](clean_tables.md#pay-is-there-twice). |
+| `document_number` | varchar | Null for classes of pay, and on 48 further lines whose document stands above a printed sum. | Number of the voucher or payment: [forms](accounts_and_categories.md#document-numbers). Filled in on the further lines of a document, where the report leaves it blank. |
+| `document_line_no` | integer | The same. | Line of that document, from 1. Only 1 has number, days and payee in print. |
+| `posted_date` | date | The same. | Day it was entered in the books. |
+| `payee` | varchar | Null for classes of pay and on 87 payments: [without a name](payees_and_pay.md#payments-without-a-name). | As printed, a name broken over two lines put together. No identifier. |
+| `service_start` | date | Null where not printed. | First day of the service, journey or subscription. As printed: [some years are misprints](reading_the_report.md#dates). |
+| `service_end` | date | Null where not printed. | Last day of it. 2101-12-31 and the like stand for no end. |
+| `description` | varchar | Null where not printed. | The [label](accounts_and_categories.md#descriptions) of the payment, or the class of pay. |
+| `detail` | varchar | Null where nothing follows. | What is printed below the line without an amount: mostly the route of a journey. |
+| `amount_usd` | double | Always. | Positive is spent, negative a refund or correction. |
+
+## `duckdata.data.senate.disbursements.salaries`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PDF. Joins `parsed_documents`, `report_parts` and `pages`. |
+| `salary_no` | integer | Always. | Place in the PDF among the salaries, from 1. |
+| `page_no` | integer | Always. | Page of the PDF, from 1: joins `pages`. Not the number printed on it. |
+| `account_no` | integer | Always. | Joins `accounts`, with `document_id`. |
+| `office` | varchar | Always. | `accounts.office`. |
+| `funding_year` | varchar | Null where a resolution is named instead. | `accounts.funding_year`. |
+| `period_start` | date | Always. | First day of the half-year, from the balance sheet. |
+| `period_end` | date | Always. | Last day of it. |
+| `employee` | varchar | 30 nulls, where pay has a label and no name. | `LAST, FIRST MIDDLE`, as printed. Two people of one name cannot be told apart. |
+| `position` | varchar | 39 nulls. | Title, without the days. Free text of each office. |
+| `days_worked` | varchar | 104,310. Null where the title has no days. | The part of the half-year it is for, as printed: `FROM DEC. 16`, `TO JAN. 3 AND FROM FEB. 1`. Some are lists of days. |
+| `amount_usd` | double | Always. | Pay of the half-year or of those days. [Not a salary](payees_and_pay.md#staff-pay). |
+
+## `duckdata.data.senate.disbursements.accounts`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PDF. Joins `parsed_documents`, `report_parts` and `pages`. |
+| `account_no` | integer | Always. | Place in the PDF, from 1. Ours: the Senate numbers none. |
+| `page_no` | integer | Always. | Page of the PDF, from 1: joins `pages`. Not the number printed on it. |
+| `period_start` | date | Always. | First day covered, as the sheet says. |
+| `period_end` | date | Always. | Last day covered. Three sheets of S. Doc. 116-14 have April 30, 2020, a misprint. |
+| `office` | varchar | Always. | Heading of the sheet: a Senator, committee, officer, fund or item. [Names change](offices_and_senators.md#how-an-office-is-named). |
+| `appropriation` | varchar | Always. | Appropriation it is paid from, as the sheet names it. Joins `appropriations.appropriation` by wording only, and not always. |
+| `funding_year` | varchar | 2,684 nulls: a resolution is named instead. | Year or years the money is of: `2026`, `2026-2028`, `1115`, `X (REVOLVING)`. [Labels](accounts_and_categories.md#funding-years). |
+| `funding_title` | varchar | 2,777. Null where a funding year is named alone. | What committees have in its place: `S.RES. 94C (119TH)`, `COMMITTEE ON ETHICS - FY 2013`. |
+| `authorization_usd` | double | Always. | The year's allotment. |
+| `supplementals_usd` | double | Always. | Added since. |
+| `transfers_usd` | double | Always. | Moved in or out. |
+| `rescissions_usd` | double | 3 nulls, left blank in print. | Rescinded or withdrawn. |
+| `available_usd` | double | Always. | Net funds available: the sum of the four, as printed. |
+| `net_expenditures_usd` | double | Always. | Of the period. **Negative is spent,** except on some sheets of the [pay of Members](accounts_and_categories.md#signs) to 2014. |
+| `net_expenditures_to_date_usd` | double | Always. | Since the funding year began. |
+| `unexpended_usd` | double | Always. | Balance left at `period_end`. |
+| `line_count` | integer | Always. | Its rows in `lines`. |
+| `salary_count` | integer | Always. | Its rows in `salaries`. |
+| `salaries_usd` | double | Always. | Their sum. |
+| `sheet_adds_up` | boolean | Always. | Whether the sheet's own rows come to its totals. False on one, a misprint of S. Doc. 113-22. |
+| `lines_match` | boolean | 15,154 nulls: no lines and none expected. | Whether its lines come to each sum printed below them. [Checks](clean_tables.md#how-the-reading-is-checked). |
+| `sheet_matches` | boolean | The same. | Whether those sums are the figures of the sheet. |
+| `salaries_match` | boolean | 21,659 nulls: no people. | Whether its people come to the classes of pay they belong to. |
+
+## `duckdata.data.senate.disbursements.account_expenses`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PDF. Joins `parsed_documents`, `report_parts` and `pages`. |
+| `account_no` | integer | Always. | Joins `accounts`, with `document_id`. |
+| `expense_no` | integer | Always. | Place on the sheet, from 1. |
+| `expense_kind` | varchar | Always. | [Kind of expense](accounts_and_categories.md#kinds-of-expense) as printed, with `and` for `&`. One kind can be twice on a sheet. |
+| `net_expenditures_usd` | double | Null where blank, or where the sheet lacks the kind. | Of the period. Negative is spent, as in `accounts`. |
+| `net_expenditures_to_date_usd` | double | The same. | Since the funding year began. |
+| `printed_sum_usd` | double | Null where no lines are printed. | Sum below the lines. Positive is spent. |
+| `printed_sum_page_no` | integer | The same. | Page of the PDF it is on. |
+| `line_count` | integer | Always. | Lines above it. |
+| `line_sum_usd` | double | The same. | What those come to. It differs from `printed_sum_usd` in 27 of 30,590. |
+
+## `duckdata.data.senate.disbursements.appropriations`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The PDF. Joins `parsed_documents`, `report_parts` and `pages`. |
+| `line_no` | integer | Always. | Place in the summary, from 1. |
+| `page_no` | integer | Always. | Page of the PDF, from 1: joins `pages`. Not the number printed on it. |
+| `appropriation_no` | varchar | Null for the total. | [Four digits](accounts_and_categories.md#appropriations). |
+| `appropriation` | varchar | The same. | Title, as printed. |
+| `funding_year` | varchar | Always. | `2026`, `2628` or `2026-2028`, `X` or `X (REVOLVING)`, or `TOTALS`. |
+| `is_total` | boolean | Always. | The line of totals: leave it out before adding up. S. Doc. 117-5, 117-10, 117-14 and 118-2 have none that can be read. |
+| `available_usd` | double | Always. | Funds available when the half-year began. |
+| `supplementals_usd` | double | Always. | Added in it. |
+| `transfers_usd` | double | Always. | Moved in or out. |
+| `rescissions_usd` | double | Always. | Rescinded or withdrawn. |
+| `net_expenditures_usd` | double | Always. | Negative is spent. With [agency contributions](accounts_and_categories.md#agency-contributions), which no office has. |
+| `receipts_usd` | double | Null where the summary has no such column. | Of the revolving funds. |
+| `unexpended_usd` | double | Always. | Balance at the end: the sum of the others. |
+
+## `duckdata.data.senate.disbursements.parsed_documents`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | File name of a PDF that `report_parts.is_counted`. |
+| `report_id` | varchar | Always. | Joins `reports`. |
+| `parse_status` | varchar | Always. | `exact` 20, `differs` 11, `not parsed` 16 †, `not landed` 175 †, `failed` 0. [What each means](clean_tables.md#the-lines-of-a-report). |
+| `status_note` | varchar | 6. Null for others. | Why it failed, or that its summary of appropriations cannot be read. |
+| `parser_version` | integer | Always. | Version of our reader. |
+| `sha256` | varchar | Always. | Hash of the file read. |
+| `page_count` | integer | Null where the PDF has not landed. | Its pages. |
+| `account_count` | integer | Always. | Its rows in `accounts`. 0 for a PDF that is not read, as all counts. |
+| `line_count` | integer | Always. | Its rows in `lines`. |
+| `salary_count` | integer | Always. | Its rows in `salaries`. |
+| `sum_count` | integer | Always. | Sums printed below lines. |
+| `matched_sum_count` | integer | Always. | Those equal to their lines, to the cent. |
+| `summary_matches` | boolean | 21. Null where no line of totals could be read. | Whether `appropriations` come to it. False for S. Doc. 115-6, whose first page has no titles or years in its text. |
+| `unread_count` | integer | Always. | Lines of print that fit no column: 29 in all. |
+| `unread_text` | varchar | Null where there are none. | Each of them, after its page number. |
 
 ## `duckdata.data.senate.disbursements.pages`
 
@@ -213,6 +341,12 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 |---|---|---|
 | `reports` | issue_date: of the edition to read. | When GPO last changed the package's catalogue record. |
 | `report_parts` | package_issue_date. | When GPO last changed the record the file is in. |
+| `lines` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
+| `salaries` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
+| `accounts` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
+| `account_expenses` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
+| `appropriations` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
+| `parsed_documents` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
 | `pages` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
 | `documents` | GPO's date of issue; the day read for the Senate's page. | When GPO last changed the record the file is in. |
 | `scanned_pages` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |

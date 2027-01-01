@@ -1,6 +1,6 @@
 # Accounts, kinds of expense, labels and document numbers
 
-Counts and dollars were read from the text of the 31 reports since April 2011, landing of 2027-01-01. There is no table of them in the lake: [what there is](README.md#sample-queries).
+Counts and dollars are of the 31 reports since April 2011, landing of 2027-01-01: tables `appropriations`, `accounts`, `account_expenses` and `lines` ([clean tables](clean_tables.md)).
 
 ## Appropriations
 
@@ -82,11 +82,14 @@ An office's balance sheet has these lines, after the federal [object classes](ht
 
 Payments itemised add up to $105.28 million where the balance sheets have $105.38 million for the same three classes.
 
-Over the years, $ million (payroll before April 2014 is left out: our reading of committees in the older layout is incomplete):
+Over the years, $ million, from the balance sheets:
 
 | Half-year | Net payroll | Assets | Contracts | Rent etc. | Supplies | Travel |
 |---|---:|---:|---:|---:|---:|---:|
-| April to September 2014 | 240.6 | 18.0 | 24.0 | 18.3 | 7.3 | 7.6 |
+| April to September 2011 | 264.4 | 30.0 | 32.8 | 20.9 | 8.3 | 8.1 |
+| April to September 2012 | 257.5 | 29.4 | 29.7 | 19.9 | 8.3 | 7.4 |
+| April to September 2013 | 261.5 | 21.1 | 26.8 | 18.1 | 7.9 | 6.6 |
+| April to September 2014 | 263.7 | 18.0 | 24.0 | 18.3 | 7.3 | 7.6 |
 | April to September 2016 | 287.6 | 30.5 | 22.5 | 17.5 | 7.8 | 8.1 |
 | April to September 2018 | 292.3 | 21.0 | 24.7 | 17.8 | 7.7 | 8.1 |
 | April to September 2019 | 302.7 | 20.9 | 24.4 | 18.9 | 9.0 | 9.2 |
@@ -116,7 +119,7 @@ To compare an office with one of the House: the House books contributions [in on
 
 ## Signs
 
-Spending is negative in Section A and the balance sheets, positive in the lines below. A negative line is a refund or correction: 137 lines worth $3.5 million in April to September 2026, 164 worth $14.1 million in October 2022 to March 2023.
+Spending is negative in Section A and the balance sheets, positive in the lines below. The balance sheets of Compensation of Members in the four reports from October 2012 to September 2014 have spending as positive too. A negative line is a refund or correction: 137 lines worth $3.5 million in April to September 2026, 164 worth $14.1 million in October 2022 to March 2023.
 
 ## Descriptions
 
@@ -124,11 +127,9 @@ The label of a payment comes from a list that changed twice. **No label runs thr
 
 | Reports | Distinct labels | Payments | $ million |
 |---|---:|---:|---:|
-| April 2011 to March 2021 | 80 | 802,569 | 1,182.7 |
+| April 2011 to March 2021 | 60 | 803,988 | 1,187.4 |
 | April 2021 to March 2022 | 116 | 59,212 | 117.6 |
-| Since April 2022 | 113 | 387,178 | 766.8 |
-
-Counts of labels include a few misread ones.
+| Since April 2022 | 113 | 387,190 | 766.8 |
 
 | To March 2021 | April 2021 to March 2022 | Since April 2022 |
 |---|---|---|
@@ -152,24 +153,24 @@ Largest since April 2022:
 
 | Label | Payments | $ million |
 |---|---:|---:|
-| `VOICE & DATA COMM EQUIPMENT`, with `AND` | 8,148 | 128.5 |
-| `APPLICATION SOFTWARE MAINT` | 1,971 | 98.7 |
-| `SOFTWARE LICENSE` | 3,979 | 96.0 |
-| `TECHNICAL SUPPORT` | 1,537 | 91.3 |
-| `AUDIO, VISUAL EQUIPMENT` | 3,176 | 47.5 |
-| `STAFF TRANSPORTATION` | 179,446 | 39.2 |
-| `MANAGEMENT CONSULTANTS` | 396 | 25.6 |
-| `IT EQUIPMENT` | 3,370 | 18.3 |
-| `STAFF PER DIEM` | 55,667 | 16.2 |
-| `PHYSICAL SECURITY` | 539 | 15.1 |
-| `SENATOR TRANSPORTATION` | 19,127 | 11.8 |
-| `IT SECURITY` | 125 | 7.9 |
-| `RECORDS ARCHIVAL` | 148 | 5.9 |
-| `TRAIN/ORIENT/CONFERENCE FEES` | 2,747 | 5.4 |
-| `SENATOR PER DIEM` | 4,101 | 2.7 |
-| `CLIPPING SERVICES` | 822 | 1.9 |
-| `STAFF INCIDENTALS` | 25,853 | 1.8 |
-| `FINANCIAL DISCLOSURE PREP` | 382 | 1.1 |
+| `VOICE & DATA COMM EQUIPMENT`, with `AND` | 9,073 | 139.0 |
+| `APPLICATION SOFTWARE MAINT` | 2,221 | 106.5 |
+| `SOFTWARE LICENSE` | 4,334 | 106.1 |
+| `TECHNICAL SUPPORT` | 1,680 | 99.7 |
+| `AUDIO, VISUAL EQUIPMENT` | 3,493 | 51.6 |
+| `STAFF TRANSPORTATION` | 202,360 | 44.4 |
+| `MANAGEMENT CONSULTANTS` | 424 | 26.7 |
+| `IT EQUIPMENT` | 3,691 | 20.0 |
+| `STAFF PER DIEM` | 62,734 | 17.9 |
+| `PHYSICAL SECURITY` | 548 | 15.5 |
+| `SENATOR TRANSPORTATION` | 19,130 | 11.8 |
+| `IT SECURITY` | 132 | 8.7 |
+| `RECORDS ARCHIVAL` | 154 | 5.9 |
+| `TRAIN/ORIENT/CONFERENCE FEES` | 3,033 | 5.8 |
+| `SENATOR PER DIEM` | 4,102 | 2.7 |
+| `CLIPPING SERVICES` | 947 | 2.0 |
+| `STAFF INCIDENTALS` | 29,194 | 2.0 |
+| `FINANCIAL DISCLOSURE PREP` | 422 | 1.1 |
 
 Rarer ones tell of particular programs: `WITNESS TRANSPORTATION` and `WITNESS PER DIEM` (committee witnesses), `NOMINATING BOARD TRANSPORTATION` (boards that advise Senators on nominations), `OFFICIAL RECIPROCAL GIFTS`, `INTERPRETING SERVICES`, `PHOTO STUDIO CERTIFICATION` and `RECORDING STUDIO CERTIFICATION` (charges between offices, to 2021).
 

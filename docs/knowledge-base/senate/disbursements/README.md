@@ -7,9 +7,9 @@ What the US Senate spends on itself: for each half-year, the budget and spending
 | Unit | A report: one PDF a half-year, April to September or October to March. Inside it a balance sheet per office and funding year, and a line per employee and payment |
 | Producer | The [Secretary of the Senate](https://www.senate.gov/legislative/common/generic/report_secsen.htm), its chief disbursing officer, under [2 U.S.C. 4108](https://uscode.house.gov/us/usc/t2/s4108/); published by the [Government Publishing Office](https://www.govinfo.gov/) |
 | Tables | Clean, in `duckdata.data.senate.disbursements`: see [clean_tables.md](clean_tables.md). Raw, in `duckdata.raw.senate.disbursements`: `report_files`, `senate_documents`, `packages`, `package_files`, `documents` |
-| **Not a table** | **The lines.** The Senate publishes PDFs only. The lake has the files and the text of their pages; offices, payees and amounts have to be read out of it |
+| **How the lines got here** | The Senate publishes PDFs only. `lines`, `salaries` and `accounts` are read off the pages of the 31 reports since April 2011, and [checked against the printed sums](clean_tables.md#how-the-reading-is-checked). Of the scans there is the text only |
 | Time span | April 2011 to September 2026, 31 reports without a gap. 191 scans of 1823 to 1994 with gaps. Nothing of 1995 to March 2011 |
-| Size | 1,528 to 3,142 pages a report; the last has 45,913 payments and 10,969 payroll lines. Scans: 57,280 pages |
+| Size | 1,528 to 3,142 pages a report; the last has 45,913 payments and 11,030 payroll lines. Scans: 57,280 pages |
 | Frequency and lag | Twice a year, by law within 60 days; 36 to 60 days for 28 of 31 reports, 207 at worst |
 | Revised | No. Corrections are negative lines in a later report |
 | Not in it | Who was behind a card payment; rent, telephones, postage and supplies by payee; employer's contributions by office; party and state; any identifier |
@@ -65,7 +65,20 @@ By account, April to September 2026, $712.9 million: Senators' offices 45%, sala
 
 ## Sample queries
 
-The clean tables are the easier start, above all for the text of a page ([clean_tables.md](clean_tables.md)). These read raw, the current landing only.
+The offices that spent most on travel in the last half-year, from the clean tables ([more, and what to beware of](clean_tables.md#how-to-query-it-safely)):
+
+```sql
+select a.office, sum(l.amount_usd)::decimal(12, 2) as travel_usd, count(*) as payments
+from duckdata.data.senate.disbursements.lines as l
+inner join duckdata.data.senate.disbursements.accounts as a using (document_id, account_no)
+where a.period_end = date '2026-09-30'
+  and l.expense_kind = 'Travel and Transportation of Persons'
+group by a.office
+order by travel_usd desc
+limit 10;
+```
+
+The others read raw, the current landing only.
 
 The five reports that took longest:
 

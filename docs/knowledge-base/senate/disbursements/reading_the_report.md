@@ -54,9 +54,9 @@ UNEXPENDED BALANCE AS OF 09/30/2026                                             
 
 Then the lines: document number, date posted, payee, start and end of service, description, amount, here positive.
 
-- **Payroll comes first,** without number or dates: name, title, amount. A part-period is in the title: `PRESS SECRETARY TO MAY 28`, `FIELD REPRESENTATIVE FROM MAY 18`. 4,932 of the 10,969 payroll lines to September 30, 2026 have one.
+- **Payroll comes first,** without number or dates: name, title, amount. A part-period is in the title: `PRESS SECRETARY TO MAY 28`, `FIELD REPRESENTATIVE FROM MAY 18`. 4,927 of the 11,030 payroll lines to September 30, 2026 have one.
 - **A document can have several lines;** its number and payee stand on the first only.
-- **Subtotals** follow each kind of expense, and "Net Payroll Expenses" the payroll: 417.7 of the balance sheets against 403.5 million in the lines by name. Between them stand lines without a name, such as personnel benefits ($9.4 million: transit and student loans among them, unverified) and re-employed annuitants.
+- **Subtotals** follow each kind of expense, and "Net Payroll Expenses" the payroll: 417.7 of the balance sheets against 405.6 million in the lines by name. Between them stand lines without a name, such as personnel benefits ($9.4 million: transit and student loans among them, unverified) and re-employed annuitants.
 - **An office with two or three years has as many balance sheets,** each followed by its own payments. Interns and, since October 2025, protection follow as offices of their own: `INTERN COMPENSATION - BOOZMAN`, `MEMBER PROTECTION - BOOZMAN`.
 - **A balance sheet without lines** is an office with nothing itemised.
 

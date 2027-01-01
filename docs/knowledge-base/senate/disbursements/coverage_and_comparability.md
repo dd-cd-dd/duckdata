@@ -4,45 +4,45 @@ What the reports since April 2011 cover, half-year by half-year, and where a com
 
 ## The 31 reports since 2011
 
-No half-year is missing. Net expenditures are the total of Section A. Payments and payroll lines are counted from the text of the PDFs, so they are close, not exact; `Days` from the end of the half-year to GPO's date of issue.
+No half-year is missing. Net expenditures are the total of Section A. Payments and payroll lines are those of `lines` and `salaries` ([how good](clean_tables.md#how-the-reading-is-checked)); `Days` from the end of the half-year to GPO's date of issue.
 
 | Half-year | S. Doc. | Issued | Days | Pages | Net expenditures, $ million | Payments | $ million | Payroll lines | $ million |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
-| Apr to Sep 2011 | [112-4](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc4) | 2011-11-14 | 45 | 2,314 | 462.5 | 48,963 | 70.5 | 9,219 | 264.8 |
-| Oct 2011 to Mar 2012 | [112-7](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc7) | 2012-05-10 | 40 | 2,118 | 450.2 | 43,997 | 70.1 | 8,053 | 252.7 |
-| Apr to Sep 2012 | [112-10](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc10) | 2012-11-14 | 45 | 2,136 | 449.0 | 44,237 | 66.1 | 8,791 | 258.2 |
-| Oct 2012 to Mar 2013 | [113-2](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc2) | 2013-05-13 | 43 | 1,990 | 434.5 | 37,114 | 59.5 | 8,923 | 249.3 |
-| Apr to Sep 2013 | [113-17](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc17) | 2013-11-07 | 38 | 2,086 | 424.4 | 41,147 | 54.8 | 8,575 | 249.4 |
-| Oct 2013 to Mar 2014 | [113-22](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc22) | 2014-05-13 | 43 | 1,838 | 399.2 | 33,282 | 47.3 | 7,734 | 235.7 |
-| Apr to Sep 2014 | [113-25](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc25) | 2014-11-12 | 43 | 2,120 | 423.5 | 41,164 | 49.5 | 8,344 | 252.3 |
-| Oct 2014 to Mar 2015 | [114-4](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc4) | 2015-05-14 | 44 | 2,084 | 422.0 | 37,718 | 54.8 | 8,672 | 247.1 |
-| Apr to Sep 2015 | [114-7](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc7) | 2015-11-10 | 41 | 2,266 | 439.7 | 45,491 | 55.6 | 8,504 | 256.0 |
-| Oct 2015 to Mar 2016 | [114-13](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc13) | 2016-05-27 | 57 | 2,271 | 434.9 | 45,739 | 64.9 | 7,613 | 247.2 |
-| Apr to Sep 2016 | [114-17](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc17) | 2016-11-14 | 45 | 2,294 | 449.9 | 46,121 | 61.1 | 8,228 | 263.0 |
-| Oct 2016 to Mar 2017 | [115-2](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc2) | 2017-05-12 | 42 | 2,102 | 434.7 | 38,309 | 59.8 | 8,461 | 253.4 |
-| Apr to Sep 2017 | [115-5](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc5) | 2017-11-14 | 45 | 2,320 | 451.2 | 46,558 | 54.7 | 8,558 | 269.2 |
-| Oct 2017 to Mar 2018 | [115-6](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc6) | 2018-05-14 | 44 | 2,134 | 437.3 | 42,264 | 57.0 | 7,813 | 255.6 |
-| Apr to Sep 2018 | [115-9](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc9) | 2018-11-13 | 44 | 2,232 | 463.3 | 44,109 | 53.8 | 8,881 | 280.8 |
-| Oct 2018 to Mar 2019 | [116-2](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc2) | 2019-05-14 | 44 | 2,244 | 466.1 | 39,479 | 68.2 | 9,144 | 268.8 |
-| Apr to Sep 2019 | [116-10](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc10) | 2019-11-13 | 44 | 2,554 | 478.6 | 50,357 | 54.2 | 10,003 | 290.8 |
-| Oct 2019 to Mar 2020 | [116-14](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc14) | 2020-05-06 | 36 | 2,484 | 480.3 | 46,320 | 57.4 | 8,504 | 277.2 |
-| Apr to Sep 2020 | [116-19](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc19) | 2020-11-12 | 43 | 1,528 | 510.1 | 14,523 | 57.7 | 8,299 | 301.4 |
-| Oct 2020 to Mar 2021 | [117-5](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc5) | 2021-05-12 | 42 | 1,720 | 501.8 | 15,677 | 65.6 | 8,869 | 290.3 |
-| Apr to Sep 2021 | [117-8](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc8) | 2022-04-25 | 207 | 2,220 | 511.0* | 27,559 | 50.5 | 9,478 | 311.4 |
-| Oct 2021 to Mar 2022 | [117-10](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc10) | 2022-06-15 | 76 | 2,310 | 516.9* | 31,653 | 67.1 | 8,512 | 296.4 |
-| Apr to Sep 2022 | [117-14](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc14) | 2022-11-29 | 60 | 2,732 | 567.8* | 42,289 | 63.3 | 10,110 | 337.3 |
-| Oct 2022 to Mar 2023 | [118-2](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc2) | 2023-05-30 | 60 | 2,622 | 562.5* | 38,123 | 82.1 | 9,276 | 318.6 |
-| Apr to Sep 2023 | [118-8](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc8) | 2023-11-29 | 60 | 3,142 | 618.2 | 53,061 | 84.5 | 10,552 | 359.6 |
-| Oct 2023 to Mar 2024 | [118-11](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc11) | 2024-05-15 | 45 | 2,665 | 588.3 | 40,607 | 80.2 | 8,956 | 339.2 |
-| Apr to Sep 2024 | [118-13](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc13) | 2024-11-26 | 57 | 2,979 | 639.3 | 48,577 | 72.5 | 10,435 | 385.2 |
-| Oct 2024 to Mar 2025 | [119-3](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc3) | 2025-05-29 | 59 | 2,685 | 649.3 | 37,925 | 106.1 | 10,424 | 363.4 |
-| Apr to Sep 2025 | [119-5](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc5) | 2025-12-15 | 76 | 3,018 | 665.3 | 48,065 | 86.9 | 10,705 | 391.6 |
-| Oct 2025 to Mar 2026 | [119-6](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc6) | 2026-05-13 | 43 | 2,506 | 627.0 | 32,618 | 85.9 | 9,038 | 363.5 |
-| Apr to Sep 2026 | [119-8](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc8) | 2026-11-24 | 55 | 3,022 | 712.9 | 45,913 | 105.3 | 10,969 | 403.5 |
+| Apr to Sep 2011 | [112-4](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc4) | 2011-11-14 | 45 | 2,314 | 462.5 | 49,034 | 70.8 | 9,118 | 255.9 |
+| Oct 2011 to Mar 2012 | [112-7](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc7) | 2012-05-10 | 40 | 2,118 | 450.2 | 44,072 | 70.8 | 7,979 | 246.3 |
+| Apr to Sep 2012 | [112-10](https://www.govinfo.gov/app/details/GPO-CDOC-112sdoc10) | 2012-11-14 | 45 | 2,136 | 449.0 | 44,290 | 66.4 | 8,717 | 251.8 |
+| Oct 2012 to Mar 2013 | [113-2](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc2) | 2013-05-13 | 43 | 1,990 | 434.5 | 37,167 | 60.1 | 8,952 | 251.6 |
+| Apr to Sep 2013 | [113-17](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc17) | 2013-11-07 | 38 | 2,086 | 424.4 | 41,168 | 54.5 | 8,601 | 251.7 |
+| Oct 2013 to Mar 2014 | [113-22](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc22) | 2014-05-13 | 43 | 1,838 | 399.2 | 33,291 | 47.3 | 7,761 | 238.0 |
+| Apr to Sep 2014 | [113-25](https://www.govinfo.gov/app/details/GPO-CDOC-113sdoc25) | 2014-11-12 | 43 | 2,120 | 423.5 | 41,236 | 49.6 | 8,369 | 254.5 |
+| Oct 2014 to Mar 2015 | [114-4](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc4) | 2015-05-14 | 44 | 2,084 | 422.0 | 37,793 | 55.0 | 8,699 | 249.3 |
+| Apr to Sep 2015 | [114-7](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc7) | 2015-11-10 | 41 | 2,266 | 439.7 | 45,554 | 55.8 | 8,531 | 258.4 |
+| Oct 2015 to Mar 2016 | [114-13](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc13) | 2016-05-27 | 57 | 2,271 | 434.9 | 45,814 | 65.0 | 7,640 | 249.6 |
+| Apr to Sep 2016 | [114-17](https://www.govinfo.gov/app/details/GPO-CDOC-114sdoc17) | 2016-11-14 | 45 | 2,294 | 449.9 | 46,190 | 61.1 | 8,255 | 265.4 |
+| Oct 2016 to Mar 2017 | [115-2](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc2) | 2017-05-12 | 42 | 2,102 | 434.7 | 38,382 | 60.2 | 8,489 | 255.6 |
+| Apr to Sep 2017 | [115-5](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc5) | 2017-11-14 | 45 | 2,320 | 451.2 | 46,609 | 54.7 | 8,586 | 271.7 |
+| Oct 2017 to Mar 2018 | [115-6](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc6) | 2018-05-14 | 44 | 2,134 | 437.3 | 42,353 | 57.8 | 7,841 | 258.0 |
+| Apr to Sep 2018 | [115-9](https://www.govinfo.gov/app/details/GPO-CDOC-115sdoc9) | 2018-11-13 | 44 | 2,232 | 463.3 | 44,181 | 53.8 | 8,909 | 283.2 |
+| Oct 2018 to Mar 2019 | [116-2](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc2) | 2019-05-14 | 44 | 2,244 | 466.1 | 39,559 | 68.6 | 9,172 | 271.1 |
+| Apr to Sep 2019 | [116-10](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc10) | 2019-11-13 | 44 | 2,554 | 478.6 | 50,458 | 54.6 | 10,031 | 293.3 |
+| Oct 2019 to Mar 2020 | [116-14](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc14) | 2020-05-06 | 36 | 2,484 | 480.3 | 46,417 | 58.1 | 8,532 | 279.7 |
+| Apr to Sep 2020 | [116-19](https://www.govinfo.gov/app/details/GPO-CDOC-116sdoc19) | 2020-11-12 | 43 | 1,528 | 510.1 | 14,615 | 57.7 | 8,327 | 303.9 |
+| Oct 2020 to Mar 2021 | [117-5](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc5) | 2021-05-12 | 42 | 1,720 | 501.8 | 15,805 | 65.7 | 8,897 | 292.7 |
+| Apr to Sep 2021 | [117-8](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc8) | 2022-04-25 | 207 | 2,220 | 511.0* | 27,559 | 50.5 | 9,581 | 314.1 |
+| Oct 2021 to Mar 2022 | [117-10](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc10) | 2022-06-15 | 76 | 2,310 | 516.9* | 31,653 | 67.1 | 8,596 | 298.6 |
+| Apr to Sep 2022 | [117-14](https://www.govinfo.gov/app/details/GPO-CDOC-117sdoc14) | 2022-11-29 | 60 | 2,732 | 567.8* | 42,291 | 63.3 | 10,192 | 339.5 |
+| Oct 2022 to Mar 2023 | [118-2](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc2) | 2023-05-30 | 60 | 2,622 | 562.5* | 38,133 | 82.1 | 9,360 | 321.0 |
+| Apr to Sep 2023 | [118-8](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc8) | 2023-11-29 | 60 | 3,142 | 618.2 | 53,061 | 84.5 | 10,629 | 362.0 |
+| Oct 2023 to Mar 2024 | [118-11](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc11) | 2024-05-15 | 45 | 2,665 | 588.3 | 40,607 | 80.2 | 9,030 | 341.6 |
+| Apr to Sep 2024 | [118-13](https://www.govinfo.gov/app/details/GPO-CDOC-118sdoc13) | 2024-11-26 | 57 | 2,979 | 639.3 | 48,577 | 72.5 | 10,512 | 388.2 |
+| Oct 2024 to Mar 2025 | [119-3](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc3) | 2025-05-29 | 59 | 2,685 | 649.3 | 37,925 | 106.1 | 10,544 | 366.7 |
+| Apr to Sep 2025 | [119-5](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc5) | 2025-12-15 | 76 | 3,018 | 665.3 | 48,065 | 86.9 | 10,780 | 394.2 |
+| Oct 2025 to Mar 2026 | [119-6](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc6) | 2026-05-13 | 43 | 2,506 | 627.0 | 32,618 | 85.9 | 9,092 | 365.5 |
+| Apr to Sep 2026 | [119-8](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc8) | 2026-11-24 | 55 | 3,022 | 712.9 | 45,913 | 105.3 | 11,030 | 405.6 |
 
 \* No total is printed: the sum of the rows, for April to September 2021 read from page images.
 
-Net expenditures include the employer's [agency contributions](accounts_and_categories.md#agency-contributions), and rent, supplies and other kinds of expense without lines. So the two last dollar columns are far less than the total: for April to September 2026 $105.3 and $403.5 million of $712.9.
+Net expenditures include the employer's [agency contributions](accounts_and_categories.md#agency-contributions), and rent, supplies and other kinds of expense without lines. So the two last dollar columns are far less than the total: for April to September 2026 $105.3 and $405.6 million of $712.9.
 
 To get a fiscal year, add October to March and the April to September after it:
 
@@ -75,7 +75,7 @@ That is what was **paid in** the year, from that year's money and the years' bef
 | April 2019 | Bank cards move from JPMorgan Chase to Citibank | The payee's name changes; travel, purchase and Senators' cards now apart |
 | Early 2019 | Document numbers take a year of four digits | [Forms](accounts_and_categories.md#document-numbers) |
 | April 2020 to March 2021 | Pandemic | Travel falls by two thirds; payments from 50,357 to 14,523 a half-year |
-| April 2021 | New accounting system | Labels new, and used for two reports only; blank payees begin; no printed total until March 2023; the report came after 207 days |
+| April 2021 | New accounting system | Labels new, and used for two reports only; no printed total until March 2023; the report came after 207 days |
 | April 2022 | Labels again | [The three lists](accounts_and_categories.md#descriptions) |
 | October 2025 | Protection of Members | New offices, one total each; `&` becomes `AND` in labels |
 
