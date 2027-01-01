@@ -68,7 +68,7 @@ Read from the PDF, a sponsor's name can be looked up in:
 
 | Data set | Tells | By |
 |---|---|---|
-| [Lobbying disclosures](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Whether it lobbied, or had lobbyists, at the time; what the certification says of it can be checked | Name of registrant or client |
+| [Lobbying disclosures](../../house/lobbying_disclosures/README.md) | Whether it lobbied, or had lobbyists, at the time; what the certification says of it can be checked | Name of registrant or client |
 | [Foreign agents](../../../sourcing/doj/FARA_foreign_agents_registration.md) | The same for foreign principals | Name |
 | [Tax-exempt organisations](https://www.irs.gov/charities-non-profits/tax-exempt-organization-search) (IRS) | 501(c)(3) or not, private foundation or public charity | Name, city; the certification has the address, not the tax number |
 | [House gift travel](#the-house) | The same sponsor's other trips, in text | Name as typed there |

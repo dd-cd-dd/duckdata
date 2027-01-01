@@ -88,7 +88,7 @@ Fields of the forms of January 2023 ([RE-2](https://www.ethics.senate.gov/wp-con
 | Other | Each expense with sum and reason |
 
 - **These are plans,** signed weeks before the trip. The outcome is on the first page and Attachment 1.
-- **The sponsor answers for itself.** The Committee relies on the sponsor's word on lobbyists; to check it, look the name up in the [lobbying registrations](../../../sourcing/senate/LDA_lobbying_disclosure.md).
+- **The sponsor answers for itself.** The Committee relies on the sponsor's word on lobbyists; to check it, look the name up in the [lobbying registrations](../../house/lobbying_disclosures/README.md).
 
 ## Amendments
 

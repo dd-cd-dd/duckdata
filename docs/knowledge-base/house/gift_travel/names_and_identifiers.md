@@ -103,7 +103,7 @@ The most frequent, as typed:
 | [congress-legislators](https://github.com/unitedstates/congress-legislators), past Members too | Surname, state and dates | Not by the district of that time: see [above](#state-and-district). Not tried |
 | [Financial disclosure reports](../../../sourcing/house/FD_financial_disclosure_reports.md), Schedule H | Name, sponsor, dates | The [same trips](rules_and_deadlines.md#trips-that-are-filed-elsewhere) of Members and of the senior staff who file, without cost. Its `StateDst` is state and district. Staff reports are not online. Not tried |
 | [Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) | Name of the employee, office of the Member | Gives a traveller's job title and pay. Names only, no identifier, and an office code with state and district. Not tried |
-| [Lobbying disclosure](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Name of the sponsor to that of a registrant or client | Shows whether a sponsor lobbies, to check the sponsor's own statement in the PDF. Free text on both sides. Not tried |
+| [Lobbying disclosures](../lobbying_disclosures/README.md) | Name of the sponsor to that of a registrant or client | Shows whether a sponsor lobbies, to check the sponsor's own statement in the PDF. Free text on both sides. Not tried |
 | [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) | Nothing: other trips | Delegations paid from public funds. Add the two for all foreign travel |
 | [Senate travel](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | Sponsor and dates, in the PDFs | The Senate's index names no sponsor or destination. Due after 30 days, kept up to four years |
 
