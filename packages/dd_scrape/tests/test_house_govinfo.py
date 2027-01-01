@@ -195,6 +195,26 @@ def test_a_package_lands_again_only_once_gpo_has_replaced_it(
     assert lake(f"from {RAW}.documents").filter(bytes=6)["content"].to_list() == [b"%PDF-2"]
 
 
+def test_a_run_ends_without_the_texts_gpo_has_not_zipped_and_the_next_takes_them(
+    lake: Lake, monkeypatch: pytest.MonkeyPatch, naps: list[float]
+) -> None:
+    (task,) = dataset(SERIES).tasks(())
+    sent = site(monkeypatch)
+    zipped = _govinfo.SESSION.adapters[f"{GPO}/content/pkg/{ID}.zip"]
+    assert isinstance(zipped, Canned)
+    zipped.status = 503
+    task.scrape(RUNS[0], "from-scratch")
+    assert lake(f"from {RAW}.documents")["document_id"].to_list() == [f"{ID}.pdf"]
+    assert [url for _, url, _ in sent if url.endswith(".zip")] == [f"{GPO}/content/pkg/{ID}.zip"]
+    assert naps == []
+    zipped.status = 200
+    landings = task.scrape(RUNS[1], "if-changed")
+    assert landings[-1].table == f"{RAW}.documents"
+    assert lake(f"from {RAW}.documents where media_type = 'text/xml'")["content"].to_list() == [
+        TEXT
+    ]
+
+
 def test_a_file_that_is_not_as_the_records_say_is_refused(
     lake: Lake, monkeypatch: pytest.MonkeyPatch, naps: list[float]
 ) -> None:

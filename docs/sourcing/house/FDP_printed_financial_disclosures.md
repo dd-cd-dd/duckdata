@@ -1,0 +1,67 @@
+# Printed volumes of Members' financial disclosure reports
+
+Found in the [Congressional Serial Set](https://www.govinfo.gov/app/collection/serialset) of GPO's govinfo.
+
+Raw lake tables: four in `duckdata.raw.house.printed_financial_disclosures`, each ending with the three [lineage columns](SDS_disbursement_scans.md#lineage-columns) (`incubator/V85__raw_house_printed_financial_disclosures.sql`). They have the columns of those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables), come from the same endpoints and land the same way.
+
+**Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is the package ids whose files to take: `just scrape --if-changed house printed_financial_disclosures [SERIALSET-14117_00_00-002-0366-0000]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
+
+One package is the scan of one printed volume: the reports that Members of the House filed with the Clerk for a calendar year, as filed, printed as a House Document. Reports filed from 2008 on are [a dataset of the Clerk's](FD_financial_disclosure_reports.md).
+
+| Table | What | Rows |
+|---|---|---:|
+| `listing` | The packages, as GPO's browse pages list them | 8 |
+| `packages` | GPO's catalogue record of each, whole, with its main fields | 8 |
+| `files` | Every file GPO serves of each, with size and SHA-256 | 29,200 |
+| `documents` | The PDFs, and the text of each page | 8 PDFs and 14,596 texts listed, 6.4 GB |
+
+Measured 2027-01-01, unless dated otherwise.
+
+## Coverage
+
+| Calendar year | Volume | Package | Citation | Pages | PDF |
+|---|---|---|---|---:|---:|
+| 1982 | Whole | `SERIALSET-13525_00_00-009-0071-0000` | H. Doc. 98-71 | 1,700 | 627 MB |
+| 1984 | Whole | `SERIALSET-13636_00_00-002-0076-0000` | H. Doc. 99-76 | 1,850 | 625 MB |
+| 1985 | 1 of 2 | `SERIALSET-13692_00_00-002-0236-0000` | H. Doc. 99-236 | 1,798 | 722 MB |
+| 1985 | 2 of 2 | `SERIALSET-13693_00_00-002-0236-0000` | H. Doc. 99-236 | 1,648 | 658 MB |
+| 1987 | 1 | `SERIALSET-13878_00_00-002-0209-0000` | H. Doc. 100-209 | 1,903 | 721 MB |
+| 1988 | 1 | `SERIALSET-13940_00_00-002-0075-0000` | H. Doc. 101-75 | 1,909 | 663 MB |
+| 1989 | 2 | `SERIALSET-14000_00_00-002-0218-0000` | H. Doc. 101-218 | 2,047 | 850 MB |
+| 1991 | 3 of 3 | `SERIALSET-14117_00_00-002-0366-0000` | H. Doc. 102-366 | 1,741 | 561 MB |
+
+- **Not on govinfo:** the other volumes of 1987 to 1989 and 1991, and the years 1978 to 1981, 1983, 1986 and 1990. The House Documents of the 95th to the 119th Congress were read whole, 5,264 titles.
+- **Nothing between 1991 and the Clerk's 2008.** Reports of those years were kept at the [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails) and [are destroyed six years after a Member leaves](https://www.law.cornell.edu/uscode/text/5/13107).
+- **Members are in order of name:** volume 3 of 1991 runs from James H. Quillen on.
+
+## Access
+
+As for the [scanned disbursement reports](SDS_disbursement_scans.md#access). The list takes 125 requests and 7 minutes, the records 16 requests and 1 minute, a PDF 9 to 17 minutes. All eight volumes are some 2 hours of PDFs.
+
+### Policy
+
+[govinfo policies](https://www.govinfo.gov/about/policies): public documents can generally be reprinted without legal restriction; packages may be downloaded and stored.
+
+### Keys and accounts
+
+None needed.
+
+## Format
+
+As for the [scanned disbursement reports](SDS_disbursement_scans.md#format).
+
+- **The pages are pictures of forms,** many filled in by hand, with letters, brokerage statements and tables of the filer's own between them. Some are turned on their side.
+- **The text is for searching, not for parsing.** Typed lines read well, handwriting and ticked boxes do not: on page 1501 of volume 3 of 1991, "MINNEAPOLIS TEACHER RETIREMENT ASSOCIATION" came out as "LINNERPOILS TERCH ER. S Re ear Assoc in Tien". That volume has 442,953 words on 1,741 pages. Its median page has a mean `WC` of 0.85, the worst tenth under 0.72, which speaks only of the words that were found.
+- **Account and tax numbers** are blacked out in the print on a page seen (page 301 of volume 3 of 1991).
+
+## Updates and revisions
+
+| Aspect | Detail |
+|---|---|
+| Update frequency | None for the volumes, the last of which is of 1992. GPO adds scans at no fixed time |
+| Publication lag | GPO ingested the eight between 2026-03-14 and 2026-03-31 |
+| Revised in place | The records, yes: by `Last-Modified`, two were last changed in April 2026, three in July and three in September |
+| Removed | None seen |
+| Vintages | None at the source. The lake keeps every landing |
+| Change detection | As for the [scanned disbursement reports](SDS_disbursement_scans.md#updates-and-revisions) |
+| `dd_effective_date` | The issue date in GPO's record: the day a volume was referred, January 1, 1988 for that of 1987 |
