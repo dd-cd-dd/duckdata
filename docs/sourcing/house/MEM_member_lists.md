@@ -6,7 +6,24 @@ Found on the Clerk's [Members page](https://clerk.house.gov/Members) and
 [hearings](https://www.govinfo.gov/app/collection/chrg) and
 [Congressional Record](https://www.govinfo.gov/app/collection/crec).
 
-Raw tables, in `duckdata.raw.house.members`, scraped by `just scrape --from-scratch house members`:
+Raw lake tables: 14 in `duckdata.raw.house.members`, each ending with the three [lineage columns](#lineage-columns)
+([Raw tables](#raw-tables), [V70](../../../incubator/V70__raw_house_members.sql)). What they mean: the
+[knowledge base](../../knowledge-base/house/members/README.md),
+[every column](../../knowledge-base/house/members/members_data_dictionary.md).
+
+**Modes:** `--from-scratch` and `--if-changed`, for all five parts or those named:
+`just scrape --if-changed house members [lists directory roll_calls documents records]`
+([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). `--resume` goes on with a run that stopped.
+
+| Part | Lands |
+|---|---|
+| `lists` | `member_files`, `members`, `committee_assignments`, `committees`, `subcommittees`, `committee_sheet` |
+| `directory` | `directory_editions`, `directory_granules`, `directory_members` |
+| `roll_calls` | `roll_calls`, `roll_call_members` |
+| `documents` | `documents` |
+| `records` | `gpo_records`, `gpo_record_members` |
+
+## Raw tables
 
 | Table | A row is | Unit | From |
 |---|---|---|---|
@@ -24,6 +41,24 @@ Raw tables, in `duckdata.raw.house.members`, scraped by `just scrape --from-scra
 | `gpo_record_members` | a Member named in one, with the role | `package_id` | the same |
 | `documents` | a part of a file kept as served | `document_id` | the Clerk's PDFs and pages, both Directories' volumes |
 
+The Members of the current Congress, from the landing of a list read last:
+
+```sql
+with head as (
+    select filename, max(dd_sourced_at) as dd_sourced_at
+    from duckdata.raw.house.members.member_files
+    where filename = 'MemberData.xml'
+    group by filename
+)
+select m.statedistrict, m.bioguide_id, m.official_name, m.party, m.caucus
+from duckdata.raw.house.members.members as m
+join head using (filename, dd_sourced_at)
+where m.bioguide_id <> ''
+order by m.statedistrict;
+```
+
+## Coverage
+
 The Bioguide ID is the official identifier of a person who served in Congress. Where it comes from,
 by period:
 
@@ -36,7 +71,8 @@ by period:
 | since 2003 | House | roll call rosters |
 | today | House | the Clerk's XML; Senators are in [the Senate's lists](../senate/MEM_member_lists.md) |
 
-All but the hearings hold 1,904 IDs (2027-01-01). A Member who left before 1955, or who served only
+All but the hearings hold 1,904 IDs (2027-01-01); with the hearings landed by then, 1,595 of 11,057, it
+is 2,277. A Member who left before 1955, or who served only
 between 1982 and 1993, has no ID here but is named in the texts of `documents`.
 
 ## The Biographical Directory
@@ -109,7 +145,8 @@ between 1982 and 1993, has no ID here but is named in the texts of `documents`.
   held a seat between two editions of the Directory and since October 2022. A Member who served for
   less than a month can be missing.
 - Bioguide IDs (`name_id`) start in 2003. Before that there is a surname, party and state.
-- A vote for Speaker has totals by candidate and none of yeas and nays.
+- A vote for Speaker has totals by candidate and none of yeas and nays. None is among those landed: a
+  Congress's first roll call is a quorum call.
 - Until the first roll call of a year, the Clerk answers for it with the list of the year before. The
   scraper reads the year off the list and goes without.
 - The Clerk lists rolls 1000 to 1186 of 2007 but answers 404 for their files, so November and
@@ -151,27 +188,56 @@ Besides the volumes above, the Clerk's:
 - two pages, `Members/ViewVacancies` and `Members/ViewMemberOaths`: how each seat fell vacant and was
   filled in this Congress, and the days on which Members swore the oaths of office and of secrecy.
 
+## Format
+
+| Source | Format | Notes |
+|---|---|---|
+| Lists of Members | XML, UTF-8 | [Schema and DTD](https://xml.house.gov/) |
+| Committee sheet | xlsx, one sheet | The same rows as the XML, and websites |
+| Roll calls | XML | One file each. Accents only since 2003 |
+| govinfo's records | [MODS](https://www.govinfo.gov/help/mods) XML | GPO's own elements in `extension` |
+| Documents | PDF, text, HTML | Kept as served |
+
+An empty element is `''` in the tables, an absent one null. Nothing is trimmed or converted.
+
 ## Access
 
-| Host | Rule |
+**Policy:** the Clerk places "no restrictions on re-use of the information in the Member data set"
+([user guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf)). clerk.house.gov has no
+robots.txt, and that of www.govinfo.gov allows these paths.
+
+**Keys and accounts:** none, and no proxy.
+
+**Rate:** neither site states a limit; the scraper sends at most one request a second. A full run is
+about 13,200 requests and four to five hours, three quarters of it hearings.
+
+### Not collected
+
+| What | Why |
 |---|---|
-| clerk.house.gov | No robots.txt (404). The [user guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) places "no restrictions on re-use of the information in the Member data set" |
-| www.govinfo.gov | [robots.txt](https://www.govinfo.gov/robots.txt) allows these paths |
+| bioguide.congress.gov, history.house.gov | Their robots.txt refuses ([above](#the-biographical-directory)) |
+| api.congress.gov | Needs a key |
+| Hearings after 1994 | Other sources have those IDs |
+| The other 5,661 issues of the Record | 25 tried at random named nobody new |
+| The other House roll calls | Rosters change little within a month |
+| PDFs of the scanned Directories | 99 to 196 MB each; their text is kept |
+| `/Members/ExcelMemberData` | Nothing that the XML lacks |
 
-Neither states a rate limit; the scraper sends at most one request a second. No account or proxy is
-needed. A full run is about 13,200 requests and four to five hours, three quarters of it hearings. They
-land 500 at a time, and `--resume` goes on from the last.
+## Landing
 
-## Lineage
+The tables of one kind of file land in one transaction, per file: `member_files`, `directory_editions`,
+`roll_calls` and `gpo_records` head their landings. A file can have no rows in a detail table, as the
+Members-elect have no committees. So read a detail table at the current landing of its head, not at
+the detail table's own latest. GPO's records land 500 at a time and `--resume` goes on from the last;
+documents land after the rest, one that is new or whose `sha256` changed. An element or attribute that
+the scraper does not know stops it.
+
+## Lineage columns
 
 | Column | Clerk's XML | Committee sheet | Directory, hearings, Record | Roll calls | Documents |
 |---|---|---|---|---|---|
 | `dd_effective_date` | its `publish-date` | the day it was served | the date of issue, of a hearing its first day | the day of the vote | the edition's date, else `Last-Modified`, else the day of the run |
 | `dd_as_at_date` | `Last-Modified` | `Date` | `Last-Modified` | `Date` | `Last-Modified`, else `Date` |
-
-The tables of one kind of file land in one transaction. A file can have no rows in a detail table, as
-the Members-elect have no committees. So read a detail table at the current landing of its head
-(`member_files`, `directory_editions`, `roll_calls` or `gpo_records`), not at the detail table's own latest.
 
 ## Updates and revisions
 

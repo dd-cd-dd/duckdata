@@ -4,7 +4,16 @@ Found on the Senate's [XML sources page](https://www.senate.gov/general/XML.htm)
 [committee membership page](https://www.senate.gov/committees/membership.htm) and its
 [lists of Senators](https://www.senate.gov/senators/index.htm).
 
-Raw tables, in `duckdata.raw.senate.members`, scraped by `just scrape --from-scratch senate members`:
+Raw lake tables: six in `duckdata.raw.senate.members`, each ending with the three [lineage columns](#lineage-columns)
+([V71](../../../incubator/V71__raw_senate_members.sql)). What they mean: the
+[knowledge base](../../knowledge-base/senate/members/README.md),
+[every column](../../knowledge-base/senate/members/members_data_dictionary.md).
+
+**Modes:** `--from-scratch` and `--if-changed`, for both parts or one:
+`just scrape --if-changed senate members [lists documents]`
+([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). `lists` is the five tables of the snapshot.
+
+## Raw tables
 
 | Table | A row is |
 |---|---|
@@ -14,6 +23,21 @@ Raw tables, in `duckdata.raw.senate.members`, scraped by `just scrape --from-scr
 | `committees` | a committee or subcommittee |
 | `committee_members` | a Senator's seat on a committee or subcommittee |
 | `documents` | a part of a file kept as served |
+
+The Senators of the current snapshot, with both identifiers:
+
+```sql
+with snapshot as (
+    select max(dd_sourced_at) as dd_sourced_at from duckdata.raw.senate.members.senators
+)
+select s.bioguide_id, l.lis_member_id, s.member_full, s.class
+from duckdata.raw.senate.members.senators as s
+join snapshot using (dd_sourced_at)
+join duckdata.raw.senate.members.senators_lis as l using (bioguide_id, dd_sourced_at)
+order by s.row_no;
+```
+
+## Coverage
 
 Today's 100 Senators with their Bioguide IDs, the LIS IDs that Senate roll call votes use, and the
 members of the 27 committees that have a file. The IDs of past
@@ -33,7 +57,6 @@ Senators are in [`house.members`](../house/MEM_member_lists.md), from GPO's reco
   `senators_lis_committees` has the IDs, for full committees and not subcommittees.
 - The two agree on all 445 places on a full committee (2026-12-31). Every scrape compares them and logs
   a place that one alone has.
-- Spaces inside and after names are the Senate's own and are kept.
 - The files are one snapshot and land in one transaction, or none does. The scrape stops and keeps
   nothing if a committee in the menu has a file of another day, in Washington, than
   `cvc_member_data.xml`, or if the `Last-Modified` of any file moved while they were read. Either can
@@ -53,23 +76,44 @@ Senators are in [`house.members`](../house/MEM_member_lists.md), from GPO's reco
 The pages send no `Last-Modified`, so every scrape reads them and lands one only when its bytes
 changed.
 
+## Format
+
+The lists are XML in UTF-8, each of its own shape; the scraper refuses an element it does not know.
+Documents are PDF and HTML, kept as served. Spaces inside and after names are the Senate's own and are kept.
+
 ## Access
 
-www.senate.gov has no robots.txt: the request is redirected to a not-found page. Its
-[privacy page](https://www.senate.gov/general/privacy.htm) says that the site's information "is
-considered public information and may be distributed or copied unless otherwise specified". Apart from `senators_cfm.xml` the site refuses connections from outside the United States,
-so requests go through the [US proxy](../../../infra/README.md). A missing file answers with a redirect, which
-the scraper refuses. The scraper sends at most one request a second; a full run is about 120
-requests and four minutes.
+**Policy:** the site's information "is considered public information and may be distributed or copied
+unless otherwise specified" ([privacy page](https://www.senate.gov/general/privacy.htm)). www.senate.gov
+has no robots.txt: the request is redirected to a not-found page.
 
-## Lineage
+**Keys and accounts:** none. Apart from `senators_cfm.xml` the site refuses connections from outside the
+United States, so requests go through the [US proxy](../../../infra/README.md).
+
+**Rate:** none stated; the scraper sends at most one request a second. A full run is about 120 requests
+and four minutes. A missing file answers with a redirect, which the scraper refuses.
+
+### Not collected
+
+| What | Why |
+|---|---|
+| Roll call votes | Another dataset; `senators_lis` has the ID that joins them |
+| IDs of past Senators | No such list on the site; [`house.members`](../house/MEM_member_lists.md) has those of GPO's records |
+| House members of joint committees | The Senate's files leave them out; the House's has them |
+| Hearings, schedules and nominations of the XML page | Not about who the Senators are |
+
+## Landing
+
+The five tables of the lists land in one transaction, or none does; the last `dd_sourced_at` is the
+current snapshot for all five. A document lands when it is new or its `sha256` changed, and is read at
+its own last `dd_sourced_at`.
+
+## Lineage columns
 
 | Column | `senators` | `senators_lis`, `senators_lis_committees` | `committees`, `committee_members` | `documents` |
 |---|---|---|---|---|
 | `dd_effective_date` | the date of `last_updated` | the date of `lastUpdate` | the day of `Last-Modified` | the day of `Last-Modified`, else of the run |
 | `dd_as_at_date` | `Last-Modified` | `Last-Modified` | `Last-Modified` | `Last-Modified`, else `Date` |
-
-The latest `dd_sourced_at` is the current snapshot for all five tables.
 
 ## Updates and revisions
 
