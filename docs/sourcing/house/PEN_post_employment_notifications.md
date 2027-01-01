@@ -2,13 +2,13 @@
 
 Found through the Clerk's [Post-Employment Notifications page](https://disclosures-clerk.house.gov/PostEmploymentNotification), under "Download Post-Employment Notifications".
 
-Raw lake tables: `notifications_txt` and `notifications_xml` in `duckdata.raw.house.post_employment`, each ending with the three [lineage columns](#lineage-columns) (`incubator/V80__raw_house_post_employment.sql`).
+Raw lake tables: `notifications_txt` and `notifications_xml` in `duckdata.raw.house.post_employment`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V80__raw_house_post_employment.sql`). `just build house post_employment` turns them into `duckdata.data.house.post_employment.notifications` (`incubator/V82__data_house_post_employment.sql`): [how it is derived](../../knowledge-base/house/post_employment/clean_tables.md), [every column](../../knowledge-base/house/post_employment/post_employment_clean_data_dictionary.md). What the data means: [knowledge base](../../knowledge-base/house/post_employment/README.md).
 
 **Modes:** `--from-scratch` and `--if-changed`, both with `--resume`: `just scrape --if-changed house post_employment` ([what each does here](#landing)).
 
 One record is one person leaving one House office: the day they left, and the day from which they may lobby it. [Section 103 of Public Law 110-81](https://disclosures-clerk.house.gov/public_disc/PLAW-110publ81.txt) has the Clerk tell departing Members, officers and senior staff when the restrictions of 18 U.S.C. 207(e) begin and end, and post that online. The Senate's counterpart is the [Senate post-employment reports](../senate/PEN_post_employment_reports.md).
 
-Measured 2027-01-01: 5,291 records, left from 2007-11-26 to 2026-12-03. 382 are named `The Honorable`.
+Measured 2027-01-01: 5,291 records, left from 2007-11-26 to 2026-12-03. 382 are named `The Honorable`, 385 in any capitals. Since 2008, odd years, when terms end, have 237 to 678 records and even ones 91 to 276: [rows by year](../../knowledge-base/house/post_employment/who_is_listed.md#rows-by-year).
 
 ## Access
 
@@ -50,7 +50,19 @@ A ZIP of two files, written at the same minute, with the same rows in the same o
 - **Dates** are `MM/DD/YYYY`; one row has `1/14/2008`. Eligibility is a year after termination on every row.
 - **The order is not by date or name.** It looks like the order of entry (unverified).
 
-## Landing
+## Raw tables
+
+Both tables have the same columns, each the text as sent: [every column](../../knowledge-base/house/post_employment/post_employment_data_dictionary.md). Read one of them: they are one list twice.
+
+```sql
+select employee_name, office_name, termination_date, lobbying_eligibility_date
+from duckdata.raw.house.post_employment.notifications_txt
+where office_name = 'COMMITTEE ON ETHICS'
+    and dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.house.post_employment.notifications_txt)
+order by row_no;
+```
+
+### Landing
 
 - **The whole list, both files, in one transaction.** The two must be the same list but for that space.
 - **`--if-changed`** downloads the ZIP and lands it if a row differs from those last landed. Its date does not decide, as the ZIP may be written anew with the same rows.
@@ -72,6 +84,7 @@ The source states no totals to check against.
 | Aspect | Detail |
 |---|---|
 | Update frequency | Not stated. The ZIP was stamped 2026-12-31 15:11 UTC the day it was first seen |
+| Lag | About two months for staff, by that one list: its last staff member left on 2026-10-23. Two Members who left later are in it ([lag](../../knowledge-base/house/post_employment/who_is_listed.md#lag)) |
 | Revised in place | Possible and not marked: compare two landings |
 | Removed | Not known to happen |
 | Change detection | The rows |
