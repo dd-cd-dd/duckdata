@@ -31,8 +31,8 @@ The yearly reports in which Members of the House stated their outside income, as
 | File | Covers |
 |---|---|
 | [volumes_and_coverage.md](volumes_and_coverage.md) | The eight volumes with citation, pages and first and last Member; what is missing and where it might be |
-| [forms_and_value_bands.md](forms_and_value_bands.md) | The sections of the forms on 1988, 1989 and 1991, thresholds, every band, what changed, how they compare with today's |
-| [law_and_rules.md](law_and_rules.md) | The act of 1978, the rule on printing and its end, who filed, deadlines, the earned income limit, honoraria, retention |
+| [forms_and_value_bands.md](forms_and_value_bands.md) | The sections of the forms on 1988, 1989 and 1991, thresholds, how things were valued, every band, what changed, how they compare with today's |
+| [law_and_rules.md](law_and_rules.md) | The act of 1978, the rule on printing and its end, who filed, deadlines, amendments, the earned income limits, honoraria, retention |
 | [reading_the_volumes.md](reading_the_volumes.md) | Front matter, page numbers, finding a Member, quality of the text |
 | [related_datasets.md](related_datasets.md) | Joining to the disclosures since 2008, disbursements, gift travel, the Senate |
 | [clean_tables.md](clean_tables.md) | How the clean tables are derived, checked and queried |
@@ -92,6 +92,8 @@ limit 10;
 | Document | What it covers |
 |---|---|
 | [House Ethics Manual](https://ethics.house.gov/manual/statutes-and-rules-governing-disclosure-of-financial-interests) (Committee on Ethics, 2022) | The law and the rule, with the printing of Members' reports still described |
+| [Ethics Manual of 1979](https://www.govinfo.gov/app/details/CPRT-96HPRT37680) (Committee on Standards of Official Conduct) | The act of 1978 as first applied: what to report, bands, blind trusts, the first cap on earned income |
+| [Ethics Manual of 1992](https://www.govinfo.gov/app/details/CPRT-102HPRT53077) (Committee on Standards of Official Conduct, April 1992) | How to fill in the report on 1991: who files, values, trusts, exceptions, amendments; the caps on income |
 | [History of the Committee](https://ethics.house.gov/manual/history-of-the-committee) | The reforms of 1968, 1977, 1978 and 1989 |
 | [Ethics Reform Act of 1989](https://www.oge.gov/Web/OGE.nsf/0/3942A940906D39B0852585B6005A15AE/$FILE/PL101-194.pdf) | Title II: contents of reports and bands from 1991 |
 | [GAO, GGD-94-76](https://www.gao.gov/assets/ggd-94-76.pdf) (1994) | How the House ran the system: filers of 1991, review, publication |

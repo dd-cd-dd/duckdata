@@ -32,6 +32,8 @@ A witness heard in closed session may be left out (Pub. L. 88-656, October 1964)
 
 ## Who paid what
 
+What a Member could spend, and by whose order: [member allowances](member_allowances.md).
+
 | Officer | Paid | Source |
 |---|---|---|
 | Clerk of the House | All expenses of the House but the Members' own pay | [GAO, 1978](https://www.gao.gov/assets/ggd-78-94.pdf) |

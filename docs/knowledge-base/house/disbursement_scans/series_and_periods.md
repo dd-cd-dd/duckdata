@@ -1,11 +1,11 @@
 # Series and periods
 
-Every report with the period it covers, and what is missing between them. Periods are read from the titles, the only place in the raw tables that has them. Counts are of the 229 packages current on 2027-01-01.
+Every report with the period it covers, and what is missing between them. Periods are read from the titles, the only place in the raw tables that has them. Counts are of the 230 packages current on 2027-01-01.
 
 | Series | Packages | Reports to add up |
 |---|---:|---|
 | [Annual accounts, 1824 to 1931](#annual-accounts-1824-to-1931) | 102 | One a year, some in two parts |
-| [Other papers, 1836 to 1919](#other-papers) | 64 | None: lists, letters, and money that is in the annual accounts too, or of another officer |
+| [Other papers, 1836 to 1919](#other-papers) | 65 | None: lists, letters, and money that is in the annual accounts too, or of another officer |
 | [Committee prints, 1961 to 1969](#committee-prints-1961-to-1969) | 14 | Three years, then eleven half years |
 | [Semiannual reports, 1971 and 1972](#semiannual-and-quarterly-reports-1971-to-1994) | 2 | January to June of each |
 | [Quarterly reports, 1982 to 1994](#semiannual-and-quarterly-reports-1971-to-1994) | 47 | 47 of 51 quarters |
@@ -18,11 +18,13 @@ Every report with the period it covers, and what is missing between them. Period
 - **The subject grows.** To the 1870s the long reports are of the contingent fund alone. "Receipts and disbursements of the House" are in the titles from fiscal 1893. Clerks to Members are in them from fiscal 1920, which took the volume from 366 to 662 pages.
 - **Committee prints and the Clerk's reports of 1964 to 1970 are two series:** the [prints have the contingent fund](accounts_and_categories.md#the-contingent-fund) without Members' payroll. The Clerk's own half-yearly reports of those years are not on govinfo.
 
+- **The [sum of 1823 to 1835](https://www.govinfo.gov/app/details/SERIALSET-00288_00_00-017-0074-0000) holds the years before it again.** In the clean tables it is a `single matter`, so a sum over `clerk` leaves it out.
+
 ## What is missing
 
 | Years | What | Else |
 |---|---|---|
-| Accounts of 1833, 1837, 1843, 1846, 1850, 1855, 1856, 1869, 1873 | No annual report seen. Which year a report without a stated period covers is an inference from its date | For 1843, 1846 and 1873 a list of employees. A [table of 1836](https://www.govinfo.gov/app/details/SERIALSET-00288_00_00-017-0074-0000) sums 1823 to 1835 |
+| Accounts of 1824, 1831, 1833, 1837, 1843, 1846, 1850, 1855, 1856, 1869, 1873 | No annual report seen. Which year a report without a stated period covers is an inference from its date | For 1843, 1846 and 1873 a list of employees. A [table of 1836](https://www.govinfo.gov/app/details/SERIALSET-00288_00_00-017-0074-0000) sums 1823 to 1835, so it has a figure for 1824, 1831 and 1833 |
 | December 8, 1891, to June 30, 1892 | No report seen. That of December 1891 ends with the 7th | A [letter of April 1892](https://www.govinfo.gov/app/details/SERIALSET-02959_00_00-138-0161-0000) on the state of the contingent fund |
 | July 1931 to June 1961 | Nothing. A "detailed statement of disbursements" for July 1960 to June 1961 seems to be in GPO's [Monthly Catalog](https://mocat.library.unt.edu/catalog/808-9386) of 1961 (seen in a search result; the page did not open) | |
 | 1970; July to December 1971; July 1972 to 1981 | Nothing on govinfo | The [Boston Public Library](https://guides.bpl.org/Congress/Disbursements) lists scans of July 1970 to March 2008 on the Internet Archive |
@@ -50,7 +52,7 @@ order by q.starts;
 
 ## Annual accounts, 1824 to 1931
 
-"Printed" is GPO's issue date. Six of them are the end of the year reported, not a day of printing: June 30 of 1896 to 1899, 1901 and 1903. The title of eight reports from 1921 to 1931 states no year either: theirs is taken from the reports before and after. "Not stated" is a title without a period; until 1874 such a report covers the year to early December before its date, by the pattern of those that say so.
+"Printed" is GPO's issue date. That of H. Doc. 22-4, January 1, 1832, is too early: it is a paper of the session that began in December 1832. Six others are the end of the year reported, not a day of printing: June 30 of 1896 to 1899, 1901 and 1903. The title of eight reports from 1921 to 1931 states no year either: theirs is taken from the reports before and after. "Not stated" is a title without a period; until 1874 such a report covers the year to early December before its date, by the pattern of those that say so.
 
 | Printed | Period | Pages | Report |
 |---|---|---:|---|
@@ -159,12 +161,12 @@ order by q.starts;
 
 ## Other papers
 
-64 packages: 166 printed before 1940, less the annual accounts.
+65 packages: 167 printed before 1940, less the annual accounts.
 
 | What | Printed | Packages |
 |---|---|---:|
 | Accounts of the Sergeant at Arms: money drawn and disbursed, the Members' pay above all. December to December, 1 to 4 pages; one of 1862 is on a select committee | 1862, 1891 to 1918 | 22 |
-| Lists of the Clerk's, Doorkeeper's and Postmaster's people with pay, and letters on rates of pay, extra pay and stationery | 1844 to 1919 | 37 |
+| Lists of the Clerk's, Doorkeeper's and Postmaster's people with pay, and letters on rates of pay, extra pay, stationery and a bill for advertising | 1844 to 1919 | 38 |
 | Other accounts of the contingent fund: the sums of 1823 to 1835, select committees (1862), committees of investigation (1868), the state of the fund (1892), certain payments (1896) | 1836 to 1896 | 5 |
 
 - **The Sergeant at Arms' years do not match the Clerk's:** his run from December to December when the Clerk's are fiscal.

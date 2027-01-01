@@ -1,6 +1,6 @@
 # Forms and value bands
 
-What a filer had to write, as the printed forms themselves say. Read from the blank parts of the forms in the volumes of [1987](https://www.govinfo.gov/app/details/SERIALSET-13878_00_00-002-0209-0000) and [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) (pages 7 to 10 of the PDF), [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) (7 to 12) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) (7 to 16). The form on 1987 has the sections, thresholds and bands of that on 1988. Forms on 1982 to 1985 have not been read for this page.
+What a filer had to write, as the printed forms themselves say. Read from the blank parts of the forms in the volumes of [1987](https://www.govinfo.gov/app/details/SERIALSET-13878_00_00-002-0209-0000) and [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) (pages 7 to 10 of the PDF), [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) (7 to 12) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) (7 to 16). The form on 1987 has the sections, thresholds and bands of that on 1988. Forms on 1982 to 1985 have not been read for this page, but the law did not change between: the bands of income and the thresholds below for 1987 to 1989 are those of the act of 1978, as the Committee's [Ethics Manual of 1979](https://www.govinfo.gov/app/details/CPRT-96HPRT37680) sets them out (pages 97 to 100).
 
 ## Sections
 
@@ -31,11 +31,11 @@ The last two columns are from the [forms and system history](../financial_disclo
 | A spouse's earned income | Over $1,000: source and type, no amount | Source alone; honoraria with amount |
 | Unearned income | Over $100 from a source, in bands | $200 or more, in bands |
 | Assets | Worth over $1,000 at the end of the year | Worth over $1,000, or with income of $200 or more |
-| Savings accounts | Left out if $5,000 or less in all | Not read |
+| Savings accounts | Left out if $5,000 or less in all | The same |
 | Transactions | Over $1,000, by date and band; purchase, sale or exchange | The same |
 | Liabilities | Over $10,000 to one creditor at any time in the year: the highest amount | Over $10,000 |
 | Travel, lodging, food as a gift | $250 or more from a source | $250 or more |
-| Other gifts | $100 or more from a source: source, description, value | $100 or more; those of $75 or less need not be added up |
+| Other gifts | $100 or more from a source: source, description, value; those of $35 or less need not be added up | $100 or more; those of $75 or less need not be added up |
 | Travel paid for an event | $250 or more: source, route, nature; no amount | $250 or more; a box marks a gift |
 | Positions | All held, up to the day of filing | The same |
 
@@ -54,6 +54,19 @@ Left out on 1987 to 1989:
 **Trusts:** the contents of a qualified blind trust are not reported, nor those of one that others set up and the filer knows nothing of ("excepted"); income from either is, by band. A box says that such a trust exists.
 
 **A spouse's or child's item may be left out** if three things are true: it is theirs alone and the filer knows nothing of it; it does not come from the filer's income, assets or activity; the filer neither has nor expects a benefit. A "YES" in section I tells that something was left out.
+
+## How things were valued and named
+
+What the Committee on Standards of Official Conduct told filers in its [Ethics Manual of 1992](https://www.govinfo.gov/app/details/CPRT-102HPRT53077), chapter 4 (pages 161 to 173 in print, 179 to 191 of the PDF). It was written for the reports on 1991, filed in 1992; whether each point held for the older forms has not been read.
+
+- **An asset** is at its fair market value at the end of the year, by a good faith estimate where that is hard to know. Each stock has a line of its own; a mutual fund needs no list of what it holds. Real estate has an address or a plat.
+- **A transaction** is at its whole price and not at the gain or loss. Of a partnership that only invests, the filer's share counts.
+- **A debt** is at its highest in the year, but a credit account at its balance at the end. A guarantee is no debt here.
+- **Income that is not earned** is gross; a net figure may stand beside it.
+- **Retirement plans came in with the reports on 1991:** state plans, IRAs and Keogh plans had not been asked for before the Ethics Reform Act. A plan that appears in 1991 may be old. The Government's own plans, such as the Thrift Savings Plan, are still left out.
+- **A separated spouse** is left out.
+- **A box for a trust** means one of three: a qualified blind trust or a qualified diversified trust, either approved by the Committee, or one others set up whose contents the filer does not know. What went into a blind trust at the start was made public.
+- **An amount on a line for travel is a courtesy:** source, route, dates and kind were asked for, never dollars.
 
 ## Value bands
 
@@ -105,6 +118,7 @@ Unearned income:
 | Gifts from anyone with a direct interest in legislation, rule XLIII | 1987 to 1989 | Under $100 a year |
 | Gifts from one source, rule XLIII | 1991 | $200 a year "in most instances" |
 | A payment to charity instead of a fee | 1991 | $2,000, the highest seen |
-| Pay that makes an employee a filer, grade GS-16 | January 1987, 1988, 1989; May 1990 | $63,135; $64,397; $67,038; $69,451 |
+| Outside earned income of Members and senior staff, 15% of Executive Level II, from January 1, 1991 | 1991; 1992 | $18,765; $19,425 ([Ethics Manual of 1992](https://www.govinfo.gov/app/details/CPRT-102HPRT53077), page 86) |
+| Pay that makes an employee a filer, grade GS-16, from May 1991 120% of the lowest GS-15 | January 1987, 1988, 1989; May 1990; January, May 1991; 1992 | $63,135; $64,397; $67,038; $69,451; $72,298, $73,972; $77,080 |
 
 More on these in [law and rules](law_and_rules.md).

@@ -1,41 +1,41 @@
 # Identifiers and catalogue records
 
-How a report is numbered, and what GPO's catalogue record (`packages.mods`) says beyond the columns of the raw table. Counts are of the 229 packages current on 2027-01-01, read through the current landing.
+How a report is numbered, and what GPO's catalogue record (`packages.mods`) says beyond the columns of the raw table. Counts are of the 230 packages current on 2027-01-01, read through the current landing.
 
 ## Numbers of a report
 
 | Number | Example | Where | Unique here |
 |---|---|---|---|
 | Package id | `SERIALSET-13990_00_00-002-0153-0000` | `package_id`, every table | Yes |
-| Citation | `H. Doc. 101-153`, `H. Misc. Doc. 32-5` | `mods`, `<citation>`, Serial Set only | No: 207 for 215 packages |
-| Serial Set volume | `13990` | `mods`, `<serialSetNumber>` | No: 164 volumes |
-| OCLC number | `1064760406` | `mods`, identifier `OCLC`; absent from one of the 215 | No: 210 |
+| Citation | `H. Doc. 101-153`, `H. Misc. Doc. 32-5` | `mods`, `<citation>`, Serial Set only | No: 208 for 216 packages |
+| Serial Set volume | `13990` | `mods`, `<serialSetNumber>` | No: 165 volumes |
+| OCLC number | `1064760406` | `mods`, identifier `OCLC`; absent from one of the 216 | No: 210 for 215 |
 | SuDoc class | `Y 1.1/2:13990`, `Y 1.1/7:153` | `mods`, `<classification>`: first the volume, then the document | No |
 | Jacket number of a committee print | `24-312` | `mods`, `<jacketId>` | Yes |
 
 - **A package id holds three of them:** volume `13990`, part `00_00`, place in the volume `002`, document number `0153`.
 - **A citation repeats because document numbers began anew with each session.** `H. Misc. Doc. 53-5` is three papers, of August 1893, December 1893 and December 1894. Add the session (`<session>` in `mods`) or use the package id.
-- **House Documents and House Miscellaneous Documents** were two numbered series. 84 packages are of the second, those of 1847 to 1894 (`doc_class` `HMDOC`), 131 of the first (`HDOC`).
+- **House Documents and House Miscellaneous Documents** were two numbered series. 85 packages are of the second, those of 1847 to 1894 (`doc_class` `HMDOC`), 131 of the first (`HDOC`).
 - **Serial Set volumes bind several documents.** Before 1900 a volume holds dozens, and each has its own package. From 1982 a quarterly report mostly fills one.
 
 ## What `mods` holds
 
-Present in how many of the 229 records, for fields a reader may want:
+Present in how many of the 230 records, for fields a reader may want:
 
 | Field | Records | What |
 |---|---:|---|
-| `<congress>`, `<session>`, `<chamber>` | 229 | 66 Congresses; the session is 1 to 3, in one record 4 |
-| `<citation>`, `<serialSetNumber>`, `<documentNumber>`, `<serialTitle>` | 215 | Serial Set only |
-| `<partnership>` | 215 | Serial Set only: "digitized by the Law Library of Congress", with GPO |
-| `<browseSerial>` | 215 | The volume's own label, often with a short title: "No. 153, Report of Clerk of House, Oct. 1-Dec. 31, 1989" |
-| `<congCommittee>` | 88 | To whom a report was referred: House Administration 62, Appropriations 15, others the older Committee on Accounts |
-| `<agency>` with `<department>` | 115 | The office that wrote it: the Clerk 102, the Sergeant at Arms 11 |
-| `<note>` | 205 | Page of the contents and of the index, such as "Index, p. 1627." |
+| `<congress>`, `<session>`, `<chamber>` | 230 | 66 Congresses; the session is 1 to 3, in one record 4 |
+| `<citation>`, `<serialSetNumber>`, `<documentNumber>`, `<serialTitle>` | 216 | Serial Set only |
+| `<partnership>` | 216 | Serial Set only: "digitized by the Law Library of Congress", with GPO |
+| `<browseSerial>` | 216 | The volume's own label, often with a short title: "No. 153, Report of Clerk of House, Oct. 1-Dec. 31, 1989" |
+| `<congCommittee>` | 89 | To whom a report was referred: House Administration 62, Appropriations 16, Accounts 10, Ways and Means 1 |
+| `<agency>` with `<department>` | 116 | The office that wrote it: the Clerk 103, the Sergeant at Arms 11, the Committee on Accounts 2 |
+| `<note>` | 216 | Notes of the library. In 90 the page of the contents or the index, such as "Index, p. 1627." |
 | `<subject>` | 214 | Library subjects |
-| `<physicalDescription>` | 229 | Two extents: of the scan, 1,690 pages, and of the book in the library's record, 1,689 |
+| `<physicalDescription>` | 230 | Two extents: of the scan, 1,690 pages, and of the book in the library's record, 1,689 |
 | `<jacketId>`, `<subType>` | 14 | Committee prints only |
 
-- **The record is not checked by a person.** 202 say "Batch processed record: Metadata reviewed, not verified." The subject "Factory and trade waste" is on most of these reports. Use titles and ids, not subjects.
+- **The record is not checked by a person.** 204 say "Batch processed record: Metadata reviewed, not verified." The subject "Factory and trade waste" is on 156 of these reports. Use titles and ids, not subjects.
 - **The committee and the office are missing on more than half,** so their absence says nothing.
 - **Committee prints have `HPRT` and no citation, committee or serial fields** of the Serial Set kind.
 

@@ -4,7 +4,7 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 
 **The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Payees, purposes and amounts still stand in that text: [what reading them out would take](#what-line-items-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 3 of the 229 PDFs and 557 of the 109,621 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-01, when 4 of the 230 PDFs and 559 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.disbursement_scans.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 
@@ -12,15 +12,15 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 
 | Table | What for | Rows |
 |---|---|---:|
-| **`volumes`** | **Which reports there are, what days each covers, and how well it was read. Start here** | 229 |
-| `pages` | The text of each page of their PDFs | 2,247 † |
-| `documents` | Every file landed, and whether its text could be read | 560 † |
-| `scanned_pages` | The text of each page, as GPO's program read it | 557 † |
-| `scanned_words` | Each word of those, with its place on the page and its confidence | 354,549 † |
-| `scanned_layout` | The blocks, lines and rules of those pages | 115,817 † |
-| `files` | Every file GPO has of the reports, with size and hash | 215,947 |
-| `listing` | GPO's list of the reports, as its browse page words it | 229 |
-| `catalogue_fields` | GPO's catalogue record of every report, value by value | 36,429 |
+| **`volumes`** | **Which reports there are, what days each covers, and how well it was read. Start here** | 230 |
+| `pages` | The text of each page of their PDFs | 2,249 † |
+| `documents` | Every file landed, and whether its text could be read | 563 † |
+| `scanned_pages` | The text of each page, as GPO's program read it | 559 † |
+| `scanned_words` | Each word of those, with its place on the page and its confidence | 355,152 † |
+| `scanned_layout` | The blocks, lines and rules of those pages | 115,912 † |
+| `files` | Every file GPO has of the reports, with size and hash | 215,952 |
+| `listing` | GPO's list of the reports, as its browse page words it | 230 |
+| `catalogue_fields` | GPO's catalogue record of every report, value by value | 36,592 |
 
 ```mermaid
 flowchart LR
@@ -44,9 +44,11 @@ flowchart LR
 | A file `is_landed` if the lake has it with the hash GPO now records | A file GPO has changed since counts as not landed until the scrape fetches it again |
 | A file GPO no longer records is not in `files`, and its rows leave the three `scanned_` tables | Raw keeps it |
 | `is_listed` is false for a report GPO has taken off its list | Its record stays: the scan was there once. None so far |
-| `issue_date_basis` is `year` where the record marks the day as not known, `period start` or `period end` where the date is the first or last day covered, and `day` for the rest | All 14 committee prints are dated by the first day of their period, and 12 reports by the last. Their day of printing is not known |
+| `issue_date_basis` is `year` where the record marks the day as not known, `period start` or `period end` where the date is the first or last day covered and the title does not give that day as the one on which the House took the report up, and `day` for the rest | All 14 committee prints are dated by the first day of their period, and nine reports by the last. Their day of printing is not known |
+| `title_date` is the day in the title on which the report was referred, laid on the table or ordered printed; `issue_date` is left as GPO has it | The two differ on two reports: 1987 Q2, where the title is right (September 9, 1987, and not June 30), and 1985 Q4, where both are wrong: the title has February 18, 1985, for 1986, and GPO January 1, 1986 |
+| `pdf_page_count` stands beside `page_count` | A PDF of more or fewer pages than GPO's record says is shown, and logged, not refused. None so far |
 | `report_kind` is read from the title: [below](#kinds) | No field of the record says it |
-| `committee_name` is GPO's standard name for the committee | Null on 141 reports whose record names none; the title often does |
+| `committee_name` is GPO's standard name for the committee | Null on 141 of the 230 reports whose record names none; the title often does |
 
 ### Periods
 
@@ -59,7 +61,7 @@ flowchart LR
 | `year` | 22 | `contingent fund of 1825` | **Both days are ours:** January 1 to December 31 |
 | `fiscal year` | 11 | `Fiscal year 1962` | July 1 to June 30. **For eight of 1921 to 1931 the year is GPO's,** and that it is the fiscal year is ours: see `catalogue` below |
 | `to a day` | 4 | `receipts and disbursements of his office to December 1, 1894` | The last day alone; `period_start` is null |
-| null | 70 | Nowhere | Null. Most are of 1844 to 1905 |
+| null | 71 | Nowhere | Null. Most are of 1844 to 1905 |
 
 - **`period_source` is `catalogue` for eight reports** whose title has no period. The year is from GPO's contents list of the bound volume, `#251 Annual report of Clerk of House, 1921`. It is read as the year to June 30, as in the titles of the reports between them.
 - **A missing period is not guessed.** By the pattern of their neighbours most annual reports before 1875 cover the year to early December before `issue_date`: [series and periods](series_and_periods.md#annual-accounts-1824-to-1931).
@@ -71,10 +73,10 @@ flowchart LR
 
 | `report_kind` | Reports | Pages | The title speaks of |
 |---|---:|---:|---|
-| `clerk` | 166 | 109,424 | The Clerk's accounts: the contingent fund, later all that the House paid, and the committee prints |
+| `clerk` | 165 | 109,420 | The Clerk's accounts: the contingent fund, later all that the House paid, and the committee prints |
 | `staff list` | 27 | 78 | Names and pay of clerks and other staff, 1844 to 1874 |
 | `sergeant at arms` | 21 | 38 | The Sergeant at Arms' accounts, Members' pay above all, 1891 to 1918 |
-| `single matter` | 15 | 81 | One payment or fund: stationery, select committees, a raise. Also any title without the words the rule looks for |
+| `single matter` | 17 | 87 | One payment or fund: stationery, select committees, a raise, a bill for advertising. Also the sums of 1823 to 1835 (H. Doc. 24-74), which hold the yearly accounts again, and any title without the words the rule looks for |
 
 **Add up `clerk` only,** and mind [the years in two parts](series_and_periods.md#before-adding-years-up). The other kinds are in the Clerk's accounts again, or are of another officer's money.
 
@@ -196,8 +198,8 @@ just scrape --if-changed house disbursement_scans   # or --from-scratch ... --re
 just build house disbursement_scans
 ```
 
-1. `documents` and `pages` take in the files landed since the last build. This is the slow part: some 500 pages a minute with two processes on a busy machine, so three to four hours for all 109,621 pages.
-2. The three `scanned_` tables do the same, 2,000 page texts to a transaction: 557 took three seconds.
+1. `documents` and `pages` take in the files landed since the last build. This is the slow part: some 500 pages a minute with two processes on a busy machine, so three to four hours for all 109,623 pages.
+2. The three `scanned_` tables do the same, 2,000 page texts to a transaction: 559 took four seconds.
 3. The other four are made from one snapshot of the lake, checked, and replaced together.
 
 **Run it whenever files have landed.** It takes what is there, whole reports or not, and never refuses because something is missing. It may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes three seconds.
@@ -212,14 +214,15 @@ Nothing of the four tables is replaced then. What steps 1 and 2 wrote stays, and
 | `unique_key` | Two rows of one key | Read them in raw: GPO lists a report or a file twice |
 | `known_files` | A file that is no PDF, page text or page thumbnail, or a page without a number | A new kind of file: give it a `file_kind` |
 | `one_pdf` | A package without a PDF, or with one of another name | Read its `files` in raw |
-| `page_texts` | A report with more or fewer page texts, or pages in its PDF, than GPO's record gives it | `page_no` of the `scanned_` tables rests on their being the same. Compare the three |
+| `has_record` | A package that is listed, or has files, and no catalogue record | A landing is broken: scrape that package again |
+| `page_texts` | A report with more or fewer page texts than GPO's record gives it pages | `page_no` of the `scanned_` tables rests on their being the same. Compare the two |
 | `page_text_whole` | A page text in several parts, or twice in one landing | It has outgrown 4 MiB, or a landing is broken |
 | `parts_whole` | A document with a part missing | A landing is broken: scrape that package again |
 | `is no kind or size that is known` | A record of a new kind of document, or a size not in pages | Extend `KIND_NAMES` or the pattern in `record` |
 | `text between the elements` | A record with text where no column takes it | Read `packages.mods` |
 | `not a page in ALTO and pixels` | A page text of another format | Extend `read_alto` |
 
-One warning refuses nothing: `in no column`, with the names and number of elements and attributes of page texts that the build does not know. None so far.
+Two warnings refuse nothing. `in no column` names the elements and attributes of page texts that the build does not know, and counts them. The other names a PDF with more or fewer pages than the record. None of either so far.
 
 ## Where each raw column went
 
@@ -248,7 +251,7 @@ One warning refuses nothing: `in no column`, with the names and number of elemen
 - **Lines of payments and pay, and the printed totals:** [above](#what-line-items-would-take).
 - **The bytes of the files,** `documents.content`, with `part_no` and `parts`. They stay in raw.
 - **The pictures of the pages.** They are in the PDFs. Thumbnails were never collected; `files.url` opens one.
-- **Of a page text:** the boxes of the spaces between words, which the places of the words tell; the program's ids of elements, for which `box_no`, `word_no` and `line_box_no` stand; the page's `PHYSICAL_IMG_NR` and the other attributes of the `Page` element but its size; the name of the schema.
+- **Of a page text:** the boxes of the spaces between words, which the places of the words tell; the program's ids of elements, for which `box_no`, `word_no` and `line_box_no` stand; the page's `PHYSICAL_IMG_NR` and the other attributes of the `Page` element but its size; the maker of the program (`softwareCreator`) and the list of `Styles`, which is empty in every file with one; the name of the schema.
 - **Of a catalogue record:** the attributes of its outermost element, which are GPO's internal id and the version of the format.
 - **Any repair** of a title, a name or a reading.
 - **Earlier landings.** A file or record GPO replaces stays in raw under its `dd_sourced_at`.
@@ -259,14 +262,14 @@ A scan GPO adds moves them; no check holds them.
 
 | Figure | Value |
 |---|---|
-| Reports: listed, with a record, in `volumes` | 229, 229 and 229 |
-| Files GPO records, raw and clean | 215,947 and 215,947: 229 PDFs, 109,621 page texts, 106,097 thumbnails |
-| Their bytes, raw and clean | 60,597,147,407 of PDFs, 10,224,402,564 of page texts, 1,106,311,677 of thumbnails; the same |
-| Pages by GPO's record, and page texts | 109,621 and 109,621, and the same for each report |
-| Values of the 229 catalogue records, raw and clean | 36,429 and 36,429: 13,619 attributes and 22,810 texts |
-| Date, title and link in GPO's list and in its records | The date and the PDF's link are the same for all 229. A listed title of the Serial Set has the volume after it, which that of a committee print has not |
+| Reports: listed, with a record, in `volumes` | 230, 230 and 230 |
+| Files GPO records, raw and clean | 215,952 and 215,952: 230 PDFs, 109,623 page texts, 106,099 thumbnails |
+| Their bytes, raw and clean | 60,598,021,328 of PDFs, 10,224,486,340 of page texts, 1,106,330,404 of thumbnails; the same |
+| Pages by GPO's record, and page texts | 109,623 and 109,623, and the same for each report |
+| Values of the 230 catalogue records, raw and clean | 36,592 and 36,592: 13,681 attributes and 22,911 texts |
+| Date, title and link in GPO's list and in its records | The date and the PDF's link are the same for all 230. A listed title of the Serial Set has the volume after it, which that of a committee print has not |
 | Size listed against bytes | 0.95 to 1.04 |
 | Periods, against the [list of the series](series_and_periods.md) | The same for all 165 annual, committee, semiannual and quarterly reports there |
-| Words in the page texts landed, raw and clean † | 354,549 and 354,549 |
-| Blocks, lines and other boxes of them, raw and clean † | 115,817 and 115,817 |
-| Pages of the PDFs landed, and of them with text † | 2,247 and 2,237 |
+| Words in the page texts landed, raw and clean † | 355,152 and 355,152 |
+| Blocks, lines and other boxes of them, raw and clean † | 115,912 and 115,912 |
+| Pages of the PDFs landed, and of them with text † | 2,249 and 2,239 |

@@ -58,16 +58,16 @@ Ends with a block of totals, "Expenditures for 4th quarter":
 
 | Line | What |
 |---|---|
-| Salaries: LBJ interns | Lyndon B. Johnson congressional interns, paid apart from the clerk hire |
+| Salaries: LBJ interns | Lyndon B. Johnson congressional interns, paid [apart from the clerk hire](member_allowances.md#clerk-hire) |
 | Salaries: Members clerk hire | The staff |
 | Expenses: official expenses of Members | Everything else |
 | Total | The sum |
 
-Today one budget, the [Members' Representational Allowance](../disbursements/member_allowances.md), pays staff, expenses and mail ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). So clerk hire plus official expenses here is the nearest match to `OFFICIAL EXPENSES OF MEMBERS` there, which holds mail too. Here mail is one account of the whole House.
+Today one budget, the [Members' Representational Allowance](../disbursements/member_allowances.md), pays staff, expenses and mail ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). So clerk hire plus official expenses here is the nearest match to `OFFICIAL EXPENSES OF MEMBERS` there, which holds mail too. Here mail is one account of the whole House; from 1991 on the law also asked for [a table of it by Member](member_allowances.md#official-mail). What a Member could spend, and how many could work there: [member allowances](member_allowances.md).
 
 ### Charges in parentheses
 
-`(EQUIPMENT ALLOWANCE)`, `(STATIONERY ALLOWANCE CHARGED)`, `(DC TELEPHONE SERVICE CHARGED)`, `(DC TELEPHONE TOLLS CHARGED)`, `(RECORDING SERVICES CHARGED)`, `(PHOTOGRAPHIC SERVICES CHARGED)` stand where a payee does. They are charges to the Member for what a House office supplied, not payments to anyone outside (inference from their place and the revolving funds). The same goods appear again as payments of the House's account, so adding both counts them twice. The text finds each of these labels 158 to 586 times in the one volume.
+`(EQUIPMENT ALLOWANCE)`, `(STATIONERY ALLOWANCE CHARGED)`, `(DC TELEPHONE SERVICE CHARGED)`, `(DC TELEPHONE TOLLS CHARGED)`, `(RECORDING SERVICES CHARGED)`, `(PHOTOGRAPHIC SERVICES CHARGED)` stand where a payee does. They are charges to the Member for what a House office supplied, not payments to anyone outside (inference from their place and the revolving funds). The same goods appear again as payments of the House's account, so adding both counts them twice. The text in `pages` of the one volume has each of these labels 402 to 1,012 times.
 
 ### Titles and letters
 
@@ -94,20 +94,21 @@ Both add up to the cent. They also show a misread digit: the text has $9,771.92 
 - **Appropriations come once a year,** so the October to December report has the year's money and the others next to none.
 - **The balance at the end of a half year is not a surplus.** It is money of up to three fiscal years, and of funds without a year.
 
-The summary by appropriation in the 1989 volume, in dollars spent net of refunds from money of fiscal 1990:
+The largest lines of the summary by appropriation in the 1989 volume, in dollars spent net of refunds from money of fiscal 1990:
 
 | Appropriation | Net disbursed |
 |---|---:|
 | Clerk hire of Members, the Resident Commissioner and Delegates | 48,261,718.32 |
 | Allowances and expenses | 31,185,316.51 |
-| Committee employees, not confirmed by its row | 12,548,080.28 |
+| Committee employees | 12,544,030.24 |
 | Special and select committees | 11,502,739.69 |
 | Salaries, officers and employees | 9,081,370.80 |
+| Capitol Police Board | 6,352,797.94 |
 | House leadership offices | 960,041.48 |
 | Joint Committee on Taxation | 952,169.64 |
 | Committee on Appropriations | 499,741.61 |
 
 - **Each has a row per fiscal year,** 1988, 1989 and 1990: late bills are paid from the year they belong to.
-- **The rows check too:** available, less net disbursements and transfers, is what is left. That holds for every figure above but the one marked.
+- **The rows check too:** available, less net disbursements and transfers, is what is left. For committee employees the text has 12,548,080.28, which is misread: the row ($54,230,000.00 less $41,685,969.76) and the total of all rows both make 12,544,030.24.
 - **Official mail** had $75,328,120.00 for 1989 and 1990, and the same figure again as what was left: nothing seems to have been charged that quarter.
 - **Suspense accounts** hold others' money, such as state taxes withheld from pay. **Gifts to reduce the public debt** are Members giving money back.
