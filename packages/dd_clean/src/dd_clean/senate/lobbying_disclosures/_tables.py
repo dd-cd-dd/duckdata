@@ -301,14 +301,14 @@ BUILDS: Final[Mapping[str, Build]] = {
         select p.id as lobbyist_id,
             full_name(p) as lobbyist_name,
             p.registrant_id, r.registrant_house_id, r.registrant_name,
-            tidy(p.prefix) as prefix_code,
-            tidy(p.prefix_display) as prefix_name,
-            tidy(p.first_name) as first_name,
-            tidy(p.nickname) as nickname,
-            tidy(p.middle_name) as middle_name,
-            tidy(p.last_name) as last_name,
-            tidy(p.suffix) as suffix_code,
-            tidy(p.suffix_display) as suffix_name,
+            tidy(p.prefix) as lobbyist_prefix_code,
+            tidy(p.prefix_display) as lobbyist_prefix_name,
+            tidy(p.first_name) as lobbyist_first_name,
+            tidy(p.nickname) as lobbyist_nickname,
+            tidy(p.middle_name) as lobbyist_middle_name,
+            tidy(p.last_name) as lobbyist_last_name,
+            tidy(p.suffix) as lobbyist_suffix_code,
+            tidy(p.suffix_display) as lobbyist_suffix_name,
             p.is_in_list, p.unlisted_date,
             p.dd_as_at_date::date as dd_effective_date, p.dd_as_at_date, p.dd_sourced_at
         from ({
@@ -347,7 +347,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 "if(registration, null, report_year)",
                 "if(registration, null, report_period)",
             )
-        }, posted_at::date as posted_date
+        }, posted_at::date as filing_date
         from (
             select *, posted(posted_at_text, dd_as_at_date) as posted_at
             from (
@@ -369,8 +369,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                     case upper(f.expenses_method) when 'A' then 'LDA definitions'
                         when 'B' then 'Internal Revenue Code section 6033(b)(8)'
                         when 'C' then 'Internal Revenue Code section 162(e)'
-                        else case when f.expenses_method is not null
-                            then error('no method known: ' || f.expenses_method) end end
+                        else upper(f.expenses_method) end
                         as expenses_method_name,
                     since_the_act(f.termination_date, f.dd_as_at_date) as termination_date,
                     f.termination_date as termination_date_text,
@@ -498,7 +497,7 @@ BUILDS: Final[Mapping[str, Build]] = {
             _versions(
                 "filer_type_code", "registrant_id", "lobbyist_id", "report_year", "report_period"
             )
-        }, posted_at::date as posted_date
+        }, posted_at::date as filing_date
         from (
             select *, posted(posted_at_text, dd_as_at_date) as posted_at
             from (
@@ -512,7 +511,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                     json_array_length(f.contribution_items)::bigint as contributions,
                     from_json(f.pacs, '["VARCHAR"]') as pac_names,
                     tidy(f.contact_name) as contact_name,
-                    tidy(f.comments) as comments,
+                    tidy(f.comments) as filer_comments,
                     tidy(f.address_1) as address1,
                     tidy(f.address_2) as address2,
                     tidy(f.city) as city,

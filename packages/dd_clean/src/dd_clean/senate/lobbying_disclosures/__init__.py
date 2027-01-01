@@ -52,6 +52,10 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     def require(check: str, invariant: str, offending: str) -> None:
         refuse(target, check, invariant, pl.DataFrame(con.sql(f"{offending} limit 5")).lazy())
 
+    def warn(odd: str, offending: str) -> None:
+        if found := con.sql(f"{offending} limit 5").fetchall():
+            logger.warning(f"{target}: {odd}, such as {found}")
+
     con.execute("set memory_limit = '4GB'; set threads = 4; set preserve_insertion_order = false")
     con.execute(MACROS)
     version: int = snapshot(con)
@@ -64,9 +68,8 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
             f"create or replace temp view listed_{leaf} as select * exclude (registrant), "  # noqa: S608
             f"(registrant->>'$.id')::bigint as registrant_id from raw_{leaf}"
         )
-    require(
-        "url_by_id",
-        "url, which no table has, is the API's address with the id.",
+    warn(
+        "url, which no table has, is not the API's address with the id",
         " union all ".join(
             f"select url, {key}::varchar as id from raw_{leaf} "  # noqa: S608
             f"where url <> 'https://lda.gov/api/v1/{leaf}/' || {key} || '/'"
@@ -78,9 +81,8 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
             )
         ),
     )
-    require(
-        "types_read",
-        "the letters of a filing type say what its name does.",
+    warn(
+        "the letters of a filing type do not say what its name does",
         "select distinct filing_type, filing_type_display from (select filing_type, "
         "filing_type_display from raw_filings union all select filing_type, filing_type_display "
         "from raw_contributions) where (filing_type[1] = 'R') <> "

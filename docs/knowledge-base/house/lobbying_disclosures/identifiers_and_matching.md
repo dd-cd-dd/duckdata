@@ -43,7 +43,7 @@ The House's files hold neither LDA.gov's `filing_uuid` nor any link to it. A fil
 | House | [LDA.gov API](https://lda.gov/api/redoc/v1/) |
 |---|---|
 | `signed_date`, read as New York time; clean `signed_at` | `dt_posted` |
-| `senate_id` before the `-`; `senate_reg_id`; clean `registrant_senate_id` | `registrant.id` |
+| `senate_id` before the `-`; `senate_reg_id`; clean `registrant_id` | `registrant.id` |
 | `senate_id` after the `-`; clean `client_senate_id` | `client.client_id`, not `client.id` |
 | First five digits of `house_id` | `registrant.house_registrant_id`, sometimes null |
 | `report_year` | `filing_year` |
@@ -60,6 +60,7 @@ The House's files hold neither LDA.gov's `filing_uuid` nor any link to it. A fil
 - **Always compare type, year and name too.** Where they differ on the same second, the filing was still the same in all cases but one: names are typed anew at LDA.gov (`Riot Platforms` for `Riot Blockchain`, `Thomas` for `Tom`). The one is a termination for 2015 here and a fourth quarter of 2017 there.
 - **Without type and name,** four of the 181 had a second filing of the registrant in the same minute.
 - **On one side only,** for 2016: 222 of the Senate's 72,193 LD-1 and LD-2 are not here, and 1,219 of the House's 73,190 are not at LDA.gov ([compared whole](../../senate/lobbying_disclosures/coverage_and_comparability.md#against-the-houses-copy)).
+- **In the clean tables** the two copies have the same names and codes: [one query joins them](../../senate/lobbying_disclosures/coverage_and_comparability.md#one-query-for-both), and finds 99.4% of the Senate's reports for 2016.
 - **The key within the House:** registrant and second leave 100 of 1,011,885 LD-2 reports with a time not told apart, sent by one registrant in the same second for two clients. With the client's name every one is alone.
 - **118,987 reports of up to early 2015 have a day and no time,** and 581,458 of those with a time were signed before March 2022.
 

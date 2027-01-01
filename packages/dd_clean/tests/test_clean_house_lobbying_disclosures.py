@@ -28,13 +28,13 @@ def built(sql: str) -> list[tuple[object, ...]]:
 
 def test_the_last_filing_of_a_period_counts_though_its_file_is_broken(lake: Execute) -> None:
     assert built(
-        "select house_document_id, report_type_name, income_usd, is_latest, replaced_by_filing_id, "
+        "select house_document_id, filing_type_name, income_usd, is_latest, replaced_by_filing_id, "
         "client_senate_id, xml_error is null, signed_at::varchar "
         "from reports where report_year = 2026 order by house_document_id"
     ) == [
         (
             300000002,
-            "Report",
+            "3rd Quarter - Report",
             4e4,
             False,
             "2026_3rdQuarter/300000003",
@@ -42,13 +42,13 @@ def test_the_last_filing_of_a_period_counts_though_its_file_is_broken(lake: Exec
             True,
             "2026-10-19 16:05:06",
         ),
-        (300000003, "Amendment", 5e4, True, None, "12", False, "2026-10-20 16:05:06"),
+        (300000003, "3rd Quarter - Amendment", 5e4, True, None, "12", False, "2026-10-20 16:05:06"),
     ]
 
 
 def test_a_half_year_is_a_period_beside_the_quarters(lake: Execute) -> None:
     assert built(
-        "select report_period, report_quarter, period_start, period_end, signed_date, "
+        "select report_period, report_quarter, period_start, period_end, filing_date, "
         "signed_at::varchar "
         "from reports where not is_amendment order by report_year"
     ) == [
@@ -77,15 +77,16 @@ def test_a_blank_line_of_the_form_is_no_row(lake: Execute) -> None:
 
 def test_each_body_contacted_is_a_row(lake: Execute) -> None:
     assert built(
-        "select split_part(filing_id, '/', 2)::int, entity_no, entity_name, is_free_text "
+        "select split_part(filing_id, '/', 2)::int, entity_no, entity_code, entity_name, "
+        "entity_name_as_published "
         "from activity_government_entities "
         "order by all"
     ) == [
-        (200000001, 1, "U.S. HOUSE OF REPRESENTATIVES", False),
-        (200000001, 2, "Labor, and its regions", True),
-        (300000002, 1, "U.S. SENATE", False),
-        (300000002, 2, "Energy - Dept of", False),
-        (300000003, 1, "U.S. SENATE", False),
+        (200000001, 1, "2", "HOUSE OF REPRESENTATIVES", "U.S. HOUSE OF REPRESENTATIVES"),
+        (200000001, 2, None, "Labor, and its regions", "Labor, and its regions"),
+        (300000002, 1, "1", "SENATE", "U.S. SENATE"),
+        (300000002, 2, "33", "Energy, Dept of", "Energy - Dept of"),
+        (300000003, 1, "1", "SENATE", "U.S. SENATE"),
     ]
 
 

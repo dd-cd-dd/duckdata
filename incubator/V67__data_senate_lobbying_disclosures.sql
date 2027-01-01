@@ -31,7 +31,7 @@ create table lake.data.senate.lobbying_disclosures.filings (
     expenses_usd double,
     expenses_method_code varchar,
     expenses_method_name varchar,
-    posted_date date,
+    filing_date date,
     posted_at timestamp,
     posted_at_text varchar not null,
     is_posted_before_period boolean not null,
@@ -235,8 +235,8 @@ create table lake.data.senate.lobbying_disclosures.contribution_reports (
     is_no_contributions boolean not null,
     contributions bigint not null,
     pac_names varchar[] not null,
-    comments varchar,
-    posted_date date,
+    filer_comments varchar,
+    filing_date date,
     posted_at timestamp,
     posted_at_text varchar not null,
     is_posted_before_period boolean not null,
@@ -345,14 +345,14 @@ create table lake.data.senate.lobbying_disclosures.lobbyists (
     registrant_id bigint not null,
     registrant_house_id varchar,
     registrant_name varchar not null,
-    prefix_code varchar,
-    prefix_name varchar,
-    first_name varchar,
-    nickname varchar,
-    middle_name varchar,
-    last_name varchar,
-    suffix_code varchar,
-    suffix_name varchar,
+    lobbyist_prefix_code varchar,
+    lobbyist_prefix_name varchar,
+    lobbyist_first_name varchar,
+    lobbyist_nickname varchar,
+    lobbyist_middle_name varchar,
+    lobbyist_last_name varchar,
+    lobbyist_suffix_code varchar,
+    lobbyist_suffix_name varchar,
     is_in_list boolean not null,
     unlisted_date date,
     dd_effective_date date not null,
@@ -467,7 +467,7 @@ comment on column lake.data.senate.lobbying_disclosures.filings.expenses_method_
 'How expenses were counted: A, B or C';
 comment on column lake.data.senate.lobbying_disclosures.filings.expenses_method_name is
 'That method: LDA definitions, or a section of the tax code';
-comment on column lake.data.senate.lobbying_disclosures.filings.posted_date is
+comment on column lake.data.senate.lobbying_disclosures.filings.filing_date is
 'Day posted, New York; null if before 1996 or still to come';
 comment on column lake.data.senate.lobbying_disclosures.filings.posted_at is
 'New York time posted; midnight where the day alone is known, as before 2008';
@@ -870,9 +870,9 @@ comment on column lake.data.senate.lobbying_disclosures.contribution_reports.con
 'How many rows of contributions are its';
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.pac_names is
 'Political action committees the filer controls; empty if none';
-comment on column lake.data.senate.lobbying_disclosures.contribution_reports.comments is
+comment on column lake.data.senate.lobbying_disclosures.contribution_reports.filer_comments is
 'In the filer''s words';
-comment on column lake.data.senate.lobbying_disclosures.contribution_reports.posted_date is
+comment on column lake.data.senate.lobbying_disclosures.contribution_reports.filing_date is
 'Day posted, New York; null if before 1996 or still to come';
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.posted_at is
 'New York time posted; midnight where the day alone is known, as before 2008';
@@ -1089,21 +1089,21 @@ comment on column lake.data.senate.lobbying_disclosures.lobbyists.registrant_hou
 'The House''s number of that registrant, where it has one';
 comment on column lake.data.senate.lobbying_disclosures.lobbyists.registrant_name is
 'That registrant''s name now';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.prefix_code is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_prefix_code is
 'Mr, Ms and so on';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.prefix_name is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_prefix_name is
 'That prefix in words';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.first_name is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_first_name is
 'First name';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.nickname is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_nickname is
 'Nickname';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.middle_name is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_middle_name is
 'Middle name or initial';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.last_name is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_last_name is
 'Last name';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.suffix_code is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_suffix_code is
 'Jr, III and so on';
-comment on column lake.data.senate.lobbying_disclosures.lobbyists.suffix_name is
+comment on column lake.data.senate.lobbying_disclosures.lobbyists.lobbyist_suffix_name is
 'That suffix in words';
 comment on column lake.data.senate.lobbying_disclosures.lobbyists.is_in_list is
 'Whether the API''s own list had them; if not, a filing did';

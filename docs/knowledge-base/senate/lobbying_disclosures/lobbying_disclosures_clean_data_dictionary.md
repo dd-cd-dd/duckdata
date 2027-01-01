@@ -62,7 +62,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `expenses_usd` | double | Null in 89%. | What an organisation spent on its own lobbying; null on LD-1 or if not stated. [Nulls](amounts.md#a-null-amount), [what not to add](amounts.md#what-must-not-be-added). | `expenses` |
 | `expenses_method_code` | varchar | Null in 90%. | How expenses were counted: A, B or C. [Methods](codes.md#expense-methods). | `expenses_method` |
 | `expenses_method_name` | varchar | Null in 90%. | That method: LDA definitions, or a section of the tax code. | `expenses_method` |
-| `posted_date` | date | Null in <0.1%. | Day posted, New York; null if before 1996 or still to come. | `dt_posted` |
+| `filing_date` | date | Null in <0.1%. | Day posted, New York; null if before 1996 or still to come. | `dt_posted` |
 | `posted_at` | timestamp | Null in <0.1%. | New York time posted; midnight where the day alone is known, as before 2008. | `dt_posted` |
 | `posted_at_text` | varchar | Always. | As sent, with its offset from UTC. | `dt_posted` |
 | `is_posted_before_period` | boolean | Always. | Posted before the period began: one of the two is wrong, or the report is early. | `dt_posted` |
@@ -280,8 +280,8 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `is_no_contributions` | boolean | Always. | Whether it says that nothing was given. | `no_contributions` |
 | `contributions` | bigint | Always. | How many rows of contributions are its. | `contribution_items` |
 | `pac_names` | varchar[] | Always. | Political action committees the filer controls; empty if none. | `pacs` |
-| `comments` | varchar | Null in 91.5%. | In the filer's words. | `comments` |
-| `posted_date` | date | Can be null; none is. | Day posted, New York; null if before 1996 or still to come. | `dt_posted` |
+| `filer_comments` | varchar | Null in 91.5%. | In the filer's words. | `comments` |
+| `filing_date` | date | Can be null; none is. | Day posted, New York; null if before 1996 or still to come. | `dt_posted` |
 | `posted_at` | timestamp | Can be null; none is. | New York time posted; midnight where the day alone is known, as before 2008. | `dt_posted` |
 | `posted_at_text` | varchar | Always. | As sent, with its offset from UTC. | `dt_posted` |
 | `is_posted_before_period` | boolean | Always. | Posted before the period began: one of the two is wrong, or the report is early. | `dt_posted` |
@@ -398,14 +398,14 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `registrant_id` | bigint | Always. | For whom they work; joins registrants. | `registrant.id` |
 | `registrant_house_id` | varchar | Null in 12%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |
 | `registrant_name` | varchar | Always. | That registrant's name now. | `registrant.name` |
-| `prefix_code` | varchar | Null in 87%. | Mr, Ms and so on. | `prefix` |
-| `prefix_name` | varchar | Null in 87%. | That prefix in words. | `prefix_display` |
-| `first_name` | varchar | Null in <0.1%. | First name. | `first_name` |
-| `nickname` | varchar | Null in 99.7%. | Nickname. | `nickname` |
-| `middle_name` | varchar | Null in 59%. | Middle name or initial. | `middle_name` |
-| `last_name` | varchar | Null in <0.1%. | Last name. | `last_name` |
-| `suffix_code` | varchar | Null in 96.6%. | Jr, III and so on. | `suffix` |
-| `suffix_name` | varchar | Null in 96.6%. | That suffix in words. | `suffix_display` |
+| `lobbyist_prefix_code` | varchar | Null in 87%. | Mr, Ms and so on. | `prefix` |
+| `lobbyist_prefix_name` | varchar | Null in 87%. | That prefix in words. | `prefix_display` |
+| `lobbyist_first_name` | varchar | Null in <0.1%. | First name. | `first_name` |
+| `lobbyist_nickname` | varchar | Null in 99.7%. | Nickname. | `nickname` |
+| `lobbyist_middle_name` | varchar | Null in 59%. | Middle name or initial. | `middle_name` |
+| `lobbyist_last_name` | varchar | Null in <0.1%. | Last name. | `last_name` |
+| `lobbyist_suffix_code` | varchar | Null in 96.6%. | Jr, III and so on. | `suffix` |
+| `lobbyist_suffix_name` | varchar | Null in 96.6%. | That suffix in words. | `suffix_display` |
 | `is_in_list` | boolean | Always. | Whether the API's own list had them; if not, a filing did. | computed |
 | `unlisted_date` | date | Null in all so far. | Day a later scrape no longer found them at LDA.gov; null while listed. | `unlisted` |
 | `dd_effective_date` | date | Always. | UTC day of the answer that gave this state. | `dd_effective_date` |

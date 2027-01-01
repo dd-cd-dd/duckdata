@@ -193,7 +193,7 @@ inner join duckdata.data.house.lobbying_disclosures.activity_government_entities
     using (filing_id, activity_no)
 left join duckdata.data.house.lobbying_disclosures.activity_lobbyists as l
     using (filing_id, activity_no)
-where a.is_latest and a.report_year = 2026 and e.entity_name like 'Treasury%'
+where a.is_latest and a.report_year = 2026 and e.entity_code = '41' -- Treasury
 group by all
 order by clients desc
 limit 10;

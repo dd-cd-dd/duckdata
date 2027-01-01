@@ -4,8 +4,6 @@ from collections.abc import Callable
 from datetime import date
 from typing import Final
 
-import pytest
-
 from dd_clean import cli
 from duckdata import open_lake
 
@@ -39,7 +37,7 @@ def test_the_last_filing_of_a_period_counts(lake: Execute) -> None:
 
 def test_an_impossible_day_is_null_beside_its_text_and_leaves_the_order_open(lake: Execute) -> None:
     assert built(
-        "select right(filing_uuid, 1), posted_date, left(posted_at_text, 10), is_latest, "
+        "select right(filing_uuid, 1), filing_date, left(posted_at_text, 10), is_latest, "
         "is_version_order_known from filings where report_year = 1999 order by 1"
     ) == [
         ("4", None, "1905-06-24", False, False),
@@ -81,8 +79,7 @@ def test_a_crawl_that_has_only_landed_the_codes_builds(lake: Execute) -> None:
     assert built("select bool_or(is_complete), sum(records_here) from coverage") == [(False, 0)]
 
 
-def test_a_type_that_its_letters_do_not_say_is_refused(lake: Execute) -> None:
+def test_a_type_that_its_letters_do_not_say_is_warned_of(lake: Execute, logs: list[str]) -> None:
     lake(f"update lake.raw.{SENATE}.filings set filing_type_display = 'Recall'")  # noqa: S608
-    with pytest.raises(SystemExit):
-        built("select 1 from filings")
-    assert found("select count(*) from filings") == [(0,)]
+    assert built("select distinct filing_type_name from filings") == [("Recall",)]
+    assert "do not say what its name does" in "".join(logs)

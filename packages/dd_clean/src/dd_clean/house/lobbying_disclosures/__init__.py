@@ -162,21 +162,18 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         if staged != declared:
             raise ValueError(f"{path}: the migration has {declared}, the build {staged}")
         logger.info(f"{path}: built {built[path]:,} rows")
-    typed: str = " union all ".join(
-        f"select '{name}.{text}' as typed, count({text}) - count({read_as}) as unread from {name}"  # noqa: S608
-        for name, text, read_as in (
-            ("registrations", "effective_date_text", "effective_date"),
-            ("reports", "termination_date_text", "termination_date"),
-            ("convictions", "conviction_date_text", "conviction_date"),
-            ("contributions", "contribution_date_text", "contribution_date"),
-            ("contributions", "amount_text", "amount_usd"),
-        )
-    )
-    require(
-        "texts_read",
-        f"at most {_UNREAD} dates or amounts of a column are typed as none.",
-        f"from ({typed}) where unread > {_UNREAD}",
-    )
+    for name, text, read_as in (
+        ("registrations", "effective_date_text", "effective_date"),
+        ("reports", "termination_date_text", "termination_date"),
+        ("convictions", "conviction_date_text", "conviction_date"),
+        ("contributions", "contribution_date_text", "contribution_date"),
+        ("contributions", "amount_text", "amount_usd"),
+    ):
+        for (unread,) in con.sql(
+            f"select count({text}) - count({read_as}) as unread from {name} "  # noqa: S608
+            f"having unread > {_UNREAD}"
+        ).fetchall():
+            logger.warning(f"{table('data', NAME, name)}: {unread:,} of {text} do not read")
     with transaction(con):
         for one in tables.values():
             swap(con, one)

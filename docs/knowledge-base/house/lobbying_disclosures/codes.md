@@ -158,9 +158,11 @@ No other code occurs. 158,239 reports have a page without a code, mostly for no 
 
 The sums count a gift as often as it is reported: [contributions repeat](amounts.md#contributions-repeat).
 
-The names are the House's. The type is the filer's choice too: what looks like one gift of $50,000,000 to a library foundation is `FECA` on one report and `Presidential Library Expenses` on another.
+The names are the House's; the clean tables have LDA.gov's code and name for them, `feca`, `he`, `me`, `ple`, `pic`. The type is the filer's choice too: what looks like one gift of $50,000,000 to a library foundation is `FECA` on one report and `Presidential Library Expenses` on another.
 
 ## Houses and agencies
+
+The clean tables have LDA.gov's number and name for each: `1` is `SENATE`, `2` `HOUSE OF REPRESENTATIVES`, and the House's own name is in `entity_name_as_published`. What follows are the House's.
 
 The names most often in `alis[].federal_agencies`, of 278 ([how to split it](reading_the_fields.md#federal_agencies)):
 

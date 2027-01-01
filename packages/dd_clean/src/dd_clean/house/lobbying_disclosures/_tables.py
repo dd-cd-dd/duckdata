@@ -2,11 +2,19 @@
 
 They read ``raw_registrations``, ``raw_reports`` and ``raw_contribution_reports``, a filing a row as
 ``dd_scrape`` parsed it, and the tables made before them. The migration declares their columns.
+Names that the Senate's copy of the same filings has too (``dd_clean.senate.lobbying_disclosures``)
+mean the same there, and a code's words are LDA.gov's.
 """
 
 from collections.abc import Iterable, Mapping
 from typing import Final, Literal, NamedTuple
 
+from dd_clean.house.lobbying_disclosures._codes import (
+    CONTRIBUTION_TYPES,
+    FILING_TYPES,
+    GOVERNMENT_ENTITIES,
+    HOUSE_ENTITIES,
+)
 from duckdata import LINEAGE
 
 ISSUE_AREAS: Final[Mapping[str, str]] = {
@@ -94,6 +102,11 @@ ISSUE_AREAS: Final[Mapping[str, str]] = {
 https://lda.gov/api/v1/constants/filing/lobbyingactivityissues/ names them."""
 
 
+def _map(names: Mapping[str, str]) -> str:
+    """A ``MAP`` of DuckDB."""
+    return f"map {{{', '.join(f"'{key}': '{value}'" for key, value in names.items())}}}"
+
+
 class Build(NamedTuple):
     """How a table is made."""
 
@@ -105,6 +118,13 @@ class Build(NamedTuple):
     """Columns that few filings fill, mostly by an oversight of the House: all may lose them."""
 
 
+_GIFT_CODES: Final = _map(
+    {name.replace("Committee", "Comm"): code for code, name in CONTRIBUTION_TYPES.items()}
+)
+"""By the House's word for a kind of gift: LDA.gov's name, but for Presidential Inaugural Comm."""
+_ENTITY_CODES: Final = _map(
+    {**{name: code for code, name in GOVERNMENT_ENTITIES.items()}, **HOUSE_ENTITIES}
+)
 MACROS: Final = rf"""
 create or replace temp macro tidy(sent) as
     nullif(regexp_replace(sent, '^[\s\pZ\p{{Cf}}]+|[\s\pZ\p{{Cf}}]+$', '', 'g'), '');
@@ -138,13 +158,29 @@ create or replace temp macro full_name(first, middle, last, suffix) as
     nullif(concat_ws(' ', tidy(first), tidy(middle), tidy(last), tidy(suffix)), '');
 
 create or replace temp macro issue_areas() as
-    map {{{", ".join(f"'{code}': '{name}'" for code, name in ISSUE_AREAS.items())}}};
-create or replace temp macro area_name(code) as case when tidy(code) is not null
-    then coalesce(issue_areas()[tidy(code)], error('no issue area known: ' || code)) end;
+    {_map(ISSUE_AREAS)};
+-- a code that is new since is its own name, until ISSUE_AREAS has it
+create or replace temp macro area_name(code) as coalesce(issue_areas()[tidy(code)], tidy(code));
 create or replace temp macro texts(sent) as
     list_filter(list_transform(sent, lambda s: tidy(s)), lambda s: s is not null);
 create or replace temp macro area_names(codes) as
     list_transform(texts(codes), lambda c: area_name(c));
+
+create or replace temp macro filing_types() as
+    {_map(FILING_TYPES)};
+create or replace temp macro filing_type_name(code) as
+    coalesce(filing_types()[code], error('no filing type known: ' || code));
+create or replace temp macro contribution_type_code(sent) as
+    {_GIFT_CODES}[sent];
+create or replace temp macro contribution_type_name(sent) as
+    coalesce({_map(CONTRIBUTION_TYPES)}[contribution_type_code(sent)], sent);
+
+-- a body of government by any spelling of its name that differs in signs, or in & for and, alone
+create or replace temp macro entity_key(name) as
+    regexp_replace(replace(lower(name), ' and ', ' & '), '[^a-z0-9]', '', 'g');
+create or replace temp table lda_entities as
+select entity_key(named.key) as key, named.value as code, {_map(GOVERNMENT_ENTITIES)}[code] as name
+from (select unnest(map_entries({_ENTITY_CODES})) as named);
 
 -- the names of a few filings have a comma of their own: Energy, Dept of
 create or replace temp macro bodies(sent) as
@@ -161,7 +197,7 @@ create or replace temp macro starts(year, period) as
     make_date(year, 1 + period_months(period) * (period[2]::bigint - 1), 1);
 create or replace temp macro ends(year, period) as
     last_day(make_date(year, period_months(period) * period[2]::bigint, 1));
-"""
+"""  # noqa: S608
 
 _CARRIED: Final = ", ".join(LINEAGE)
 _FILING: Final = r"""
@@ -170,7 +206,7 @@ _FILING: Final = r"""
         filename as source_file"""
 """The House gave a few numbers to two filings, and has a few filings in two ZIPs."""
 _SIGNED: Final = """
-        day(split_part(tidy(signed_date), ' ', 1)) as signed_date,
+        day(split_part(tidy(signed_date), ' ', 1)) as filing_date,
         try_strptime(tidy(signed_date), '%m/%d/%Y %I:%M:%S %p') as signed_at"""
 _VERSION: Final = """
         row_number() over versions as version_no,
@@ -185,7 +221,7 @@ _REGISTRANT: Final = r"""
         tidy(house_id) as house_id,
         tidy(senate_id) as senate_id,
         nullif(regexp_extract(tidy(house_id), '^(\d{5})(\d{4})?$', 1), '') as registrant_house_id,
-        nullif(regexp_extract(tidy(senate_id), '^\d+'), '') as registrant_senate_id,
+        nullif(regexp_extract(tidy(senate_id), '^\d+'), '')::bigint as registrant_id,
         nullif(regexp_extract(tidy(senate_id), '^\d+[-\s]+(\d+)', 1), '') as client_senate_id,
         coalesce(tidy(organization_name), full_name(first_name, null, last_name, null))
             as registrant_name,
@@ -196,12 +232,12 @@ _REGISTRANT: Final = r"""
         tidy(address1) as registrant_address1,
         tidy(address2) as registrant_address2,
         tidy(city) as registrant_city,
-        tidy(state) as registrant_state,
+        tidy(state) as registrant_state_code,
         tidy(zip) as registrant_zip,
         tidy(zipext) as registrant_zip_ext,
         tidy(country) as registrant_country,
         tidy(principal_city) as registrant_principal_city,
-        tidy(principal_state) as registrant_principal_state,
+        tidy(principal_state) as registrant_principal_state_code,
         tidy(principal_zip) as registrant_principal_zip,
         tidy(principal_zipext) as registrant_principal_zip_ext,
         tidy(principal_country) as registrant_principal_country,
@@ -231,11 +267,9 @@ _CONTACT: Final = (
 )
 """Of LD-1 and LD-2, what the House leaves out where it was given: a thousand files have it."""
 _FILER: Final = (
-    "lobbyist_id",
     "address1",
     "address2",
     "city",
-    "state",
     "zip",
     "country",
     "contact_prefix",
@@ -276,22 +310,22 @@ _LOBBYIST_REMOVED: Final = """
         tidy(o.suffix) as lobbyist_suffix"""
 _ORGANIZATION: Final = """
         tidy(o.affiliated_org_name) as organization_name,
-        tidy(o.affiliated_org_address) as address,
+        tidy(o.affiliated_org_address) as address1,
         tidy(o.affiliated_org_city) as city,
-        tidy(o.affiliated_org_state) as state,
+        tidy(o.affiliated_org_state) as state_code,
         tidy(o.affiliated_org_zip) as zip,
         tidy(o.affiliated_org_country) as country,
         tidy(o.affiliated_prin_org_city) as principal_city,
-        tidy(o.affiliated_prin_org_state) as principal_state,
+        tidy(o.affiliated_prin_org_state) as principal_state_code,
         tidy(o.affiliated_prin_org_country) as principal_country"""
 _ENTITY: Final = """
         tidy(o.name) as entity_name,
         tidy(o.address) as address,
         tidy(o.city) as city,
-        tidy(o.state) as state,
+        tidy(o.state) as state_code,
         tidy(o.country) as country,
         tidy(o.prin_city) as principal_city,
-        tidy(o.prin_state) as principal_state,
+        tidy(o.prin_state) as principal_state_code,
         tidy(o.prin_country) as principal_country,
         number(o.contribution) as contribution_usd,
         number(o.ownership_percentage) as ownership_percent"""
@@ -300,6 +334,12 @@ _CONVICTION: Final = """
         day(o.conviction_date) as conviction_date,
         tidy(o.conviction_date) as conviction_date_text,
         tidy(o.conviction_description) as conviction_description"""
+
+
+def _filing_type(report_type: str) -> str:
+    """LDA.gov's code and name of a filing's type, of an expression for that code."""
+    return f"""{report_type} as filing_type_code,
+                filing_type_name({report_type}) as filing_type_name"""
 
 
 def _listed(no: str, *lists: tuple[Literal["registrations", "reports"], str, str, str]) -> str:
@@ -337,12 +377,12 @@ BUILDS: Final[Mapping[str, Build]] = {
         from (
             select {_FILING}, {_REGISTRANT},
                 report_year::bigint as report_year,
-                tidy(report_type) as report_type_code,
+                {_filing_type("tidy(report_type)")},
                 tidy(report_type) = 'RA' as is_amendment,
                 tidy(reg_type) as registration_type_code,
                 case tidy(reg_type) when '1' then 'New registrant'
                     when '2' then 'New client for existing registrant' when '3' then 'Amendment'
-                    else error('no registration type known: ' || reg_type) end
+                    else tidy(reg_type) end
                     as registration_type_name,
                 {_SIGNED},
                 day(effective_date) as effective_date,
@@ -351,12 +391,12 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(client_general_description) as client_description,
                 tidy(client_address) as client_address,
                 tidy(client_city) as client_city,
-                tidy(client_state) as client_state,
+                tidy(client_state) as client_state_code,
                 tidy(client_zip) as client_zip,
                 tidy(client_zip_ext) as client_zip_ext,
                 tidy(client_country) as client_country,
                 tidy(prin_client_city) as client_principal_city,
-                tidy(prin_client_state) as client_principal_state,
+                tidy(prin_client_state) as client_principal_state_code,
                 tidy(prin_client_zip) as client_principal_zip,
                 tidy(prin_client_zip_ext) as client_principal_zip_ext,
                 tidy(prin_client_country) as client_principal_country,
@@ -381,9 +421,10 @@ BUILDS: Final[Mapping[str, Build]] = {
             select {_FILING}, {_REGISTRANT},
                 report_year::bigint as report_year,
                 period(tidy(report_type)) as report_period,
-                tidy(report_type) as report_type_code,
-                case tidy(report_type)[2] when 'T' then 'Termination' when 'A' then 'Amendment'
-                    when '@' then 'Termination amendment' else 'Report' end as report_type_name,
+                {
+            _filing_type("tidy(report_type) || if(coalesce(ticked(no_lobbying), false), 'Y', '')")
+        },
+                tidy(report_type) as filing_type_as_published,
                 tidy(report_type)[2] in ('A', '@') as is_amendment,
                 tidy(report_type)[2] in ('T', '@') as is_termination,
                 {_SIGNED},
@@ -397,19 +438,18 @@ BUILDS: Final[Mapping[str, Build]] = {
                     when 'B' then 'Internal Revenue Code section 6033(b)(8)'
                     when 'C' then 'Internal Revenue Code section 162(e)'
                     when 'N/A' then null when '0' then null
-                    else case when tidy(expenses_method) is not null
-                        then error('no method known: ' || expenses_method) end end
+                    else tidy(expenses_method) end
                     as expenses_method_name,
                 ticked(client_govt_entity) as is_client_government_entity,
                 ticked(registrant_different_address) as is_registrant_address_changed,
                 tidy(updates_client_address) as new_client_address,
                 tidy(updates_client_city) as new_client_city,
-                tidy(updates_client_state) as new_client_state,
+                tidy(updates_client_state) as new_client_state_code,
                 tidy(updates_client_zip) as new_client_zip,
                 tidy(updates_client_zipext) as new_client_zip_ext,
                 tidy(updates_client_country) as new_client_country,
                 tidy(updates_prin_client_city) as new_client_principal_city,
-                tidy(updates_prin_client_state) as new_client_principal_state,
+                tidy(updates_prin_client_state) as new_client_principal_state_code,
                 tidy(updates_prin_client_zip) as new_client_principal_zip,
                 tidy(updates_prin_client_zipext) as new_client_principal_zip_ext,
                 tidy(updates_prin_client_country) as new_client_principal_country,
@@ -455,7 +495,8 @@ BUILDS: Final[Mapping[str, Build]] = {
         # one text with a comma between; in some files of old, two boxes and a text of the filer's
         f"""
         select f.filing_id, i.activity_no, i.entity_no, {_ABOUT}, i.issue_area_code,
-            i.entity.name as entity_name, i.entity.typed as is_free_text, {_LINEAGE}
+            e.code as entity_code, coalesce(e.name, i.entity.name) as entity_name,
+            i.entity.name as entity_name_as_published, i.entity.typed as is_free_text, {_LINEAGE}
         from (
             select filing_id, activity_no, issue_area_code, unnest(named) as entity,
                 generate_subscripts(named, 1) as entity_no
@@ -480,7 +521,8 @@ BUILDS: Final[Mapping[str, Build]] = {
                 from ({_ACTIVITIES})
             )
         ) as i
-        join reports as f using (filing_id)""",  # noqa: S608
+        join reports as f using (filing_id)
+        left join lda_entities as e on e.key = entity_key(i.entity.name)""",  # noqa: S608
     ),
     "activities": Build(
         ("filing_id", "activity_no"),
@@ -502,10 +544,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             join reports as f using (filing_id)
             left join (
                 select filing_id, activity_no, count(*) as entities,
-                    bool_or(entity_name in
-                        ('U.S. HOUSE OF REPRESENTATIVES', 'House of Representatives'))
-                        as is_house_contacted,
-                    bool_or(entity_name in ('U.S. SENATE', 'Senate')) as is_senate_contacted
+                    coalesce(bool_or(entity_code = '2'), false) as is_house_contacted,
+                    coalesce(bool_or(entity_code = '1'), false) as is_senate_contacted
                 from activity_government_entities group by all
             ) as e using (filing_id, activity_no)
             left join (
@@ -546,8 +586,8 @@ BUILDS: Final[Mapping[str, Build]] = {
                 ),
             )
         })
-        where coalesce(organization_name, address, city, state, zip, country, principal_city,
-            principal_state, principal_country) is not null""",  # noqa: S608
+        where coalesce(organization_name, address1, city, state_code, zip, country, principal_city,
+            principal_state_code, principal_country) is not null""",  # noqa: S608
     ),
     "foreign_entities": Build(
         ("filing_id", "change", "entity_no"),
@@ -565,8 +605,9 @@ BUILDS: Final[Mapping[str, Build]] = {
                 ),
             )
         })
-        where coalesce(entity_name, address, city, state, country, principal_city, principal_state,
-            principal_country) is not null or contribution_usd > 0 or ownership_percent > 0""",  # noqa: S608
+        where coalesce(entity_name, address, city, state_code, country, principal_city,
+            principal_state_code, principal_country) is not null
+            or contribution_usd > 0 or ownership_percent > 0""",  # noqa: S608
     ),
     "convictions": Build(
         ("filing_id", "conviction_no"),
@@ -589,11 +630,12 @@ BUILDS: Final[Mapping[str, Build]] = {
             ends(report_year, report_period) as period_end
         from (
             select {_FILING},
-                tidy(filer_type) as filer_type_code,
-                case tidy(filer_type) when 'O' then 'Organization' when 'L' then 'Lobbyist'
-                    else error('no filer type known: ' || filer_type) end as filer_type_name,
+                case tidy(filer_type) when 'O' then 'organization' when 'L' then 'lobbyist'
+                    else error('no filer type known: ' || filer_type) end as filer_type_code,
+                if(tidy(filer_type) = 'O', 'Registrant', 'Lobbyist') as filer_type_name,
+                tidy(filer_type) as filer_type_as_published,
                 tidy(house_reg_id) as registrant_house_id,
-                tidy(senate_reg_id) as registrant_senate_id,
+                tidy(senate_reg_id)::bigint as registrant_id,
                 tidy(organization_name) as registrant_name,
                 full_name(lobbyist_first_name, lobbyist_middle_name, lobbyist_last_name,
                     lobbyist_suffix) as lobbyist_name,
@@ -602,11 +644,11 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(lobbyist_middle_name) as lobbyist_middle_name,
                 tidy(lobbyist_last_name) as lobbyist_last_name,
                 tidy(lobbyist_suffix) as lobbyist_suffix,
-                tidy(lobbyist_id) as lobbyist_id,
+                tidy(lobbyist_id) as lobbyist_house_id,
                 tidy(address1) as address1,
                 tidy(address2) as address2,
                 tidy(city) as city,
-                tidy(state) as state,
+                tidy(state) as state_code,
                 tidy(zip) as zip,
                 tidy(zipext) as zip_ext,
                 tidy(country) as country,
@@ -616,14 +658,25 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(contact_email) as contact_email,
                 report_year::bigint as report_year,
                 period(tidy(report_type)) as report_period,
-                tidy(report_type) as report_type_code,
+                {
+            _filing_type("if(ticked(amendment), tidy(report_type)[1] || 'A', tidy(report_type))")
+        },
+                tidy(report_type) as filing_type_as_published,
                 ticked(amendment) as is_amendment,
                 {_SIGNED},
                 ticked(certifiedcontent) as is_certified,
                 ticked(no_contributions) as is_no_contributions,
                 texts(list_transform(pacs, lambda p: p.name)) as pac_names,
-                tidy(comments) as comments,
-                {_absent(_FILER, contact_name="contact_name", zipext="zip_ext")},
+                tidy(comments) as filer_comments,
+                {
+            _absent(
+                _FILER,
+                lobbyist_id="lobbyist_house_id",
+                state="state_code",
+                contact_name="contact_name",
+                zipext="zip_ext",
+            )
+        },
                 xml_error, error_elements as misnamed_elements, {_CARRIED}
             from raw_contribution_reports
         )
@@ -632,7 +685,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 report_period
             order by {_FILED}
         )""",  # noqa: S608
-        ("xml_error", "zip_ext", *_FILER),
+        ("xml_error", "zip_ext", "lobbyist_house_id", "state_code", *_FILER),
     ),
     "contributions": Build(
         ("filing_id", "contribution_no"),
@@ -640,7 +693,9 @@ BUILDS: Final[Mapping[str, Build]] = {
         select * from (
             select f.filing_id, i.contribution_no, f.registrant_house_id, f.registrant_name,
                 f.filer_type_code, f.lobbyist_name, f.report_year, f.report_period, f.is_latest,
-                tidy(o.type) as contribution_type,
+                contribution_type_code(tidy(o.type)) as contribution_type_code,
+                contribution_type_name(tidy(o.type)) as contribution_type_name,
+                tidy(o.type) as contribution_type_as_published,
                 tidy(o.contributor_name) as contributor_name,
                 tidy(o.payee_name) as payee_name,
                 tidy(o.recipient_name) as honoree_name,
@@ -655,7 +710,7 @@ BUILDS: Final[Mapping[str, Build]] = {
             ) as i
             join contribution_reports as f using (filing_id)
         )
-        where coalesce(contribution_type, contributor_name, payee_name, honoree_name,
+        where coalesce(contribution_type_name, contributor_name, payee_name, honoree_name,
             contribution_date_text) is not null or amount_usd <> 0""",  # noqa: S608
     ),
 }

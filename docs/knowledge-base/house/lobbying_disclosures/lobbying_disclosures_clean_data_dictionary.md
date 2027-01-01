@@ -10,7 +10,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | [`duckdata.data.house.lobbying_disclosures.reports`](#duckdatadatahouselobbying_disclosuresreports) | What lobbying for a client cost in a period (LD-2). One row per filing: `filing_id`. | 1,130,892 | `reports`, `unreadable` |
 | [`duckdata.data.house.lobbying_disclosures.activities`](#duckdatadatahouselobbying_disclosuresactivities) | What was lobbied on, issue area by issue area (LD-2). One row per report and issue area: `filing_id`, `activity_no`. | 2,179,895 | `reports.alis` |
 | [`duckdata.data.house.lobbying_disclosures.activity_lobbyists`](#duckdatadatahouselobbying_disclosuresactivity_lobbyists) | Who lobbied on which issue, and their former public office. One row per lobbyist, issue area and report: `filing_id`, `activity_no`, `lobbyist_no`. | 5,790,318 | `reports.alis[].lobbyists` |
-| [`duckdata.data.house.lobbying_disclosures.activity_government_entities`](#duckdatadatahouselobbying_disclosuresactivity_government_entities) | Which part of government was lobbied on which issue. One row per body, issue area and report: `filing_id`, `activity_no`, `entity_no`. | 5,814,834 | `reports.alis[].federal_agencies*` |
+| [`duckdata.data.house.lobbying_disclosures.activity_government_entities`](#duckdatadatahouselobbying_disclosuresactivity_government_entities) | Which part of government was lobbied on which issue. One row per body, issue area and report: `filing_id`, `activity_no`, `entity_no`. | 5,814,834 | `federal_agencies` and its three parts |
 | [`duckdata.data.house.lobbying_disclosures.registration_lobbyists`](#duckdatadatahouselobbying_disclosuresregistration_lobbyists) | Lobbyists a client's registration was given, and later lost. One row per lobbyist and filing: `filing_id`, `lobbyist_no`. | 251,636 | `registrations.lobbyists`, `reports.updates_inactive_lobbyists` |
 | [`duckdata.data.house.lobbying_disclosures.affiliated_organizations`](#duckdatadatahouselobbying_disclosuresaffiliated_organizations) | Organisations behind a client: who else pays or directs. One row per organisation and filing: `filing_id`, `change`, `organization_no`. | 15,662 | `registrations.affiliated_orgs`, `reports.updates_affiliated_orgs`, `reports.updates_inactive_orgs` |
 | [`duckdata.data.house.lobbying_disclosures.foreign_entities`](#duckdatadatahouselobbying_disclosuresforeign_entities) | Foreign owners and backers of a client. One row per entity and filing: `filing_id`, `change`, `entity_no`. | 11,196 | `registrations.foreign_entities`, `reports.updates_foreign_entities`, `reports.updates_inactive_foreign_entities` |
@@ -37,13 +37,14 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `house_id` | varchar | Null in <0.1%. | Registrant (5 digits) and client (4), as filed; a few lack the client. [How to read it](identifiers_and_matching.md#house_id). | - |
 | `senate_id` | varchar | Always. | Registrant - client in the Senate's system, as filed; can have a stray blank. [How to read it](identifiers_and_matching.md#senate_id). | - |
 | `registrant_house_id` | varchar | Null in <0.1%. | Registrant's part of `house_id`; joins `contribution_reports`. | `house_id` |
-| `registrant_senate_id` | varchar | Always. | Registrant's part of `senate_id`: registrant.id of the LDA.gov API. | `senate_id` |
+| `registrant_id` | bigint | Always. | Registrant's number at LDA.gov; joins `senate.lobbying_disclosures`. | `senate_id` |
 | `client_senate_id` | varchar | Null in 86%. | Client's part of `senate_id`; null where it has none, as on most LD-1. | `senate_id` |
 | `registrant_name` | varchar | Always. | Who lobbies: the organisation, or the person where there is none. | `organization_name`, else `first_name` and `last_name` |
 | `client_name` | varchar | Always. | For whom; the registrant itself where `is_self_lobbying`. | - |
 | `report_year` | bigint | Always. | Year of the registration. | - |
-| `report_type_code` | varchar | Always. | RR a registration, RA an amendment of one. | `report_type` |
-| `is_amendment` | boolean | Always. | Whether `report_type_code` is RA. | `report_type` |
+| `filing_type_code` | varchar | Always. | RR a registration, RA an amendment of one. | `report_type` |
+| `filing_type_name` | varchar | Always. | The same in LDA.gov's words: Registration - Amendment. | `report_type` |
+| `is_amendment` | boolean | Always. | Whether `filing_type_code` is RA. | `report_type` |
 | `registration_type_code` | varchar | Always. | The box ticked on the form: 1, 2 or 3. [Codes](codes.md#registration-types). | `reg_type` |
 | `registration_type_name` | varchar | Always. | That box in words: new registrant, new client, amendment. | `reg_type` |
 | `version_no` | bigint | Always. | 1 is the first filing of the client's registration in the lake, then 2, 3. | computed |
@@ -51,7 +52,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `replaced_by_filing_id` | varchar | Null in 89%. | The next filing of the client's registration; null on the last. | computed |
 | `effective_date` | date | Always. | First day of the lobbying, as typed; a few are wrong years. | - |
 | `effective_date_text` | varchar | Always. | `effective_date` as typed. | `effective_date` |
-| `signed_date` | date | Always. | Day signed, which can be years after the period. | - |
+| `filing_date` | date | Always. | Day signed and sent, which can be years after the period. | `signed_date` |
 | `signed_at` | timestamp | Null in 8.6%. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `is_self_lobbying` | boolean | Null in <0.1%. | Whether the registrant lobbies for itself; null where not said. | `self_select` |
 | `issue_area_codes` | varchar[] | Always. | What it will lobby on, in the form's order: TAX, HCR; as in activities. [All codes](codes.md#issue-areas). | `alis` |
@@ -61,12 +62,12 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `client_description` | varchar | Null in 5.3%. | The client's business; null where the client is the registrant. | `client_general_description` |
 | `client_address` | varchar | Null in 5.3%. | The client's address. | - |
 | `client_city` | varchar | Null in 5.3%. | City of that address. | - |
-| `client_state` | varchar | Null in 8.3%. | State of that address. | - |
+| `client_state_code` | varchar | Null in 8.3%. | State of that address. | `client_state` |
 | `client_zip` | varchar | Null in 5.4%. | ZIP code or postcode of that address. | - |
 | `client_zip_ext` | varchar | Null in 95.3%. | The four digits after that ZIP code. | - |
 | `client_country` | varchar | Null in 5.3%. | Country of that address, a three-letter code. [Codes](codes.md#countries). | - |
 | `client_principal_city` | varchar | Null in 94.4%. | City of its main place of business, where it is another. | `prin_client_city` |
-| `client_principal_state` | varchar | Null in 94.8%. | State of its main place of business, where it is another. | `prin_client_state` |
+| `client_principal_state_code` | varchar | Null in 94.8%. | State of its main place of business, where it is another. | `prin_client_state` |
 | `client_principal_zip` | varchar | Null in 94.4%. | ZIP code of its main place of business. | `prin_client_zip` |
 | `client_principal_zip_ext` | varchar | Null in 99.7%. | The four digits after that ZIP code. | `prin_client_zip_ext` |
 | `client_principal_country` | varchar | Null in 94.4%. | Country of its main place of business, where it is another. | `prin_client_country` |
@@ -78,12 +79,12 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `registrant_address1` | varchar | Always. | First line of the registrant's address. | `address1` |
 | `registrant_address2` | varchar | Null in 45%. | Second line, where there is one. | `address2` |
 | `registrant_city` | varchar | Always. | City of that address. | `city` |
-| `registrant_state` | varchar | Null in 0.1%. | State code, or a Canadian province's; null for most places abroad. | `state` |
+| `registrant_state_code` | varchar | Null in 0.1%. | State code, or a Canadian province's; null for most places abroad. | `state` |
 | `registrant_zip` | varchar | Always. | ZIP code, or the postcode abroad. | `zip` |
 | `registrant_zip_ext` | varchar | Null in 94.7%. | The four digits after the ZIP code. | `zipext` |
 | `registrant_country` | varchar | Always. | Three-letter code, some not ISO's: SUI is Switzerland. [Codes](codes.md#countries). | `country` |
 | `registrant_principal_city` | varchar | Null in 93.6%. | City of the main office, where it is another. | `principal_city` |
-| `registrant_principal_state` | varchar | Null in 93.7%. | State of the main office, where it is another. | `principal_state` |
+| `registrant_principal_state_code` | varchar | Null in 93.7%. | State of the main office, where it is another. | `principal_state` |
 | `registrant_principal_zip` | varchar | Null in 93.6%. | ZIP code of the main office, where it is another. | `principal_zip` |
 | `registrant_principal_zip_ext` | varchar | Null in 99.7%. | The four digits after that ZIP code. | `principal_zipext` |
 | `registrant_principal_country` | varchar | Null in 93.6%. | Country of the main office, where it is another. | `principal_country` |
@@ -114,7 +115,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `house_id` | varchar | Always. | Registrant (5 digits) and client (4), as filed; a few lack the client. [How to read it](identifiers_and_matching.md#house_id). | - |
 | `senate_id` | varchar | Always. | Registrant - client in the Senate's system, as filed; can have a stray blank. [How to read it](identifiers_and_matching.md#senate_id). | - |
 | `registrant_house_id` | varchar | Always. | Registrant's part of `house_id`; joins `contribution_reports`. | `house_id` |
-| `registrant_senate_id` | varchar | Always. | Registrant's part of `senate_id`: registrant.id of the LDA.gov API. | `senate_id` |
+| `registrant_id` | bigint | Always. | Registrant's number at LDA.gov; joins `senate.lobbying_disclosures`. | `senate_id` |
 | `client_senate_id` | varchar | Null in <0.1%. | Client's part of `senate_id`; null where it has none, as on most LD-1. | `senate_id` |
 | `registrant_name` | varchar | Always. | Who lobbies: the organisation, or the person where there is none. | `organization_name`, else `first_name` and `last_name` |
 | `client_name` | varchar | Always. | For whom; the registrant itself where `is_self_lobbying`. | - |
@@ -123,8 +124,9 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `report_quarter` | bigint | Null in <0.1%. | 1 to 4; null for a half-year. | `report_type` |
 | `period_start` | date | Always. | First day of the period. | computed |
 | `period_end` | date | Always. | Last day of the period. | computed |
-| `report_type_code` | varchar | Always. | As filed: Q1, 1A, 1T, 1@; MM and YY and so on for half-years. | `report_type` |
-| `report_type_name` | varchar | Always. | Report, Amendment, Termination or Termination amendment. | `report_type` |
+| `filing_type_code` | varchar | Always. | LDA.gov's code: Q1, 1A, 1T, 1@; then Y where there was no activity. | `report_type`, `no_lobbying` |
+| `filing_type_name` | varchar | Always. | The same in LDA.gov's words: 1st Quarter - Report. | `report_type` |
+| `filing_type_as_published` | varchar | Always. | The House's code: `filing_type_code` without that Y. | `report_type` |
 | `is_amendment` | boolean | Always. | Whether it amends an earlier report of the period. | `report_type` |
 | `is_termination` | boolean | Always. | Whether it says that the lobbying for the client has ended. | `report_type` |
 | `version_no` | bigint | Always. | 1 is the first filing of the client's period in the lake, then 2, 3. | computed |
@@ -137,19 +139,19 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `expenses_usd` | double | Null in 88%. | Dollars spent by a registrant that lobbies for itself; can be null. [Reading a blank](amounts.md#a-blank-amount). | `expenses` |
 | `expenses_method_code` | varchar | Null in 86%. | How expenses were counted: A, B, C; N/A on a few. [Codes](codes.md#expense-methods). | `expenses_method` |
 | `expenses_method_name` | varchar | Null in 86%. | That method in words: LDA definitions, or a tax code section. | `expenses_method` |
-| `signed_date` | date | Null in <0.1%. | Day signed, which can be years after the period. | - |
+| `filing_date` | date | Null in <0.1%. | Day signed and sent, which can be years after the period. | `signed_date` |
 | `signed_at` | timestamp | Null in 11%. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `is_self_lobbying` | boolean | Null in 2.1%. | Whether the registrant lobbies for itself; null where not said. | `self_select` |
 | `is_client_government_entity` | boolean | Null in <0.1%. | Whether the client is a state or local government or its body. | `client_govt_entity` |
 | `is_registrant_address_changed` | boolean | Null in <0.1%. | Whether the address is said to be another than before. | `registrant_different_address` |
 | `new_client_address` | varchar | Null in 99.7%. | Changes the registration: the client's new address. | `updates_client_address` |
 | `new_client_city` | varchar | Null in 99.7%. | City of that address. | `updates_client_city` |
-| `new_client_state` | varchar | Null in 99.7%. | State of that address. | `updates_client_state` |
+| `new_client_state_code` | varchar | Null in 99.7%. | State of that address. | `updates_client_state` |
 | `new_client_zip` | varchar | Null in 99.7%. | ZIP code or postcode of that address. | `updates_client_zip` |
 | `new_client_zip_ext` | varchar | Null in >99.9%. | The four digits after that ZIP code. | `updates_client_zipext` |
 | `new_client_country` | varchar | Null in 99.7%. | Country of that address, a three-letter code. | `updates_client_country` |
 | `new_client_principal_city` | varchar | Null in >99.9%. | City of its main place of business, where it is another. | `updates_prin_client_city` |
-| `new_client_principal_state` | varchar | Null in >99.9%. | State of its main place of business, where it is another. | `updates_prin_client_state` |
+| `new_client_principal_state_code` | varchar | Null in >99.9%. | State of its main place of business, where it is another. | `updates_prin_client_state` |
 | `new_client_principal_zip` | varchar | Null in >99.9%. | ZIP code of its main place of business. | `updates_prin_client_zip` |
 | `new_client_principal_zip_ext` | varchar | Null in >99.9%. | The four digits after that ZIP code. | `updates_prin_client_zipext` |
 | `new_client_principal_country` | varchar | Null in >99.9%. | Country of its main place of business, where it is another. | `updates_prin_client_country` |
@@ -164,12 +166,12 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `registrant_address1` | varchar | Always. | First line of the registrant's address. | `address1` |
 | `registrant_address2` | varchar | Null in 47%. | Second line, where there is one. | `address2` |
 | `registrant_city` | varchar | Always. | City of that address. | `city` |
-| `registrant_state` | varchar | Null in 0.1%. | State code, or a Canadian province's; null for most places abroad. | `state` |
+| `registrant_state_code` | varchar | Null in 0.1%. | State code, or a Canadian province's; null for most places abroad. | `state` |
 | `registrant_zip` | varchar | Null in <0.1%. | ZIP code, or the postcode abroad. | `zip` |
 | `registrant_zip_ext` | varchar | Null in 94.6%. | The four digits after the ZIP code. | `zipext` |
 | `registrant_country` | varchar | Always. | Three-letter code, some not ISO's: SUI is Switzerland. [Codes](codes.md#countries). | `country` |
 | `registrant_principal_city` | varchar | Null in 94.0%. | City of the main office, where it is another. | `principal_city` |
-| `registrant_principal_state` | varchar | Null in 94.1%. | State of the main office, where it is another. | `principal_state` |
+| `registrant_principal_state_code` | varchar | Null in 94.1%. | State of the main office, where it is another. | `principal_state` |
 | `registrant_principal_zip` | varchar | Null in 94.0%. | ZIP code of the main office, where it is another. | `principal_zip` |
 | `registrant_principal_zip_ext` | varchar | Null in 99.6%. | The four digits after that ZIP code. | `principal_zipext` |
 | `registrant_principal_country` | varchar | Null in 94.0%. | Country of the main office, where it is another. | `principal_country` |
@@ -254,7 +256,9 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `report_period` | varchar | Always. | Q1 to Q4, or H1 and H2 to 2007. | of `reports` |
 | `is_latest` | boolean | Always. | False where a later filing replaced this one: filter it, or count twice. | of `reports` |
 | `issue_area_code` | varchar | Always. | Area of the issue, three letters: TAX, HCR. [All codes](codes.md#issue-areas). | - |
-| `entity_name` | varchar | Always. | U.S. SENATE, Treasury - Dept of; as filed, blanks made single. | `federal_agencies` and its three parts |
+| `entity_code` | varchar | Null in <0.1%. | LDA.gov's number of the body: 1 the Senate; null where it lists none. | `federal_agencies` and its three parts |
+| `entity_name` | varchar | Always. | The body in LDA.gov's words: SENATE, Treasury, Dept of. | `federal_agencies` and its three parts |
+| `entity_name_as_published` | varchar | Always. | As filed, blanks made single: U.S. SENATE, Treasury - Dept of. | `federal_agencies` and its three parts |
 | `is_free_text` | boolean | Always. | Whether typed by the filer, and so perhaps several bodies in one. | which part |
 | `dd_effective_date` | date | Always. | Day signed, or the day of the filing's file if that is earlier. | - |
 | `dd_as_at_date` | timestamptz | Always. | When the House last wrote the filing's file. | - |
@@ -299,13 +303,13 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `report_period` | varchar | Null in 45%. | Q1 to Q4, or H1 and H2 to 2007; null on LD-1, which has no period. | of the filing |
 | `is_latest` | boolean | Always. | False where a later filing replaced this one: filter it, or count twice. | of the filing |
 | `organization_name` | varchar | Always. | As filed. | `affiliated_org_name`; removed: the text |
-| `address` | varchar | Null in 4.9%. | Its address. | `affiliated_org_address` |
+| `address1` | varchar | Null in 4.9%. | Its address. | `affiliated_org_address` |
 | `city` | varchar | Null in 4.9%. | City of that address. | `affiliated_org_city` |
-| `state` | varchar | Null in 9.7%. | State code; null for most places abroad. | `affiliated_org_state` |
+| `state_code` | varchar | Null in 9.7%. | State code; null for most places abroad. | `affiliated_org_state` |
 | `zip` | varchar | Null in 5.1%. | ZIP code or postcode. | `affiliated_org_zip` |
 | `country` | varchar | Null in 4.9%. | Three-letter code, some not ISO's. [Codes](codes.md#countries). | `affiliated_org_country` |
 | `principal_city` | varchar | Null in 83%. | City of its main place of business, where it is another. | `affiliated_prin_org_city` |
-| `principal_state` | varchar | Null in 83%. | State of its main place of business, where it is another. | `affiliated_prin_org_state` |
+| `principal_state_code` | varchar | Null in 83%. | State of its main place of business, where it is another. | `affiliated_prin_org_state` |
 | `principal_country` | varchar | Null in 83%. | Country of its main place of business, where it is another. | `affiliated_prin_org_country` |
 | `dd_effective_date` | date | Always. | Day signed, or the day of the filing's file if that is earlier. | - |
 | `dd_as_at_date` | timestamptz | Always. | When the House last wrote the filing's file. | - |
@@ -328,10 +332,10 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `entity_name` | varchar | Null in 0.2%. | As filed. | `name`; removed: the text |
 | `address` | varchar | Null in 3.7%. | Its address. | - |
 | `city` | varchar | Null in 3.7%. | City of that address. | - |
-| `state` | varchar | Null in 88%. | State code; null for most places abroad. | - |
+| `state_code` | varchar | Null in 88%. | State code; null for most places abroad. | `state` |
 | `country` | varchar | Null in 3.7%. | Three-letter code, some not ISO's. [Codes](codes.md#countries). | - |
 | `principal_city` | varchar | Null in 82%. | City of its main place of business, where it is another. | `prin_city` |
-| `principal_state` | varchar | Null in 96.2%. | State of its main place of business, where it is another. | `prin_state` |
+| `principal_state_code` | varchar | Null in 96.2%. | State of its main place of business, where it is another. | `prin_state` |
 | `principal_country` | varchar | Null in 81%. | Country of its main place of business, where it is another. | `prin_country` |
 | `contribution_usd` | double | Null in 3.7%. | Dollars given towards the lobbying, as filed. | `contribution` |
 | `ownership_percent` | double | Null in 3.7%. | Its share of the client, 0 to 100. | `ownership_percentage` |
@@ -366,37 +370,40 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 |---|---|---|---|---|
 | `filing_id` | varchar | Always. | Key: its ZIP and its number there, 2013_4thQuarter/300622704. [Why not the number alone](clean_tables.md#shape). | `filename`, `member_name` |
 | `house_document_id` | bigint | Always. | The House's number, higher the later; 20 are on two filings. It rises with time within a client or filer, and roughly overall. | `member_name` |
-| `filer_type_code` | varchar | Always. | O or L. | `filer_type` |
-| `filer_type_name` | varchar | Always. | Organization (the registrant) or Lobbyist (one of its people). | `filer_type` |
+| `filer_type_code` | varchar | Always. | organization (the registrant) or lobbyist (one of its people). | `filer_type` |
+| `filer_type_name` | varchar | Always. | The same in LDA.gov's words: Registrant, Lobbyist. | `filer_type` |
+| `filer_type_as_published` | varchar | Always. | The House's letter: O an organization, L a lobbyist. | `filer_type` |
 | `registrant_house_id` | varchar | Always. | The registrant; joins registrations and reports. | `house_reg_id` |
-| `registrant_senate_id` | varchar | Null in <0.1%. | The registrant: registrant.id of the LDA.gov API. | `senate_reg_id` |
+| `registrant_id` | bigint | Null in <0.1%. | Registrant's number at LDA.gov; joins `senate.lobbying_disclosures`. | `senate_reg_id` |
 | `registrant_name` | varchar | Always. | The registrant, a lobbyist's employer. | `organization_name` |
 | `lobbyist_name` | varchar | Null in 28%. | First, middle and last name and suffix; null for a registrant's own. | its parts |
 | `report_year` | bigint | Always. | Year reported on. | - |
 | `report_period` | varchar | Always. | H1 or H2. | `report_type` |
 | `period_start` | date | Always. | First day of the half-year. | computed |
 | `period_end` | date | Always. | Last day of the half-year. | computed |
-| `report_type_code` | varchar | Always. | MM mid-year, YY year-end; an amendment has the same. | `report_type` |
+| `filing_type_code` | varchar | Always. | LDA.gov's code: MM mid-year, YY year-end; MA and YA amend them. | `report_type`, `amendment` |
+| `filing_type_name` | varchar | Always. | The same in LDA.gov's words: Mid-Year Report. | `report_type`, `amendment` |
+| `filing_type_as_published` | varchar | Always. | The House's code: MM or YY, of an amendment too. | `report_type` |
 | `is_amendment` | boolean | Always. | Whether it amends an earlier report. | `amendment` |
 | `version_no` | bigint | Always. | 1 is the first filing of the filer's half-year in the lake, then 2, 3. | computed |
 | `is_latest` | boolean | Always. | Last filed of the filer's half-year: filter it, or count twice. [The rule](clean_tables.md#which-filing-counts). | computed |
 | `replaced_by_filing_id` | varchar | Null in 96.1%. | The next filing of the filer's half-year; null on the last. | computed |
 | `is_no_contributions` | boolean | Null in 1.0%. | Whether the box for no contributions is ticked; null where not said. | `no_contributions` |
 | `pac_names` | varchar[] | Always. | Political committees the filer set up or controls, as typed. | `pacs` |
-| `comments` | varchar | Null in 91.6%. | As typed, often a correction or a late reason. | - |
+| `filer_comments` | varchar | Null in 91.6%. | As typed, often a correction or a late reason. | `comments` |
 | `is_certified` | boolean | Always. | Whether the filer certifies to know and keep the gift rules. | `certifiedcontent` |
-| `signed_date` | date | Always. | Day signed, which can be years after the period. | - |
+| `filing_date` | date | Always. | Day signed and sent, which can be years after the period. | `signed_date` |
 | `signed_at` | timestamp | Always. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `lobbyist_prefix` | varchar | Null in 29%. | Mr., Ms. and so on. | - |
 | `lobbyist_first_name` | varchar | Null in 28%. | As filed. | - |
 | `lobbyist_middle_name` | varchar | Null in 75%. | As filed. | - |
 | `lobbyist_last_name` | varchar | Null in 28%. | As filed. | - |
 | `lobbyist_suffix` | varchar | Null in 97.1%. | As filed. | - |
-| `lobbyist_id` | varchar | Null in >99.9%. | The House's ID of the lobbyist; null in nearly all files. | - |
+| `lobbyist_house_id` | varchar | Null in >99.9%. | The House's ID of the lobbyist; null in nearly all files. | `lobbyist_id` |
 | `address1` | varchar | Null in >99.9%. | Of the filer; the House leaves addresses out of nearly all files. | - |
 | `address2` | varchar | Null in >99.9%. | Second line; null in nearly all files. | - |
 | `city` | varchar | Null in >99.9%. | Null in nearly all files. | - |
-| `state` | varchar | Null in >99.9%. | Null in nearly all files. | - |
+| `state_code` | varchar | Null in >99.9%. | Null in nearly all files. | `state` |
 | `zip` | varchar | Null in >99.9%. | Null in nearly all files. | - |
 | `zip_ext` | varchar | Null in >99.9%. | Null in nearly all files. | `zipext` |
 | `country` | varchar | Null in >99.9%. | Null in nearly all files. [Codes](codes.md#countries). | - |
@@ -420,12 +427,14 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `contribution_no` | bigint | Always. | Key with `filing_id`: its place on the report. | place in `contributions` |
 | `registrant_house_id` | varchar | Always. | The registrant; joins registrations and reports. | of `contribution_reports` |
 | `registrant_name` | varchar | Always. | The registrant, a lobbyist's employer. | of `contribution_reports` |
-| `filer_type_code` | varchar | Always. | O the registrant itself, L one of its lobbyists. | of `contribution_reports` |
+| `filer_type_code` | varchar | Always. | organization, the registrant itself, or lobbyist, one of its people. | of `contribution_reports` |
 | `lobbyist_name` | varchar | Null in 72%. | Who reports it; null for a registrant's own. | - |
 | `report_year` | bigint | Always. | Year reported on. | of `contribution_reports` |
 | `report_period` | varchar | Always. | H1 or H2. | of `contribution_reports` |
 | `is_latest` | boolean | Always. | False where a later filing replaced this one: filter it, or count twice. | of `contribution_reports` |
-| `contribution_type` | varchar | Always. | FECA (to a campaign or PAC), Honorary Expenses and three more; as filed. [Types](codes.md#contribution-types). | `type` |
+| `contribution_type_code` | varchar | Always. | feca (to a campaign or PAC), he, me, ple or pic, as at LDA.gov. [Types](codes.md#contribution-types). | `type` |
+| `contribution_type_name` | varchar | Always. | The same in words: FECA, Honorary Expenses, Meeting Expenses. | `type` |
+| `contribution_type_as_published` | varchar | Always. | The House's words: Presidential Inaugural Comm is shortened. | `type` |
 | `contributor_name` | varchar | Always. | Who gave: often Self, or a PAC; as typed. | - |
 | `payee_name` | varchar | Always. | Who was paid, as typed: a committee, seldom spelt alike. | - |
 | `honoree_name` | varchar | Null in <0.1%. | The official or candidate it was for, as typed. | `recipient_name` |

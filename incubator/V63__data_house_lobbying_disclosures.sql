@@ -9,12 +9,13 @@ create table lake.data.house.lobbying_disclosures.registrations (
     house_id varchar,
     senate_id varchar,
     registrant_house_id varchar,
-    registrant_senate_id varchar,
+    registrant_id bigint not null,
     client_senate_id varchar,
     registrant_name varchar not null,
     client_name varchar not null,
     report_year bigint not null,
-    report_type_code varchar not null,
+    filing_type_code varchar not null,
+    filing_type_name varchar not null,
     is_amendment boolean not null,
     registration_type_code varchar not null,
     registration_type_name varchar not null,
@@ -23,7 +24,7 @@ create table lake.data.house.lobbying_disclosures.registrations (
     replaced_by_filing_id varchar,
     effective_date date,
     effective_date_text varchar,
-    signed_date date,
+    filing_date date,
     signed_at timestamp,
     is_self_lobbying boolean,
     issue_area_codes varchar[] not null,
@@ -33,12 +34,12 @@ create table lake.data.house.lobbying_disclosures.registrations (
     client_description varchar,
     client_address varchar,
     client_city varchar,
-    client_state varchar,
+    client_state_code varchar,
     client_zip varchar,
     client_zip_ext varchar,
     client_country varchar,
     client_principal_city varchar,
-    client_principal_state varchar,
+    client_principal_state_code varchar,
     client_principal_zip varchar,
     client_principal_zip_ext varchar,
     client_principal_country varchar,
@@ -50,12 +51,12 @@ create table lake.data.house.lobbying_disclosures.registrations (
     registrant_address1 varchar,
     registrant_address2 varchar,
     registrant_city varchar,
-    registrant_state varchar,
+    registrant_state_code varchar,
     registrant_zip varchar,
     registrant_zip_ext varchar,
     registrant_country varchar,
     registrant_principal_city varchar,
-    registrant_principal_state varchar,
+    registrant_principal_state_code varchar,
     registrant_principal_zip varchar,
     registrant_principal_zip_ext varchar,
     registrant_principal_country varchar,
@@ -94,8 +95,8 @@ comment on column lake.data.house.lobbying_disclosures.registrations.senate_id i
 'Registrant - client in the Senate''s system, as filed; can have a stray blank';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_house_id is
 'Registrant''s part of house_id; joins contribution_reports';
-comment on column lake.data.house.lobbying_disclosures.registrations.registrant_senate_id is
-'Registrant''s part of senate_id: registrant.id of the LDA.gov API';
+comment on column lake.data.house.lobbying_disclosures.registrations.registrant_id is
+'Registrant''s number at LDA.gov; joins senate.lobbying_disclosures';
 comment on column lake.data.house.lobbying_disclosures.registrations.client_senate_id is
 'Client''s part of senate_id; null where it has none, as on most LD-1';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_name is
@@ -104,10 +105,12 @@ comment on column lake.data.house.lobbying_disclosures.registrations.client_name
 'For whom; the registrant itself where is_self_lobbying';
 comment on column lake.data.house.lobbying_disclosures.registrations.report_year is
 'Year of the registration';
-comment on column lake.data.house.lobbying_disclosures.registrations.report_type_code is
+comment on column lake.data.house.lobbying_disclosures.registrations.filing_type_code is
 'RR a registration, RA an amendment of one';
+comment on column lake.data.house.lobbying_disclosures.registrations.filing_type_name is
+'The same in LDA.gov''s words: Registration - Amendment';
 comment on column lake.data.house.lobbying_disclosures.registrations.is_amendment is
-'Whether report_type_code is RA';
+'Whether filing_type_code is RA';
 comment on column lake.data.house.lobbying_disclosures.registrations.registration_type_code is
 'The box ticked on the form: 1, 2 or 3';
 comment on column lake.data.house.lobbying_disclosures.registrations.registration_type_name is
@@ -122,8 +125,8 @@ comment on column lake.data.house.lobbying_disclosures.registrations.effective_d
 'First day of the lobbying, as typed; a few are wrong years';
 comment on column lake.data.house.lobbying_disclosures.registrations.effective_date_text is
 'effective_date as typed';
-comment on column lake.data.house.lobbying_disclosures.registrations.signed_date is
-'Day signed, which can be years after the period';
+comment on column lake.data.house.lobbying_disclosures.registrations.filing_date is
+'Day signed and sent, which can be years after the period';
 comment on column lake.data.house.lobbying_disclosures.registrations.signed_at is
 'New York time signed and sent; null on filings that give the day alone';
 comment on column lake.data.house.lobbying_disclosures.registrations.is_self_lobbying is
@@ -142,7 +145,7 @@ comment on column lake.data.house.lobbying_disclosures.registrations.client_addr
 'The client''s address';
 comment on column lake.data.house.lobbying_disclosures.registrations.client_city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.registrations.client_state is
+comment on column lake.data.house.lobbying_disclosures.registrations.client_state_code is
 'State of that address';
 comment on column lake.data.house.lobbying_disclosures.registrations.client_zip is
 'ZIP code or postcode of that address';
@@ -152,7 +155,7 @@ comment on column lake.data.house.lobbying_disclosures.registrations.client_coun
 'Country of that address, a three-letter code';
 comment on column lake.data.house.lobbying_disclosures.registrations.client_principal_city is
 'City of its main place of business, where it is another';
-comment on column lake.data.house.lobbying_disclosures.registrations.client_principal_state is
+comment on column lake.data.house.lobbying_disclosures.registrations.client_principal_state_code is
 'State of its main place of business, where it is another';
 comment on column lake.data.house.lobbying_disclosures.registrations.client_principal_zip is
 'ZIP code of its main place of business';
@@ -176,7 +179,7 @@ comment on column lake.data.house.lobbying_disclosures.registrations.registrant_
 'Second line, where there is one';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.registrations.registrant_state is
+comment on column lake.data.house.lobbying_disclosures.registrations.registrant_state_code is
 'State code, or a Canadian province''s; null for most places abroad';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_zip is
 'ZIP code, or the postcode abroad';
@@ -186,7 +189,7 @@ comment on column lake.data.house.lobbying_disclosures.registrations.registrant_
 'Three-letter code, some not ISO''s: SUI is Switzerland';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_principal_city is
 'City of the main office, where it is another';
-comment on column lake.data.house.lobbying_disclosures.registrations.registrant_principal_state is
+comment on column lake.data.house.lobbying_disclosures.registrations.registrant_principal_state_code is
 'State of the main office, where it is another';
 comment on column lake.data.house.lobbying_disclosures.registrations.registrant_principal_zip is
 'ZIP code of the main office, where it is another';
@@ -235,7 +238,7 @@ create table lake.data.house.lobbying_disclosures.reports (
     house_id varchar,
     senate_id varchar,
     registrant_house_id varchar,
-    registrant_senate_id varchar,
+    registrant_id bigint not null,
     client_senate_id varchar,
     registrant_name varchar not null,
     client_name varchar not null,
@@ -244,8 +247,9 @@ create table lake.data.house.lobbying_disclosures.reports (
     report_quarter bigint,
     period_start date not null,
     period_end date not null,
-    report_type_code varchar not null,
-    report_type_name varchar not null,
+    filing_type_code varchar not null,
+    filing_type_name varchar not null,
+    filing_type_as_published varchar not null,
     is_amendment boolean not null,
     is_termination boolean not null,
     version_no bigint not null,
@@ -258,19 +262,19 @@ create table lake.data.house.lobbying_disclosures.reports (
     expenses_usd double,
     expenses_method_code varchar,
     expenses_method_name varchar,
-    signed_date date,
+    filing_date date,
     signed_at timestamp,
     is_self_lobbying boolean,
     is_client_government_entity boolean,
     is_registrant_address_changed boolean,
     new_client_address varchar,
     new_client_city varchar,
-    new_client_state varchar,
+    new_client_state_code varchar,
     new_client_zip varchar,
     new_client_zip_ext varchar,
     new_client_country varchar,
     new_client_principal_city varchar,
-    new_client_principal_state varchar,
+    new_client_principal_state_code varchar,
     new_client_principal_zip varchar,
     new_client_principal_zip_ext varchar,
     new_client_principal_country varchar,
@@ -285,12 +289,12 @@ create table lake.data.house.lobbying_disclosures.reports (
     registrant_address1 varchar,
     registrant_address2 varchar,
     registrant_city varchar,
-    registrant_state varchar,
+    registrant_state_code varchar,
     registrant_zip varchar,
     registrant_zip_ext varchar,
     registrant_country varchar,
     registrant_principal_city varchar,
-    registrant_principal_state varchar,
+    registrant_principal_state_code varchar,
     registrant_principal_zip varchar,
     registrant_principal_zip_ext varchar,
     registrant_principal_country varchar,
@@ -330,8 +334,8 @@ comment on column lake.data.house.lobbying_disclosures.reports.senate_id is
 'Registrant - client in the Senate''s system, as filed; can have a stray blank';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_house_id is
 'Registrant''s part of house_id; joins contribution_reports';
-comment on column lake.data.house.lobbying_disclosures.reports.registrant_senate_id is
-'Registrant''s part of senate_id: registrant.id of the LDA.gov API';
+comment on column lake.data.house.lobbying_disclosures.reports.registrant_id is
+'Registrant''s number at LDA.gov; joins senate.lobbying_disclosures';
 comment on column lake.data.house.lobbying_disclosures.reports.client_senate_id is
 'Client''s part of senate_id; null where it has none, as on most LD-1';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_name is
@@ -348,10 +352,12 @@ comment on column lake.data.house.lobbying_disclosures.reports.period_start is
 'First day of the period';
 comment on column lake.data.house.lobbying_disclosures.reports.period_end is
 'Last day of the period';
-comment on column lake.data.house.lobbying_disclosures.reports.report_type_code is
-'As filed: Q1, 1A, 1T, 1@; MM and YY and so on for half-years';
-comment on column lake.data.house.lobbying_disclosures.reports.report_type_name is
-'Report, Amendment, Termination or Termination amendment';
+comment on column lake.data.house.lobbying_disclosures.reports.filing_type_code is
+'LDA.gov''s code: Q1, 1A, 1T, 1@; then Y where there was no activity';
+comment on column lake.data.house.lobbying_disclosures.reports.filing_type_name is
+'The same in LDA.gov''s words: 1st Quarter - Report';
+comment on column lake.data.house.lobbying_disclosures.reports.filing_type_as_published is
+'The House''s code: filing_type_code without that Y';
 comment on column lake.data.house.lobbying_disclosures.reports.is_amendment is
 'Whether it amends an earlier report of the period';
 comment on column lake.data.house.lobbying_disclosures.reports.is_termination is
@@ -376,8 +382,8 @@ comment on column lake.data.house.lobbying_disclosures.reports.expenses_method_c
 'How expenses were counted: A, B, C; N/A on a few';
 comment on column lake.data.house.lobbying_disclosures.reports.expenses_method_name is
 'That method in words: LDA definitions, or a tax code section';
-comment on column lake.data.house.lobbying_disclosures.reports.signed_date is
-'Day signed, which can be years after the period';
+comment on column lake.data.house.lobbying_disclosures.reports.filing_date is
+'Day signed and sent, which can be years after the period';
 comment on column lake.data.house.lobbying_disclosures.reports.signed_at is
 'New York time signed and sent; null on filings that give the day alone';
 comment on column lake.data.house.lobbying_disclosures.reports.is_self_lobbying is
@@ -390,7 +396,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.new_client_addres
 'Changes the registration: the client''s new address';
 comment on column lake.data.house.lobbying_disclosures.reports.new_client_city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.reports.new_client_state is
+comment on column lake.data.house.lobbying_disclosures.reports.new_client_state_code is
 'State of that address';
 comment on column lake.data.house.lobbying_disclosures.reports.new_client_zip is
 'ZIP code or postcode of that address';
@@ -400,7 +406,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.new_client_countr
 'Country of that address, a three-letter code';
 comment on column lake.data.house.lobbying_disclosures.reports.new_client_principal_city is
 'City of its main place of business, where it is another';
-comment on column lake.data.house.lobbying_disclosures.reports.new_client_principal_state is
+comment on column lake.data.house.lobbying_disclosures.reports.new_client_principal_state_code is
 'State of its main place of business, where it is another';
 comment on column lake.data.house.lobbying_disclosures.reports.new_client_principal_zip is
 'ZIP code of its main place of business';
@@ -430,7 +436,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.registrant_addres
 'Second line, where there is one';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.reports.registrant_state is
+comment on column lake.data.house.lobbying_disclosures.reports.registrant_state_code is
 'State code, or a Canadian province''s; null for most places abroad';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_zip is
 'ZIP code, or the postcode abroad';
@@ -440,7 +446,7 @@ comment on column lake.data.house.lobbying_disclosures.reports.registrant_countr
 'Three-letter code, some not ISO''s: SUI is Switzerland';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_principal_city is
 'City of the main office, where it is another';
-comment on column lake.data.house.lobbying_disclosures.reports.registrant_principal_state is
+comment on column lake.data.house.lobbying_disclosures.reports.registrant_principal_state_code is
 'State of the main office, where it is another';
 comment on column lake.data.house.lobbying_disclosures.reports.registrant_principal_zip is
 'ZIP code of the main office, where it is another';
@@ -630,7 +636,9 @@ create table lake.data.house.lobbying_disclosures.activity_government_entities (
     report_period varchar not null,
     is_latest boolean not null,
     issue_area_code varchar,
+    entity_code varchar,
     entity_name varchar not null,
+    entity_name_as_published varchar not null,
     is_free_text boolean not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
@@ -640,7 +648,7 @@ comment on table lake.data.house.lobbying_disclosures.activity_government_entiti
 'Which part of government was lobbied on which issue
 
 One row per body, issue area and report; filter is_latest
-entity_name is from the form''s list, spelt alike on all filings
+entity_code and entity_name are LDA.gov''s, as in senate.lobbying_disclosures
 The House and the Senate are bodies too, on nearly every issue';
 comment on column lake.data.house.lobbying_disclosures.activity_government_entities.filing_id is
 'The report; joins reports';
@@ -662,8 +670,12 @@ comment on column lake.data.house.lobbying_disclosures.activity_government_entit
 'False where a later filing replaced this one: filter it, or count twice';
 comment on column lake.data.house.lobbying_disclosures.activity_government_entities.issue_area_code is
 'Area of the issue, three letters: TAX, HCR';
+comment on column lake.data.house.lobbying_disclosures.activity_government_entities.entity_code is
+'LDA.gov''s number of the body: 1 the Senate; null where it lists none';
 comment on column lake.data.house.lobbying_disclosures.activity_government_entities.entity_name is
-'U.S. SENATE, Treasury - Dept of; as filed, blanks made single';
+'The body in LDA.gov''s words: SENATE, Treasury, Dept of';
+comment on column lake.data.house.lobbying_disclosures.activity_government_entities.entity_name_as_published is
+'As filed, blanks made single: U.S. SENATE, Treasury - Dept of';
 comment on column lake.data.house.lobbying_disclosures.activity_government_entities.is_free_text is
 'Whether typed by the filer, and so perhaps several bodies in one';
 comment on column lake.data.house.lobbying_disclosures.activity_government_entities.dd_effective_date is
@@ -751,13 +763,13 @@ create table lake.data.house.lobbying_disclosures.affiliated_organizations (
     report_period varchar,
     is_latest boolean not null,
     organization_name varchar,
-    address varchar,
+    address1 varchar,
     city varchar,
-    state varchar,
+    state_code varchar,
     zip varchar,
     country varchar,
     principal_city varchar,
-    principal_state varchar,
+    principal_state_code varchar,
     principal_country varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
@@ -791,11 +803,11 @@ comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.
 'False where a later filing replaced this one: filter it, or count twice';
 comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.organization_name is
 'As filed';
-comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.address is
+comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.address1 is
 'Its address';
 comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.state is
+comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.state_code is
 'State code; null for most places abroad';
 comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.zip is
 'ZIP code or postcode';
@@ -803,7 +815,7 @@ comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.
 'Three-letter code, some not ISO''s';
 comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.principal_city is
 'City of its main place of business, where it is another';
-comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.principal_state is
+comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.principal_state_code is
 'State of its main place of business, where it is another';
 comment on column lake.data.house.lobbying_disclosures.affiliated_organizations.principal_country is
 'Country of its main place of business, where it is another';
@@ -828,10 +840,10 @@ create table lake.data.house.lobbying_disclosures.foreign_entities (
     entity_name varchar,
     address varchar,
     city varchar,
-    state varchar,
+    state_code varchar,
     country varchar,
     principal_city varchar,
-    principal_state varchar,
+    principal_state_code varchar,
     principal_country varchar,
     contribution_usd double,
     ownership_percent double,
@@ -871,13 +883,13 @@ comment on column lake.data.house.lobbying_disclosures.foreign_entities.address 
 'Its address';
 comment on column lake.data.house.lobbying_disclosures.foreign_entities.city is
 'City of that address';
-comment on column lake.data.house.lobbying_disclosures.foreign_entities.state is
+comment on column lake.data.house.lobbying_disclosures.foreign_entities.state_code is
 'State code; null for most places abroad';
 comment on column lake.data.house.lobbying_disclosures.foreign_entities.country is
 'Three-letter code, some not ISO''s';
 comment on column lake.data.house.lobbying_disclosures.foreign_entities.principal_city is
 'City of its main place of business, where it is another';
-comment on column lake.data.house.lobbying_disclosures.foreign_entities.principal_state is
+comment on column lake.data.house.lobbying_disclosures.foreign_entities.principal_state_code is
 'State of its main place of business, where it is another';
 comment on column lake.data.house.lobbying_disclosures.foreign_entities.principal_country is
 'Country of its main place of business, where it is another';
@@ -954,35 +966,38 @@ create table lake.data.house.lobbying_disclosures.contribution_reports (
     house_document_id bigint not null,
     filer_type_code varchar not null,
     filer_type_name varchar not null,
+    filer_type_as_published varchar not null,
     registrant_house_id varchar,
-    registrant_senate_id varchar,
+    registrant_id bigint,
     registrant_name varchar not null,
     lobbyist_name varchar,
     report_year bigint not null,
     report_period varchar not null,
     period_start date not null,
     period_end date not null,
-    report_type_code varchar not null,
+    filing_type_code varchar not null,
+    filing_type_name varchar not null,
+    filing_type_as_published varchar not null,
     is_amendment boolean not null,
     version_no bigint not null,
     is_latest boolean not null,
     replaced_by_filing_id varchar,
     is_no_contributions boolean,
     pac_names varchar[] not null,
-    comments varchar,
+    filer_comments varchar,
     is_certified boolean,
-    signed_date date,
+    filing_date date,
     signed_at timestamp,
     lobbyist_prefix varchar,
     lobbyist_first_name varchar,
     lobbyist_middle_name varchar,
     lobbyist_last_name varchar,
     lobbyist_suffix varchar,
-    lobbyist_id varchar,
+    lobbyist_house_id varchar,
     address1 varchar,
     address2 varchar,
     city varchar,
-    state varchar,
+    state_code varchar,
     zip varchar,
     zip_ext varchar,
     country varchar,
@@ -1010,13 +1025,15 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.fili
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.house_document_id is
 'The House''s number, higher the later; 20 are on two filings';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_type_code is
-'O or L';
+'organization (the registrant) or lobbyist (one of its people)';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_type_name is
-'Organization (the registrant) or Lobbyist (one of its people)';
+'The same in LDA.gov''s words: Registrant, Lobbyist';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_type_as_published is
+'The House''s letter: O an organization, L a lobbyist';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.registrant_house_id is
 'The registrant; joins registrations and reports';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.registrant_senate_id is
-'The registrant: registrant.id of the LDA.gov API';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.registrant_id is
+'Registrant''s number at LDA.gov; joins senate.lobbying_disclosures';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.registrant_name is
 'The registrant, a lobbyist''s employer';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobbyist_name is
@@ -1029,8 +1046,12 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.peri
 'First day of the half-year';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.period_end is
 'Last day of the half-year';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.report_type_code is
-'MM mid-year, YY year-end; an amendment has the same';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filing_type_code is
+'LDA.gov''s code: MM mid-year, YY year-end; MA and YA amend them';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filing_type_name is
+'The same in LDA.gov''s words: Mid-Year Report';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filing_type_as_published is
+'The House''s code: MM or YY, of an amendment too';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.is_amendment is
 'Whether it amends an earlier report';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.version_no is
@@ -1043,12 +1064,12 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.is_n
 'Whether the box for no contributions is ticked; null where not said';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.pac_names is
 'Political committees the filer set up or controls, as typed';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.comments is
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filer_comments is
 'As typed, often a correction or a late reason';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.is_certified is
 'Whether the filer certifies to know and keep the gift rules';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.signed_date is
-'Day signed, which can be years after the period';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.filing_date is
+'Day signed and sent, which can be years after the period';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.signed_at is
 'New York time signed and sent; null on filings that give the day alone';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobbyist_prefix is
@@ -1061,7 +1082,7 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobb
 'As filed';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobbyist_suffix is
 'As filed';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobbyist_id is
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.lobbyist_house_id is
 'The House''s ID of the lobbyist; null in nearly all files';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.address1 is
 'Of the filer; the House leaves addresses out of nearly all files';
@@ -1069,7 +1090,7 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.addr
 'Second line; null in nearly all files';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.city is
 'Null in nearly all files';
-comment on column lake.data.house.lobbying_disclosures.contribution_reports.state is
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.state_code is
 'Null in nearly all files';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.zip is
 'Null in nearly all files';
@@ -1110,7 +1131,9 @@ create table lake.data.house.lobbying_disclosures.contributions (
     report_year bigint not null,
     report_period varchar not null,
     is_latest boolean not null,
-    contribution_type varchar,
+    contribution_type_code varchar,
+    contribution_type_name varchar,
+    contribution_type_as_published varchar,
     contributor_name varchar,
     payee_name varchar,
     honoree_name varchar,
@@ -1138,7 +1161,7 @@ comment on column lake.data.house.lobbying_disclosures.contributions.registrant_
 comment on column lake.data.house.lobbying_disclosures.contributions.registrant_name is
 'The registrant, a lobbyist''s employer';
 comment on column lake.data.house.lobbying_disclosures.contributions.filer_type_code is
-'O the registrant itself, L one of its lobbyists';
+'organization, the registrant itself, or lobbyist, one of its people';
 comment on column lake.data.house.lobbying_disclosures.contributions.lobbyist_name is
 'Who reports it; null for a registrant''s own';
 comment on column lake.data.house.lobbying_disclosures.contributions.report_year is
@@ -1147,8 +1170,12 @@ comment on column lake.data.house.lobbying_disclosures.contributions.report_peri
 'H1 or H2';
 comment on column lake.data.house.lobbying_disclosures.contributions.is_latest is
 'False where a later filing replaced this one: filter it, or count twice';
-comment on column lake.data.house.lobbying_disclosures.contributions.contribution_type is
-'FECA (to a campaign or PAC), Honorary Expenses and three more; as filed';
+comment on column lake.data.house.lobbying_disclosures.contributions.contribution_type_code is
+'feca (to a campaign or PAC), he, me, ple or pic, as at LDA.gov';
+comment on column lake.data.house.lobbying_disclosures.contributions.contribution_type_name is
+'The same in words: FECA, Honorary Expenses, Meeting Expenses';
+comment on column lake.data.house.lobbying_disclosures.contributions.contribution_type_as_published is
+'The House''s words: Presidential Inaugural Comm is shortened';
 comment on column lake.data.house.lobbying_disclosures.contributions.contributor_name is
 'Who gave: often Self, or a PAC; as typed';
 comment on column lake.data.house.lobbying_disclosures.contributions.payee_name is

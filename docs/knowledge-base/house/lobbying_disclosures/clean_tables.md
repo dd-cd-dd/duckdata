@@ -24,7 +24,8 @@ Raw has a row per filing, with what the filing lists inside it. Here each form i
 | An item carries `house_id`, both names, the period and `is_latest` of its filing | Most questions then need no join |
 | LD-1 and LD-2 share the tables of organisations, entities, lobbyists and convictions | An LD-2 changes the registration. `change` says `registered`, `added` or `removed`, `form` which form |
 | `report_period` is `Q1` to `Q4`, `H1`, `H2`, with `period_start` and `period_end` | 38 reports are for half-years of before 2008. `report_quarter` is null on them |
-| Codes stand beside their names | `report_type_code` is as filed: `3A`, `4T`, `Y@` |
+| A column that [LDA.gov's copy](../../senate/lobbying_disclosures/clean_tables.md) has too has its name there, and its words | So one query reads either chamber's. What the House writes otherwise stays beside it: `filing_type_as_published`, `filer_type_as_published`, `contribution_type_as_published`, `entity_name_as_published` |
+| Codes stand beside their names | `filing_type_code` is LDA.gov's: `3A`, `4T`, `Y@`, and `Q1Y` for a quarter without activity |
 | A number or day typed by hand has its text beside it | `amount_text` and the like. What does not read is null, not guessed |
 
 ## Which filing counts
@@ -37,7 +38,7 @@ Raw has a row per filing, with what the filing lists inside it. Here each form i
 | LD-2 | `house_id`, `report_year`, `report_period` |
 | LD-203 | `filer_type_code`, `registrant_house_id`, `lobbyist_name` in lower case, `report_year`, `report_period` |
 
-- **Why the number and not `signed_date`:** 124,770 filings of up to early 2015 state the day alone. Within these groups the two never disagree where both have a time. Of 86,752 pairs of neighbours, two are signed a day backwards, and there the files were written in the order of the numbers.
+- **Why the number and not `filing_date`:** 124,770 filings of up to early 2015 state the day alone. Within these groups the two never disagree where both have a time. Of 86,752 pairs of neighbours, two are signed a day backwards, and there the files were written in the order of the numbers.
 - **The amendment box is not asked for.** Many second filings lack it, and a report with a later termination for the same quarter is one period too: the later counts. This is our reading.
 - **Where a registration's `house_id` has no client part** (314), the client's name in lower case stands in for it. If the same client is later registered with one, the two are not seen as versions.
 - **Two clients under one `house_id`.** A few registrants report two clients with one House number, and the later report then counts alone. In 33 pairs for the same period neither report is an amendment and both the client's name and its Senate number differ. In about two thirds the clients are different ones, such as Caesars Entertainment and Crest Investment Company for the first quarter of 2013; the rest are one client renamed or corrected. It moves no year's total by as much as 0.1%. To see them:
@@ -92,7 +93,7 @@ join duckdata.data.house.lobbying_disclosures.activity_government_entities as e
     using (filing_id, activity_no)
 left join duckdata.data.house.lobbying_disclosures.activity_lobbyists as l
     using (filing_id, activity_no)
-where a.is_latest and a.report_year = 2026 and e.entity_name like 'Treasury%'
+where a.is_latest and a.report_year = 2026 and e.entity_code = '41' -- Treasury
 group by all
 order by clients desc
 limit 10;
@@ -109,7 +110,7 @@ select report_year, count(*) as gifts, sum(amount_usd) as usd
 from (
     select distinct
         report_year,
-        contribution_type,
+        contribution_type_code,
         if(lower(contributor_name) = 'self', filing_id, lower(contributor_name)) as giver,
         lower(payee_name) as payee,
         lower(honoree_name) as honoree,
@@ -126,9 +127,9 @@ order by report_year;
 
 | To | By |
 |---|---|
-| The same filing at LDA.gov | `registrant_senate_id` = `registrant.id`, and `signed_at`, which is New York time, = `dt_posted` from 2022-02-18 on; before, `dt_posted` is up to 62 seconds later, so compare type and client too. [The rules, and how they were tested](identifiers_and_matching.md#matching-the-senates-copy) |
-| The same client there | `client_senate_id` = `client.client_id`. Not stable: [`senate_id`](identifiers_and_matching.md#senate_id) |
-| The bodies contacted there | `entity_name`, with ` - Dept of` here for `, Dept of` there |
+| The same filing at LDA.gov | `registrant_id`, `filing_type_code` and the time: `signed_at` here is `posted_at` in [the Senate's tables](../../senate/lobbying_disclosures/clean_tables.md), from 2022-02-18 on; before, `posted_at` is up to two minutes later, so compare `client_senate_id` too. [The rules, and how they were tested](identifiers_and_matching.md#matching-the-senates-copy) |
+| The same client there | `registrant_id` and `client_senate_id`. Not stable: [`senate_id`](identifiers_and_matching.md#senate_id) |
+| The bodies contacted there | `entity_code` |
 | Between the forms | `house_id` for LD-1 to LD-2, `registrant_house_id` for LD-203 |
 | Members, committees, companies | [Names only](identifiers_and_matching.md#to-other-house-and-senate-data) |
 
@@ -142,15 +143,15 @@ Every raw table and column goes somewhere. The dictionary names the raw column o
 | `unreadable` | 19 reports, read without the forbidden character reference (`&#x2;`) that made the file no XML; `xml_error` keeps why. The last, `2014_YearEnd/700739441`, is only zero bytes: `source_files.lost_filing_ids` |
 | `archives`, `listings` | `source_files`, one row per ZIP |
 | `filename`, `member_name` | `source_file`, `filing_id`, `house_document_id` |
-| `house_id`, `senate_id` | Both as filed, and their parts as `registrant_house_id`, `registrant_senate_id`, `client_senate_id` |
-| `report_type` | The code as filed, its name, `report_period`, `is_amendment`, `is_termination` |
-| `signed_date` | `signed_date`, and `signed_at` where a time is stated |
+| `house_id`, `senate_id` | Both as filed, and their parts as `registrant_house_id`, `registrant_id`, `client_senate_id` |
+| `report_type` | `filing_type_code` with the `Y` of `no_lobbying` and, on an LD-203, the `A` of `amendment`; `filing_type_as_published` is without them. `report_period`, `is_amendment`, `is_termination` |
+| `signed_date` | `filing_date`, and `signed_at` where a time is stated |
 | Typed dates | Month first, whatever stands between; two-digit years from 51 are 19xx; `2020-02-10` too. 10 do not read, such as `02/31/2008`, `March 15`, `03312015` |
 | Typed amounts | Without `$`, commas and blanks. One of 3,126,024 does not read, `95,158.05a` |
 | Boxes | `Y`, `Yes`, `true`, `on` are true; `N`, `No`, `false`, `off` are false; blank is null, but false for `is_no_activity`, which only a tick says |
 | `alis[].specific_issues` | `specific_issues` is one text, a blank line between where an activity has several; `specific_issues_texts` has those several one by one, on 26,283 activities |
 | An element that is not in the file | Null, as a blank is, and its column is named in `absent_fields` |
-| `alis[].federal_agencies` and its parts `_house`, `_senate`, `_other` | A row per body. The text is split at its commas, `Energy, Dept of` being read as `Energy - Dept of`. A ticked house is `U.S. HOUSE OF REPRESENTATIVES` or `U.S. SENATE`; `_other` stays one text, with `is_free_text` (21 rows) |
+| `alis[].federal_agencies` and its parts `_house`, `_senate`, `_other` | A row per body. The text is split at its commas, `Energy, Dept of` being read as `Energy - Dept of`. A ticked house is `U.S. HOUSE OF REPRESENTATIVES` or `U.S. SENATE`; `_other` stays one text, with `is_free_text` (21 rows). `entity_code` and `entity_name` are LDA.gov's for the body, by a list in [`_codes.py`](../../../../packages/dd_clean/src/dd_clean/house/lobbying_disclosures/_codes.py): of the filings for 2016 that both chambers have, each body named here is the one named there. Five names on 11 activities, such as `Senate Finance`, are not on its list, and they and the free texts have no code |
 | `error_elements` | `misnamed_elements` |
 | Lineage | As in raw. Of a repaired file, the effective day is the day signed, as for the others |
 
@@ -175,12 +176,13 @@ A build that is refused changes no table.
 | `filings cannot be read` | A file of `unreadable` that is no XML for another reason than a forbidden character reference | Look at its `content` in raw. Teach `_repaired` the fault, or `lost` if nothing is there |
 | `unique_key` | A `filing_id` twice, or an item number twice in a filing | Two files of one number in a ZIP: see what the House did |
 | `submit_url_blank` | A `submit_url` that says something; all are blank | Give it a column in a new migration |
-| `texts_read` | More than 100 dates or amounts of a column that do not read | A new way to type them: extend the macros `day` or `money` |
-| `no report type known`, `no issue area known`, `no method known` and the like | A code that is not in `_tables.py` | Find out what it means, add it there and to [codes.md](codes.md) |
+| `no report type known`, `no filer type known` | A code that gives no period, or no filer | Find out what it means, add it to `_tables.py` and to [codes.md](codes.md) |
 | `neither yes nor no`, `no number` | A box or an amount filled by the filing system with another text | Read the rows in raw, extend `ticked` or `number` |
-| `column_emptied` | A column that had values and now has none. `xml_error`, the contacts, `signer_email`, `lobbyist_id` and the addresses on LD-203 may: a few filings have them, and the House can take them out | The House has stopped sending it, or renamed it. Compare with the landing before. If it is so, add the column to `sparse` of its table in `_tables.py` |
+| `column_emptied` | A column that had values and now has none. `xml_error`, the contacts, `signer_email`, `lobbyist_house_id` and the addresses on LD-203 may: a few filings have them, and the House can take them out | The House has stopped sending it, or renamed it. Compare with the landing before. If it is so, add the column to `sparse` of its table in `_tables.py` |
 | `the migration has ..., the build ...` | A select whose columns or types are not the table's | A change to one without the other |
 | A not-null constraint | A filing without a name or year | If it is real, allow the null in a new migration, and in the dictionary |
+
+A warning only is logged where more than 100 dates or amounts of a column do not read: a new way to type them, for the macros `day` or `money`. An issue area, a method or a kind of gift that the lists in `_tables.py` and `_codes.py` lack has its code for a name.
 
 ## Deliberately left out
 

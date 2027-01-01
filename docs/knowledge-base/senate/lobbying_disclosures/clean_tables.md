@@ -30,7 +30,7 @@ Raw has a row per filing, with JSON for who files, for whom and everything it li
 | A day that cannot be has its text beside it | `posted_at_text` and the like. The day is null, not guessed |
 | Codes stand beside their names | `filing_type_code` is as sent: `3A`, `4T`, `Y@` |
 
-Columns that the [House's tables](../../house/lobbying_disclosures/clean_tables.md) have under the same name mean the same there.
+Columns that the [House's tables](../../house/lobbying_disclosures/clean_tables.md) have under the same name mean the same there, and have the same codes and words. Registrations and reports are two tables there, and the key is `filing_id`, the House's own.
 
 ## Which filing counts
 
@@ -54,9 +54,9 @@ Columns that the [House's tables](../../house/lobbying_disclosures/clean_tables.
 ```sql
 -- reports that a later one replaced without being marked an amendment: new versions, or matters of their own?
 select
-    a.registrant_name, a.client_name, a.report_period, a.posted_date,
+    a.registrant_name, a.client_name, a.report_period, a.filing_date,
     coalesce(a.income_usd, a.expenses_usd) as replaced_usd,
-    b.posted_date as next_posted_date,
+    b.filing_date as next_filing_date,
     coalesce(b.income_usd, b.expenses_usd) as next_usd
 from duckdata.data.senate.lobbying_disclosures.filings as a
 join duckdata.data.senate.lobbying_disclosures.filings as b on b.filing_uuid = a.replaced_by_filing_uuid
@@ -171,8 +171,8 @@ order by f.filing_uuid, p.page_no;
 |---|---|
 | A report's registration | `client_id`, with `form = 'LD-1'` |
 | A registrant's or lobbyist's gifts | `registrant_id`, `lobbyist_id` |
-| The same filing at the House | `registrant_id` = `registrant_senate_id`, and `posted_at` cut to the second = `signed_at` from 2022-02-18 on; before, `posted_at` is later, mostly by under a minute, so compare type and client too. [How they were matched](identifiers_and_matching.md#matching-the-houses-copy) |
-| The same client there | `registrant_id` and `client_senate_id`, which are `registrant_senate_id` and `client_senate_id` there |
+| The same filing at the House | `registrant_id`, `filing_type_code` and the time: `posted_at` cut to the second is `signed_at` there from 2022-02-18 on; before, `posted_at` is later, mostly by under a minute, so compare `client_senate_id` too. [How they were matched](identifiers_and_matching.md#matching-the-houses-copy) |
+| The same client there | `registrant_id` and `client_senate_id` |
 | A registrant there | `registrant_house_id`, the same in both |
 | Members, committees, companies | [Names only](identifiers_and_matching.md#to-other-house-and-senate-data) |
 
@@ -214,20 +214,23 @@ A build that is refused changes none of the 14 tables.
 
 | Message | Refuses | What to do |
 |---|---|---|
-| `url_by_id` | A `url` that is not the API's address with the record's id | The column says something after all: give it a column in a new migration |
-| `types_read` | A filing type whose letters do not say what its name does | A new type. Read [the list](codes.md#filing-types), then `_REPORT` and `filings` in `_tables.py` |
-| `no period known`, `no method known` | A period or expense method that is new | Find out what it means, add it in `_tables.py` and to [codes.md](codes.md) |
+| `no period known` | A period that is new | Find out what it means, add it in `_tables.py` and to [codes.md](codes.md) |
 | `rows_reconcile` | A table with more or fewer rows than raw has records or items | A join lost or doubled rows: most likely a code twice in `constants`, or an id that is null |
 | `unique_key` | An id or item number twice | As above |
 | `column_emptied` | A column that had values and now has none. `unlisted_date` may | LDA.gov has stopped sending it. If it is so, add the column to `sparse` of its table in `_tables.py` |
 | `the migration has ..., the build ...` | A select whose types are not the table's | A change to one without the other |
 | A not-null constraint | A record without what all others had | If it is real, allow the null in a new migration, and in the dictionary |
 
-Days that cannot be refuse nothing: the build logs how many there are in each column.
+Days that cannot be refuse nothing: the build logs how many there are in each column. Two more things are only warned of:
+
+- **A `url` that is not the API's address with the record's id.** The column says something after all: give it a column in a new migration.
+- **A filing type whose letters do not say what its name does.** A new type: read [the list](codes.md#filing-types), then `_REPORT` and `filings` in `_tables.py`.
+
+An expense method that is new has its letter for a name.
 
 ## Deliberately left out
 
-- **`url`,** of filings, contribution reports, registrants and clients: `https://lda.gov/api/v1/`, the endpoint and the id. A check holds it to that.
+- **`url`,** of filings, contribution reports, registrants and clients: `https://lda.gov/api/v1/`, the endpoint and the id. The build warns where it is not.
 - **Whether a field was blank or null.** `''` is null here, as the API uses both for nothing: second address lines, contacts, `country` beside "* Undetermined". Where it means something it has a column, `is_foreign_interest_asked`.
 - **The name as an older landing had it.** Raw keeps it.
 - **The single listings,** with their requests. `coverage` has their sums.

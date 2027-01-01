@@ -112,7 +112,49 @@ The Clerk's files for 2016 and the API's were compared, filing by filing ([how](
 - **They agree:** of the 71,971, every one has the same income and expenses in both.
 - **1.7% of the House's filings are not at LDA.gov.** 950 of the 1,219 carry a Senate client number that the API does not know for that registrant and year. The number was probably typed wrong, and the filing lost on the Senate's side (inference). For 146 the House holds a twin that is at LDA.gov too, so nothing is missing there.
 - **Which to use:** the Senate's for 1999 to 2012, for the second quarter of 2025, and for numbers of lobbyists. The House's for agencies by issue, for [who and what was removed](law_and_forms.md#what-the-api-leaves-out), and for the registrant and client as they were named on the day.
-- **Other years** were not compared whole.
+- **Other years** were not compared whole. Of 1999 the House has nothing.
+
+### One query for both
+
+The clean tables name and code alike what both copies have, so a filing is joined by its registrant, type, year, client number and day. Neither chamber gives the other's key, so `filing_id` and `filing_uuid` stay apart.
+
+```sql
+with pairs as (
+    select
+        h.filing_date = s.filing_date as same_day,
+        h.is_latest = s.is_latest as same_is_latest,
+        h.income_usd is not distinct from s.income_usd
+        and h.expenses_usd is not distinct from s.expenses_usd as same_amount,
+        abs(epoch(s.posted_at - h.signed_at)) as seconds_apart
+    from duckdata.data.house.lobbying_disclosures.reports as h
+    join duckdata.data.senate.lobbying_disclosures.filings as s
+        on h.registrant_id = s.registrant_id
+        and h.filing_type_code = s.filing_type_code
+        and h.report_year = s.report_year
+        and h.client_senate_id = s.client_senate_id::varchar
+        and abs(h.filing_date - s.filing_date) <= 1
+    where h.report_year = 2016
+    qualify
+        row_number() over (partition by h.filing_id order by seconds_apart) = 1
+        and row_number() over (partition by s.filing_uuid order by seconds_apart) = 1
+)
+select
+    count(*) as joined,
+    count(*) filter (same_day) as same_day,
+    count(*) filter (same_is_latest) as same_is_latest,
+    count(*) filter (same_amount) as same_amount
+from pairs;
+```
+
+| For 2016, by this rule | Joined | Of the Senate's | Of the House's | Same day | Same `is_latest` | Same amounts |
+|---|---:|---:|---:|---:|---:|---:|
+| LD-2 | 68,733 | 99.4% | 98.1% | 99.95% | 99.84% | all but 4 |
+| LD-1, where a client number that is not typed counts as the same | 3,037 | 99.3% | 96.9% | all but 1 | 92.8% | none stated |
+| LD-203, by registrant, lobbyist's last name and type | 32,694 | 98.7% | 98.7% | all but 4 | 99.9% | |
+
+- **The bodies contacted agree** on 57,296 of the 57,297 joined reports that name any, by `entity_code`.
+- **`is_latest` differs** where the chambers number a client apart: the House asks for its `house_id`, the Senate for `registrant_id` and `client_id`. On LD-1 it differs more because this was measured with the Senate's filings for 1999 and 2016 alone: a registration amended in 2017 was still the latest there.
+- **Kept apart, as they are not the same thing:** the two filing keys; the order of versions, by document number there and by `posted_at` here; countries, by Olympic codes there and by LDA.gov's here; a lobbyist's `lobbyist_id` here, which the House has none of; and `signed_at` there, `posted_at` here, half a minute apart until 2022.
 
 ## What lobbying is not here
 
