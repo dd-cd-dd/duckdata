@@ -6,9 +6,10 @@ run lands only those the lake lacks or whose bytes have changed, in either mode.
 into parts, a row each, as no published file may pass 25 MiB and a row cannot span two.
 
 A run lands its index first, in a transaction of its own, then the documents (``land_documents``),
-many to a transaction: a document's ``dd_sourced_at`` is then always that of an index landing that
-lists it. A killed run is continued by ``--resume``, which finds both committed batches and
-downloads (``<run>/documents/<document_id>.<type>_<as-at>.gz``).
+many to a transaction. Both then have one ``dd_sourced_at``, but where the index had not changed and
+only documents landed: join the two by id, never by run. A killed run is continued by
+``--resume``, which finds both committed batches and downloads
+(``<run>/documents/<document_id>.<type>_<as-at>.gz``).
 """
 
 import gzip

@@ -6,7 +6,8 @@ The knowledge base, [`docs/knowledge-base`](../../docs/knowledge-base), is the c
 collect: what each table and column means, how a build gets there and how to query the result. Start from a producer's
 README: [BLS](../../docs/knowledge-base/bls/README.md), [FFIEC](../../docs/knowledge-base/ffiec/README.md),
 [FRED](../../docs/knowledge-base/fred/README.md), [GLEIF](../../docs/knowledge-base/gleif/README.md),
-[ORCL](../../docs/knowledge-base/orcl/README.md).
+[US House](../../docs/knowledge-base/house/README.md), [ORCL](../../docs/knowledge-base/orcl/README.md),
+[US Senate](../../docs/knowledge-base/senate/README.md).
 
 ## How the package works
 
@@ -25,9 +26,9 @@ builds as Arrow, never as Python objects.
   column-checked. The FRED metadata builds (`fred/_meta_*.py`) are narwhals expressions over those frames, compiled to
   SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations,
-  HMDA and lobbyist register builds are lazy polars expressions, and every check is polars too. GLEIF alone is
-  built and checked in DuckDB SQL, over temp tables: the Golden Copy's nine tables are one snapshot, which takes 12 GB
-  as frames, and its code lists share the checks.
+  HMDA, lobbyist register, House and Senate builds are polars, and every check is polars too. GLEIF and the House's
+  lobbying filings alone are built and checked in DuckDB SQL, over temp tables: the Golden Copy's nine tables are one
+  snapshot, which takes 12 GB as frames, the lobbying filings' twelve another, and the code lists share the checks.
   `read` pushes a build's projection and row filter, and the choice of each unit's current landing
   (`duckdata.current`), into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the
   built rows back as Arrow batches and swaps them for the rows they supersede in one transaction; `replace_together`
@@ -42,12 +43,23 @@ builds as Arrow, never as Python objects.
   - `gleif/`: `_tables.py` (the tables' columns, GLEIF's codes with their IRIs, one SQL select per table), `_write.py`
     (all nine from one snapshot, checked, then replaced together or not at all), `_code_lists.py` (what the codes stand
     for: each list on its own).
+  - `house/financial_disclosures/`: `_filings.py` (the Clerk's three lists as one), `_forms.py` (a PDF as it is drawn),
+    `_trades.py`, `_schedules.py` and `_notices.py` (what the PDFs of each kind say), `_reading.py` (which PDFs are new),
+    `_ptrs.py` and `_reports.py` (the tables made of them).
+  - `house/gift_travel.py`: the Clerk's lists, with `_places.py` (the country and state of a destination), `_trips.py` and
+    `_trip_forms.py` (what the forms in the PDFs say).
+  - `house/lobbying_disclosures/`: `_tables.py` (one SQL select per table), `__init__.py` (repairs the unreadable
+    filings, builds all twelve from one snapshot, checks them, then replaces them together or not at all).
   - `orcl/rcl/`: `_raw.py` (the raw tables' schemas), `_shared.py` (the register's entries, returns and names, matched
     once for all), `_registrants.py`, `_returns.py`, `_clients.py`, `_files.py`, `_accounts.py` and
     `_accounts_figures.py` (the figures a person read in the statements of accounts), `_write.py` (all thirteen from one
     snapshot: the register's tables are replaced together or not at all, those of the statements on their own).
+  - `senate/financial_disclosures/`: `_pages.py` (reading eFD's HTML), `_reports.py` (reports, versions, files, notices),
+    `_ptrs.py` (trades), `_annuals.py` (Parts 1 to 10).
+  - `senate/gift_travel.py`: the Senate's gift travel filings, with `_gift_travel_first_pages.py`, the filings seen to
+    open with an amendment cover sheet.
 - **[cyclopts](https://cyclopts.readthedocs.io/en/stable/) exposes it** (`dd_clean/cli.py`):
-  `dd-clean bls|fred|ffiec|gleif|orcl build`, of all of a source's tables or of the datasets
+  `dd-clean bls|fred|ffiec|gleif|house|orcl|senate build`, of all of a source's tables or of the datasets
   (`ces`) and tables (`ces.monthly`) named, and `dd-clean bls describe`. A build first asks that every live file of the
   datasets it reads and writes is on this machine (`dd_flock.lakes.require`), and names the `just pull` to run if not.
 - **Quality checks are part of the pipeline.** Each table's `*_checks` (`ces_checks`, `sources_checks`, HMDA's
