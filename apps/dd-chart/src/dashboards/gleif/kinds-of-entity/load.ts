@@ -187,6 +187,10 @@ const FILLERS = `'1111-11-11', '1500-01-01', '1752-12-31', '1753-01-01', '1800-0
 const FUND_FILLERS = "'2016-11-10', '2016-12-30'";
 
 const TYPED = "upper(coalesce(legal_form_text, ''))";
+/** FORMS as rows to join: a case over its 1,119 codes takes four times as long. */
+const CODES = Object.entries(FORMS)
+  .flatMap(([kind, codes]) => codes.split(" ").map((code) => `('${code}', '${kind}')`))
+  .join(", ");
 /** A row a kind. `given` is the date in the record, `d` the same where it can be a founding date. */
 const SQL = `with e as (
   select entity_creation_date as given, dd_effective_date as today, case entity_category
@@ -202,14 +206,9 @@ const SQL = `with e as (
             and not regexp_matches(${TYPED}, 'SOCIETY|COMPANY') then 'trust'
           when regexp_matches(${TYPED}, 'CHARIT|SOCIETY|ASSOCIA|NON-PROFIT|CLUB') then 'assoc'
           else 'unlisted' end
-        ${Object.entries(FORMS)
-          .map(
-            ([kind, codes]) =>
-              `when legal_form_code in ('${codes.split(" ").join("', '")}') then '${kind}'`,
-          )
-          .join("\n        ")}
-        else 'company' end end as kind
+        else coalesce(form, 'company') end end as kind
   from ${TABLE.entities}
+    left join (values ${CODES}) as forms(code, form) on legal_form_code = code
   where entity_status = 'ACTIVE'
 ), u as (
   select kind, today, case
