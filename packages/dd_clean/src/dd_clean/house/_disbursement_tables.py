@@ -394,6 +394,9 @@ def read_allowances(pages: Iterable[Page]) -> Found[Allowance]:
                 r"(.+?),? ([A-Z]{2,3}) ?-? ?(\d{1,2}|CM) ?(\$ ?\d[\d,]*(?:\.\d\d)?|\d[\d,]*\.\d\d)",
                 line,
             ):
+                if not year:  # no heading above it on the page, so of no known year
+                    unread.append(f"{page_no}: {line}")
+                    continue
                 rows.append(
                     Allowance(
                         page_no,

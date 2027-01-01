@@ -54,14 +54,137 @@ ORGANIZATION,PROGRAM,DESCRIPTION,YTD AMOUNT,QTD AMOUNT
 2024 HON. MIKE JOHNSON,OFFICIAL EXPENSES OF MEMBERS,OFFICE TOTALS:,480.45,120.45
 """,  # noqa: E501
 }
+HEAD: Final = "DATE VOUCHER NO. PAYEE SERVICE DATES DESCRIPTION YTD AMOUNT QUARTERLY AMOUNT"
+
+
+def _front(first: str, last: str, year: int) -> list[str]:
+    """The page of statements before the offices, as set in 2010, between two days."""
+    return [
+        f"FROM {first}, {year} TO {last}, {year}",
+        "STATEMENT OF ACCOUNTABILITY FOR APPROPRIATIONS AND OTHER",
+        f"Unexpended balance, {first}, {year} $ 20,000.00",
+        "Appropriations $ 0.00",
+        "the Treasury 48.00",
+        "48.00",
+        "Total funds available 20,048.00",
+        "Disbursements for salaries and expenses",
+        "and canceled checks 12,075.50",
+        "General fund of the Treasury 100.00",
+        "Deposited in general fund of the Treasury 48.00",
+        "Total funds disbursed 12,223.50",
+        f"Unexpended balance, {last}, {year} $ 7,824.50",
+        "SUMMARY OF TRANSACTIONS BY APPROPRIATIONS",
+        f"Funds available Net disbursements Transfers Unexpended balance {last}, {year}",
+        "Members' Representational Allowance:",
+        "2008 100.00 100.00 0.00",
+        "2010 19,000.00 12,075.50 6,924.50",
+        "Intern Allowance:",
+        "2010 900.00 900.00",
+        "General fund receipts: 0.00 (48.00) 48.00 0.00",
+        "Total: $ 20,000.00 $ 12,027.50 $ 148.00 $ 7,824.50",
+        "SUMMARY OF GENERAL FUND RECEIPTS AND GIFTS TO THE",
+        "Miscellaneous receipts ........ $48.00",
+        "Total general fund receipts $48.00",
+    ]
+
+
+def _back(first: str, last: str, year: int, allowed: str, employee: str) -> list[list[str]]:
+    """The tables after the offices: mail, an allowance for each of the 441 seats, and the index."""
+    return [
+        [
+            "Summary Tabulation of Mass Mailings and Communications",
+            f"{first}, {year} \N{EN DASH} {last}, {year}",
+            "U.S. Representative Pieces Address Cost Address",
+            "Honorable Roe, Jane Q. 1,000 0.0030 500.00 0.0015",
+        ],
+        [
+            f"{year} Members\N{RIGHT SINGLE QUOTATION MARK} Representational Allowance",
+            allowed,
+            *(
+                f"{n}th District of {state}, {state} {n:02} $1,000,000"
+                for state in ("CA", "FL", "NY", "OH", "TX")
+                for n in range(1, 89)
+            ),
+        ],
+        ["NAME PAGE NAME PAGE", f"{employee} ........ 1"],
+    ]
+
+
 BOOKS: Final[Mapping[str, bytes]] = {
     "2022Q3": pdf(
-        ["2022 HON. JODY B. HICE", "DOE, JANE ..... 07/01/22 09/30/22 STAFF ASSISTANT 12,000.00"],
-        ["OFFICE TOTALS: 11,996.83", "FISCAL YEAR 2022 SUPPLIES AND MATERIALS"],
-        ["FISCAL YEAR 2022 SUPPLIES AND MATERIALS—Con.", "OFFICE TOTALS: 10.50"],
+        _front("July 1", "September 30", 2022),
+        [
+            HEAD,
+            "MEMBERS REPRESENTATIONAL ALLOW",
+            "2022 HON. JODY B. HICE",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "PERSONNEL COMPENSATION ........ 36,000.00 12,000.00",
+            "SUPPLIES AND MATERIALS ........ 96.83 -3.17",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 36,096.83 11,996.83",
+            "OFFICE TOTALS: 36,096.83 11,996.83",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "PERSONNEL COMPENSATION",
+            "DOE, JANE ........ 07/01/22 09/30/22 STAFF ASSISTANT ........ 12,000.00",
+            "PERSONNEL COMPENSATION TOTALS: 12,000.00",
+            "VerDate Nov 24 2008 10:00",
+        ],
+        [
+            "SUPPLIES AND MATERIALS",
+            (
+                "08\N{EN DASH}08 AP 01584640 CITI PCARD-CNDTL CR; GOOGLE GOOGLE ST ........ "
+                "07/01/22 07/01/22 SOFTWARE, LESS THAN, $500 ........ -3.17"
+            ),
+            "SUPPLIES AND MATERIALS TOTALS: -3.17",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 11,996.83",
+            "OFFICE TOTALS: 11,996.83",
+            "STATIONERY REVOLVING FUND",
+            "FISCAL YEAR 2022 SUPPLIES AND MATERIALS",
+            "SUPPLIES AND MATERIALS",
+            "VerDate Nov 24 2008 10:00",
+        ],
+        [
+            "FISCAL YEAR 2022 SUPPLIES AND MATERIALS—Con.",
+            "SUPPLIES AND MATERIALS",
+            (
+                "08\N{EN DASH}31 GL RMS0120870 ........ 08/01/22 08/31/22 "
+                "OFFICE SUPPLY (TRANSFER) ........ 10.50"
+            ),
+            "SUPPLIES AND MATERIALS TOTALS: 10.50",
+            "SUPPLIES AND MATERIALS TOTALS: 10.50",
+            "OFFICE TOTALS: 10.50",
+            "VerDate Nov 24 2008 10:00",
+        ],
+        *_back("July 1", "September 30", 2022, "Hice, Jody B. GA 10 $1,500,000", "DOE, JANE"),
+        [
+            "MEMBERS' REPRESENTATIONAL ALLOWANCE",
+            "July 1, 2010 \N{EN DASH} September 30, 2010 \N{EN DASH} AMENDED",
+        ],
+        [
+            "2010 Members\N{RIGHT SINGLE QUOTATION MARK} Representational Allowance",
+            "Roe, Jane Quincy AQ 00 $1,450,000",
+        ],
     ),
     "2024Q4": pdf(
-        ["2024 HON. MIKE JOHNSON", "OFFICE TOTALS: 120.45"],
+        _front("October 1", "December 31", 2024),
+        [
+            HEAD,
+            "MEMBERS REPRESENTATIONAL ALLOW",
+            "2024 HON. MIKE JOHNSON",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "RENT, COMMUNICATION, UTILITIES ........ 480.45 120.45",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 480.45 120.45",
+            "OFFICE TOTALS: 480.45 120.45",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "RENT, COMMUNICATION, UTILITIES",
+            (
+                "11\N{EN DASH}07 AP X0213211 CITI PCARD-COMCAST ........ "
+                "10/14/24 11/13/24 UTILITIES ........ 120.45"
+            ),
+            "RENT, COMMUNICATION, UTILITIES TOTALS: 120.45",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 120.45",
+            "OFFICE TOTALS: 120.45",
+            "VerDate Nov 24 2008 10:00",
+        ],
         [
             "Listing of Excluded Information",
             "From Previous Statement of Disbursements",
@@ -69,35 +192,12 @@ BOOKS: Final[Mapping[str, bytes]] = {
             "a complete history of specific transactions.",
             "Doe, Richard",
         ],
+        *_back("October 1", "December 31", 2024, "Johnson, Mike LA 04 $1,900,000", "MIKE JOHNSON"),
     ),
     "2010Q3": pdf(
+        _front("July 1", "September 30", 2010),
         [
-            "FROM JULY 1, 2010 TO SEPTEMBER 30, 2010",
-            "STATEMENT OF ACCOUNTABILITY FOR APPROPRIATIONS AND OTHER",
-            "Unexpended balance, July 1, 2010 $ 20,000.00",
-            "Appropriations $ 0.00",
-            "the Treasury 48.00",
-            "48.00",
-            "Total funds available 20,048.00",
-            "Disbursements for salaries and expenses",
-            "and canceled checks 12,075.50",
-            "General fund of the Treasury 100.00",
-            "Deposited in general fund of the Treasury 48.00",
-            "Total funds disbursed 12,223.50",
-            "Unexpended balance, September 30, 2010 $ 7,824.50",
-            "SUMMARY OF TRANSACTIONS BY APPROPRIATIONS",
-            "Funds available Net disbursements Transfers Unexpended balance Sep. 30, 2010",
-            "Members' Representational Allowance:",
-            "2008 100.00 100.00 0.00",
-            "2010 19,900.00 12,075.50 7,824.50",
-            "General fund receipts: 0.00 (48.00) 48.00 0.00",
-            "Total: $ 20,000.00 $ 12,027.50 $ 148.00 $ 7,824.50",
-            "SUMMARY OF GENERAL FUND RECEIPTS AND GIFTS TO THE",
-            "Miscellaneous receipts ........ $48.00",
-            "Total general fund receipts $48.00",
-        ],
-        [
-            "DATE VOUCHER NO. PAYEE SERVICE DATES DESCRIPTION YTD AMOUNT QUARTERLY AMOUNT",
+            HEAD,
             "MEMBERS REPRESENTATION ALLOW",
             "2010 HON. JANE Q. ROE, JR.",
             "OFFICIAL EXPENSES OF MEMBERS",
@@ -123,17 +223,7 @@ BOOKS: Final[Mapping[str, bytes]] = {
             "OFFICE TOTALS: 12,075.50",
             "VerDate Nov 24 2008 10:00",
         ],
-        [
-            "Summary Tabulation of Mass Mailings and Communications",
-            "July 01, 2010 \N{EN DASH} September 30, 2010",
-            "U.S. Representative Pieces Address Cost Address",
-            "Honorable Roe, Jane Q. 1,000 0.0030 500.00 0.0015",
-        ],
-        [
-            "2010 Members\N{RIGHT SINGLE QUOTATION MARK} Representational Allowance",
-            "Roe, Jane Q., Jr. AQ 00 $1,400,000",
-        ],
-        ["NAME PAGE NAME PAGE", "DOE, JOHN ........ 1"],
+        *_back("July 1", "September 30", 2010, "Roe, Jane Q., Jr. AQ 00 $1,400,000", "DOE, JOHN"),
     ),
 }
 """A page that goes on with an office says so only on the left-hand side."""

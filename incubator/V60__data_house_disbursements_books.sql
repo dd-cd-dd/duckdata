@@ -1,5 +1,5 @@
 -- The lines of the books of 2009 Q3 to 2015 Q4, which have no CSVs, join those of the CSVs: transactions, totals and
--- summary get the appropriation and page a book states, and parses says how each book was read. The build refills all.
+-- summary get the appropriation and page only a book states, and parses says how each was read. The build refills all.
 drop table lake.data.house.disbursements.transactions;
 drop table lake.data.house.disbursements.totals;
 drop table lake.data.house.disbursements.summary;
@@ -27,6 +27,7 @@ create table lake.data.house.disbursements.transactions (
     transaction_code_name varchar,
     voucher_no varchar,
     payee_name varchar,
+    payee_printed varchar,
     card_merchant varchar,
     vendor_id varchar,
     service_start_date date,
@@ -74,7 +75,8 @@ comment on column lake.data.house.disbursements.transactions.coded_district is
 'State and district in the code of a Member''s or vacant seat''s office: LA04, 00 at large, AQ American Samoa. '
 'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';
 comment on column lake.data.house.disbursements.transactions.appropriation is
-'Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it';
+'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
+'Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.transactions.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES';
 comment on column lake.data.house.disbursements.transactions.program_code is
@@ -100,8 +102,11 @@ comment on column lake.data.house.disbursements.transactions.voucher_no is
 'Voucher or document number. A GL charge''s first letters say what for: EMS telecommunications, FLG flags. The '
 'book pads a number with zeros to 8 digits';
 comment on column lake.data.house.disbursements.transactions.payee_name is
-'Who was paid: a vendor, an employee, a Member. Null on internal GL charges. Has spaces for commas from 2016Q1. '
-'Until 2010Q3 the book prints DO for the payee of the line above, filled in here but on 10 rows without one';
+'Who was paid: a vendor, an employee (last name first), a Member. Single-spaced, a space for a comma: SMITH JOHN A. '
+'Null on internal GL charges';
+comment on column lake.data.house.disbursements.transactions.payee_printed is
+'payee_name as the book prints it, a comma after the last name: SMITH, JOHN A. Until 2010Q3 DO is the payee of the '
+'line above, filled in but on 10 rows. Null where payee_name or page_no is';
 comment on column lake.data.house.disbursements.transactions.card_merchant is
 'Merchant of a House card purchase, where payee_name adds one to CITI PCARD or CITIBANK. Cut short by the source';
 comment on column lake.data.house.disbursements.transactions.vendor_id is
@@ -122,7 +127,7 @@ comment on column lake.data.house.disbursements.transactions.file_name is
 comment on column lake.data.house.disbursements.transactions.document_id is
 'Book that prints the row; joins documents, pages and, with organization, office_pages';
 comment on column lake.data.house.disbursements.transactions.page_no is
-'Page of the book''s PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages';
+'Page of the book''s PDF, from 1, that prints the row; joins pages. Null where appropriation is';
 comment on column lake.data.house.disbursements.transactions.dd_effective_date is
 'Quarter end plus 60 days, by when the House says it publishes';
 comment on column lake.data.house.disbursements.transactions.dd_as_at_date is
@@ -173,7 +178,8 @@ comment on column lake.data.house.disbursements.totals.office_name is
 comment on column lake.data.house.disbursements.totals.total_of is
 'What it adds up: object_class (within a program, detail only), program or office';
 comment on column lake.data.house.disbursements.totals.appropriation is
-'Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it';
+'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
+'Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.totals.program is
 'Program added up, single-spaced; null for an office';
 comment on column lake.data.house.disbursements.totals.object_class is
@@ -187,7 +193,7 @@ comment on column lake.data.house.disbursements.totals.file_name is
 comment on column lake.data.house.disbursements.totals.document_id is
 'Book that prints the row; joins documents and pages';
 comment on column lake.data.house.disbursements.totals.page_no is
-'Page of the book''s PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages';
+'Page of the book''s PDF, from 1, that prints the row; joins pages. Null where appropriation is';
 comment on column lake.data.house.disbursements.totals.dd_effective_date is
 'Quarter end plus 60 days, by when the House says it publishes';
 comment on column lake.data.house.disbursements.totals.dd_as_at_date is
@@ -243,7 +249,8 @@ comment on column lake.data.house.disbursements.summary.member_name is
 'Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH '
 'DISTRICT OF TEXAS) included';
 comment on column lake.data.house.disbursements.summary.appropriation is
-'Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it';
+'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
+'Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.summary.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. Null on 10 rows until 2010Q3, '
 'where the book prints none';
@@ -258,7 +265,7 @@ comment on column lake.data.house.disbursements.summary.file_name is
 comment on column lake.data.house.disbursements.summary.document_id is
 'Book that prints the row; joins documents and pages';
 comment on column lake.data.house.disbursements.summary.page_no is
-'Page of the book''s PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages';
+'Page of the book''s PDF, from 1, that prints the row; joins pages. Null where appropriation is';
 comment on column lake.data.house.disbursements.summary.dd_effective_date is
 'Quarter end plus 60 days, by when the House says it publishes';
 comment on column lake.data.house.disbursements.summary.dd_as_at_date is
@@ -281,6 +288,8 @@ create table lake.data.house.disbursements.parses (
     sums_reconciled integer,
     unreconciled varchar[] not null,
     unread_lines varchar[] not null,
+    csv_row_count integer,
+    csv_rows_located integer,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -288,24 +297,25 @@ create table lake.data.house.disbursements.parses (
 comment on table lake.data.house.disbursements.parses is
 'How each PDF of the Statement of Disbursements was read into rows, and whether they add up to its printed totals
 
-One row per PDF: document_id. Only the books until 2015Q4 are read: later quarters have CSVs';
+One row per PDF: document_id. Until 2015Q4 the book is where the rows come from; after, it gives the rows of the CSVs
+their appropriation and page';
 comment on column lake.data.house.disbursements.parses.document_id is
 'PDF, as 2012Q3/single_volume; joins documents and pages';
 comment on column lake.data.house.disbursements.parses.quarter is
 'Calendar quarter of the report, as 2026Q3';
 comment on column lake.data.house.disbursements.parses.parse_status is
 'complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), '
-'lines_unread (see unread_lines), in_csvs (not read: its quarter has CSVs) or part_of_book (not read: a volume)';
+'lines_unread (see unread_lines) or part_of_book (a volume, not read)';
 comment on column lake.data.house.disbursements.parses.first_page is
 'First page of the PDF with offices, from 1; null, as all counts, for a PDF not read';
 comment on column lake.data.house.disbursements.parses.last_page is
 'Last page of the PDF with offices. Mail and allowance tables and the index follow: only pages has them';
 comment on column lake.data.house.disbursements.parses.transaction_count is
-'Rows of transactions';
+'Lines of payments read';
 comment on column lake.data.house.disbursements.parses.summary_count is
-'Rows of summary';
+'Lines of summaries read';
 comment on column lake.data.house.disbursements.parses.total_count is
-'Rows of totals';
+'Totals read';
 comment on column lake.data.house.disbursements.parses.office_count is
 'Offices with transactions';
 comment on column lake.data.house.disbursements.parses.offices_reconciled is
@@ -318,6 +328,10 @@ comment on column lake.data.house.disbursements.parses.unreconciled is
 'Each of the others, with both figures. Empty if none';
 comment on column lake.data.house.disbursements.parses.unread_lines is
 'Page and text of each line among the offices that could not be read. Empty if none';
+comment on column lake.data.house.disbursements.parses.csv_row_count is
+'Rows of transactions, summary and totals the quarter''s CSVs gave. Null until 2015Q4 and for a volume';
+comment on column lake.data.house.disbursements.parses.csv_rows_located is
+'Of those, the rows found as one line of the book, which have a page_no';
 comment on column lake.data.house.disbursements.parses.dd_effective_date is
 'Quarter end plus 60 days, by when the House says it publishes';
 comment on column lake.data.house.disbursements.parses.dd_as_at_date is

@@ -99,7 +99,8 @@ comment on column lake.data.house.disbursements.appropriations.line_no is
 comment on column lake.data.house.disbursements.appropriations.is_current is
 'Whether no later book prints the summary of this quarter again';
 comment on column lake.data.house.disbursements.appropriations.appropriation is
-'Appropriation or fund, as printed: Members'' Representational Allowance. Names change a little over the years';
+'Appropriation or fund, as printed: Members'' Representational Allowance. Names change a little over the years. Two are '
+'printed Intern Allowance: here the one they stand under follows, as in Intern Allowance-House Leadership Offices';
 comment on column lake.data.house.disbursements.appropriations.available_years is
 'Fiscal years it can be spent for: 2026, 2026/2027 or no year. Null where none is printed';
 comment on column lake.data.house.disbursements.appropriations.opening_balance_usd is
@@ -169,8 +170,9 @@ comment on column lake.data.house.disbursements.general_fund_receipts.dd_sourced
 create table lake.data.house.disbursements.allowances (
     quarter varchar not null,
     line_no integer not null,
+    period_quarter varchar not null,
+    is_current boolean not null,
     allowance_year integer not null,
-    amends varchar,
     member_name varchar not null,
     state varchar not null,
     district varchar not null,
@@ -185,7 +187,7 @@ create table lake.data.house.disbursements.allowances (
 comment on table lake.data.house.disbursements.allowances is
 'Each Member''s allowance for the year, with state and district: what the office may spend
 
-One row per Member or vacant seat of a book''s table: (document_id, line_no). Where amends is null, one table a quarter
+One row per Member or vacant seat of a book''s table: (document_id, line_no). Filter is_current for one table a quarter
 The amount is of the year, or of the part of it served, and repeats each quarter: never add quarters up
 Joins offices on quarter and organization, which gives its offices the district as of the book';
 comment on column lake.data.house.disbursements.allowances.quarter is
@@ -194,8 +196,11 @@ comment on column lake.data.house.disbursements.allowances.line_no is
 'Place of the row among those of the PDF, from 1';
 comment on column lake.data.house.disbursements.allowances.allowance_year is
 'Legislative year of the allowance, January 3 to January 2';
-comment on column lake.data.house.disbursements.allowances.amends is
-'What a second, amended table of the book corrects: 2017Q3, or the year 2016. Null for the quarter''s own table';
+comment on column lake.data.house.disbursements.allowances.period_quarter is
+'Calendar quarter the amount is of: before quarter for an amended table, in 2017Q4 that of 2017Q3, in 2017Q3 four '
+'rows of the year 2016, given here as 2016Q4';
+comment on column lake.data.house.disbursements.allowances.is_current is
+'Whether no later book amends this Member''s amount of the quarter';
 comment on column lake.data.house.disbursements.allowances.member_name is
 'Member as printed: Bishop, Sanford D. Jr. A vacant seat is 20th District of Florida; 2017Q2 has three caucuses';
 comment on column lake.data.house.disbursements.allowances.state is

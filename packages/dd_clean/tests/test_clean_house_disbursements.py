@@ -26,13 +26,13 @@ def found(sql: str) -> list[tuple[object, ...]]:
 
 def test_a_payee_split_by_a_comma_is_whole_again(lake: Execute) -> None:
     assert built(
-        "select line_no, payee_name, card_merchant, service_start_date, description, amount_usd "
+        "select line_no, payee_name, payee_printed, service_start_date, description, amount_usd "
         "from transactions where repair = 'cells_shifted'"
     ) == [
         (
             3,
-            "CITI PCARD-CNDTL CR,GOOGLE GOOGLE ST",
-            "CNDTL CR,GOOGLE GOOGLE ST",
+            "CITI PCARD-CNDTL CR GOOGLE GOOGLE ST",
+            "CITI PCARD-CNDTL CR; GOOGLE GOOGLE ST",
             date(2022, 7, 1),
             "SOFTWARE  LESS THAN  $500",
             Decimal("-3.17"),
@@ -75,17 +75,50 @@ def test_an_office_goes_on_to_the_page_after_its_heading(lake: Execute) -> None:
     assert built(
         "select page_no, organization from office_pages where quarter = '2022Q3' order by all"
     ) == [
-        (1, "2022 HON. JODY B. HICE"),
         (2, "2022 HON. JODY B. HICE"),
-        (2, "FISCAL YEAR 2022 SUPPLIES AND MATERIALS"),
+        (3, "2022 HON. JODY B. HICE"),
         (3, "FISCAL YEAR 2022 SUPPLIES AND MATERIALS"),
+        (4, "FISCAL YEAR 2022 SUPPLIES AND MATERIALS"),
+    ]
+
+
+def test_a_row_of_a_csv_has_the_appropriation_and_page_of_its_line_in_the_book(
+    lake: Execute,
+) -> None:
+    assert built(
+        "select line_no, appropriation, page_no from transactions where quarter = '2022Q3' "
+        "order by 1"
+    ) == [
+        (1, "MEMBERS REPRESENTATIONAL ALLOW", 2),
+        (3, "MEMBERS REPRESENTATIONAL ALLOW", 3),
+        (7, "STATIONERY REVOLVING FUND", 4),
+    ]
+
+
+def test_a_quarter_whose_book_has_not_landed_has_the_rows_of_its_csvs(lake: Execute) -> None:
+    lake(
+        "delete from lake.raw.house.disbursements.documents "
+        "where document_id = '2024Q4/single_volume'"
+    )
+    assert built(
+        "select appropriation, page_no, amount_usd from transactions where quarter = '2024Q4'"
+    ) == [(None, None, Decimal("120.45"))]
+
+
+def test_a_book_the_house_has_moved_is_still_the_same(lake: Execute) -> None:
+    lake(
+        "update lake.raw.house.disbursements.files set url = replace(url, '2010Q3', 'moved') "
+        "where quarter = '2010Q3'"
+    )
+    assert built("select distinct file_name from transactions where quarter = '2010Q3'") == [
+        ("moved single_volume.pdf",)
     ]
 
 
 def test_a_quarter_without_csvs_has_the_lines_of_its_book(lake: Execute) -> None:
     assert built(
         "select page_no, appropriation, member_name, object_class, transaction_date, "
-        "transaction_code_name, payee_name, service_end_date, description, amount_usd "
+        "transaction_code_name, payee_printed, service_end_date, description, amount_usd "
         "from transactions where quarter = '2010Q3' order by line_no"
     ) == [
         (
@@ -143,11 +176,11 @@ def test_a_quarter_without_csvs_has_the_lines_of_its_book(lake: Execute) -> None
 def test_a_book_says_how_it_was_read(lake: Execute) -> None:
     assert built(
         "select document_id, parse_status, first_page, last_page, office_count, "
-        "offices_reconciled, unread_lines from parses order by 1"
+        "offices_reconciled, csv_row_count, csv_rows_located from parses order by 1"
     ) == [
-        ("2010Q3/single_volume", "complete", 2, 3, 1, 1, []),
-        ("2022Q3/single_volume", "in_csvs", None, None, None, None, []),
-        ("2024Q4/single_volume", "in_csvs", None, None, None, None, []),
+        ("2010Q3/single_volume", "complete", 2, 3, 1, 1, None, None),
+        ("2022Q3/single_volume", "complete", 2, 4, 2, 2, 14, 14),
+        ("2024Q4/single_volume", "complete", 2, 2, 1, 1, 7, 7),
     ]
 
 
@@ -156,7 +189,7 @@ def test_a_member_has_the_allowance_and_mail_only_the_book_gives(lake: Execute) 
         "select organization, state, district, allowances.amount_usd, pieces, cost_usd, "
         "offices.amount_usd from offices join lake.data.house.disbursements.allowances "
         "using (quarter, organization) join lake.data.house.disbursements.mass_communications "
-        "using (quarter, state, district)"
+        "using (quarter, state, district) where quarter = '2010Q3'"
     ) == [
         (
             "2010 HON. JANE Q. ROE, JR.",
@@ -170,14 +203,36 @@ def test_a_member_has_the_allowance_and_mail_only_the_book_gives(lake: Execute) 
     ]
 
 
+def test_a_later_book_amends_an_allowance(lake: Execute) -> None:
+    assert built(
+        "select quarter, period_quarter, amount_usd, is_current from allowances "
+        "where state = 'AS' order by 1"
+    ) == [
+        ("2010Q3", "2010Q3", Decimal("1400000.00"), False),
+        ("2022Q3", "2010Q3", Decimal("1450000.00"), True),
+    ]
+
+
+def test_a_book_without_a_table_that_all_have_is_refused(lake: Execute, logs: list[str]) -> None:
+    built("select 1 from allowances")
+    lake(
+        "update lake.data.house.disbursements.pages "
+        "set page_text = replace(page_text, 'Representational Allowance', 'Allowance') "
+        "where document_id = '2024Q4/single_volume'"
+    )
+    with pytest.raises(SystemExit):
+        cli.app(["house", "build", "disbursements"])
+    assert any("2024Q4/single_volume allowances: 0 rows" in line for line in logs)
+
+
 def test_a_table_of_a_book_says_how_it_was_read_and_checked(lake: Execute) -> None:
     assert built(
         "select table_name, parse_status, first_page, row_count, checks_passed, failed_checks "
         "from table_parses where quarter = '2010Q3' order by 1"
     ) == [
         ("accountability", "complete", 1, 1, 5, []),
-        ("allowances", "checks_failed", 5, 1, 0, ["1 of 441 seats"]),
-        ("appropriations", "complete", 1, 4, 8, []),
+        ("allowances", "complete", 5, 441, 1, []),
+        ("appropriations", "complete", 1, 5, 9, []),
         ("employee_index", "complete", 6, 1, 1, []),
         ("excluded_payees", "not_printed", None, 0, 0, []),
         ("general_fund_receipts", "complete", 1, 2, 2, []),

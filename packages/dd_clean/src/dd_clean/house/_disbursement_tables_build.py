@@ -113,8 +113,9 @@ class AllowancesColumns(TypedDict, closed=True):
 
     quarter: nw.String
     line_no: nw.Int32
+    period_quarter: nw.String
+    is_current: nw.Boolean
     allowance_year: nw.Int32
-    amends: nw.String
     member_name: nw.String
     state: nw.String
     district: nw.String
@@ -289,12 +290,15 @@ TOLERATED: Final = 20
 """How many lines or checks of a table may fail, and at least one in how many then must not."""
 SEATS: Final = 441
 """The districts, and the six seats of delegates and the Resident Commissioner, since 2009."""
+SEATS_NEEDED: Final = 430
+"""Of them: the House has left out up to four."""
 BACK: Final = re.compile(
     r"Summary Tabulation of Mass|Listing of Excluded Information|^ *NAME PAGE NAME PAGE"
     r"|^ *\d{4} Members.? Representational Allowance",
     re.MULTILINE,
 )
 """On a page after the offices that has a table, not on the contents before them."""
+INTERNS: Final = "Intern Allowance"
 SUFFIXES: Final = frozenset({"JR", "SR", "II", "III", "IV", "MD"})
 
 
@@ -303,6 +307,8 @@ class Checked(NamedTuple):
 
     made: int
     failed: list[str]
+    tolerated: int
+    """How many may fail, as misprints of the House: of more the reader has to be wrong."""
 
 
 def _words(name: str) -> list[str]:
@@ -437,6 +443,7 @@ def read_tables(pages: list[Page]) -> Iterator[tuple[Name, Found[Row], Checked]]
                 for what, printed, total in pairs
                 if printed != total
             ],
+            len(pairs) // (5 if name == "appropriations" else 2),
         )
         for name, pairs in added.items()
     }
@@ -457,8 +464,9 @@ def read_tables(pages: list[Page]) -> Iterator[tuple[Name, Found[Row], Checked]]
         "allowances",
         allowances,
         Checked(
-            bool(allowances.rows),
+            int(seats > 0),
             [f"{seats} of {SEATS} seats"] if allowances.rows and seats != SEATS else [],
+            int(seats >= SEATS_NEEDED),
         ),
     )
 
@@ -488,9 +496,9 @@ def read_tables(pages: list[Page]) -> Iterator[tuple[Name, Found[Row], Checked]]
             "communications"
         )
     made: int = len(compared) + bool(newest["mailings"])
-    yield "mass_communications", mail, Checked(made, unlike)
+    yield "mass_communications", mail, Checked(made, unlike, max(TOLERATED, made // TOLERATED))
 
-    yield "excluded_payees", read_excluded(rest), Checked(0, [])
+    yield "excluded_payees", read_excluded(rest), Checked(0, [], 0)
 
     index = read_index(rest)
     numbers: set[int] = {row.cited_printed_page for row in index.rows}
@@ -510,6 +518,7 @@ def read_tables(pages: list[Page]) -> Iterator[tuple[Name, Found[Row], Checked]]
                 if f" {' '.join(_words(row.employee_name))} "
                 not in cited.get(row.cited_printed_page, "")
             ],
+            max(TOLERATED, len(index.rows) // TOLERATED),
         ),
     )
 
@@ -533,15 +542,20 @@ def build_rows(
     fields: tuple[str, ...] = rows[0]._fields
     member: dict[str, pl.DataType] = {"member_name": pl.String()}
     frame: pl.DataFrame = pl.DataFrame(
-        rows, pl.Schema({c: schema.get(c) or pl.Date() for c in fields}), orient="row"
+        rows,
+        pl.Schema({c: schema.get(c, pl.String() if c == "amends" else pl.Date()) for c in fields}),
+        orient="row",
     ).with_columns(
-        pl.col(c).replace("", None)
-        for c in ("available_years", "amends", "member_name")
-        if c in fields
+        pl.col(c).replace("", None) for c in ("available_years", "member_name") if c in fields
     )
     match name:
         case "appropriations":  # its total is checked, and its balances are in accountability
-            frame = frame.filter(pl.col("appropriation") != "Total")
+            fund: pl.Expr = pl.col("appropriation")
+            above: pl.Expr = pl.when(fund != INTERNS).then(fund).forward_fill().over("period_start")
+            frame = frame.filter(fund != "Total").with_columns(
+                # two are called so: it is told whose as the House does in "Intern Allowance-SCSS"
+                pl.when(fund == INTERNS).then(pl.format("{}-{}", fund, above)).otherwise(fund)
+            )
         case "general_fund_receipts":
             frame = frame.filter(pl.col("kind") != "total")
         case "allowances":
@@ -573,7 +587,7 @@ def build_rows(
                 day = of_quarter["period_start"].item(0)
                 own: pl.DataFrame = allowances.filter(
                     pl.col("quarter") == f"{day.year}Q{(day.month + 2) // 3}",
-                    pl.col("amends").is_null(),
+                    pl.col("quarter") == pl.col("period_quarter"),
                 )
                 found = same_person({*of_quarter["member_name"]}, own["member_name"].to_list())
                 sent.append(
@@ -597,15 +611,22 @@ def build_rows(
         case "accountability" | "excluded_payees":
             pass
     start: pl.Expr = pl.col("period_start")
+    quarter: pl.Expr = pl.col("document_id").str.slice(0, 6)
     return (
         frame.join(landed_as, how="cross", maintain_order="left")
         .with_columns(
-            quarter=pl.col("document_id").str.slice(0, 6),
+            quarter=quarter,
             line_no=pl.int_range(1, pl.len() + 1, dtype=pl.Int32()),
             is_current=pl.lit(None, pl.Boolean()),
             period_quarter=pl.format("{}Q{}", start.dt.year(), start.dt.quarter())
             if "period_start" in fields
-            else pl.lit(None, pl.String()),
+            # a table amended for a whole year is taken for that of its last quarter
+            else pl.col("amends")
+            .replace("", None)
+            .str.replace(r"^(\d{4})$", "${1}Q4")
+            .fill_null(quarter)
+            if "amends" in fields
+            else quarter,
         )
         .select(schema.names())
     )
@@ -617,9 +638,10 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
     ``offices`` has the ``quarter``, ``organization``, ``office_name`` and ``budget_year`` of each
     office built. The volumes of a quarter repeat its book, so of them only the statements of a
     first volume are read, where the book reprints those of another quarter (2017 Q4). A row is
-    current unless a later book prints it again: a statement whole, a table of mail by Member.
-    ``CheckError`` if of a table more than twenty lines or checks fail, and more than one in
-    twenty: fewer are logged and in ``table_parses``.
+    current unless a later table prints it again: a statement whole, allowances and mail by Member.
+    ``CheckError`` if a book lacks a table every book has, if more than twenty lines of one are
+    unread, and more than one in twenty, or if more checks fail than it ``tolerated``: fewer are
+    logged and in ``table_parses``.
     """
     version: int = snapshot(con)
     texts = pages_table("house.disbursements")
@@ -661,25 +683,28 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
                 .rows()
             )
         first: int = next((n for n, text in pages if HEAD in text), 1)
-        for name, found, (made, failed) in read_tables(pages):
+        for name, found, (made, failed, tolerated) in read_tables(pages):
             off: list[str] = [*found.unread, *failed]
             status: str = "complete"
             if name not in wanted:
                 status = "part_of_book"
-            elif not found.first_page:
+            elif (
+                (not found.first_page and name != "excluded_payees")
+                or len(found.unread) > max(TOLERATED, len(found.rows) // TOLERATED)
+                or len(failed) > tolerated
+            ):
+                raise CheckError(
+                    "book_tables_read",
+                    f"{document_id} {name}: {len(found.rows)} rows from page {found.first_page}, "
+                    f"{len(found.unread)} lines unread and {len(failed)} of {made} checks failed: "
+                    f"{off[:5]}",
+                )
+            elif not found.first_page:  # only this list has not been in every book
                 status = "not_printed"
-                if name != "excluded_payees":  # only it has not been in every book
-                    logger.warning(f"{document_id} {name}: no page of the book has it")
             elif off:
                 status = "lines_unread" if found.unread else "checks_failed"
                 for line in off[:5]:
                     logger.warning(f"{document_id} {name}: {line}")
-                if len(off) > TOLERATED and len(off) * TOLERATED > len(found.rows):
-                    raise CheckError(
-                        "book_tables_read",
-                        f"{document_id} {name}: {len(found.unread)} lines unread and {len(failed)} "
-                        f"of {made} checks failed, with {len(found.rows)} rows: {off[:5]}",
-                    )
             counts: list[int | None] = [
                 found.first_page or None,
                 found.last_page or None,
@@ -729,9 +754,10 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
         rows: pl.DataFrame = pl.concat([declared.schema.to_polars().to_frame(), *frames])
         if "is_current" in rows.columns:
             again: list[pl.Expr] = [pl.col("period_quarter")]
-            if name == "mass_communications":  # an amendment can spell the Member otherwise
+            if name in ("allowances", "mass_communications"):
+                # an amendment can spell the Member otherwise
                 again += [
-                    pl.col("kind"),
+                    pl.col("kind" if name == "mass_communications" else "allowance_year"),
                     pl.when(pl.col("state").is_null())
                     .then("member_name")
                     .otherwise(
@@ -748,5 +774,6 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
         by: str = "period_quarter" if name == "accountability" else "line_no"
         unique_key(declared.name, ("document_id", by), rows.lazy())
         staged.append((declared, rows))
-    replace_together(con, staged)
+    # the list of names left out is all that a book may lack
+    replace_together(con, staged, may_be_empty=True)
     return {target.name: rows.height for target, rows in staged}

@@ -1,14 +1,16 @@
 """The lines of a printed Statement of Disbursements, read from the text of its pages.
 
-Up to 2015 Q4 the book is all there is. ``read_book`` takes the text pypdf gives of each page, a
-printed line a line in reading order, its columns kept apart by the dot leaders. It returns what
-the CSVs of later quarters hold: the lines, the summary before them and the totals, each with its
-headings. It reads what is printed and nothing else: a line it cannot read it hands back as such,
-and whether the lines add up to the printed totals is for the caller to check.
+Up to 2015 Q4 the book is all there is, and of later quarters it alone has the appropriations.
+``read_book`` takes the text pypdf gives of each page, a printed line a line in reading order, its
+columns kept apart by the dot leaders. It returns what the CSVs of later quarters hold: the lines,
+the summary before them and the totals, each with its headings. It reads what is printed and nothing
+else: a line it cannot read it hands back as such, and whether the lines add up to the printed
+totals is for the caller to check.
 """
 
 import re
 from collections.abc import Iterable
+from itertools import takewhile
 from typing import Final, Literal, NamedTuple
 
 type Kind = Literal["transaction", "summary", "total"]
@@ -133,12 +135,11 @@ def _total_of(
         return "object_class" if label == object_class else ""
     if inside == "program" and label == object_class and not summed:
         # the second total of the class, or the program's where that is called as its class
-        same: list[int] = [
-            n
-            for n in range(max(at - 8, 0), min(at + 8, len(printed)))
-            if printed[n][1].startswith(f"{label} TOTALS: ")
-        ]
-        second_half: bool = same.index(at) * 2 >= len(same)
+        above, below = (
+            sum(1 for _ in takewhile(lambda n: printed[n][1].startswith(f"{label} TOTALS: "), side))
+            for side in (range(at - 1, -1, -1), range(at, len(printed)))
+        )
+        second_half: bool = above >= below
         return "program" if label == program and second_half else "object_class"
     if inside == "program" and not program and organization.endswith(f" {label}"):
         return "office"
@@ -150,13 +151,13 @@ def _total_of(
 def read_book(pages: Iterable[tuple[int, str]]) -> Book:
     """The entries of a book, from the number and text of its ``pages`` in order.
 
-    An office is set as
-    ``{program {summary line} total} office total {program {class {line} total} total} office
-    total`` under its name, and the first of an appropriation under the appropriation's name. Names
-    are the House's own and change, so a heading is known by its place in that order, as is a total
-    printed under another name than its heading. Left-hand pages repeat the appropriation and the
-    office with ``-Con.``, which must be those being read. Where two appropriations of an office are
-    set as one, every total is printed once for each, one below the other.
+    An office is set as ``{program {summary line} total} office total {program {class {line} total}
+    total} office total`` under its name, and the first of an appropriation under the
+    appropriation's name. Names are the House's own and change, so a heading is known by its place
+    in that order, as is a total printed under another name than its heading. Left-hand pages repeat
+    the appropriation and the office with ``-Con.``, which must be those being read. Where two
+    appropriations of an office are set as one, every total is printed once for each, one below the
+    other. Where an office goes on with another appropriation, only the program can be printed.
     """
     first, last, printed, repeated = _body(pages)
     entries: list[Entry] = []
@@ -182,10 +183,12 @@ def read_book(pages: Iterable[tuple[int, str]]) -> Book:
             )
             if of == "program" and not program:  # no heading: its total names it
                 program = total[1]
-                for n in range(len(entries) - 1, -1, -1):
-                    if entries[n].program or entries[n].kind != "summary":
-                        break
-                    entries[n] = entries[n]._replace(program=program)
+                own: list[Entry] = [
+                    *takewhile(lambda e: e.kind == "summary" and not e.program, reversed(entries))
+                ]
+                entries[len(entries) - len(own) :] = [
+                    entry._replace(program=program) for entry in reversed(own)
+                ]
             match of:
                 case "":
                     unread.append(f"{page_no}: {line}")
@@ -238,8 +241,14 @@ def read_book(pages: Iterable[tuple[int, str]]) -> Book:
             unread.append(f"{page_no}: {line}")
         elif _OFFICE.fullmatch(line):
             organization, program, object_class, inside = line, "", "", "office"
-        elif not inside or (at + 1 < len(printed) and _OFFICE.fullmatch(printed[at + 1][1])):
+        elif at + 1 < len(printed) and _OFFICE.fullmatch(printed[at + 1][1]):
             appropriation, organization, program, object_class, inside = line, "", "", "", ""
+        elif not inside and any(_SUMMARY.fullmatch(later) for _, later in printed[at + 2 : at + 3]):
+            # an appropriation whose first office has lost its name, which its lines have (2022 Q1)
+            appropriation, program, object_class, inside = line, "", "", "office"
+            organization = next(name for _, name in printed[at:] if _OFFICE.fullmatch(name))
+        elif not inside:  # the same office goes on: its appropriation is called as its program
+            appropriation, program, object_class, inside = line, line, "", "program"
         elif inside == "office":
             program, object_class, inside = line, "", "program"
         elif inside == "program" or entries[-1].object_class != object_class:
