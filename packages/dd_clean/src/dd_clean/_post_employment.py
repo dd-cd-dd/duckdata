@@ -98,7 +98,9 @@ NOTIFICATIONS: Final[Mapping[Chamber, Table[LakeFrame, NotificationsRows]]] = {
         ("notification_id",),
         nullable=frozenset(
             {
-                # not in the name
+                # not in the name, or not told apart in it
+                "first_name",
+                "first_name_key",
                 "middle_name",
                 "name_suffix",
                 "nickname",
@@ -137,8 +139,9 @@ NOTIFICATIONS: Final[Mapping[Chamber, Table[LakeFrame, NotificationsRows]]] = {
 class Person(NamedTuple):
     """A name in parts, each as published."""
 
-    first: str
-    """With further given names, but for initials after the first: ``Ann Marie``."""
+    first: str | None
+    """With further given names, but for initials after the first: ``Ann Marie``. Null where the
+    source does not part it from the last."""
     middle: str | None
     last: str
     suffix: str | None
@@ -487,7 +490,7 @@ def stated(
             {
                 "notification_id": notification_id(
                     chamber,
-                    f"{person.last}, {person.first}"
+                    f"{person.last}, {person.first or ''}"
                     if chamber == "senate"
                     else n.name_as_published,
                     n.office_name,
@@ -505,7 +508,7 @@ def stated(
                 "last_name": person.last,
                 "name_suffix": person.suffix,
                 "nickname": person.nickname,
-                "first_name_key": name_key(person.first.split()[0]),
+                "first_name_key": person.first and name_key(person.first.split()[0]),
                 "last_name_key": name_key(person.last),
                 "person_kind": n.kind,
                 "member_known_by": n.known_by,
@@ -616,9 +619,11 @@ def stated(
     refuse(
         target.name,
         "name_in_parts",
-        "every name has a first and a last name with letters in them.",
+        "every last name, and every first name there is, has letters in it.",
         lf.filter((pl.col("first_name_key") == "") | (pl.col("last_name_key") == "")),
     )
+    if whole := built.filter(pl.col("first_name").is_null())["name_as_published"].to_list():
+        logger.warning(f"{target.name}: no first name told from the last: {'; '.join(whole)}")
     unknown: list[str] = (
         built.filter(office_kind="unclassified")["office_name"].unique().sort().to_list()
     )

@@ -45,7 +45,7 @@ The source does not say, but the period does: [two years](https://www.govinfo.go
 
 | `person_kind` | `member_known_by` | Rows | Rule |
 |---|---|---:|---|
-| `member` | `two years` | 120 | The months between the two dates as published, so that an end that is no day counts too. The build refuses a two-year row whose office is not of the same last name |
+| `member` | `two years` | 120 | The months between the two dates as published, so that an end that is no day counts too. The build warns of a two-year row whose office is not of the same last name |
 | `vice president` | `two years` | 2 | Biden in 2017 and Pence in 2021, marked `*`: notification not required by statute |
 | `member` | `own office` | 1 | Trent Lott, who left in December 2007. The two years are for those who left from 2007-12-31 on ([Public Law 110-81, section 105](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm)) |
 | `officer or employee` | null | 4,159 | Everybody else. The reports do not tell the two apart |
@@ -135,12 +135,11 @@ just build senate post_employment
 | `has no month and year` | A last day not written `MM/DD/YYYY` | Read the line in raw. Its length tells a Senator from staff, so a rule is needed |
 | `is no day` | A first day that the calendar has not | Read the line in raw. A rule is needed, as the day is part of the key |
 | `unique_key` | One person, office and day twice in one report | Read the lines in raw |
-| `two_years_are_a_senators` | Two years for somebody whose office has another name | A Senator listed under another office, or a typing error. Read the page |
 | `a_year_or_two` | A restriction not of about one or two years | A typing error at the source, or a change of the law |
-| `name_in_parts` | A name with no letters in its first or last part | Read the line in raw |
+| `name_in_parts` | A first or last name without a letter | Read the line in raw |
 | `pages = reports` | A report with people but without its page, or no front page | Scrape again with `--from-scratch` |
 
-Three warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose last day is no day: Hammond's, on every build. The third counts and names people without a Bioguide ID: if one is a new Senator, scrape and build `house members`, then this again.
+Five warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose last day is no day: Hammond's, on every build. The third counts and names people without a Bioguide ID: if one is a new Senator, scrape and build `house members`, then this again. The fourth is of people without a first name. The fifth is of two years for somebody whose office has another name, a Senator listed under another office or a typing error: the row says `member`, so read the page.
 
 ## Deliberately left out
 

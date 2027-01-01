@@ -137,13 +137,12 @@ just build house post_employment
 |---|---|---|
 | `is empty: just scrape ...` | A list that has never landed | Run the command it gives |
 | `text = xml` | A row that one of the two files has and the other has not | Read both in raw. If the files now differ for good, decide which counts and change the build |
-| `is not a last and a first name` | A name without its comma | Add its form to `person` |
 | `unique_key` | One name, office and day twice | Read the rows in raw. A true repeat needs a rule that merges them |
 | `termination_is_a_day` | A date of leaving that the calendar has not | The scrape refuses it first. Read the row in raw |
 | `a_year_or_two` | A restriction not of about one year. Two are the Senators' alone | A typing error at the source, or a change of the [law](restrictions_and_thresholds.md) |
-| `name_in_parts` | A name with no letters in its first or last part | Read the row in raw |
+| `name_in_parts` | A first or last name without a letter | Read the row in raw |
 
-Three warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose eligibility date is no day: their end, eligibility and `is_in_force` are null. None is today. The third counts and names people without a Bioguide ID: if one is a new Member, scrape and build `house members`, then this again.
+Four warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose eligibility date is no day: their end, eligibility and `is_in_force` are null. None is today. The third counts and names people without a Bioguide ID: if one is a new Member, scrape and build `house members`, then this again. The fourth is of names without a comma, whole in `last_name`: add their form to `person`.
 
 ## Deliberately left out
 

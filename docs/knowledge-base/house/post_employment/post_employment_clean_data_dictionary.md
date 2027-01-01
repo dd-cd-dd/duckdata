@@ -23,12 +23,12 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `chamber` | varchar | Always. | `house`. |
 | `person_name` | varchar | Always. | First, middle and last name and suffix, in the source's capitals: `John C. Carney Jr.`. |
 | `name_as_published` | varchar | Always. | `employee_name`: `LAST,FIRST, M` or `Last,The Honorable First M.`. |
-| `first_name` | varchar | Always. | Given names, without `The Honorable`, a nickname, or initials after the first. |
+| `first_name` | varchar | Always today. | Given names, without `The Honorable`, a nickname, or initials after the first. Null where no comma tells them from the last name: `last_name` then has the whole. |
 | `middle_name` | varchar | 3,992. | Initials after the first name, mostly one. Null where none is given. |
 | `last_name` | varchar | Always. | Without the suffix. |
 | `name_suffix` | varchar | 22. | `Jr.`, `JR.`, `Sr.`, `II`, `III`, `IV`, as published. |
 | `nickname` | varchar | 5. | The name in quotation marks: `Bud`. |
-| `first_name_key` | varchar | Always. | First word of `first_name`, lower-case letters alone. For joins. |
+| `first_name_key` | varchar | Always today. | First word of `first_name`, lower-case letters alone. For joins. |
 | `last_name_key` | varchar | Always. | `last_name`, lower-case letters alone. Joins `house.members.name_keys.last_name_keys`. |
 | `person_kind` | varchar | Always. | `member` 681, `officer or employee` 4,609, `test` 1. Read from the name and office, not stated: [rules](clean_tables.md#who-is-a-member). |
 | `member_known_by` | varchar | 681: every `member`. | `title` 385, `own office` 296. |

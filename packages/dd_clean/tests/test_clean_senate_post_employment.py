@@ -66,6 +66,17 @@ def test_two_years_to_an_end_that_is_no_day_are_a_senators(lake: Execute) -> Non
     ) == [("member", None)]
 
 
+def test_a_senator_may_be_listed_under_another_office(lake: Execute) -> None:
+    lake(
+        "update lake.raw.senate.post_employment.separations set office_name = 'EXECUTIVE OFFICE' "
+        "where last ilike 'rubio'"
+    )
+    assert built(
+        "select person_kind, member_known_by, office_kind from notifications "
+        "where first_name = 'Marco'"
+    ) == [("member", "two years", "administration")]
+
+
 def test_a_mark_has_the_note_of_its_page(lake: Execute) -> None:
     assert built("select filename, mark_note from report_entries where mark = '*'") == [
         ("2025/report2025.xml", "Not required by statute.")

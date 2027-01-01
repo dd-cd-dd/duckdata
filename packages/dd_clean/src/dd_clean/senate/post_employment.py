@@ -18,6 +18,7 @@ from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 import duckdb
 import narwhals as nw
 import polars as pl
+from loguru import logger
 
 from dd_clean._lake import Declared, LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
@@ -207,7 +208,7 @@ def _who(e: Entry, office: Office) -> tuple[PersonKind, KnownBy | None]:
     """Two years are a Senator's, or a Vice President's, who presides over the Senate.
 
     A Senator who left before ``TWO_YEARS_SINCE`` has one year, as the staff have, and is known by
-    the office. ``CheckError`` in ``build`` if two years are anybody else's. The months are counted,
+    the office. ``build`` warns if the office of who has two years is another's. Months are counted,
     as an end such as ``02/29/2009`` is no day; ``ValueError`` for one that is no date at all.
     """
     begins, until = day(e.begin_date), re.fullmatch(r"(\d+)/\d+/(\d{4})", e.end_date)
@@ -314,7 +315,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             Notification(
                 tidy(f"{last}, {first} {middle}"),
                 Person(
-                    first, middle or None, suffix[1] if suffix else last,
+                    first or None, middle or None, suffix[1] if suffix else last,
                     suffix[2] if suffix else None, None,
                 ),
                 kind, known_by, e.office_name, office, e.begin_date, e.end_date,
@@ -324,15 +325,18 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         )  # fmt: skip
     read_at: pl.Series = links["dd_sourced_at"].dt.date().unique()  # one landing, so one day
     notifications: pl.DataFrame = stated(con, "senate", listed, read_at.item(), version)
-    refuse(
-        NOTIFICATIONS["senate"].name,
-        "two_years_are_a_senators",
-        "who is barred for two years left an office of the same name.",
-        notifications.lazy().filter(
+    for name, office_name in (
+        notifications.filter(
             (pl.col("member_known_by") == "two years")
             & pl.col("office_member_last_name_key").ne_missing(pl.col("last_name_key"))
-        ),
-    )
+        )
+        .select("name_as_published", "office_name")
+        .iter_rows()
+    ):
+        logger.warning(
+            f"{NOTIFICATIONS['senate'].name}: {name} is barred for two years, as a Senator is, but "
+            f"left {office_name}"
+        )
     source_of: pl.DataFrame = pl.DataFrame(
         [(*line, e.filename, e.row_no) for line, e in stands.items()],
         {

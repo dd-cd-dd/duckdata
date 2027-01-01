@@ -49,11 +49,13 @@ def person(name: str) -> Person:
     """The parts of ``LAST, JR.,FIRST "NICK" M.`` or ``LAST,FIRST, M``, without ``The Honorable``.
 
     The comma before the first name has no space after it. Two names are the other way round,
-    ``FREDERICK R.,HILL``: a last name does not end in an initial. ``MiaB.`` lacks a space.
+    ``FREDERICK R.,HILL``: a last name does not end in an initial. ``MiaB.`` lacks a space. A name
+    without that comma is a last name whole.
     """
     parts = re.fullmatch(r"(.+?),(?=\S)(?:the honorable +)?(.+)", name.strip(), re.IGNORECASE)
     if parts is None:
-        raise ValueError(f"{name!r} is not a last and a first name")
+        whole: str = re.sub(r"the honorable +", "", name.strip(), flags=re.IGNORECASE)
+        return Person(None, None, whole, None, None)
     last, given = parts[1], " ".join(parts[2].split())
     if re.fullmatch(r"\S+ [A-Z]\.", last):
         last, given = given, last
@@ -128,7 +130,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     listed: list[Notification] = []
     for row_no, name, office_name, left, free, effective, as_at, sourced in text.iter_rows():
         who, office = person(name), house_office(office_name)
-        if (office.member_first, office.member_last) == (who.last, who.first):
+        if who.first and (office.member_first, office.member_last) == (who.last, who.first):
             who = who._replace(first=who.last, last=who.first)  # DAN,BURTON left BURTON, DAN
         kind, known_by = _who(name, who, office_name, office)
         listed.append(

@@ -64,6 +64,20 @@ def test_a_restriction_ends_the_day_before_the_person_may_lobby(lake: Execute) -
     ]
 
 
+def test_a_name_without_its_comma_is_kept_whole(lake: Execute) -> None:
+    for raw in ("notifications_txt", "notifications_xml"):
+        lake(
+            f"update lake.raw.house.post_employment.{raw} "  # noqa: S608
+            "set employee_name = 'Jane Doe' where row_no = 6"
+        )
+    assert built("person_name, first_name, first_name_key, last_name")[5] == (
+        "Jane Doe",
+        None,
+        None,
+        "Jane Doe",
+    )
+
+
 def test_two_years_are_refused_in_the_house(lake: Execute) -> None:
     for raw in ("notifications_txt", "notifications_xml"):
         lake(
@@ -91,6 +105,7 @@ def test_a_text_that_differs_from_the_xml_replaces_nothing(lake: Execute) -> Non
         ("DOE, JR.,JOHN, Q", Person("JOHN", "Q", "DOE", "JR.", None)),
         ("FREDERICK R.,HILL", Person("FREDERICK", "R.", "HILL", None, None)),
         ("Roe,MiaB.", Person("Mia", "B.", "Roe", None, None)),
+        ("The Honorable Mia Roe", Person(None, None, "Mia Roe", None, None)),
     ],
 )
 def test_a_name_is_read_in_parts(name: str, parts: Person) -> None:

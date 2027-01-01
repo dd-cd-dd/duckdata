@@ -28,12 +28,12 @@ The shape of [`duckdata.data.house.post_employment.notifications`](../../house/p
 | `chamber` | varchar | Always. | `senate`. |
 | `person_name` | varchar | Always. | First, middle and last name and suffix, in the source's capitals. |
 | `name_as_published` | varchar | Always. | `Last, First Middle`, as the report's page prints it, without the `*`. |
-| `first_name` | varchar | Always. | `first`; some are two names, as `Rey Anthony`. |
+| `first_name` | varchar | Always today. | `first`; some are two names, as `Rey Anthony`. Null if the Senate sends a blank. |
 | `middle_name` | varchar | 3,704. | `middle`, mostly an initial. Null where blank or not sent. |
 | `last_name` | varchar | Always. | `last`, without the suffix. |
 | `name_suffix` | varchar | 2. | `Jr.`, `III`. Few are published. |
 | `nickname` | varchar | Never. | The House's only. |
-| `first_name_key` | varchar | Always. | First word of `first_name`, lower-case letters alone. For joins. |
+| `first_name_key` | varchar | Always today. | First word of `first_name`, lower-case letters alone. For joins. |
 | `last_name_key` | varchar | Always. | `last_name`, lower-case letters alone. Joins `house.members.name_keys.last_name_keys`, which has Senators too. |
 | `person_kind` | varchar | Always. | `member` 121: a Senator; `vice president` 2; `officer or employee` 4,159. Read from the period, not stated: [rules](clean_tables.md#who-is-a-senator). |
 | `member_known_by` | varchar | 123: every `member` and `vice president`. | `two years` 122, `own office` 1. |

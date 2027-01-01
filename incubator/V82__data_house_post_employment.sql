@@ -8,12 +8,12 @@ create table lake.data.house.post_employment.notifications (
     chamber varchar not null,
     person_name varchar not null,
     name_as_published varchar not null,
-    first_name varchar not null,
+    first_name varchar,
     middle_name varchar,
     last_name varchar not null,
     name_suffix varchar,
     nickname varchar,
-    first_name_key varchar not null,
+    first_name_key varchar,
     last_name_key varchar not null,
     person_kind varchar not null,
     member_known_by varchar,
@@ -56,17 +56,17 @@ comment on column lake.data.house.post_employment.notifications.person_name is
 comment on column lake.data.house.post_employment.notifications.name_as_published is
 'As the text file has it: LAST,FIRST, M or Last,The Honorable First M.';
 comment on column lake.data.house.post_employment.notifications.first_name is
-'Given names, less a nickname and initials after the first';
+'Given names, less a nickname and initials after the first; null where no comma tells them from the last';
 comment on column lake.data.house.post_employment.notifications.middle_name is
 'Initials after the first name; null for none';
 comment on column lake.data.house.post_employment.notifications.last_name is
-'Surname without its suffix';
+'Surname without its suffix; the whole name where first_name is null';
 comment on column lake.data.house.post_employment.notifications.name_suffix is
 'Jr., Sr., II, III or IV, as published; null for none';
 comment on column lake.data.house.post_employment.notifications.nickname is
 'Name in quotation marks, such as Bud; null for none';
 comment on column lake.data.house.post_employment.notifications.first_name_key is
-'First word of first_name in lower case, letters alone, no accents';
+'First word of first_name in lower case, letters alone, no accents; null where that is';
 comment on column lake.data.house.post_employment.notifications.last_name_key is
 'last_name the same way; joins house.members.name_keys.last_name_keys';
 comment on column lake.data.house.post_employment.notifications.person_kind is
