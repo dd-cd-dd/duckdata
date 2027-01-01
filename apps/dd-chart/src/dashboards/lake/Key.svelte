@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Lake } from "./hierarchy";
+  import { paintOf } from "./palette";
   import Swatch from "./Swatch.svelte";
 
   // The page's one colour key: colour is the source, hatching the raw layer.
   let { lake }: { lake: Lake } = $props();
+  const sources = $derived(
+    [...new Set(lake.root.children.flatMap((l) => l.children.map((s) => s.name)))].sort(),
+  );
 </script>
 
 <div
@@ -11,18 +15,16 @@
   aria-label="Colour key"
   role="group"
 >
-  {#each lake.sources as source (source)}
+  {#each sources as source (source)}
     <span class="inline-flex items-center gap-1.5">
-      <Swatch paint={lake.paint(["", source])} />
+      <Swatch paint={paintOf(["", source])} />
       <span class="font-mono">{source}</span>
     </span>
   {/each}
-  <span class="inline-flex items-center gap-1.5">
-    <Swatch paint={lake.paint(["data"])} />
-    data layer
-  </span>
-  <span class="inline-flex items-center gap-1.5">
-    <Swatch paint={lake.paint(["raw"])} />
-    raw layer
-  </span>
+  {#each ["data", "raw"] as layer (layer)}
+    <span class="inline-flex items-center gap-1.5">
+      <Swatch paint={paintOf([layer])} />
+      {layer} layer
+    </span>
+  {/each}
 </div>

@@ -1,34 +1,25 @@
 <script lang="ts">
   import { ink, palette } from "../../../palette";
-  import { formatChange, formatDollars, formatHours } from "../format";
+  import { formatDollars } from "../format";
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Main from "./Main.svelte";
-  import { at, formatShare, index, loadRealPay, type RealPay } from "./model";
+  import { loadRealPay, type RealPay } from "./model";
   import Sectors from "./Sectors.svelte";
 
   const load = loadRealPay();
-  /** Each sector in the base year and the last, with its share of production jobs in each. */
-  function moves(pay: RealPay) {
-    return pay.sectors.flatMap((s) => {
-      const [from, to] = [at(s, pay.base.year), at(s, pay.last.year)];
-      return from === undefined || to === undefined
-        ? []
-        : [{ s, from, to, shareFrom: from.jobs / pay.base.jobs, shareTo: to.jobs / pay.last.jobs }];
-    });
-  }
 </script>
 
 <Frame
   title="Real hourly pay took until 2019 to pass its 1972 level"
-  deck="Production and nonsupervisory workers in private industry, annual averages after inflation, with 1972 = 100."
+  deck="Production and nonsupervisory workers in private industry, annual averages, adjusted for inflation."
   {load}
   what="yearly hours and earnings"
-  height="380px"
+  height="960px"
 >
   {#snippet children(pay: RealPay)}
     <Main {pay} />
-    <h3 class="pt-4 text-sm font-semibold">By supersector</h3>
+    <h3 class="pt-4 text-sm font-semibold">Real weekly pay by supersector</h3>
     <div
       class="font-chart flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
       role="group"
@@ -47,48 +38,41 @@
     </div>
     <Sectors {pay} />
   {/snippet}
-  {#snippet table(pay: RealPay)}
+  {#snippet table({ base, last, years, moves }: RealPay)}
     <TableView
-      summary="{pay.sectors.length} supersectors"
+      summary="{moves.length - 1} supersectors and total private, {base.year} → {last.year}"
       columns={[
         "Supersector",
-        `Weekly ${String(pay.base.year)}, 1982–84 $`,
-        `Weekly ${String(pay.last.year)}, 1982–84 $`,
-        "Change",
-        `Hours ${String(pay.base.year)} → ${String(pay.last.year)}`,
-        `Share of jobs ${String(pay.base.year)} → ${String(pay.last.year)}`,
+        "Weekly pay, 1982–84 $",
+        "Hourly pay, 1982–84 $",
+        "Weekly hours",
+        "Share of production jobs",
       ]}
-      rows={moves(pay).map((m) => ({
-        key: m.s.code,
-        cells: [
-          m.s.name,
-          formatDollars(m.from.weekly, false),
-          formatDollars(m.to.weekly, false),
-          formatChange(m.to.weekly / m.from.weekly - 1, 0),
-          `${String(m.from.hours)} → ${String(m.to.hours)}`,
-          `${formatShare(m.shareFrom)} → ${formatShare(m.shareTo)}`,
-        ],
+      rows={moves.map((m) => ({
+        key: m.code,
+        strong: m.total,
+        cells: [m.name, ...m.facts.map((f) => f.value)],
       }))}
     />
     <TableView
-      summary="total private, {pay.total.years.length} years"
+      summary="total private, {years.length} years"
       columns={[
         "Year",
         "Hourly, 1982–84 $",
         "Hourly, current $",
         "Weekly hours",
         "Weekly, 1982–84 $",
-        `Weekly, ${String(pay.base.year)} = 100`,
+        `Weekly, ${String(base.year)} = 100`,
       ]}
-      rows={pay.total.years.map((y) => ({
+      rows={years.toReversed().map((y) => ({
         key: String(y.year),
         cells: [
           String(y.year),
-          formatDollars(y.hourly),
-          formatDollars(y.nominal),
-          formatHours(y.hours),
-          formatDollars(y.weekly, false),
-          index(y.weekly, pay.base.weekly).toFixed(1),
+          formatDollars(y.productionRealHourly),
+          formatDollars(y.productionHourly),
+          y.productionHours.toFixed(1),
+          formatDollars(y.productionRealWeekly, false),
+          ((100 * y.productionRealWeekly) / base.productionRealWeekly).toFixed(1),
         ],
       }))}
     />

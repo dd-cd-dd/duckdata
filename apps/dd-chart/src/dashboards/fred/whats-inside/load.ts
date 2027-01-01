@@ -1,106 +1,75 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { ink, palette } from "../../../palette";
+import { palette } from "../../../palette";
+import { formatShare, shortRelease } from "../format";
 import { OTHERS } from "../neutral";
-import { shortRelease } from "../format";
 import { scan } from "../scan";
 
-/** FRED's popularity score (0 to 100) from which a series counts as one that people look at. */
+/** FRED's popularity score (0 to 100) from which a series counts as popular. */
 const POPULAR = 10;
 
 /** How many releases the bars name: those that hold a tenth or more of some count today. */
 const NAMED = 5;
 
-/** The four ways to count the dataset, in the order the bars stack them. */
-export type Measure = "series" | "values" | "versions" | "popular";
+type Measure = "series" | "values" | "versions" | "popular";
+/** The four ways to count the dataset, in the order the bars stack them; `note` follows the total. */
 export const MEASURES: readonly {
   readonly id: Measure;
   readonly label: string;
-  /** What its total leaves unsaid, after it, or "". */
   readonly note: string;
 }[] = [
   { id: "series", label: "Series", note: "" },
   { id: "values", label: "Values today", note: "" },
-  { id: "versions", label: "Stored versions", note: "" },
+  { id: "versions", label: "Stored versions", note: "counting every revision" },
   {
     id: "popular",
-    label: "Most-viewed series",
-    note: `with popularity ${String(POPULAR)}+`,
+    label: "Popular series",
+    note: `with FRED popularity ${String(POPULAR)}+ of 100`,
   },
 ];
 
-export type Counts = Readonly<Record<Measure, number>>;
+type Counts = Readonly<Record<Measure, number>>;
 
-/** One current FRED release and what it holds under each count. */
-export interface Release {
-  readonly name: string;
-  readonly counts: Counts;
-  /** Its series with the highest popularity. */
-  readonly top: { readonly id: string; readonly title: string; readonly popularity: number };
-}
+/** One current FRED release, what it holds under each count, and its most popular series. */
+type Release = Counts & { readonly name: string; readonly detail: string };
 
 /** A band of the bars: one named release, or every other release folded together. */
-export interface Band {
-  readonly key: string;
-  readonly name: string;
-  /** The name in the key. */
-  readonly short: string;
-  readonly releases: readonly Release[];
-  readonly counts: Counts;
-  readonly color: string;
-  /** The largest share of any one count held by any one of its releases. */
-  readonly peak: number;
-}
+type Band = Release & { readonly short: string; readonly color: string };
 
 export interface Inside {
   /** Named releases by number of series, then the folded rest. */
   readonly bands: readonly Band[];
   readonly totals: Counts;
-  /** Every release, by stored versions; the table view. */
+  /** Every release, by number of series; the table view. */
   readonly releases: readonly Release[];
 }
 
-/**
- * Every current release with its series, today's values, stored versions and most-viewed series.
- * The versions are counted from `observations` reading `series_id` alone (about 0.2 MB of its
- * 56 MB); the rest is the 0.4 MB `series` table and the small `_releases`, filtered on `current`
- * for one release per series.
- */
 export async function loadInside(): Promise<Inside> {
-  const rows = await scan<{
+  // `observations` is by far the largest table, and is read for `series_id` alone.
+  const releases = await scan<{
     name: Utf8;
     series: Float64;
     values: Float64;
     versions: Float64;
     popular: Float64;
-    top_id: Utf8;
-    top_title: Utf8;
-    top_popularity: Float64;
-  }>(`with versions as (
+    detail: Utf8;
+  }>(`with stored as (
   select series_id, count(*) as versions from lake.data.fred.series.observations group by series_id
 )
-select r.release_name as name,
+select release_name as name,
   count(*)::double as series,
-  sum(s.latest_values)::double as "values",
-  sum(coalesce(v.versions, 0))::double as versions,
-  count(*) filter (where s.popularity >= ${String(POPULAR)})::double as popular,
-  arg_max(s.series_id, s.popularity) as top_id,
-  arg_max(s.title, s.popularity) as top_title,
-  max(s.popularity)::double as top_popularity
-from lake.data.fred.series.series s
-join lake.data.fred.series._releases r on r.series_id = s.series_id and r.current
-left join versions v on v.series_id = s.series_id
-group by r.release_name`);
-  if (rows.length === 0) throw new Error("No current releases in lake.data.fred.series._releases");
+  sum(latest_values)::double as "values",
+  sum(versions)::double as versions,
+  count(*) filter (where popularity >= ${String(POPULAR)})::double as popular,
+  arg_max(format('Most popular: {} ({} of 100), {}.', series_id, popularity, title), popularity) as detail
+from lake.data.fred.series.series
+join lake.data.fred.series._releases using (series_id)
+join stored using (series_id)
+where current
+group by release_name
+order by series desc, versions desc`);
 
-  const releases = rows
-    .map((r): Release => ({
-      name: r.name,
-      counts: { series: r.series, values: r.values, versions: r.versions, popular: r.popular },
-      top: { id: r.top_id, title: r.top_title, popularity: r.top_popularity },
-    }))
-    .toSorted((a, b) => b.counts.versions - a.counts.versions);
   const add = (list: readonly Release[]): Counts => {
-    const sum = (m: Measure): number => list.reduce((acc, r) => acc + r.counts[m], 0);
+    const sum = (m: Measure): number => list.reduce((acc, r) => acc + r[m], 0);
     return {
       series: sum("series"),
       values: sum("values"),
@@ -109,33 +78,26 @@ group by r.release_name`);
     };
   };
   const totals = add(releases);
-  const peak = (r: Release): number =>
-    Math.max(...MEASURES.map((m) => (totals[m.id] > 0 ? r.counts[m.id] / totals[m.id] : 0)));
-
-  // The NAMED releases with the largest share of any one count; the rest are one grey band. Named bands run by number of series, so the first bar reads sorted.
-  const ranked = releases.toSorted((a, b) => peak(b) - peak(a));
-  const named = ranked
-    .slice(0, NAMED)
-    .toSorted((a, b) => b.counts.series - a.counts.series || b.counts.versions - a.counts.versions);
-  const rest = ranked.slice(NAMED);
-  const bands = named.map((r, i): Band => ({
-    key: r.name,
-    name: r.name,
-    short: shortRelease(r.name),
-    releases: [r],
-    counts: r.counts,
-    color: palette.categorical[i] ?? ink.mixed,
-    peak: peak(r),
-  }));
-  if (rest.length > 0)
-    bands.push({
-      key: "",
-      name: `${String(rest.length)} other ${rest.length === 1 ? "release" : "releases"}`,
-      short: `${String(rest.length)} other releases`,
-      releases: rest,
-      counts: add(rest),
+  /** The largest share of any one count that a release holds. */
+  const peak = (r: Release): number => Math.max(...MEASURES.map((m) => r[m.id] / totals[m.id]));
+  const named = new Set(releases.toSorted((a, b) => peak(b) - peak(a)).slice(0, NAMED));
+  const rest = releases.filter((r) => !named.has(r));
+  const others = `${String(rest.length)} other releases`;
+  const bands = [
+    ...releases
+      .filter((r) => named.has(r))
+      .map((r, i) => ({
+        ...r,
+        short: shortRelease(r.name),
+        color: palette.categorical[i] ?? OTHERS,
+      })),
+    {
+      ...add(rest),
+      name: others,
+      short: others,
+      detail: `None holds more than ${formatShare(Math.max(...rest.map(peak)), 1)} of any count; the table view lists them.`,
       color: OTHERS,
-      peak: Math.max(...rest.map(peak)),
-    });
+    },
+  ];
   return { bands, totals, releases };
 }

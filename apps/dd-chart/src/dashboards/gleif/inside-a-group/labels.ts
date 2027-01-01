@@ -1,53 +1,24 @@
 import { textWidth } from "../format";
-import { crosses, toLine } from "./layout";
+import { crosses, toLine, type Dot, type Point } from "./layout";
 
-interface Line {
-  readonly x1: number;
-  readonly y1: number;
-  readonly x2: number;
-  readonly y2: number;
-}
-/** A name to be placed near its mark, a line of text for each string. */
+/** A name for a dot, a line of text for each string. */
 export interface Wanted {
-  readonly id: string;
+  readonly dot: Dot;
   readonly lines: readonly string[];
-  /** The mark, in px, and how far out from it its own dots reach. */
-  readonly x: number;
-  readonly y: number;
-  readonly r: number;
-  /** Of the mark alone. */
-  readonly core: number;
   /** Placed even where it must cover something. */
   readonly must: boolean;
 }
-export interface Placed {
-  readonly id: string;
+/** Where it goes: the first line's baseline, at the middle of the text. */
+interface Placed extends Point {
   readonly lines: readonly string[];
-  /** The first line's baseline, at the middle of the text. */
-  readonly x: number;
-  readonly y: number;
-  /** From the text to the mark, where it is too far off to be read without one. */
-  readonly leader?: Line;
+  /** From the text to the dot, where it is too far off to be read without one. */
+  readonly leader: { readonly from: Point; readonly to: Point } | undefined;
 }
 interface Box {
   readonly left: number;
   readonly right: number;
   readonly top: number;
   readonly bottom: number;
-}
-interface Drawing {
-  readonly width: number;
-  readonly height: number;
-  readonly dots: readonly {
-    readonly x: number;
-    readonly y: number;
-    readonly r: number;
-    /** It has dots of its own, out to `disc`, so a name beside them would be taken for its own. */
-    readonly hub: boolean;
-    readonly disc: number;
-  }[];
-  /** `heavy` is part of the longest chain, which is not to be written over. */
-  readonly lines: readonly (Line & { readonly heavy: boolean })[];
 }
 
 const LEADING = 14;
@@ -71,22 +42,49 @@ const COST = {
   besideLed: 16,
   px: 0.45,
 } as const;
-/** A disc so small that a leader goes to its hub, and not to its edge. */
-const SMALL = 48;
 /** The furthest a name stands off that may be left out: a long leader looks like a tie. */
 const REACH = 50;
 /** A name that costs more than this is left out, and is in the tooltip. */
 const DEAR = 40;
 
+const between = (a: Point, b: Point, t: number): Point => ({
+  x: a.x + (b.x - a.x) * t,
+  y: a.y + (b.y - a.y) * t,
+});
+/** Whether the line from `a` to `b` passes under a name: looked at every 6 px or so. */
+function passes(a: Point, b: Point, { left, right, top, bottom }: Box): boolean {
+  const steps = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 6);
+  for (let s = 0; s <= steps; s++) {
+    const { x, y } = between(a, b, s / Math.max(steps, 1));
+    if (x > left && x < right && y > top && y < bottom) return true;
+  }
+  return false;
+}
+
 /**
- * Each name in turn at the cheapest place round its mark: clear of the names before it and inside
+ * Each name in turn at the cheapest place round its dot: clear of the names before it and inside
  * the drawing, over as few dots and lines as can be, and near. Names are given most telling first,
- * and at most `most` are placed.
+ * and at most `most` are placed. `chain` is the longest one, which is not to be written over.
  */
-export function place(wanted: readonly Wanted[], drawing: Drawing, most: number): Placed[] {
+export function place(
+  wanted: readonly Wanted[],
+  {
+    dots,
+    chain,
+    width,
+    height,
+  }: {
+    readonly dots: readonly Dot[];
+    readonly chain: readonly Dot[];
+    readonly width: number;
+    readonly height: number;
+  },
+  most: number,
+): Placed[] {
+  const hubs = dots.filter((d) => d.hub);
   const taken: Box[] = [];
   const placed: Placed[] = [];
-  for (const { id, lines, x, y, r, core, must } of wanted) {
+  for (const { dot, lines, must } of wanted) {
     if (placed.length >= most) break;
     const [w, h] = [Math.max(...lines.map(textWidth)) + 4, lines.length * LEADING];
     let best:
@@ -98,89 +96,56 @@ export function place(wanted: readonly Wanted[], drawing: Drawing, most: number)
         // From straight up, so that a tie is won by the place above.
         const angle = (i * 2 * Math.PI) / DIRECTIONS - Math.PI / 2;
         const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-        const [cx, cy] = [x + cos * (r + gap + w / 2), y + sin * (r + gap + h / 2)];
+        const cx = dot.x + cos * (dot.disc + gap + w / 2);
+        const cy = dot.y + sin * (dot.disc + gap + h / 2);
         const box = { left: cx - w / 2, right: cx + w / 2, top: cy - h / 2, bottom: cy + h / 2 };
-        if (box.left < 0 || box.top < 0) continue;
-        if (box.right > drawing.width || box.bottom > drawing.height) continue;
-        if (
-          taken.some(
-            (t) =>
-              box.left < t.right + 6 &&
-              box.right > t.left - 6 &&
-              box.top < t.bottom + 2 &&
-              box.bottom > t.top - 2,
-          )
-        )
-          continue;
-        const near = {
-          x: Math.max(box.left, Math.min(box.right, x)),
-          y: Math.max(box.top, Math.min(box.bottom, y)),
-        };
-        const off = Math.hypot(near.x - x, near.y - y);
-        // To the edge of a large disc and not through its dots, but always to the head itself.
-        const short = (must || r < SMALL ? core : 0.88 * r) / Math.max(off, 1);
-        const to = { x: x + (near.x - x) * short, y: y + (near.y - y) * short };
-        // The head's is pointed at from any distance, but across a disc that is plainly its own.
-        const far = off - r > FAR || (must && r < 120 && off - core > FAR);
-        let cost = (off - r) * COST.px + (sin > 0.5 ? 1 : 0);
-        for (const d of drawing.dots) {
-          const [nx, ny] = [
-            Math.max(box.left, Math.min(box.right, d.x)),
-            Math.max(box.top + 2, Math.min(box.bottom - 2, d.y)),
-          ];
-          const apart = Math.hypot(nx - d.x, ny - d.y) - d.r;
-          const same = d.x === x && d.y === y;
-          if (apart < 1) cost += COST.dot;
-          else if (d.hub && !same && apart + d.r - d.disc < Math.min(10, off - r))
-            cost += must ? COST.besideLed : COST.beside;
-          else if (far && !same && toLine(d, near, to) < d.r + 1) cost += COST.crossed;
-        }
-        // Looked at every 6 px or so, which is enough to see a line pass under a name.
-        const over = (l: Line, b: Box): boolean => {
-          const steps = Math.ceil(Math.hypot(l.x2 - l.x1, l.y2 - l.y1) / 6);
-          for (let s = 0; s <= steps; s++) {
-            const px = l.x1 + ((l.x2 - l.x1) * s) / steps;
-            const py = l.y1 + ((l.y2 - l.y1) * s) / steps;
-            if (px > b.left && px < b.right && py > b.top && py < b.bottom) return true;
-          }
-          return false;
-        };
-        const leader = far ? { x1: near.x, y1: near.y, x2: to.x, y2: to.y } : undefined;
-        const along = (t: number) => ({
-          x: near.x + (to.x - near.x) * t,
-          y: near.y + (to.y - near.y) * t,
+        if (box.left < 0 || box.top < 0 || box.right > width || box.bottom > height) continue;
+        const clash = taken.some(
+          (t) =>
+            box.left < t.right + 6 &&
+            box.right > t.left - 6 &&
+            box.top < t.bottom + 2 &&
+            box.bottom > t.top - 2,
+        );
+        if (clash) continue;
+        /** The point of the text nearest a dot. */
+        const nearest = (d: Point, inset = 0): Point => ({
+          x: Math.max(box.left, Math.min(box.right, d.x)),
+          y: Math.max(box.top + inset, Math.min(box.bottom - inset, d.y)),
         });
-        for (const l of drawing.lines) {
-          const [a, b] = [
-            { x: l.x1, y: l.y1 },
-            { x: l.x2, y: l.y2 },
-          ];
-          if (over(l, box)) cost += l.heavy ? COST.heavy : COST.line;
-          if (leader === undefined) continue;
-          if (toLine(along(0.5), a, b) < 4 && toLine(along(0.8), a, b) < 4) cost += COST.along;
-          if (l.heavy && crosses(near, along(0.8), a, b)) cost += COST.crosses;
+        const from = nearest(dot);
+        const off = Math.hypot(from.x - dot.x, from.y - dot.y);
+        const to = between(dot, from, dot.r / Math.max(off, 1));
+        const far = off - dot.disc > FAR || (must && off - dot.r > FAR);
+        let cost = (off - dot.disc) * COST.px + (sin > 0.5 ? 1 : 0);
+        for (const d of dots) {
+          const near = nearest(d, 2);
+          const apart = Math.hypot(near.x - d.x, near.y - d.y);
+          if (apart < d.r + 1) cost += COST.dot;
+          else if (d === dot) continue;
+          else if (d.hub && apart - d.disc < Math.min(10, off - dot.disc))
+            cost += must ? COST.besideLed : COST.beside;
+          else if (far && toLine(d, from, to) < d.r + 1) cost += COST.crossed;
         }
-        for (const p of placed)
-          if (p.leader !== undefined && over(p.leader, box)) cost += COST.heavy;
-        if (leader !== undefined) for (const t of taken) if (over(leader, t)) cost += COST.dot;
+        const [middle, end] = [between(from, to, 0.5), between(from, to, 0.8)];
+        for (const d of hubs) {
+          const heavy = chain.includes(d);
+          if (passes(d.from, d, box)) cost += heavy ? COST.heavy : COST.line;
+          if (!far) continue;
+          if (toLine(middle, d.from, d) < 4 && toLine(end, d.from, d) < 4) cost += COST.along;
+          if (heavy && crosses(from, end, d.from, d)) cost += COST.crosses;
+        }
+        for (const { leader } of placed)
+          if (leader !== undefined && passes(leader.from, leader.to, box)) cost += COST.heavy;
+        if (far) for (const t of taken) if (passes(from, to, t)) cost += COST.dot;
         if (best === undefined || cost < best.cost - 1e-6)
-          best = {
-            cost,
-            box,
-            leader,
-          };
+          best = { cost, box, leader: far ? { from, to } : undefined };
       }
     }
     if (best === undefined || (best.cost > DEAR && !must)) continue;
     const { box, leader } = best;
     taken.push(box);
-    placed.push({
-      id,
-      lines,
-      x: (box.left + box.right) / 2,
-      y: box.top + 11,
-      ...(leader === undefined ? {} : { leader }),
-    });
+    placed.push({ lines, x: (box.left + box.right) / 2, y: box.top + 11, leader });
   }
   return placed;
 }

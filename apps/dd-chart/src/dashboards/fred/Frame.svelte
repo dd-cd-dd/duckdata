@@ -12,6 +12,7 @@
     height,
     controls,
     children,
+    summary,
     table,
   }: {
     title: string;
@@ -24,7 +25,9 @@
     controls?: Snippet;
     /** The chart and its key. */
     children: Snippet<[T]>;
-    /** Below the chart: the table view. */
+    /** What the table view holds: "50 groups". */
+    summary: (value: T) => string;
+    /** Its thead and tbody. Cells align right, but for each row's first and those with class="text-left". */
     table: Snippet<[T]>;
   } = $props();
 
@@ -42,6 +45,8 @@
     );
   });
   const stale = $derived(shown !== undefined && shown.load !== load);
+  // The table is not rendered until asked for.
+  let open = $state(false);
 </script>
 
 <section class="figure space-y-3">
@@ -61,11 +66,46 @@
   {:else}
     <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
       {@render children(shown.value)}
-    </div>
-  {/if}
-  {#if shown !== undefined && failed?.load !== load}
-    <div class={["space-y-3 transition-opacity", stale && "opacity-50"]} aria-busy={stale}>
-      {@render table(shown.value)}
+      <details class="text-sm" bind:open>
+        <summary class="cursor-pointer select-none">Table view ({summary(shown.value)})</summary>
+        {#if open}
+          <div class="mt-2 max-h-96 overflow-auto">
+            <table class="w-full border-collapse text-[13px] tabular-nums">
+              {@render table(shown.value)}
+            </table>
+          </div>
+        {/if}
+      </details>
     </div>
   {/if}
 </section>
+
+<style>
+  @layer components {
+    table :global(th) {
+      padding: 0.375rem 0.5rem;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    table :global(td) {
+      padding: 0.25rem 0.5rem;
+    }
+    table :global(:is(th, td)) {
+      text-align: right;
+    }
+    table :global(:is(thead > tr:first-child, tbody > tr) > :first-child) {
+      text-align: left;
+    }
+    table :global(thead) {
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+    }
+    table :global(thead > tr:last-child) {
+      border-bottom: 1px solid var(--ink-axis);
+    }
+    table :global(tbody > tr) {
+      border-bottom: 1px solid var(--ink-hairline);
+    }
+  }
+</style>

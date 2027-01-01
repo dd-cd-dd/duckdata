@@ -4,7 +4,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount, formatMultiple, formatSignedCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import { formatGrowth, type NycIndustries, type Part } from "./model";
 
   let {
@@ -13,7 +13,7 @@
     group,
   }: {
     data: NycIndustries;
-    /** The key of the part under the pointer, here or in the table view. */
+    /** The code of the part under the pointer or the keyboard's cursor, here or in the table view. */
     pointed?: string;
     /** The name of a group to pick out, or "". */
     group: string;
@@ -37,13 +37,13 @@
   const ys = $derived(scaleLog().domain([lo, hi]).range([side, 0]));
   // Each tick double the last, or four times it on a phone.
   const ticks = $derived(
-    (side < 400 ? [5e3, 2e4, 8e4, 3.2e5] : [5e3, 1e4, 2e4, 4e4, 8e4, 1.6e5, 3.2e5]).filter(
+    Array.from({ length: 10 }, (_, i) => 5e3 * (side < 400 ? 4 : 2) ** i).filter(
       (t) => t >= lo && t <= hi,
     ),
   );
   const city = $derived.by(() => {
     const at = (year: number) => data.totals.find((t) => t.year === year)?.jobs ?? 0;
-    return at(data.last) / Math.max(1, at(data.first));
+    return at(data.last) / at(data.first);
   });
 
   /** The visible stretch of y = k·x: it leaves the plot by the top edge for k > 1, else the right. */
@@ -55,85 +55,55 @@
   const cityLine = $derived(guide(city));
   const dots = $derived(data.parts.map((p) => ({ p, x: xs(p.before), y: ys(p.after) })));
 
-  // Names for the title's two groups, the furthest from no change either way first. Remainders are
-  // not industries, so they go unlabelled. Each label takes the first side of its dot clear of the
-  // plot's edge, other labels and other dots, or is left off.
+  // Names for the picked group, else for the two that grew and shrank the most, the furthest from no
+  // change first. Remainders are not industries, so they go unlabelled. Each label takes the first
+  // side of its dot clear of the plot's edge, other labels and other dots, or is left off.
   const labels = $derived.by(() => {
-    const wanted = data.parts
-      .filter(
-        ({ rest, supersector: { group } }) =>
-          !rest && (group.name === "Education and health" || group.name === "Manufacturing"),
-      )
-      .toSorted(
-        (a, b) => Math.abs(Math.log(b.after / b.before)) - Math.abs(Math.log(a.after / a.before)),
-      )
-      .slice(0, 6);
-    interface Box {
-      x: number;
-      y: number;
-      w: number;
-      h: number;
-    }
-    const placed: (Box & {
-      p: Part;
-      anchor: "start" | "middle" | "end";
-      tx: number;
-      ty: number;
-    })[] = [];
-    const hit = (a: Box, b: Box) =>
-      a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const named = group === "" ? [data.groups[0]?.name, data.groups.at(-1)?.name] : [group];
+    const wanted = dots
+      .filter(({ p }) => !p.rest && named.includes(p.group.name))
+      .toSorted((a, b) => Math.abs(Math.log(b.p.growth)) - Math.abs(Math.log(a.p.growth)));
     const h = TEXT.markLabel + 2;
-    for (const p of wanted) {
-      const d = dots.find((q) => q.p === p);
-      if (!d) continue;
-      const w = p.short.length * CHAR;
+    const placed: { p: Part; x: number; y: number; w: number; dx: -1 | 0 | 1 }[] = [];
+    for (const d of wanted) {
+      const w = d.p.short.length * CHAR;
       const sides = [
-        { x: d.x + R + 4, y: d.y - h / 2, anchor: "start" as const, tx: d.x + R + 4, ty: d.y },
-        { x: d.x - R - 4 - w, y: d.y - h / 2, anchor: "end" as const, tx: d.x - R - 4, ty: d.y },
-        {
-          x: d.x - w / 2,
-          y: d.y - R - 2 - h,
-          anchor: "middle" as const,
-          tx: d.x,
-          ty: d.y - R - 2 - h / 2,
-        },
-        {
-          x: d.x - w / 2,
-          y: d.y + R + 2,
-          anchor: "middle" as const,
-          tx: d.x,
-          ty: d.y + R + 2 + h / 2,
-        },
-      ];
-      const ok = sides.find(
-        (s) =>
-          s.x >= 2 &&
-          s.x + w <= side - 2 &&
-          s.y >= 2 &&
-          s.y + h <= side - 2 &&
-          !placed.some((b) => hit(b, { ...s, w, h })) &&
-          !dots.some(
-            (q) => q !== d && hit({ x: q.x - R, y: q.y - R, w: 2 * R, h: 2 * R }, { ...s, w, h }),
-          ),
-      );
-      if (ok) placed.push({ ...ok, w, h, p });
+        { dx: 1, dy: 0 },
+        { dx: -1, dy: 0 },
+        { dx: 0, dy: -1 },
+        { dx: 0, dy: 1 },
+      ] as const;
+      const clear = sides
+        .map(({ dx, dy }) => ({
+          ...{ p: d.p, w, dx },
+          x: d.x + dx * (R + 4 + w / 2),
+          y: d.y + dy * (R + 2 + h / 2),
+        }))
+        .find(
+          ({ x, y }) =>
+            Math.min(x, side - x) >= w / 2 + 2 &&
+            Math.min(y, side - y) >= h / 2 + 2 &&
+            !placed.some((l) => Math.abs(l.x - x) < (l.w + w) / 2 && Math.abs(l.y - y) < h) &&
+            !dots.some(
+              (q) => q !== d && Math.abs(q.x - x) < R + w / 2 && Math.abs(q.y - y) < R + h / 2,
+            ),
+        );
+      if (clear && placed.length < 6) placed.push(clear);
     }
     return placed;
   });
 
-  const hovered = $derived(dots.find((d) => d.p.key === pointed));
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const [x, y] = [e.clientX - box.left - M.left, e.clientY - box.top - M.top];
-    let best = { key: "", d: 16 };
+  const hovered = $derived(dots.find((d) => d.p.code === pointed));
+  // The order the arrow keys take, left to right.
+  const steps = $derived(dots.toSorted((a, b) => a.x - b.x || a.y - b.y));
+  function move(px: number, py: number) {
+    const [x, y] = [px - M.left, py - M.top];
+    let best = { code: "", d: 16 };
     for (const q of dots) {
       const d = Math.hypot(q.x - x, q.y - y);
-      if (d < best.d) best = { key: q.p.key, d };
+      if (d < best.d) best = { code: q.p.code, d };
     }
-    pointed = best.key;
+    pointed = best.code;
   }
 </script>
 
@@ -142,11 +112,21 @@
     <svg
       width={M.left + side + M.right}
       {height}
-      role="img"
-      aria-label="New York City jobs by industry, {data.first} against {data.last}, log scales"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (pointed = "")}
+      role="slider"
+      tabindex="0"
+      aria-label="New York City jobs by industry, {data.first} against {data.last}, log scales: left and right move between industries, Esc leaves"
+      aria-valuemin={1}
+      aria-valuemax={steps.length}
+      aria-valuenow={hovered ? steps.indexOf(hovered) + 1 : 1}
+      aria-valuetext={hovered &&
+        `${hovered.p.name}: ${formatCount(hovered.p.before)} jobs in ${String(data.first)}, ${formatCount(hovered.p.after)} in ${String(data.last)}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(move, () => (pointed = ""))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(steps, hovered, x)),
+        (to) => (pointed = to?.p.code ?? ""),
+      )}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ticks as t (t)}
@@ -176,30 +156,25 @@
           >
         {/each}
         <line {...cityLine} stroke={ink.primary} stroke-width={1.25} stroke-dasharray="6 3" />
+        <text x={cityLine.x2} y={cityLine.y2 - 6} text-anchor="end" class="tick"
+          >City {formatGrowth(city)}</text
+        >
 
-        {#each dots as { p, x, y } (p.key)}
-          {@const out = group !== "" && p.supersector.group.name !== group}
-          {@const colour = out ? ink.axis : p.supersector.group.colour}
-          <circle
-            cx={x}
-            cy={y}
-            r={R}
-            fill={colour}
-            stroke={out ? "none" : ink.surface}
-            opacity={out ? 0.6 : 1}
-          />
-          {#if p.rest}
-            <circle cx={x} cy={y} r={2} fill={ink.hollow} opacity={out ? 0.6 : 1} />
-          {/if}
+        {#each dots as { p, x, y } (p.code)}
+          <g opacity={group === "" || p.group.name === group ? 1 : 0.2}>
+            <circle cx={x} cy={y} r={R} fill={p.group.colour} stroke={ink.surface} />
+            {#if p.rest}
+              <circle cx={x} cy={y} r={2} fill={ink.hollow} />
+            {/if}
+          </g>
         {/each}
 
-        {#each labels as l (l.p.key)}
+        {#each labels as l (l.p.code)}
           <text
-            opacity={group !== "" && l.p.supersector.group.name !== group ? 0.45 : 1}
-            x={l.tx}
-            y={l.ty}
+            x={l.x - (l.dx * l.w) / 2}
+            y={l.y}
             dy="0.32em"
-            text-anchor={l.anchor}
+            text-anchor={l.dx === 0 ? "middle" : l.dx > 0 ? "start" : "end"}
             class="mark-label"
             fill={ink.primary}
             stroke={ink.surface}
@@ -224,16 +199,18 @@
     {#if hovered}
       {@const { p } = hovered}
       <Tip
-        {...beside(M.left + hovered.x, width)}
-        top={M.top + hovered.y + (hovered.y < side / 2 ? 12 : -100)}
+        x={M.left + hovered.x}
+        top={M.top + hovered.y}
         title={p.name}
-        sub={p.rest ? `${p.supersector.name}: the part BLS does not break out` : p.supersector.name}
+        sub={p.rest
+          ? `${p.supersector}: the rest, not published back to ${String(data.first)}`
+          : p.supersector}
         facts={[
           { label: String(data.first), value: formatCount(p.before) },
           { label: String(data.last), value: formatCount(p.after), strong: true },
           {
             label: "Growth",
-            value: `${formatGrowth(p.after / p.before)}, ${formatSignedCount(p.after - p.before)} jobs`,
+            value: `${formatGrowth(p.growth)}, ${formatSignedCount(p.after - p.before)} jobs`,
           },
         ]}
       />

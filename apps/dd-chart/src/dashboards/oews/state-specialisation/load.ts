@@ -1,240 +1,175 @@
 import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../../access";
-import { GROUPS, YEAR } from "../data";
+import { fetched } from "../../../access";
+import { GROUPS, loadYear } from "../data";
 import { sentenceCase } from "../format";
 
-/** A detailed occupation needs this many jobs in a state to be its signature: small ones are noise. */
+/** A detailed occupation needs this many jobs in a state to be named: small ones are noise. */
 export const FLOOR = 1_000;
 /** The District of Columbia: a city, kept out of the clustering and shown on its own below. */
 const DC = "11";
+/** How many runs of like states the clustering is cut into. */
+const BLOCKS = 8;
+/** A block leans towards a group when its states' geometric mean LQ is at least this. */
+const LEAN = 1.15;
 
-/** A detailed occupation in one state, at its location quotient there. */
-export interface Signature {
-  readonly code: string;
-  /** BLS's title in sentence case. */
+/** An occupation in one state. */
+export interface Occupation {
   readonly name: string;
   readonly jobs: number;
+  /** Location quotient: its share of the state's jobs over its share of the nation's. */
   readonly lq: number;
 }
 
-/** One state's row in one major group's column. */
+/** A major group in one state. */
 export interface Cell {
-  /** The group's share of the state's jobs over its share of the nation's: 1 is the US average. */
   readonly lq: number;
   readonly jobs: number;
   /** The group's share of the state's jobs, 0-1. */
   readonly share: number;
   /** The group's most concentrated detailed occupation in the state with at least FLOOR jobs. */
-  readonly top: Signature | undefined;
-}
-
-export interface Group {
-  /** The SOC major group's two digits: "45". */
-  readonly code: string;
-  readonly name: string;
-  readonly short: string;
+  readonly top: Occupation | undefined;
 }
 
 export interface State {
-  readonly fips: string;
   readonly name: string;
-  /** One per group, in Grid.groups' order. */
-  readonly cells: readonly Cell[];
-  /** The state's most concentrated detailed occupation of all, if one clears FLOOR. */
-  readonly signature: Signature | undefined;
-}
-
-/** A run of like states, as cut from the clustering, and the groups they share a lean towards. */
-export interface Block {
-  /** Index in Grid.states of its first state. */
-  readonly from: number;
-  /** Groups whose geometric mean LQ across the block is at least LEAN, strongest first, at most 3. */
-  readonly leans: readonly { readonly group: Group; readonly lq: number }[];
-  /** DC's block: one city, shown apart. */
-  readonly city: boolean;
+  /** One per group, in Grid.groups' order; undefined where BLS published no number. */
+  readonly cells: readonly (Cell | undefined)[];
+  /** The state's most concentrated detailed occupation of all with at least FLOOR jobs. */
+  readonly signature: Occupation | undefined;
 }
 
 export interface Grid {
-  /** Most unevenly spread first. */
-  readonly groups: readonly Group[];
+  /** The major groups' short names, most unevenly spread over the states first. */
+  readonly groups: readonly string[];
   /** The 50 states in clustered order, then DC. */
   readonly states: readonly State[];
-  /** In row order; DC's comes last. */
-  readonly blocks: readonly Block[];
-}
-
-/** How many runs of like states the clustering is cut into. */
-const BLOCKS = 8;
-/** A block leans towards a group when its states average at least this LQ in it. */
-const LEAN = 1.15;
-
-/** A cluster under construction: its leaves in display order. */
-interface Node {
-  readonly leaves: readonly number[];
-  readonly size: number;
+  /** Runs of like states, by their first and past-the-last index in `states`; DC is the last. */
+  readonly blocks: readonly {
+    readonly from: number;
+    readonly to: number;
+    readonly heading: string;
+  }[];
 }
 
 /**
- * Ward clustering of the rows of `x` (squared Euclidean, Lance-Williams), returning the leaves in
- * an order where each merge flips its two halves to put their nearest ends side by side, and each
- * leaf's block when the tree is cut into `k` clusters.
+ * Ward clustering of the rows of `x`: their indices in an order where each merge flips its two
+ * halves to put their nearest ends side by side, and the `k` clusters the tree is cut into.
  */
 function cluster(
   x: readonly (readonly number[])[],
   k: number,
-): { readonly order: readonly number[]; readonly block: readonly number[] } {
-  const d2 = (a: number, b: number): number =>
-    (x[a] ?? []).reduce((sum, v, j) => sum + (v - (x[b]?.[j] ?? 0)) ** 2, 0);
-  const live = new Map<number, Node>(x.map((_, i) => [i, { leaves: [i], size: 1 }]));
-  const dist = new Map<string, number>();
-  const key = (a: number, b: number) =>
-    a < b ? `${String(a)}:${String(b)}` : `${String(b)}:${String(a)}`;
-  for (let a = 0; a < x.length; a++)
-    for (let b = a + 1; b < x.length; b++) dist.set(key(a, b), d2(a, b));
-  /** The clusters standing when `k` remain, read off before the next merge. */
-  let blocks: (readonly number[])[] = [];
-  let next = x.length;
-  while (live.size > 1) {
-    if (live.size === k) blocks = [...live.values()].map((n) => n.leaves);
-    let best: readonly [number, number, number] = [-1, -1, Infinity];
-    for (const a of live.keys())
-      for (const b of live.keys())
-        if (a < b) {
-          const d = dist.get(key(a, b)) ?? Infinity;
-          if (d < best[2]) best = [a, b, d];
-        }
-    const [a, b, dab] = best;
-    const na = live.get(a);
-    const nb = live.get(b);
-    if (na === undefined || nb === undefined) break;
-    // Orient the halves so the leaves that meet in the middle are the closest pair of ends.
-    const ends = (n: Node) => [n.leaves, n.leaves.toReversed()];
-    const [left, right] = ends(na)
-      .flatMap((l) => ends(nb).map((r) => [l, r] as const))
-      .reduce((m, p) =>
-        d2(p[0].at(-1) ?? 0, p[1][0] ?? 0) < d2(m[0].at(-1) ?? 0, m[1][0] ?? 0) ? p : m,
-      );
-    const merged: Node = { leaves: [...left, ...right], size: na.size + nb.size };
-    live.delete(a);
-    live.delete(b);
-    for (const [c, nc] of live) {
-      const n = merged.size + nc.size;
-      const dac = dist.get(key(a, c)) ?? 0;
-      const dbc = dist.get(key(b, c)) ?? 0;
-      dist.set(
-        key(next, c),
-        ((na.size + nc.size) * dac + (nb.size + nc.size) * dbc - nc.size * dab) / n,
-      );
-    }
-    live.set(next++, merged);
+): { readonly order: readonly number[]; readonly cut: readonly (readonly number[])[] } {
+  const distance = (a: readonly number[] = [], b: readonly number[] = []): number =>
+    a.reduce((sum, v, j) => sum + (v - (b[j] ?? 0)) ** 2, 0);
+  let nodes = x.map((mean, i) => ({ rows: [i], mean }));
+  let cut = nodes;
+  while (nodes.length > 1) {
+    const { a, b } = nodes
+      .flatMap((a, i) =>
+        nodes.slice(i + 1).map((b) => {
+          const weight = (a.rows.length * b.rows.length) / (a.rows.length + b.rows.length);
+          return { a, b, cost: weight * distance(a.mean, b.mean) };
+        }),
+      )
+      .reduce((best, pair) => (pair.cost < best.cost ? pair : best));
+    const { rows } = [a.rows, a.rows.toReversed()]
+      .flatMap((l) =>
+        [b.rows, b.rows.toReversed()].map((r) => ({
+          rows: [...l, ...r],
+          gap: distance(x[l.at(-1) ?? 0], x[r[0] ?? 0]),
+        })),
+      )
+      .reduce((best, join) => (join.gap < best.gap ? join : best));
+    const mean = a.mean.map(
+      (v, j) => (v * a.rows.length + (b.mean[j] ?? 0) * b.rows.length) / rows.length,
+    );
+    nodes = [...nodes.filter((n) => n !== a && n !== b), { rows, mean }];
+    if (nodes.length === k) cut = nodes;
   }
-  const order = [...live.values()][0]?.leaves ?? [];
-  return { order, block: x.map((_, i) => blocks.findIndex((leaves) => leaves.includes(i))) };
+  return { order: nodes[0]?.rows ?? [], cut: cut.map((n) => n.rows) };
 }
 
 /**
- * May 2025's location quotients for the 22 major groups in the 50 states and DC, and each state's
- * most concentrated detailed occupation per group: about 0.4 MB of the year's 2 MB state file.
+ * The latest May's location quotients for the 22 major groups in the 50 states and DC, and each
+ * state's most concentrated detailed occupation per group.
  */
 export async function loadGrid(): Promise<Grid> {
-  const where = `year = ${String(YEAR)} and state_fips < '60'`;
-  const [majors, details] = await Promise.all([
-    // Nulls (BLS published no number) are dropped here; a group missing from a state then fails
-    // below, since a hole in the grid is not a zero.
-    query<{ fips: Utf8; state: Utf8; code: Utf8; name: Utf8; jobs: Float64; lq: Float64 }>(
-      `select state_fips as fips, state_name as state, occupation_code as code,
-  occupation_name as name, employment::double as jobs, location_quotient as lq
+  const year = await loadYear();
+  // Residual "All Other" occupations (codes ending in 9) are left out: they are what each state's
+  // survey could not place, not a kind of work.
+  const published = await fetched<{
+    fips: Utf8;
+    state: Utf8;
+    level: Utf8;
+    major: Utf8;
+    name: Utf8;
+    jobs: Float64;
+    lq: Float64;
+  }>(
+    `select state_fips as fips, state_name as state, occupation_group as level,
+  left(occupation_code, 2) as major, occupation_name as name, employment::double as jobs,
+  location_quotient as lq
 from lake.data.bls.oews.state
-where ${where} and occupation_group in ('total', 'major')
-  and employment is not null and location_quotient is not null`,
-    ),
-    // Residual "All Other" occupations (codes ending in 9) are left out: they are what each
-    // state's survey could not place, not a kind of work.
-    query<{ fips: Utf8; code: Utf8; name: Utf8; jobs: Float64; lq: Float64 }>(
-      `select state_fips as fips, occupation_code as code, occupation_name as name,
-  employment::double as jobs, location_quotient as lq
-from lake.data.bls.oews.state
-where ${where} and occupation_group = 'detailed' and employment >= ${String(FLOOR)}
-  and location_quotient is not null and right(occupation_code, 1) <> '9'
-qualify row_number() over (partition by state_fips, left(occupation_code, 2)
-  order by location_quotient desc) = 1`,
-    ),
-  ]);
-
-  const top = new Map(
-    details.map((r): [string, Signature] => [
-      `${r.fips}/${r.code.slice(0, 2)}`,
-      { code: r.code, name: sentenceCase(r.name), jobs: r.jobs, lq: r.lq },
-    ]),
+where year = ${String(year)} and state_fips < '60' and location_quotient is not null
+  and (occupation_group in ('total', 'major') or occupation_group = 'detailed'
+    and employment >= ${String(FLOOR)} and right(occupation_code, 1) <> '9')
+qualify row_number() over (partition by fips, level, major order by lq desc, jobs desc) = 1
+order by lq desc, fips, jobs desc`,
+    { by: "year", values: [year] },
   );
-  const totals = new Map(majors.filter((r) => r.code === "00-0000").map((r) => [r.fips, r]));
-  const codes = [
-    ...new Set(majors.filter((r) => r.code !== "00-0000").map((r) => r.code.slice(0, 2))),
-  ].toSorted();
-  const named = new Map(majors.map((r) => [r.code.slice(0, 2), r.name]));
-  const lookup = new Map(majors.map((r) => [`${r.fips}/${r.code.slice(0, 2)}`, r]));
+  const rows = published.map((r) => ({ ...r, name: sentenceCase(r.name) }));
+  const lookup = new Map(rows.map((r) => [`${r.fips} ${r.level} ${r.major}`, r]));
+  const areas = rows
+    .filter((r) => r.level === "total")
+    .toSorted((a, b) => Number(a.fips === DC) - Number(b.fips === DC));
 
-  const rows = [...totals.values()].map((t) => {
-    const cells = codes.map((code): Cell => {
-      const r = lookup.get(`${t.fips}/${code}`);
-      if (r === undefined) throw new Error(`No location quotient for ${t.state} in ${code}-0000`);
-      return { lq: r.lq, jobs: r.jobs, share: r.jobs / t.jobs, top: top.get(`${t.fips}/${code}`) };
+  // Columns, most uneven first: the variance of ln LQ across the 50 states, DC's extremes left out.
+  const columns = Array.from(GROUPS, ([major, short]) => {
+    const cells = areas.map((area): Cell | undefined => {
+      const r = lookup.get(`${area.fips} major ${major}`);
+      const top = lookup.get(`${area.fips} detailed ${major}`);
+      return r && { lq: r.lq, jobs: r.jobs, share: r.jobs / area.jobs, top };
     });
-    const signature = cells
-      .map((c) => c.top)
-      .reduce<Signature | undefined>(
-        (a, s) => (s !== undefined && (a === undefined || s.lq > a.lq) ? s : a),
-        undefined,
-      );
-    return { fips: t.fips, name: t.state, cells, signature };
-  });
-  const states = rows.filter((r) => r.fips !== DC);
-  const dc = rows.find((r) => r.fips === DC);
-  if (states.length !== 50 || dc === undefined)
-    throw new Error(`Expected 50 states and DC, read ${String(rows.length)} areas`);
-
-  // Columns, most uneven first: standard deviation of ln LQ across the 50 states, DC's extremes left out.
-  const logs = states.map((s) => s.cells.map((c) => Math.log(c.lq)));
-  const spread = codes.map((_, j) => {
-    const v = logs.map((row) => row[j] ?? 0);
-    const mean = v.reduce((a, b) => a + b, 0) / v.length;
-    return Math.sqrt(v.reduce((a, b) => a + (b - mean) ** 2, 0) / v.length);
-  });
-  const columns = codes.map((_, j) => j).toSorted((a, b) => (spread[b] ?? 0) - (spread[a] ?? 0));
-  const groups = columns.map((j): Group => {
-    const code = codes[j] ?? "";
-    const name = (named.get(code) ?? code).replace(/ Occupations$/, "");
-    return { code, name, short: GROUPS.get(code) ?? name };
-  });
+    const known = cells.slice(0, -1).flatMap((c) => (c ? [Math.log(c.lq)] : []));
+    const mean = known.reduce((a, b) => a + b, 0) / known.length;
+    // An unpublished number counts as the states' average, so that it sways no cluster.
+    const logs = cells.map((c) => (c ? Math.log(c.lq) : mean));
+    return { short, cells, logs, spread: known.reduce((a, b) => a + (b - mean) ** 2, 0) };
+  }).toSorted((a, b) => b.spread - a.spread);
 
   // Rows: like states together, the end with more farm work (the most uneven group) on top.
-  const { order, block } = cluster(logs, BLOCKS);
-  const first = columns[0] ?? 0;
-  const lean = (part: readonly number[]) =>
-    part.reduce((sum, i) => sum + (logs[i]?.[first] ?? 0), 0);
-  const half = Math.floor(order.length / 2);
-  const flip = lean(order.slice(0, half)) < lean(order.slice(-half));
-  const ordered = flip ? order.toReversed() : order;
-  const arranged = [...ordered.map((i) => ({ i, block: block[i] ?? 0 })), { i: -1, block: BLOCKS }];
-  const arrangedStates = arranged.flatMap(({ i }): State[] => {
-    const r = i < 0 ? dc : states[i];
-    if (r === undefined) return [];
-    return [{ ...r, cells: columns.map((j) => r.cells[j]).filter((c) => c !== undefined) }];
-  });
-  const blocks = arranged.flatMap(({ block: b }, row): Block[] => {
-    if (row > 0 && arranged[row - 1]?.block === b) return [];
-    const members = arrangedStates.filter((_, k) => arranged[k]?.block === b);
-    const leans = groups
-      .map((group, col) => ({
-        group,
-        lq: Math.exp(
-          members.reduce((sum, m) => sum + Math.log(m.cells[col]?.lq ?? 1), 0) / members.length,
-        ),
-      }))
+  const { order, cut } = cluster(
+    areas.slice(0, -1).map((_, i) => columns.map((c) => c.logs[i] ?? 0)),
+    BLOCKS,
+  );
+  const lean = (members: readonly number[], logs: readonly number[] = []): number =>
+    members.reduce((sum, i) => sum + (logs[i] ?? 0), 0) / members.length;
+  const half = order.length / 2;
+  const flip =
+    lean(order.slice(0, half), columns[0]?.logs) < lean(order.slice(half), columns[0]?.logs);
+  const arranged = [...(flip ? order.toReversed() : order), order.length];
+  const blocks = cut.map((members) => {
+    const from = Math.min(...members.map((i) => arranged.indexOf(i)));
+    const leans = columns
+      .map((c) => ({ short: c.short, lq: Math.exp(lean(members, c.logs)) }))
       .filter((l) => l.lq >= LEAN)
       .toSorted((a, b) => b.lq - a.lq)
-      .slice(0, 3);
-    return [{ from: row, leans, city: b === BLOCKS }];
+      .slice(0, 3)
+      .map((l) => l.short);
+    const heading = leans.length === 0 ? "No shared lean" : `More: ${leans.join(" · ")}`;
+    return { from, to: from + members.length, heading };
   });
-  return { groups, states: arrangedStates, blocks };
+  return {
+    groups: columns.map((c) => c.short),
+    states: arranged.flatMap((i) => {
+      const area = areas[i];
+      if (area === undefined) return [];
+      const signature = rows.find((r) => r.fips === area.fips && r.level === "detailed");
+      return [{ name: area.state, cells: columns.map((c) => c.cells[i]), signature }];
+    }),
+    blocks: [
+      ...blocks.toSorted((a, b) => a.from - b.from),
+      { from: order.length, to: arranged.length, heading: "" },
+    ],
+  };
 }

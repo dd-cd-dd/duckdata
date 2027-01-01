@@ -1,22 +1,12 @@
 import { TEXT, chartFont } from "../../font";
 
-export const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
 const whole = new Intl.NumberFormat("en");
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
+const monthYear = new Intl.DateTimeFormat("en", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 /** "1,209,505". */
 export const formatCount = (n: number): string => whole.format(n);
@@ -43,9 +33,9 @@ export function formatShare(part: number, total: number): string {
 }
 /** A month counted as year × 12 + month − 1: "Mar 2019". */
 export const formatMonth = (month: number): string =>
-  `${MONTHS[month % 12] ?? ""} ${String(Math.floor(month / 12))}`;
+  monthYear.format(Date.UTC(1970, month - 1970 * 12));
 
-/** Release names short enough to label a mark with; others keep their full name. */
+/** Short names for the releases big or unusual enough to be labelled; others keep their full name. */
 const SHORT: ReadonlyMap<string, string> = new Map([
   ["Z.1 Financial Accounts of the United States", "Z.1 Financial Accounts"],
   [
@@ -56,25 +46,9 @@ const SHORT: ReadonlyMap<string, string> = new Map([
   ["FR Y-14M Large Bank Credit Card and Mortgage Data", "FR Y-14M bank loans"],
   ["Primary Mortgage Market Survey", "Freddie Mac rate survey"],
   ["Senior Loan Officer Opinion Survey on Bank Lending Practices", "Senior Loan Officer survey"],
-  ["Charge-Off and Delinquency Rates on Loans and Leases at Commercial Banks", "Bank charge-offs"],
-  ["NBER Macrohistory Database", "NBER Macrohistory"],
   ["Optimal Blue Mortgage Market Indices", "Optimal Blue"],
-  ["Cleveland Financial Stress Index", "Cleveland stress index"],
-  ["H.4.1 Factors Affecting Reserve Balances", "H.4.1 Fed balance sheet"],
-  ["H.15 Selected Interest Rates", "H.15 Interest rates"],
-  ["AD&Co US Mortgage High Yield Index", "AD&Co mortgage index"],
   ["SOI Tax Stats - Historical Data Tables", "SOI tax tables"],
-  ["Interest Rate on Reserve Balances", "Interest on reserves"],
-  ["Job Openings and Labor Turnover Survey", "JOLTS"],
-  ["S&P Cotality Case-Shiller Home Price Indices", "Case-Shiller"],
-  ["Unemployment Insurance Weekly Claims Report", "Weekly jobless claims"],
-  ["Distributional Financial Accounts", "Distributional Accounts"],
   ["Temporary Open Market Operations", "Temporary open market ops"],
-  ["A Millennium of Macroeconomic Data for the UK", "UK millennium of data"],
-  [
-    "Survey of Secondary Market Prices and Yields, and Interest Rates for Home Loans",
-    "HUD secondary market survey",
-  ],
 ]);
 export const shortRelease = (name: string): string => SHORT.get(name) ?? name;
 

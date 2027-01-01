@@ -3,70 +3,50 @@
   import { ink, palette } from "../../../palette";
   import { formatPercent, formatPoints } from "../format";
   import Tip from "../Tip.svelte";
-  import { BASE, type Lines } from "./model";
+  import { BASE, type Lines, type Year } from "./model";
 
   // The country's line and the same with the 1990 industry mix, on a scale that shows their gap.
   let { lines }: { lines: Lines } = $props();
 
-  // Both lines are the same measure, solid and dashed, so only the gap between them is coloured.
-  const ORANGE = palette.categorical[1];
   let width = $state(0);
   const height = 400;
   const [top, bottom, left, right] = [32, 26, 36, 10];
-  const last = $derived(lines.years.length - 1);
-  const xEnd = $derived(Math.max(left + 1, width - right));
+  const xEnd = $derived(width - right);
+  const [first, base, latest] = $derived(lines.marks);
   const x = $derived(
-    scaleLinear()
-      .domain([lines.years[0] ?? BASE, lines.years[last] ?? BASE])
-      .range([left, xEnd]),
+    scaleLinear().domain([first.year, latest.year]).range([left, xEnd]).clamp(true),
   );
-  const values = $derived([...lines.total, ...lines.fixed]);
+  const values = $derived(lines.years.flatMap((p) => [p.total, p.fixed]));
   const y = $derived(
     scaleLinear()
-      .domain([
-        Math.floor(Math.min(...values) * 20) / 20,
-        Math.max(0.55, Math.ceil(Math.max(...values) * 20) / 20),
-      ])
+      .domain([Math.min(...values), Math.max(...values)])
+      .nice(5)
       .range([height - bottom, top]),
   );
-  const xs = $derived(lines.years.map((year) => x(year)));
-  const path = (v: readonly number[], from = 0) =>
-    v
-      .slice(from)
-      .map((s, i) => `${i === 0 ? "M" : "L"}${(xs[i + from] ?? 0).toFixed(1)},${y(s).toFixed(1)}`)
-      .join("");
-  // The gap after BASE: along the actual line, back along the counterfactual.
-  const gap = $derived(
-    `${path(lines.total, lines.base)}${lines.fixed
-      .map((s, i) => [s, i] as const)
-      .slice(lines.base)
-      .reverse()
-      .map(([s, i]) => `L${(xs[i] ?? 0).toFixed(1)},${y(s).toFixed(1)}`)
-      .join("")}Z`,
-  );
-  const yearTicks = $derived(lines.years.filter((year) => year % (width >= 520 ? 10 : 20) === 0));
+  const trace = (points: readonly Year[], line: "total" | "fixed") =>
+    points.map((p) => `${x(p.year).toFixed(1)},${y(p[line]).toFixed(1)}`).join("L");
+  const since = $derived(lines.years.filter(({ year }) => year >= BASE));
 
-  /** The year index under the pointer or the keyboard. */
-  let at = $state<number | undefined>(undefined);
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const year = x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left);
-    at = lines.years.reduce(
-      (b, yr, k) => (Math.abs(yr - year) < Math.abs((lines.years[b] ?? 0) - year) ? k : b),
-      0,
-    );
+  /** The year under the pointer or the keyboard. */
+  let at = $state.raw<Year>();
+  const now = $derived(at ?? latest);
+  const clear = () => (at = undefined);
+  function point(e: PointerEvent & { readonly currentTarget: Element }) {
+    const year = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
+    at = lines.years.find((p) => p.year === year);
   }
   function key(e: KeyboardEvent) {
+    const i = lines.years.indexOf(now);
     const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: (at ?? last) - 1,
-      ArrowRight: (at ?? last) + 1,
+      ArrowLeft: Math.max(0, i - 1),
+      ArrowRight: i + 1,
       Home: 0,
-      End: last,
+      End: -1,
     };
     const to = steps[e.key];
     if (to === undefined) return;
     e.preventDefault();
-    at = Math.max(0, Math.min(last, to));
+    at = lines.years.at(to) ?? latest;
   }
 </script>
 
@@ -76,79 +56,73 @@
     {height}
     role="slider"
     aria-label="Year: women's share of all payroll jobs, and the same with the {BASE} industry mix"
-    aria-valuemin={lines.years[0]}
-    aria-valuemax={lines.years[last]}
-    aria-valuenow={lines.years[at ?? last]}
-    aria-valuetext="{lines.years[at ?? last]}: {formatPercent(
-      lines.total[at ?? last] ?? 0,
-    )} of all jobs, {formatPercent(lines.fixed[at ?? last] ?? 0)} with the {BASE} mix"
-    class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+    aria-valuemin={first.year}
+    aria-valuemax={latest.year}
+    aria-valuenow={now.year}
+    aria-valuetext="{now.year}: {formatPercent(now.total)} of all jobs, {formatPercent(
+      now.fixed,
+    )} with the {BASE} mix"
+    class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     tabindex="0"
+    onpointerdown={point}
     onpointermove={point}
-    onpointerleave={() => (at = undefined)}
+    onpointercancel={clear}
+    onpointerleave={(e) => {
+      if (e.pointerType !== "touch") clear();
+    }}
     onkeydown={key}
-    onfocus={() => (at ??= last)}
-    onblur={() => (at = undefined)}
+    onfocus={() => (at ??= latest)}
+    onblur={clear}
   >
     <text x="0" y="12" class="axis-title">Women's share of jobs</text>
     <g class="tick">
-      {#each y.ticks(6) as t (t)}
+      {#each y.ticks(5) as t (t)}
         <line x1={left} x2={xEnd} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
         <text x={left - 6} y={y(t) + 4} text-anchor="end">{Math.round(t * 100)}%</text>
       {/each}
-      <line x1={left} x2={xEnd} y1={y.range()[0]} y2={y.range()[0]} stroke={ink.axis} />
-      {#each yearTicks as year (year)}
+      <line x1={left} x2={xEnd} y1={height - bottom} y2={height - bottom} stroke={ink.axis} />
+      {#each x.ticks(width >= 520 ? 6 : 3) as year (year)}
         <text x={x(year)} y={height - 8} text-anchor="middle">{year}</text>
       {/each}
     </g>
 
-    <path d={gap} fill={ORANGE} />
+    <!-- Both lines are the same measure, solid and dashed, so only the gap between them is coloured. -->
     <path
-      d={path(lines.fixed)}
-      fill="none"
-      stroke={ink.primary}
-      stroke-width={2}
-      stroke-dasharray="5 4"
-      stroke-linejoin="round"
+      d="M{trace(since, 'total')}L{trace(since.toReversed(), 'fixed')}Z"
+      fill={palette.categorical[1]}
     />
-    <path
-      d={path(lines.total)}
-      fill="none"
-      stroke={ink.primary}
-      stroke-width={2.5}
-      stroke-linejoin="round"
-    />
-    <circle cx={x(BASE)} cy={y(lines.total[lines.base] ?? 0)} r={4} fill={ink.primary} />
+    <g fill="none" stroke={ink.primary} stroke-linejoin="round">
+      <path d="M{trace(lines.years, 'fixed')}" stroke-width={2} stroke-dasharray="5 4" />
+      <path d="M{trace(lines.years, 'total')}" stroke-width={2.5} />
+    </g>
+    <circle cx={x(BASE)} cy={y(base.total)} r={4} fill={ink.primary} />
 
     <g class="mark-label" fill={ink.primary} text-anchor="end">
-      <text x={xEnd} y={y(lines.total[last] ?? 0) - 9} font-weight={600}>All payroll jobs</text>
-      <text x={xEnd} y={y(lines.fixed[last] ?? 0) + 18}>With the {BASE} industry mix</text>
+      <text x={xEnd} y={y(latest.total) - 9} font-weight={600}>All payroll jobs</text>
+      <text x={xEnd} y={y(latest.fixed) + 18}>With the {BASE} industry mix</text>
     </g>
 
-    {#if at !== undefined}
-      {@const cx = xs[at] ?? 0}
-      <line x1={cx} x2={cx} y1={top} y2={y.range()[0]} stroke={ink.primary} stroke-opacity={0.35} />
-      {#each [lines.total[at] ?? 0, lines.fixed[at] ?? 0] as v, k (k)}
-        <circle {cx} cy={y(v)} r={4} fill={ink.primary} />
-      {/each}
+    {#if at}
+      {@const cx = x(at.year)}
+      <line x1={cx} x2={cx} y1={top} y2={height - bottom} stroke={ink.primary} opacity={0.35} />
+      <circle {cx} cy={y(at.total)} r={4} fill={ink.primary} />
+      <circle {cx} cy={y(at.fixed)} r={4} fill={ink.primary} />
     {/if}
   </svg>
 
-  {#if at !== undefined}
-    {@const cx = xs[at] ?? 0}
-    {@const [total, fixed] = [lines.total[at] ?? 0, lines.fixed[at] ?? 0]}
+  {#if at}
     <Tip
-      title={String(lines.years[at] ?? "")}
+      title={String(at.year)}
       facts={[
-        { label: "All payroll jobs", value: formatPercent(total), strong: true },
+        { label: "All payroll jobs", value: formatPercent(at.total), strong: true },
         {
           label: `With the ${String(BASE)} industry mix`,
-          value: formatPercent(fixed),
+          value: formatPercent(at.fixed),
           strong: true,
         },
-        { label: "Due to the mix", value: formatPoints(total - fixed, true) },
+        { label: "Due to the mix", value: formatPoints(at.total - at.fixed, true) },
       ]}
-      at={{ top: 8, left: cx > width / 2 ? cx - 268 : cx + 12 }}
+      at={{ x: x(at.year), within: width, bottom: bottom + 8 }}
     />
   {/if}
 </div>

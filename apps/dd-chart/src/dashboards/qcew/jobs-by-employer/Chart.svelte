@@ -1,9 +1,10 @@
 <script lang="ts">
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink, palette } from "../../../palette";
-  import { formatChange, formatCompact, formatMonth } from "../format";
+  import { formatChange, formatCompact, formatCompactShort, formatMonth } from "../format";
+  import { scrub } from "../scrub";
   import Tip from "../Tip.svelte";
-  import { EMPLOYERS, HALF, NAMES, PANELS, type Employer, type Jobs } from "./load";
+  import { EMPLOYERS, NAMES, PANELS, type Employer, type Jobs } from "./load";
 
   // One panel per employer on one time axis. Each panel has its own level but all share one log
   // scale per pixel, so the same height is the same percentage change in every panel.
@@ -13,77 +14,65 @@
   /** Total height of the four panels' plots; each takes its share by its log range. */
   const PLOT = 520;
   const [left, right, head, gap, bottom] = [44, 14, 26, 12, 24];
+  const plotBottom = PLOT + PANELS.length * (head + gap) - gap;
+  const height = plotBottom + bottom;
+  /** Months either side of the centred 12-month mean. */
+  const HALF = 6;
   let width = $state(0);
   const n = $derived(jobs.length);
   const month = (i: number) => formatMonth(jobs.first + i);
   const x = $derived(
     scaleLinear()
       .domain([0, n - 1])
-      .range([left, Math.max(left + 1, width - right)]),
+      .range([left, width - right]),
   );
   const ranges = $derived(
     PANELS.map((employer) => {
-      const v = jobs.series[employer].jobs;
-      return { employer, lo: Math.min(...v) / 1.015, hi: Math.max(...v) * 1.015 };
+      const v = jobs.series[employer];
+      return { employer, v, lo: Math.min(...v) / 1.015, hi: Math.max(...v) * 1.015 };
     }),
   );
   /** Pixels per unit of natural log: the one proportional scale every panel shares. */
   const perLog = $derived(PLOT / ranges.reduce((s, r) => s + Math.log(r.hi / r.lo), 0));
   const panels = $derived.by(() => {
     let top = 0;
-    return ranges.map(({ employer, lo, hi }) => {
+    return ranges.map(({ employer, v, lo, hi }) => {
       const h = perLog * Math.log(hi / lo);
       const y0 = top + head;
       top = y0 + h + gap;
-      const count = Math.max(3, Math.round(h / 45));
-      const marks = scaleLinear().domain([lo, hi]).ticks(count);
-      const step = (marks[1] ?? hi) - (marks[0] ?? lo);
       return {
         employer,
+        v,
         y0,
         h,
         y: scaleLog()
           .domain([lo, hi])
           .range([y0 + h, y0]),
-        ticks: marks,
-        digits: step >= 1e6 ? 0 : step >= 1e5 ? 1 : 2,
+        ticks: scaleLinear()
+          .domain([lo, hi])
+          .ticks(Math.max(3, Math.round(h / 45))),
+        // The mean of the two 12-month windows around each month, so it is centred on the month.
+        trend: v
+          .slice(HALF, -HALF)
+          .map(
+            (_, k) =>
+              [...v.slice(k, k + 12), ...v.slice(k + 1, k + 13)].reduce((a, b) => a + b, 0) / 24,
+          ),
       };
     });
   });
-  const height = $derived((panels.at(-1)?.y0 ?? 0) + (panels.at(-1)?.h ?? 0) + bottom);
-  const plotTop = $derived(panels[0]?.y0 ?? 0);
-  const plotBottom = $derived(height - bottom);
   const years = $derived(
-    Array.from({ length: n }, (_, i) => jobs.first + i).flatMap((m, i) =>
-      m % 12 === 0 && (m / 12) % (width >= 560 ? 5 : 10) === 0 ? [{ i, year: m / 12 }] : [],
-    ),
+    jobs.series.all.flatMap((_, i) => {
+      const year = (jobs.first + i) / 12;
+      return year % (width >= 560 ? 5 : 10) === 0 ? [{ i, year }] : [];
+    }),
   );
   const path = (v: readonly number[], y: (v: number) => number, from = 0) =>
     v.map((s, k) => `${k === 0 ? "M" : "L"}${x(k + from).toFixed(1)},${y(s).toFixed(1)}`).join("");
 
   /** The month index under the pointer or the keyboard. */
   let at = $state<number | undefined>(undefined);
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const i = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
-    at = Math.max(0, Math.min(n - 1, i));
-  }
-  function key(e: KeyboardEvent) {
-    const from = at ?? n - 1;
-    const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: from - 1,
-      ArrowRight: from + 1,
-      PageUp: from - 12,
-      PageDown: from + 12,
-      Home: 0,
-      End: n - 1,
-    };
-    const to = steps[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.max(0, Math.min(n - 1, to));
-  }
-  const value = (employer: Employer, i: number) => jobs.series[employer].jobs[i] ?? 0;
+  const value = (employer: Employer, i: number) => jobs.series[employer][i] ?? 0;
   const readout = (i: number) =>
     EMPLOYERS.map((e) => `${NAMES[e]} ${formatCompact(value(e, i))}`).join(", ");
 </script>
@@ -93,26 +82,17 @@
     <svg
       {width}
       {height}
-      role="slider"
       aria-label="Month: jobs at private employers and at local, state and federal government"
-      aria-valuemin={0}
-      aria-valuemax={n - 1}
-      aria-valuenow={at ?? n - 1}
       aria-valuetext="{month(at ?? n - 1)}: {readout(at ?? n - 1)}"
-      class="block touch-none outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-      tabindex="0"
-      onpointermove={point}
-      onpointerleave={() => (at = undefined)}
-      onkeydown={key}
-      onfocus={() => (at ??= n - 1)}
-      onblur={() => (at = undefined)}
+      class="block touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      {...scrub(x, [0, n - 1], at, (i) => (at = i), 12)}
     >
       {#each jobs.downturns as s (s.from)}
         <rect
           x={x(s.from - 0.5)}
           width={x(s.to + 0.5) - x(s.from - 0.5)}
-          y={plotTop}
-          height={plotBottom - plotTop}
+          y={head}
+          height={plotBottom - head}
           fill={ink.wash}
         />
       {/each}
@@ -123,16 +103,15 @@
         {/each}
       </g>
       {#each panels as p (p.employer)}
-        {@const s = jobs.series[p.employer]}
-        <text x={left} y={p.y0 - 8} class="axis-title">{NAMES[p.employer]}</text>
+        <text x={left} y={p.y0 - 8} class="axis-title">{NAMES[p.employer]}, jobs</text>
         {#each p.ticks as t (t)}
           <text x={left - 6} y={p.y(t) + 4} text-anchor="end" class="tick"
-            >{(t / 1e6).toFixed(p.digits)}M</text
+            >{formatCompactShort(t)}</text
           >
         {/each}
-        <path d={path(s.jobs, p.y)} fill="none" stroke={LINE} stroke-width="1.5" />
+        <path d={path(p.v, p.y)} fill="none" stroke={LINE} stroke-width="1.5" />
         <path
-          d={path(s.trend, p.y, HALF)}
+          d={path(p.trend, p.y, HALF)}
           fill="none"
           stroke={ink.mixed}
           stroke-width={2}
@@ -147,7 +126,7 @@
             y={by - bh / 2 + 4}
             text-anchor="end"
             class="mark-label"
-            fill={ink.secondary}>10%</text
+            fill={ink.secondary}>10% change</text
           >
         {:else if p.employer === "federal"}
           {#each jobs.census as peak (peak)}
@@ -166,7 +145,7 @@
         <line
           x1={cx}
           x2={cx}
-          y1={plotTop}
+          y1={head}
           y2={plotBottom}
           stroke={ink.primary}
           stroke-opacity={0.35}
@@ -185,10 +164,10 @@
       sub={at >= jobs.preliminary ? "Preliminary" : undefined}
       left={cx > width / 2 ? cx - 300 : cx + 12}
       top={0}
-      width="w-72"
+      width={288}
     >
       <div class="mt-1 grid grid-cols-[auto_1fr_auto] gap-x-2 tabular-nums">
-        <span></span><span></span><span class="text-right text-secondary">on a year</span>
+        <span></span><span></span><span class="text-right text-secondary">vs year before</span>
         {#each EMPLOYERS as e (e)}
           {@const v = value(e, at)}
           <span class={["text-right font-semibold", e === "all" && "mt-1"]}>{formatCompact(v)}</span

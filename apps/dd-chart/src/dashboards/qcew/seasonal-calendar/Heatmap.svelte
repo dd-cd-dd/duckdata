@@ -6,8 +6,8 @@
   import Tip from "../Tip.svelte";
   import { fill, type Group } from "./load";
 
-  // Rows are grouped under small headings; a cell's colour is its index against the trend. The
-  // pointer or the arrow keys pick a cell, and the tooltip snippet says what it is.
+  // Rows are grouped under small headings; a cell's colour is its departure from trend. The
+  // pointer, a tap or the arrow keys pick a cell, and the tooltip snippet says what it is.
   let {
     groups,
     columns,
@@ -25,104 +25,64 @@
   } = $props();
 
   const ROW = 14;
-  const GAP = 7;
-  const AXIS = 20;
+  /** The room above a group: its heading, and over the first the column names. */
+  const HEAD = 20;
   const FONT = TEXT.tick;
 
   let width = $state(0);
-  const CELL = 8;
-  // Names on the left, group brackets on the right; the cells take what is left, CELL at least. A
-  // narrow chart gives the brackets' room to the names.
-  const groupWidth = $derived(
-    width < 360
-      ? 0
-      : groups.reduce(
-          (w, g) => (g.label === "" ? w : Math.max(w, textWidth(g.label, FONT) + 18)),
-          0,
-        ),
-  );
   const labelWidth = $derived(
     Math.min(
-      Math.max(120, Math.min(width * 0.45, width - groupWidth - CELL * columns.length)),
-      groups.reduce(
-        (w, g) => g.rows.reduce((v, r) => Math.max(v, textWidth(r.name, FONT) + 10), w),
-        0,
-      ),
+      width * 0.45,
+      Math.max(...groups.flatMap((g) => g.rows.map((r) => textWidth(r.name, FONT) + 10))),
     ),
   );
-  const cell = $derived(
-    Math.max(CELL, Math.min(56, (width - labelWidth - groupWidth) / columns.length)),
-  );
-  const header = $derived((name: string) =>
-    cell >= 26 ? name.slice(0, 3) : cell >= 10 ? name.slice(0, 1) : "",
-  );
+  const cell = $derived(Math.min(56, (width - labelWidth) / columns.length));
 
   const layout = $derived.by(() => {
-    let y = AXIS;
-    const heads: { label: string; y: number; end: number }[] = [];
+    let y = 0;
     const lines: { row: T; y: number }[] = [];
-    /** The white fields the cells sit on: one a group, so the gaps between keep the background. */
-    const fields: { y: number; height: number }[] = [];
-    for (const group of groups) {
-      const top = y;
-      for (const row of group.rows) {
-        lines.push({ row, y });
-        y += ROW;
-      }
-      fields.push({ y: top - 1, height: y - top + 1 });
-      if (groupWidth > 0 && group.label !== "")
-        heads.push({ label: group.label, y: top, end: y - 1 });
-      y += GAP;
-    }
-    return { heads, lines, fields, height: y - GAP + 2 };
+    const heads = groups.map(({ label, rows }) => {
+      const top = y + HEAD;
+      lines.push(...rows.map((row, i) => ({ row, y: top + i * ROW })));
+      y = top + rows.length * ROW;
+      return { label, y: top, height: y - top };
+    });
+    return { heads, lines, height: y + 2 };
   });
 
   /** The picked cell: an index into layout.lines and a column. */
   let active = $state<{ line: number; col: number }>();
   const picked = $derived(active && layout.lines[active.line]);
+  const clear = () => (active = undefined);
+  const clamp = (v: number, count: number) => Math.max(0, Math.min(count - 1, v));
 
   function pick(e: PointerEvent & { currentTarget: SVGSVGElement }) {
     const box = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - box.left - labelWidth;
     const y = e.clientY - box.top;
     const line = layout.lines.findIndex((l) => y >= l.y && y < l.y + ROW);
-    const col = Math.floor(x / cell);
-    active =
-      line >= 0 && col >= 0 && col < columns.length
-        ? { line, col }
-        : line >= 0 && x < 0
-          ? { line, col: active?.line === line ? active.col : 0 }
-          : undefined;
+    const col = clamp(Math.floor((e.clientX - box.left - labelWidth) / cell), columns.length);
+    active = line < 0 ? undefined : { line, col };
   }
 
   function onkeydown(e: KeyboardEvent) {
-    const now = active ?? { line: 0, col: 0 };
-    const moves: Record<string, { line: number; col: number }> = {
-      ArrowUp: { line: Math.max(0, now.line - 1), col: now.col },
-      ArrowDown: { line: Math.min(layout.lines.length - 1, now.line + 1), col: now.col },
-      ArrowLeft: { line: now.line, col: Math.max(0, now.col - 1) },
-      ArrowRight: { line: now.line, col: Math.min(columns.length - 1, now.col + 1) },
+    const moves: Readonly<Record<string, readonly [lines: number, cols: number]>> = {
+      ArrowUp: [-1, 0],
+      ArrowDown: [1, 0],
+      ArrowLeft: [0, -1],
+      ArrowRight: [0, 1],
     };
-    const next = moves[e.key];
-    if (next) {
-      // The first arrow press shows the first cell rather than moving off it.
-      active = active === undefined ? now : next;
-      e.preventDefault();
-    } else if (e.key === "Escape" && active) {
-      active = undefined;
-      e.preventDefault();
-    }
+    const move = moves[e.key];
+    if (e.key === "Escape") clear();
+    if (move === undefined) return;
+    e.preventDefault();
+    // The first arrow press shows the first cell rather than moving off it.
+    active = active
+      ? {
+          line: clamp(active.line + move[0], layout.lines.length),
+          col: clamp(active.col + move[1], columns.length),
+        }
+      : { line: 0, col: 0 };
   }
-
-  // The tooltip sits beside the cell, flipped left when it would leave the chart.
-  const TIP = 288;
-  const tipX = $derived(
-    active === undefined
-      ? 0
-      : labelWidth + (active.col + 1) * cell + 8 + TIP > width
-        ? Math.max(0, labelWidth + active.col * cell - TIP - 8)
-        : labelWidth + (active.col + 1) * cell + 8,
-  );
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -135,42 +95,35 @@
       aria-label="{label}. Arrow keys move between cells."
       tabindex="0"
       class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      onpointerdown={pick}
       onpointermove={pick}
-      onpointerleave={() => (active = undefined)}
-      onblur={() => (active = undefined)}
+      onpointercancel={clear}
+      onpointerleave={(e) => {
+        if (e.pointerType !== "touch") clear();
+      }}
+      onblur={clear}
       {onkeydown}
     >
       {#each columns as name, c (name)}
         <text
           x={labelWidth + (c + 0.5) * cell}
-          y={AXIS - 6}
+          y={HEAD - 6}
           text-anchor="middle"
-          class={["tick", active?.col === c && "fill-ink font-semibold"]}>{header(name)}</text
+          class={["tick", active?.col === c && "fill-ink font-semibold"]}
+          >{name.slice(0, cell >= 26 ? 3 : 1)}</text
         >
       {/each}
       {#each layout.heads as head (head.label)}
-        {@const x = labelWidth + cell * columns.length + 6}
-        <path
-          d="M{x},{head.y + 0.5}h3V{head.end - 0.5}h-3"
-          fill="none"
-          stroke={ink.axis}
-          stroke-width="1"
-        />
-        <text
-          x={x + 8}
-          y={head.y + Math.min(ROW, head.end - head.y) / 2}
-          dominant-baseline="central"
-          class="mark-label"
-          fill={ink.secondary}>{head.label}</text
+        <text x={labelWidth - 6} y={head.y - 6} text-anchor="end" class="tick font-semibold"
+          >{head.label}</text
         >
-      {/each}
-      {#each layout.fields as field (field.y)}
+        <!-- The white field the cells sit on, so the room between groups keeps the background. -->
         <rect
           class="on-white"
           x={labelWidth - 1}
-          y={field.y}
+          y={head.y - 1}
           width={cell * columns.length + 1}
-          height={field.height}
+          height={head.height + 1}
           fill={ink.surface}
         />
       {/each}
@@ -187,7 +140,7 @@
           <rect
             x={labelWidth + c * cell}
             y={line.y}
-            width={Math.max(0, cell - 1)}
+            width={cell - 1}
             height={ROW - 1}
             fill={fill(value)}
           />
@@ -209,7 +162,13 @@
     </svg>
     <div role="status">
       {#if active && picked}
-        <Tip title={picked.row.name} left={tipX} top={Math.max(0, picked.y - 8)} width="w-72">
+        <!-- Below the row, so it never covers the one being read. -->
+        <Tip
+          title={picked.row.name}
+          left={labelWidth + (active.col + 1) * cell + 8}
+          top={picked.y + ROW + 4}
+          width={288}
+        >
           {@render tip(picked.row, active.col)}
         </Tip>
       {/if}

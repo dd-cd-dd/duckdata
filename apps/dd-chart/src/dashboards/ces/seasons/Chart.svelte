@@ -11,57 +11,20 @@
     formatPoints,
   } from "../format";
   import Key from "../Key.svelte";
+  import { ARROWS } from "../keys";
   import Tip from "../Tip.svelte";
-  import { formatWindow, label, type Seasons, type Sector } from "./model";
+  import type { Seasons } from "./model";
 
   let { seasons }: { seasons: Seasons } = $props();
   const uid = $props.id();
 
-  /** Fixed line heights in px (a 2px gap between lines), so a tooltip can sit by any row. */
-  const STRIP = 96;
-  const AXIS = 16;
-  const HEAD = 30;
-  const ROW = 22;
-  const GAP = 2;
-
-  // Total nonfarm, then the two groups, each under its heading; `y` is the line's top.
-  type Line =
-    | { readonly kind: "head"; readonly text: string; readonly y: number }
-    | { readonly kind: "row"; readonly sector: Sector; readonly at: number; readonly y: number };
-  const lines = $derived.by((): Line[] => {
-    const groups: readonly (readonly [string, readonly Sector[]])[] = [
-      ["", [seasons.total]],
-      ["Swing more than the total, by when they peak", seasons.bigger],
-      ["Swing less than the total", seasons.smaller],
-    ];
-    const out: Line[] = [];
-    let y = STRIP + GAP + AXIS + GAP;
-    let at = 0;
-    for (const [text, sectors] of groups) {
-      if (sectors.length === 0) continue;
-      if (text !== "") {
-        out.push({ kind: "head", text, y });
-        y += HEAD + GAP;
-      }
-      for (const sector of sectors) {
-        out.push({ kind: "row", sector, at: at++, y });
-        y += ROW + GAP;
-      }
-    }
-    return out;
-  });
-  /** The white fields behind the cells: one for each run of rows, so headings keep the background. */
-  const fields = $derived(
-    lines.reduce<{ readonly y: number; readonly rows: number }[]>((runs, line, i) => {
-      const run = runs.at(-1);
-      if (line.kind === "head") return runs;
-      return run === undefined || lines[i - 1]?.kind === "head"
-        ? [...runs, { y: line.y, rows: 1 }]
-        : [...runs.slice(0, -1), { y: run.y, rows: run.rows + 1 }];
-    }, []),
-  );
-  const rows = $derived(lines.flatMap((l) => (l.kind === "row" ? [l] : [])));
-  const widest = $derived(Math.max(...rows.map((l) => l.sector.swingJobs)));
+  const groups = $derived([
+    { heading: "", sectors: [seasons.total] },
+    { heading: "Bigger % swing than the total, by when they peak", sectors: seasons.bigger },
+    { heading: "Smaller % swing, biggest first", sectors: seasons.smaller },
+  ]);
+  const rows = $derived(groups.flatMap((g) => g.sectors));
+  const widest = $derived(Math.max(...rows.map((s) => s.swingJobs)));
 
   let width = $state(0);
   const narrow = $derived(width < 760);
@@ -72,6 +35,7 @@
 
   // The strip: total nonfarm's average change from the month before, as counted and as adjusted,
   // on one scale, with room above and below the bars for their labels.
+  const STRIP = 96;
   let stripWidth = $state(0);
   const changes = $derived(seasons.total.months.flatMap((m) => [m.rawChange, m.adjustedChange]));
   const y = $derived(
@@ -82,74 +46,52 @@
   const col = $derived(stripWidth / 12);
   const bar = $derived(Math.max(0, Math.min(14, (col - (col < 14 ? 2 : 6)) / 2)));
   /** The month whose unadjusted change is largest: both its bars are labelled. */
-  const marked = $derived.by(() => {
-    const raw = seasons.total.months.map((m) => Math.abs(m.rawChange));
-    return raw.indexOf(Math.max(...raw));
-  });
+  const marked = $derived(
+    seasons.total.months.reduce((a, b) => (Math.abs(b.rawChange) > Math.abs(a.rawChange) ? b : a)),
+  );
 
-  /** The hovered or keyboard-chosen cell: a row of `rows`, a month 0-11, or 12 for the swing bar. */
-  let active = $state<{ readonly row: number; readonly col: number } | undefined>();
+  /** The hovered or keyboard-chosen cell: a sector and a month 0-11, or 12 for the swing bar. */
+  let active = $state.raw<{ readonly sector: Seasons["total"]; readonly col: number }>();
 
   function onkeydown(e: KeyboardEvent) {
-    const steps: Partial<Record<string, readonly [number, number]>> = {
-      ArrowUp: [-1, 0],
-      ArrowDown: [1, 0],
-      ArrowLeft: [0, -1],
-      ArrowRight: [0, 1],
-    };
-    if (e.key === "Escape" && active !== undefined) {
-      active = undefined;
-      e.preventDefault();
-      return;
-    }
-    const step = steps[e.key];
+    if (e.key === "Escape") active = undefined;
+    const step = ARROWS[e.key];
     if (step === undefined) return;
     e.preventDefault();
-    const [dr, dc] = active === undefined ? [0, 0] : step;
-    const now = active ?? { row: 0, col: 0 };
+    if (active === undefined) {
+      active = { sector: seasons.total, col: 0 };
+      return;
+    }
+    const row = Math.max(0, Math.min(rows.length - 1, rows.indexOf(active.sector) + step[0]));
     active = {
-      row: Math.max(0, Math.min(rows.length - 1, now.row + dr)),
-      col: Math.max(0, Math.min(12, now.col + dc)),
+      sector: rows[row] ?? active.sector,
+      col: Math.max(0, Math.min(12, active.col + step[1])),
     };
   }
-
-  const tip = $derived.by(() => {
-    const line = active === undefined ? undefined : rows[active.row];
-    if (active === undefined || line === undefined) return undefined;
-    return {
-      sector: line.sector,
-      y: line.y,
-      col: active.col,
-      month: line.sector.months[active.col],
-    };
-  });
 </script>
 
 <div class="font-chart space-y-2">
-  <Key scale={SEASON} />
+  <div class="flex flex-wrap items-center gap-x-4">
+    <span class="axis-title">Unadjusted jobs against adjusted, {seasons.years} average</span>
+    <Key scale={SEASON} />
+  </div>
 
-  <div class="relative" bind:clientWidth={width}>
-    {#each fields as field (field.y)}
-      <div
-        class="on-white absolute"
-        style:left="{labelWidth}px"
-        style:right="{swingWidth}px"
-        style:top="{field.y - GAP}px"
-        style:height="{field.rows * (ROW + GAP) + GAP}px"
-      ></div>
-    {/each}
-    <!-- An ARIA grid: rows are display: contents, so their cells sit in the one CSS grid. -->
+  <div bind:clientWidth={width}>
+    <!-- An ARIA grid: every row is a subgrid of the one CSS grid. -->
     <div
       role="grid"
       aria-readonly="true"
       aria-label="For each sector and calendar month, how far unadjusted employment sits from the seasonally adjusted count, and each sector's swing in jobs; arrow keys move between cells"
       aria-activedescendant={active === undefined
         ? undefined
-        : `${uid}-${String(active.row)}-${String(active.col)}`}
+        : `${uid}-${active.sector.code}-${String(active.col)}`}
       tabindex="0"
-      class="relative grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      class="grid gap-0.5 text-xs outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       style:grid-template-columns="{labelWidth}px repeat(12, minmax(0, 1fr)) {swingWidth}px"
-      onpointerleave={() => (active = undefined)}
+      onpointerleave={(e) => {
+        // A finger leaves as it lifts: what it tapped stays until the focus goes.
+        if (e.pointerType === "mouse") active = undefined;
+      }}
       {onkeydown}
       onfocusout={(e) => {
         // Focus moving onto one of its own cells (a click) keeps the chosen cell.
@@ -158,7 +100,7 @@
       }}
     >
       <div class="contents" aria-hidden="true">
-        <span class="h-[96px] pr-2 leading-snug">
+        <span class="h-24 pr-2 leading-snug">
           <span class="axis-title block">Monthly change in nonfarm jobs</span>
           <span class="mt-1 flex flex-wrap gap-x-3 text-secondary">
             <span class="inline-flex items-center gap-1"
@@ -173,8 +115,10 @@
             >
           </span>
         </span>
-        <div class="col-span-12 h-[96px]" bind:clientWidth={stripWidth}>
+        <div class="col-span-12 h-24" bind:clientWidth={stripWidth}>
           {#if stripWidth > 0}
+            {@const raw = marked.rawChange}
+            {@const adjusted = marked.adjustedChange}
             <svg
               width={stripWidth}
               height={STRIP}
@@ -184,14 +128,15 @@
               <line x1="0" x2={stripWidth} y1={y(0)} y2={y(0)} stroke={ink.axis} />
               {#each seasons.total.months as m, c (c)}
                 {@const x = c * col + col / 2}
-                {@const on = active?.row === 0 && active.col === c}
                 <rect
                   role="presentation"
                   x={c * col}
                   width={col}
                   height={STRIP}
-                  fill={on ? ink.wash : "transparent"}
-                  onpointerenter={() => (active = { row: 0, col: c })}
+                  fill={active?.sector === seasons.total && active.col === c
+                    ? ink.wash
+                    : "transparent"}
+                  onpointerenter={() => (active = { sector: seasons.total, col: c })}
                 />
                 {#each [{ v: m.rawChange, fill: ink.hollow, dx: -bar - 1 }, { v: m.adjustedChange, fill: ink.primary, dx: 1 }] as b (b.fill)}
                   <rect
@@ -205,33 +150,23 @@
                     stroke-width={bar < 4 ? 0.5 : 1}
                   />
                 {/each}
-                {#if marked === c}
-                  {@const raw = m.rawChange}
-                  {@const adjusted = m.adjustedChange}
-                  <!-- The raw label at its bar's end; the adjusted one beside it, across the axis
-                     from its own small bar when the two point opposite ways. -->
-                  {@const side = Math.sign(adjusted) === Math.sign(raw) ? adjusted : raw}
-                  <text
-                    class="mark-label pointer-events-none tabular-nums"
-                    x={x - 1}
-                    y={raw < 0 ? y(raw) + 12 : y(raw) - 3}
-                    text-anchor="end"
-                    fill={ink.primary}>{formatJobsChange(raw)}</text
-                  >
-                  <text
-                    class="mark-label pointer-events-none tabular-nums"
-                    x={x + 1}
-                    y={side === raw
-                      ? raw < 0
-                        ? y(0) + 11
-                        : y(0) - 3
-                      : adjusted < 0
-                        ? y(adjusted) + 11
-                        : y(adjusted) - 3}
-                    fill={ink.primary}>{formatJobsChange(adjusted)}</text
-                  >
-                {/if}
               {/each}
+              <!-- The raw label at its bar's end; the adjusted one beside it, on the same side of the
+                 axis, where the next month's bars are not. -->
+              <g
+                transform="translate({(marked.month + 0.5) * col} 0)"
+                class="mark-label pointer-events-none tabular-nums"
+                fill={ink.primary}
+              >
+                <text x="-1" y={raw < 0 ? y(raw) + 12 : y(raw) - 3} text-anchor="end"
+                  >{formatJobsChange(raw)}</text
+                >
+                <text
+                  x="1"
+                  y={raw < 0 ? y(Math.min(0, adjusted)) + 11 : y(Math.max(0, adjusted)) - 3}
+                  >{formatJobsChange(adjusted)}</text
+                >
+              </g>
             </svg>
           {/if}
         </div>
@@ -239,119 +174,101 @@
       </div>
       <div role="row" class="contents">
         <span role="columnheader"></span>
-        {#each MONTHS as month, c (month)}
+        {#each MONTHS as month (month)}
           <span role="columnheader" aria-label={month} class="tick h-4 text-center leading-4"
-            >{!narrow ? month.slice(0, 3) : c % 3 === 0 ? month.slice(0, 1) : ""}</span
+            >{month.slice(0, narrow ? 1 : 3)}</span
           >
         {/each}
         <span role="columnheader" class="axis-title h-4 pl-2 leading-4" aria-label="Swing in jobs"
           >{narrow ? "Swing" : "Swing in jobs"}</span
         >
       </div>
-      {#each lines as line (line.kind === "row" ? line.sector.code : line.text)}
-        {#if line.kind === "head"}
-          <span
-            class="col-span-full flex h-[30px] items-end pb-0.5 text-secondary"
-            aria-hidden="true">{line.text}</span
-          >
-        {:else}
-          {@const s = line.sector}
-          {@const on = active?.row === line.at}
-          <div role="row" class="contents">
-            <span
-              role="rowheader"
-              class={[
-                "h-[22px] truncate pr-2 leading-[22px]",
-                s === seasons.total ? "font-semibold" : "",
-                on ? "underline" : "",
-              ]}
-              title={label(s)}>{label(s)}</span
-            >
-            {#each s.months as m, c (c)}
+      {#each groups as { heading, sectors } (heading)}
+        {#if heading !== ""}
+          <span class="col-span-full flex h-[30px] items-end pb-0.5 text-secondary">{heading}</span>
+        {/if}
+        <div role="rowgroup" class="relative col-span-full grid grid-cols-subgrid gap-y-0.5">
+          <!-- The white field behind the cells; headings keep the background. -->
+          <div class="on-white absolute -inset-0.5 col-start-2 col-end-14"></div>
+          {#each sectors as s (s.code)}
+            {@const at = active?.sector === s ? active.col : undefined}
+            <div role="row" class="relative col-span-full grid h-[22px] grid-cols-subgrid">
+              <span
+                role="rowheader"
+                class={[
+                  "truncate pr-2 leading-[22px]",
+                  s === seasons.total && "font-semibold",
+                  at !== undefined && "underline",
+                ]}
+                title={s.label}>{s.label}</span
+              >
+              {#each s.months as m, c (c)}
+                <span
+                  role="gridcell"
+                  tabindex="-1"
+                  id="{uid}-{s.code}-{c}"
+                  aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
+                  class={["on-white rounded-[2px]", at === c && "outline-2 outline-ink"]}
+                  style:background-color={diverging(m.gap, SEASON)}
+                  onpointerenter={() => (active = { sector: s, col: c })}
+                ></span>
+              {/each}
               <span
                 role="gridcell"
                 tabindex="-1"
-                id="{uid}-{line.at}-{c}"
-                aria-label="{MONTHS[c]}: {formatChange(m.gap)}"
-                class="h-[22px] rounded-[2px]"
-                style:background-color={diverging(m.gap, SEASON)}
-                style:outline={on && active?.col === c ? `2px solid ${ink.primary}` : "none"}
-                onpointerenter={() => (active = { row: line.at, col: c })}
-              ></span>
-            {/each}
-            <span
-              role="gridcell"
-              tabindex="-1"
-              id="{uid}-{line.at}-12"
-              class="relative flex h-[22px] items-center pl-2"
-              onpointerenter={() => (active = { row: line.at, col: 12 })}
-            >
-              <span
-                class="h-3 shrink-0 rounded-r-[2px]"
-                style:width="{Math.max(1, (s.swingJobs / widest) * barMax)}px"
-                style:background-color={on && active?.col === 12 ? ink.tinted : ink.mixed}
-              ></span>
-              <span class="ml-1 tabular-nums">{formatJobs(s.swingJobs)}</span>
-            </span>
-          </div>
-        {/if}
+                id="{uid}-{s.code}-12"
+                class="flex items-center pl-2"
+                onpointerenter={() => (active = { sector: s, col: 12 })}
+              >
+                <span
+                  class="h-3 shrink-0 rounded-r-[2px]"
+                  style:width="{Math.max(1, (s.swingJobs / widest) * barMax)}px"
+                  style:background-color={at === 12 ? ink.tinted : ink.mixed}
+                ></span>
+                <span class="ml-1 tabular-nums">{formatJobs(s.swingJobs)}</span>
+              </span>
+              {#if at !== undefined}
+                {@const m = s.months[at]}
+                {@const before = MONTHS[(at + 11) % 12]?.slice(0, 3) ?? ""}
+                <Tip
+                  title={s.label}
+                  sub={m && `${MONTHS[at] ?? ""}, average of ${seasons.years}`}
+                  facts={m === undefined
+                    ? [
+                        {
+                          label: "Swing",
+                          value: `${formatJobs(s.swingJobs)} jobs, ${formatPoints(s.swing)}`,
+                          strong: true,
+                        },
+                        ...[s.low, s.high].map((end) => ({
+                          label: `${end === s.low ? "Lowest" : "Highest"}, ${MONTHS[end.month] ?? ""}`,
+                          value: `${formatChange(end.gap)} · ${formatJobsChange(end.jobs)}`,
+                        })),
+                      ]
+                    : [
+                        {
+                          label: "Unadjusted against adjusted",
+                          value: `${formatChange(m.gap)} · ${formatJobsChange(m.jobs)}`,
+                          strong: true,
+                        },
+                        {
+                          label: `From ${before}, unadjusted`,
+                          value: formatJobsChange(m.rawChange),
+                        },
+                        {
+                          label: `From ${before}, adjusted`,
+                          value: formatJobsChange(m.adjustedChange),
+                        },
+                      ]}
+                  note={s.note}
+                  width={288}
+                  at={{ x: labelWidth + Math.min(at + 0.5, 12) * col, within: width, top: 28 }}
+                />
+              {/if}
+            </div>
+          {/each}
+        </div>
       {/each}
     </div>
-
-    {#if tip !== undefined}
-      {@const s = tip.sector}
-      {@const m = tip.month}
-      {@const lo = s.months[s.low]}
-      {@const hi = s.months[s.high]}
-      <Tip
-        title={label(s)}
-        sub={m === undefined
-          ? s.rest
-            ? `${s.name} less its sectors shown here`
-            : undefined
-          : `${MONTHS[tip.col] ?? ""}, average of ${formatWindow(seasons)}`}
-        facts={m === undefined
-          ? [
-              {
-                label: "Swing",
-                value: `${formatJobs(s.swingJobs)} jobs, ${formatPoints(s.swing)}`,
-                strong: true,
-              },
-              ...(lo === undefined || hi === undefined
-                ? []
-                : [
-                    {
-                      label: `Lowest, ${MONTHS[s.low] ?? ""}`,
-                      value: `${formatChange(lo.gap)} · ${formatJobsChange(lo.jobs)}`,
-                    },
-                    {
-                      label: `Highest, ${MONTHS[s.high] ?? ""}`,
-                      value: `${formatChange(hi.gap)} · ${formatJobsChange(hi.jobs)}`,
-                    },
-                  ]),
-            ]
-          : [
-              {
-                label: "Unadjusted against adjusted",
-                value: `${formatChange(m.gap)} · ${formatJobsChange(m.jobs)}`,
-                strong: true,
-              },
-              {
-                label: `From ${MONTHS[(tip.col + 11) % 12]?.slice(0, 3) ?? ""}, unadjusted`,
-                value: formatJobsChange(m.rawChange),
-              },
-              {
-                label: `From ${MONTHS[(tip.col + 11) % 12]?.slice(0, 3) ?? ""}, adjusted`,
-                value: formatJobsChange(m.adjustedChange),
-              },
-            ]}
-        note={m !== undefined && s.rest ? `${s.name} less its sectors shown here.` : undefined}
-        width="w-72"
-        at={{
-          top: tip.y + ROW + 6,
-          ...(tip.col < 6 ? { left: labelWidth + 8 } : { right: swingWidth + 8 }),
-        }}
-      />
-    {/if}
   </div>
 </div>

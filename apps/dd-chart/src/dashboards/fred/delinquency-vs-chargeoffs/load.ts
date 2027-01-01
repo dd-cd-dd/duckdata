@@ -2,23 +2,19 @@ import type { Float64, Int32 } from "apache-arrow";
 import { query } from "../../../access";
 import { palette } from "../../../palette";
 
-/** The two size groups the Fed splits commercial banks into; "all banks" is their weighted mix. */
-export type Group = "large" | "other";
-export const GROUPS: readonly Group[] = ["large", "other"];
-
-export const NAMES: Readonly<Record<Group, string>> = {
-  large: "100 largest banks",
-  other: "All other banks",
-};
-
-/** Blue for the big banks, whose crisis was the larger, and orange for the rest. */
-export const COLORS: Readonly<Record<Group, string>> = {
-  large: palette.categorical[0],
-  other: palette.categorical[1],
-};
+/** One of the two size groups the Fed splits commercial banks into; "all banks" is their weighted mix. */
+export interface Group {
+  readonly key: "large" | "other";
+  readonly name: string;
+  readonly color: string;
+}
+export const GROUPS: readonly Group[] = [
+  { key: "large", name: "100 largest banks", color: palette.categorical[0] },
+  { key: "other", name: "All other banks", color: palette.categorical[1] },
+];
 
 /** One group's two rates, percent of its single-family mortgage loans, averaged over a year. */
-export interface Rates {
+interface Rates {
   readonly delinquency: number;
   readonly chargeOff: number;
 }
@@ -38,10 +34,8 @@ export const yearLabel = (y: Year): string =>
     : `${String(y.year)}, ${y.quarters === 1 ? "Q1" : `Q1 to Q${String(y.quarters)}`}`;
 
 /**
- * The four seasonally adjusted series (the N-suffixed ids are their unadjusted twins), today's
- * value of each quarter only (`latest`: each value has about five published versions), averaged
- * into calendar years over the quarters that have all four. The ids prune the read to a few row
- * groups of three columns; 4 x 143 values come back as 36 rows.
+ * The four seasonally adjusted series (the N-suffixed ids are their unadjusted twins), today's value
+ * of each quarter, averaged into calendar years. The ids prune the read to a few row groups.
  */
 export async function loadYears(): Promise<readonly Year[]> {
   const rows = await query<{
@@ -52,22 +46,13 @@ export async function loadYears(): Promise<readonly Year[]> {
     other_dq: Float64;
     other_co: Float64;
   }>(
-    `with quarterly as (
-  select date,
-    max(value) filter (series_id = 'DRSFRMT100S') as large_dq,
-    max(value) filter (series_id = 'CORSFRMT100S') as large_co,
-    max(value) filter (series_id = 'DRSFRMOBS') as other_dq,
-    max(value) filter (series_id = 'CORSFRMOBS') as other_co
-  from lake.data.fred.series.observations
-  where latest and value is not null
-    and series_id in ('DRSFRMT100S', 'CORSFRMT100S', 'DRSFRMOBS', 'CORSFRMOBS')
-  group by date
-  having count(*) = 4
-)
-select year(date)::int as year, count(*)::int as quarters,
-  avg(large_dq) as large_dq, avg(large_co) as large_co,
-  avg(other_dq) as other_dq, avg(other_co) as other_co
-from quarterly
+    `select year(date)::int as year, count(distinct date)::int as quarters,
+  avg(value) filter (series_id = 'DRSFRMT100S') as large_dq,
+  avg(value) filter (series_id = 'CORSFRMT100S') as large_co,
+  avg(value) filter (series_id = 'DRSFRMOBS') as other_dq,
+  avg(value) filter (series_id = 'CORSFRMOBS') as other_co
+from lake.data.fred.series.observations
+where latest and series_id in ('DRSFRMT100S', 'CORSFRMT100S', 'DRSFRMOBS', 'CORSFRMOBS')
 group by year
 order by year`,
   );

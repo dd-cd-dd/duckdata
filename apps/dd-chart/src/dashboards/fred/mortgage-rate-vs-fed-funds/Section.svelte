@@ -1,26 +1,22 @@
 <script lang="ts">
-  import { formatPercent } from "../format";
+  import { formatPercent, formatSigned } from "../format";
   import Frame from "../Frame.svelte";
-  import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
   import { loadRates, type Month } from "./load";
-  import { formatGap, gap, year } from "./model";
 
   const load = loadRates();
 
-  /** Annual means for the table view, from the months each year holds. */
+  /** Annual means for the table view, newest first, from the months each year holds. */
   function years(months: readonly Month[]) {
-    const by = new Map<number, Month[]>();
-    for (const m of months) by.set(year(m.month), [...(by.get(year(m.month)) ?? []), m]);
-    return [...by].map(([y, ms]) => {
-      const mean = (f: (m: Month) => number): number =>
-        ms.reduce((s, m) => s + f(m), 0) / ms.length;
+    const yearOf = (m: Month): number => Math.floor(m.month / 12);
+    return [...new Set(months.map(yearOf))].toReversed().map((year) => {
+      const held = months.filter((m) => yearOf(m) === year);
       return {
-        y,
-        mortgage: mean((m) => m.mortgage),
-        funds: mean((m) => m.funds),
-        gap: mean(gap),
-        inverted: ms.filter((m) => gap(m) < 0).length,
+        year,
+        months: held.length,
+        mortgage: held.reduce((sum, m) => sum + m.mortgage, 0) / held.length,
+        funds: held.reduce((sum, m) => sum + m.funds, 0) / held.length,
+        red: held.filter((m) => m.mortgage < m.funds).length,
       };
     });
   }
@@ -31,32 +27,30 @@
   deck="Monthly average 30-year fixed mortgage rate and federal funds rate, against each other and over time. Red is where a mortgage cost less than the Fed's rate."
   {load}
   what="the mortgage and federal funds rates"
-  height="607px"
+  height="609px"
+  summary={(months: readonly Month[]) => `${String(years(months).length)} years`}
 >
   {#snippet children(months: readonly [Month, ...Month[]])}
     <Chart {months} />
   {/snippet}
   {#snippet table(months: readonly [Month, ...Month[]])}
-    {@const rows = years(months)}
-    <TableView summary="{rows.length} years">
-      <thead>
-        <tr>
-          {#each ["Year", "30-year mortgage", "Federal funds", "Gap", "Months inverted"] as h (h)}
-            <th>{h}</th>
-          {/each}
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.y)}
-          <tr>
-            <td>{r.y}</td>
-            <td>{formatPercent(r.mortgage)}</td>
-            <td>{formatPercent(r.funds)}</td>
-            <td>{formatGap(r.gap)}</td>
-            <td>{r.inverted}</td>
-          </tr>
+    <thead>
+      <tr>
+        {#each ["Year", "Mortgage", "Fed funds", "Gap, points", "Months in red"] as h (h)}
+          <th>{h}</th>
         {/each}
-      </tbody>
-    </TableView>
+      </tr>
+    </thead>
+    <tbody>
+      {#each years(months) as r (r.year)}
+        <tr>
+          <td>{r.year}{r.months < 12 ? ` (${String(r.months)} months)` : ""}</td>
+          <td>{formatPercent(r.mortgage)}</td>
+          <td>{formatPercent(r.funds)}</td>
+          <td>{formatSigned(r.mortgage - r.funds, 2)}</td>
+          <td>{r.red}</td>
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Frame>

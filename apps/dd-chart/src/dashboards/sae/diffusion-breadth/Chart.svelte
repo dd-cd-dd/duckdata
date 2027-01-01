@@ -1,99 +1,97 @@
 <script lang="ts">
-  import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
-  import type { Month, Universe } from "../data";
+  import type { Month, Span, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
-  import { SPANS, UNIVERSES, colourOf, formatIndex, type Diffusion } from "./model";
+  import { along, diverging, pointing, stepping } from "../ui";
+  import { formatIndex, type Diffusion } from "./model";
 
   let { data }: { data: Diffusion } = $props();
 
-  const LINE: Readonly<Record<Universe, string>> = {
-    states: ink.primary,
-    msas: palette.categorical[0],
-  };
+  const SPANS: readonly Span[] = [12, 6, 3, 1];
+  const LINES: readonly { universe: Universe; name: string; colour: string }[] = [
+    { universe: "states", name: "States", colour: ink.primary },
+    { universe: "msas", name: "Metros", colour: palette.categorical[0] },
+  ];
+  const strip = diverging(50);
   const ROW = 15;
-  const M = { top: 34, right: 50, bottom: 24, left: 30 } as const;
+  const M = { top: 34, right: 60, bottom: 24, left: 30 } as const;
   let width = $state(0);
   const lineH = $derived(width < 640 ? 200 : 260);
   const stripTop = $derived(lineH + 44);
   const stripH = SPANS.length * ROW;
-  const height = $derived(M.top + stripTop + stripH + M.bottom);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
-
-  const n = $derived(data.months.length);
-  const xs = $derived(
-    scaleLinear()
-      .domain([0, n - 1])
-      .range([0, plotW]),
-  );
-  const ys = $derived(scaleLinear().domain([0, 100]).range([lineH, 0]));
-  const cellW = $derived(plotW / Math.max(1, n - 1));
-  const tOf = (year: number): number => (year - (data.months[0]?.year ?? year)) * 12;
-  const xTicks = $derived(
-    [1995, 2000, 2005, 2010, 2015, 2020, 2025].filter((y) => width >= 640 || y % 10 === 0),
-  );
-
+  const step = $derived(plotW / Math.max(1, data.latest.t));
+  const y = (index: number): number => lineH * (1 - index / 100);
   const line = (u: Universe): string =>
-    data.months
-      .map((m, i) => `${i === 0 ? "M" : "L"}${xs(m.t).toFixed(1)},${ys(m.index[u][12]).toFixed(1)}`)
-      .join("");
-  const area = $derived(
-    `${line("states")}L${xs(n - 1).toFixed(1)},${ys(50).toFixed(1)}L0,${ys(50).toFixed(1)}Z`,
-  );
+    `M${data.months.map((m) => `${String(m.t * step)},${String(y(m.index[u][12]))}`).join("L")}`;
+  // The end labels are pushed apart, as the two lines can end together.
+  const metrosOver = $derived(data.latest.index.msas[12] > data.latest.index.states[12]);
 
-  let hovered = $state<Month>();
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const t = Math.round(xs.invert(e.clientX - box.left - M.left));
-    hovered = data.months[Math.max(0, Math.min(n - 1, t))];
-  }
+  let hovered = $state.raw<Month>();
+  const move = (x: number) => {
+    const t = Math.round((x - M.left) / step);
+    hovered = data.months[Math.max(0, Math.min(data.latest.t, t))];
+  };
+  const preliminary = (m: Month): string => (m.preliminary ? " (preliminary)" : "");
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
-      {height}
-      role="img"
+      height={M.top + stripTop + stripH + M.bottom}
+      role="slider"
+      tabindex="0"
       aria-label="Diffusion index of nonfarm jobs across states and metros, {data.months[0]
-        ?.year} to {data.latest.year}"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (hovered = undefined)}
+        ?.year} to {data.latest.year}: left and right move between months, Esc leaves"
+      aria-valuemin={0}
+      aria-valuemax={data.latest.t}
+      aria-valuenow={(hovered ?? data.latest).t}
+      aria-valuetext={hovered &&
+        `${formatMonth(hovered, true)}: states ${formatIndex(hovered.index.states[12])}, metros ${formatIndex(hovered.index.msas[12])}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(move, () => (hovered = undefined))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(data.months, hovered, x)),
+        (to) => (hovered = to),
+      )}
     >
       <defs>
         <clipPath id="sae-diffusion-below">
-          <rect x={0} y={ys(50)} width={plotW} height={lineH - ys(50)} />
+          <rect y={y(50)} width={plotW} height={lineH / 2} />
         </clipPath>
       </defs>
-      <text x="0" y="12" class="axis-title">Diffusion index</text>
+      <text x="0" y="12" class="axis-title"
+        >12-month diffusion index, to {formatMonth(data.latest)}{preliminary(data.latest)}</text
+      >
       <g transform="translate({M.left},{M.top})">
         {#each [0, 25, 50, 75, 100] as t (t)}
-          <line
-            x1={0}
-            x2={plotW}
-            y1={ys(t)}
-            y2={ys(t)}
-            stroke={t === 50 ? ink.axis : ink.hairline}
+          <line x2={plotW} y1={y(t)} y2={y(t)} stroke={t === 50 ? ink.axis : ink.hairline} />
+          <text x={-6} y={y(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
+        {/each}
+        <path
+          d="{line('states')}V{y(50)}H0Z"
+          fill={ink.axis}
+          fill-opacity={0.5}
+          clip-path="url(#sae-diffusion-below)"
+        />
+        {#each LINES.toReversed() as { universe, name, colour } (universe)}
+          {@const end = data.latest.index[universe][12]}
+          <path
+            d={line(universe)}
+            fill="none"
+            stroke={colour}
+            stroke-width="2"
+            stroke-linejoin="round"
           />
-          <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{t}</text>
-        {/each}
-        <path d={area} fill={ink.axis} clip-path="url(#sae-diffusion-below)" />
-        {#each ["msas", "states"] as const as u (u)}
-          <path d={line(u)} fill="none" stroke={LINE[u]} stroke-width="2" stroke-linejoin="round" />
-        {/each}
-        {#each UNIVERSES as { universe, name } (universe)}
           <text
             x={plotW + 6}
-            y={ys(data.latest.index[universe][12]) + (universe === "states" ? -6 : 6)}
+            y={y(end) + ((universe === "msas") === metrosOver ? -6 : 6)}
             dy="0.32em"
             class="mark-label"
-            fill={ink.primary}>{name}</text
+            fill={ink.primary}>{name} {Math.round(end)}</text
           >
         {/each}
 
@@ -101,53 +99,47 @@
           <text x={-M.left} y={-9} class="axis-title">States index, by months compared</text>
           <rect
             class="on-white"
-            x={-cellW / 2 - 1}
+            x={-step / 2 - 1}
             y={-1}
-            width={n * cellW + 2}
+            width={data.months.length * step + 2}
             height={stripH}
             fill={ink.surface}
           />
           {#each SPANS as span, s (span)}
             {#each data.months as m (m.t)}
               <rect
-                x={xs(m.t) - cellW / 2}
+                x={(m.t - 0.5) * step}
                 y={s * ROW}
-                width={cellW + 0.4}
+                width={step + 0.4}
                 height={ROW - 2}
-                fill={colourOf(m.index.states[span])}
+                fill={strip(m.index.states[span] - 50)}
               />
             {/each}
             <text x={plotW + 6} y={s * ROW + ROW / 2 - 1} dy="0.32em" class="tick">{span} mo.</text>
           {/each}
-          {#each xTicks as y (y)}
-            <text x={xs(tOf(y))} y={stripH + 16} text-anchor="middle" class="tick">{y}</text>
+          {#each data.months.filter((m) => m.month === 1 && m.year % (width < 640 ? 10 : 5) === 0) as m (m.t)}
+            <text x={m.t * step} y={stripH + 16} text-anchor="middle" class="tick">{m.year}</text>
           {/each}
         </g>
 
         {#if hovered}
           <line
-            x1={xs(hovered.t)}
-            x2={xs(hovered.t)}
-            y1={0}
+            x1={hovered.t * step}
+            x2={hovered.t * step}
             y2={lineH}
             stroke={ink.primary}
             stroke-opacity={0.5}
           />
           <line
             class="on-white"
-            x1={xs(hovered.t)}
-            x2={xs(hovered.t)}
+            x1={hovered.t * step}
+            x2={hovered.t * step}
             y1={stripTop - 1}
             y2={stripTop + stripH - 1}
             stroke={ink.primary}
           />
-          {#each UNIVERSES as { universe } (universe)}
-            <circle
-              cx={xs(hovered.t)}
-              cy={ys(hovered.index[universe][12])}
-              r={4}
-              fill={LINE[universe]}
-            />
+          {#each LINES as { universe, colour } (universe)}
+            <circle cx={hovered.t * step} cy={y(hovered.index[universe][12])} r={4} fill={colour} />
           {/each}
         {/if}
       </g>
@@ -155,15 +147,16 @@
 
     {#if hovered}
       <Tip
-        {...beside(M.left + xs(hovered.t), width, 14)}
+        x={M.left + hovered.t * step}
+        gap={14}
         top={M.top + 4}
-        title="{formatMonth(hovered, true)}{hovered.preliminary ? ' (preliminary)' : ''}"
+        title="{formatMonth(hovered, true)}{preliminary(hovered)}"
       >
         <table class="mt-1 tabular-nums">
           <thead>
             <tr class="text-secondary">
               <th class="pr-3 text-left font-normal">Over</th>
-              {#each UNIVERSES as { universe, name } (universe)}
+              {#each LINES as { universe, name } (universe)}
                 <th class="pl-3 text-right font-normal">{name}</th>
               {/each}
             </tr>
@@ -172,7 +165,7 @@
             {#each SPANS as span (span)}
               <tr class={span === 12 ? "font-semibold" : ""}>
                 <td class="pr-3">{span} {span === 1 ? "month" : "months"}</td>
-                {#each UNIVERSES as { universe } (universe)}
+                {#each LINES as { universe } (universe)}
                   <td class="pl-3 text-right">{formatIndex(hovered.index[universe][span])}</td>
                 {/each}
               </tr>

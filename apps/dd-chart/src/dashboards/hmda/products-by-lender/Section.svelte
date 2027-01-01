@@ -1,151 +1,77 @@
 <script lang="ts">
   import { LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
   import { formatCount, formatPercent } from "../format";
-  import Key from "../Key.svelte";
-  import Pending from "../Pending.svelte";
+  import RadioGroup from "../RadioGroup.svelte";
   import Section from "../Section.svelte";
-  import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { loadProducts } from "./load";
-  import { DIMS, PRESETS, type Cell, type Preset, type Products, type Value } from "./model";
+  import { count, CUTS, DIMS, type Products } from "./model";
 
-  let data = $state.raw<Products>();
-  let failed = $state("");
-  let preset = $state<Preset>(PRESETS[0]);
+  let label = $state(CUTS[0].label);
+  const cut = $derived(CUTS.find((c) => c.label === label) ?? CUTS[0]);
+  const [a, b] = $derived(cut.dims);
 
-  function start() {
-    loadProducts().then(
-      (d) => (data = d),
-      (error: unknown) => (failed = `Could not read the originations: ${String(error)}`),
+  /** Each pair of the cut's values with loans, in the order the chart stacks them. */
+  const paths = ({ cells }: Products) =>
+    Object.entries(DIMS[a].values).flatMap(([i, va]) =>
+      Object.entries(DIMS[b].values)
+        .map(([j, vb]) => ({
+          label: `${va.label} · ${vb.label}`,
+          gloss: `${va.label}: ${va.gloss}. ${vb.label}: ${vb.gloss}.`,
+          ...count(cells.filter((c) => c[a] === i && c[b] === j)),
+        }))
+        .filter((p) => p.loans > 0),
     );
-  }
-
-  type Keep = (c: Cell) => boolean;
-  /** The loans of the cells `keep` keeps. */
-  const loans = (d: Products, keep: Keep): number =>
-    d.cells.reduce((s, c) => s + (keep(c) ? c.loans : 0), 0);
-  const is =
-    <K extends keyof Cell>(key: K, value: Cell[K]): Keep =>
-    (c) =>
-      c[key] === value;
-  const both =
-    (a: Keep, b: Keep): Keep =>
-    (c) =>
-      a(c) && b(c);
-  /** Every combination of the cut's two dimensions with loans, in DIMS order, by lender type. */
-  const rows = $derived.by(() => {
-    if (data === undefined) return [];
-    const d = data;
-    const [a, b] = preset.dims;
-    const [firsts, seconds]: readonly [readonly Value[], readonly Value[]] = [
-      DIMS[a].values,
-      DIMS[b].values,
-    ];
-    return firsts.flatMap((va) =>
-      seconds.flatMap((vb) => {
-        const here: Keep = (c) => c[a] === va.key && c[b] === vb.key;
-        const byKind = LENDER_KIND_ORDER.map((k) => loans(d, both(is("kind", k), here)));
-        const total = loans(d, here);
-        return total === 0
-          ? []
-          : [
-              {
-                key: `${va.key}:${vb.key}`,
-                label: `${va.label} · ${vb.label}`,
-                gloss: `${va.label}: ${va.gloss}. ${vb.label}: ${vb.gloss}.`,
-                byKind,
-                loans: total,
-              },
-            ];
-      }),
-    );
-  });
-  const totals = $derived(
-    LENDER_KIND_ORDER.map((_, i) => rows.reduce((s, r) => s + (r.byKind[i] ?? 0), 0)),
-  );
 </script>
 
 <Section
   title="Banks and non-bank lenders make different kinds of loan"
-  deck="{data
-    ? `Loans made in ${String(data.year)}`
-    : 'Loans made in the latest year'}, from the type of lender through two cuts of the product. A ribbon's width is its number of loans; hatching is what the lender did not have to report."
-  {start}
+  deck={(data?: Products) =>
+    `Loans made in ${data ? String(data.year) : "the latest year"}, by lender type and two features of the loan. Width is the number of loans; hatching is what the lender did not have to report.`}
+  what="the latest year's loans and who made them"
+  load={loadProducts}
+  height="h-[420px] sm:h-[480px]"
+  summary={(data: Products) => `${String(paths(data).length)} paths`}
 >
-  <fieldset class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-    <legend class="float-left mr-1 text-secondary">Cut by</legend>
-    {#each PRESETS as option (option.key)}
-      <label class="inline-flex cursor-pointer items-center gap-1.5">
-        <input
-          type="radio"
-          class="accent-ink"
-          name="products-by-lender-preset"
-          value={option}
-          bind:group={preset}
-        />
-        {option.label}
-      </label>
-    {/each}
-  </fieldset>
-  <Key
-    items={LENDER_KIND_ORDER.map((k) => ({
-      label: LENDER_KINDS[k].plural,
-      colour: LENDER_KINDS[k].fill,
-      gloss: LENDER_KINDS[k].gloss,
-    }))}
-    mark="square"
-    label="Lender types"
-  />
-  {#if data === undefined}
-    <Pending
-      height="h-[420px] sm:h-[480px]"
-      label="Reading the latest year's originated loans, what each was and who made it (about 20 MB)…"
-      error={failed}
+  {#snippet controls()}
+    <RadioGroup
+      label="Cut by"
+      options={CUTS.map((c) => ({ value: c.label, label: c.label }))}
+      bind:value={label}
     />
-  {:else}
-    <Chart products={data} {preset} />
-  {/if}
-  {#snippet table()}
-    {#if data !== undefined}
-      <TableView summary="{rows.length} paths">
-        <thead>
-          <tr class={TABLE.head}>
-            <th class={TABLE.th}>{DIMS[preset.dims[0]].label} · {DIMS[preset.dims[1]].label}</th>
-            {#each LENDER_KIND_ORDER as k (k)}
-              <th class={TABLE.thNum} title={LENDER_KINDS[k].gloss}>{LENDER_KINDS[k].plural}</th>
-            {/each}
-            <th class={TABLE.thNum}>All</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each rows as r (r.key)}
-            <tr class={TABLE.row}>
-              <td class={TABLE.td} title={r.gloss}>{r.label}</td>
-              {#each r.byKind as n, i (i)}
-                <td class={TABLE.num}>
-                  {formatCount(n)}
-                  <span class={TABLE.aside}>{formatPercent(n / r.loans)}</span>
-                </td>
-              {/each}
-              <td class={TABLE.num}>
-                {formatCount(r.loans)}
-                <span class={TABLE.aside}>{formatPercent(r.loans / data.loans, 1)}</span>
-              </td>
-            </tr>
+  {/snippet}
+  {#snippet children(products: Products)}<Chart {products} {cut} />{/snippet}
+  {#snippet table(data: Products)}
+    {@const all = count(data.cells)}
+    <caption class="pb-1 text-left text-secondary">
+      Each percentage is a share of its column's loans.
+    </caption>
+    <thead>
+      <tr class={TABLE.head}>
+        <th class={TABLE.th}>{DIMS[a].label} · {DIMS[b].label}</th>
+        {#each LENDER_KIND_ORDER as k (k)}
+          <th class={TABLE.thNum} title={LENDER_KINDS[k].gloss}>{LENDER_KINDS[k].plural}</th>
+        {/each}
+        <th class={TABLE.thNum}>All</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each [...paths(data), { label: "All loans", gloss: "", ...all }] as r (r.label)}
+        <tr class="{TABLE.row} last:font-medium">
+          <td class={TABLE.td} title={r.gloss}>{r.label}</td>
+          {#each LENDER_KIND_ORDER as k (k)}
+            <td class={TABLE.num}>
+              {formatCount(r.byKind[k])}
+              <span class={TABLE.aside}>{formatPercent(r.byKind[k] / all.byKind[k], 1)}</span>
+            </td>
           {/each}
-          <tr class="border-t border-axis font-medium">
-            <td class={TABLE.td}>All loans</td>
-            {#each totals as n, i (i)}
-              <td class={TABLE.num}>
-                {formatCount(n)}
-                <span class={TABLE.aside}>{formatPercent(n / data.loans)}</span>
-              </td>
-            {/each}
-            <td class={TABLE.num}>{formatCount(data.loans)}</td>
-          </tr>
-        </tbody>
-      </TableView>
-    {/if}
+          <td class={TABLE.num}>
+            {formatCount(r.loans)}
+            <span class={TABLE.aside}>{formatPercent(r.loans / all.loans, 1)}</span>
+          </td>
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Section>

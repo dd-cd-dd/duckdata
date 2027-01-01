@@ -8,7 +8,8 @@
   import { Chart, Svg } from "layerchart";
   import { ink, labelInk, palette } from "../../../palette";
   import { COLOUR, countryName } from "../data";
-  import { formatCount, formatPercent, textWidth } from "../format";
+  import { dismiss } from "../dismiss";
+  import { formatCount, formatPercent, spoken, textWidth, type TipRow } from "../format";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
   import type { Ownership } from "./load";
@@ -40,6 +41,13 @@
     },
   } as const;
 
+  /** What else a cell can be, and how the key's swatch shows it. */
+  const OTHERS = [
+    ["none", ""],
+    ["same country", "bg-track"],
+    ["the country's most common foreign owner", "border-2 border-ink"],
+  ] as const;
+
   const countries = $derived(ownership.countries);
   const n = $derived(countries.length);
   /** The same countries as columns, in the order of the blocks. */
@@ -52,7 +60,8 @@
   const longest = $derived(Math.max(0, ...countries.map((c) => textWidth(nameOf(c.code)))));
   /** The longest bar, which both sets of totals are drawn to. */
   const bar = $derived(width >= 1000 ? 84 : wide ? 56 : 48);
-  const most = $derived(Math.max(1, ...countries.flatMap((c) => [c.owned, c.hosted])));
+  const mostHosted = $derived(Math.max(...countries.map((c) => c.hosted)));
+  const most = $derived(Math.max(1, mostHosted, ...countries.map((c) => c.owned)));
   const size = (entities: number): number => (entities / most) * bar;
 
   /** Where the names over the columns begin: under the axis title. */
@@ -75,8 +84,7 @@
     // Names at a slant, or on a phone codes in two staggered lines.
     top: TITLE + (wide ? Math.ceil(longest * Math.SQRT1_2) + 14 : 36),
     // The bars of foreign-owned entities, their values and their title.
-    bottom:
-      FOOT + size(Math.max(...countries.map((c) => c.hosted))) + (wide && !printed ? 36 : 18) + 22,
+    bottom: FOOT + size(mostHosted) + (wide && !printed ? 36 : 18) + 22,
   });
   const row = $derived(width >= 1000 ? 24 : wide ? 22 : 17);
   const gap = $derived(wide ? 2 : 1);
@@ -84,13 +92,11 @@
   const height = $derived(pad.top + tall + pad.bottom);
   /** Where each column begins and how wide its cells are. */
   const xs = $derived(
-    ownership.leads.flatMap((lead, b) =>
-      lead.hosts.map((host) => {
-        const at = columns.indexOf(host) * unit + b * gutter;
-        const x = Math.round(at);
-        return { x, w: Math.max(0, Math.round(at + unit) - x - gap) };
-      }),
-    ),
+    columns.map((host, i) => {
+      const at = i * unit + ownership.leads.findIndex((l) => l.hosts.includes(host)) * gutter;
+      const x = Math.round(at);
+      return { x, w: Math.max(0, Math.round(at + unit) - x - gap) };
+    }),
   );
   const xAt = (i: number): number => xs[i]?.x ?? 0;
   const across = (i: number): number => xs[i]?.w ?? 0;
@@ -120,108 +126,84 @@
   const cells = $derived(
     countries.flatMap((owner, r) =>
       columns.map((host, c) => {
-        const pair = ownership.pair(owner.code, host.code);
-        const share = pair.entities / Math.max(1, host.hosted);
+        const { entities } = ownership.pair(owner.code, host.code);
+        const same = owner.code === host.code;
         // A share is put in its bin as it is printed, to a tenth of a percent: 9.96 is 10.0.
-        const tenths = Math.round(share * 1000);
-        const value = view === "entities" ? pair.entities : tenths / 1000;
+        const tenths = Math.round((entities / Math.max(1, host.hosted)) * 1000);
+        const value = view === "entities" ? entities : tenths / 1000;
+        const bin = BINS[view].steps.findLast((step) => value >= step.from);
+        // The key has the percent sign.
+        const share = tenths === 0 ? "<0.1" : (tenths / 10).toFixed(1);
         return {
           r,
           c,
-          same: owner.code === host.code,
-          fill:
-            pair.entities === 0
-              ? undefined
-              : BINS[view].steps.findLast((step) => value >= step.from)?.fill,
-          // The key has the percent sign.
-          text:
-            view === "entities"
-              ? formatCount(pair.entities)
-              : tenths === 0
-                ? "<0.1"
-                : (tenths / 10).toFixed(1),
+          same,
+          fill: same ? ink.track : entities === 0 ? undefined : bin?.fill,
+          text: view === "entities" ? formatCount(entities) : share,
         };
       }),
     ),
   );
 
-  /** A TipRow, spelled out as the line for a screen reader reads its parts. */
-  interface Row {
-    readonly label: string;
-    readonly value?: string;
-    readonly colour?: string;
-  }
-  /** What is pointed at: a cell, a whole row (no column) or a whole column (no row). */
-  let active = $state.raw<{ readonly r: number; readonly c: number }>();
+  /**
+   * What is pointed at: a cell, a whole row (c is -1) or a whole column (r is -1), and whether at the
+   * far end of that, on its total and not its name.
+   */
+  let active = $state.raw<{ readonly r: number; readonly c: number; readonly far: boolean }>();
   const owner = $derived(countries[active?.r ?? -1]);
   const host = $derived(columns[active?.c ?? -1]);
-  const tip = $derived.by((): { title: string; rows: readonly Row[] } | undefined => {
+  const tip = $derived.by((): { title: string; rows: readonly TipRow[] } | undefined => {
     if (owner !== undefined && host !== undefined) {
       const pair = ownership.pair(owner.code, host.code);
-      const back = ownership.pair(host.code, owner.code);
-      const same = owner.code === host.code;
-      return {
-        title: `${groupsOf(owner.code)} in ${place(host.code)}`,
-        rows: [
-          ...(pair.entities === 0
-            ? [{ label: "The register has no such tie" }]
-            : [
-                { label: "Entities", value: formatCount(pair.entities) },
-                { label: "Groups", value: formatCount(pair.groups) },
-                { label: "Entities of the largest group", value: formatCount(pair.largest) },
-              ]),
-          ...(same
-            ? [{ label: "Parent and entity in one country: no tie across a border" }]
-            : [
-                ...(pair.entities === 0
-                  ? []
-                  : [
-                      {
-                        label: "Share of foreign-owned there",
-                        value: formatPercent(pair.entities / host.hosted),
-                      },
-                    ]),
-                {
-                  label: `${groupsOf(host.code)} in ${place(owner.code)}`,
-                  value: formatCount(back.entities),
-                },
-              ]),
-        ],
-      };
+      const rows: TipRow[] =
+        pair.entities === 0
+          ? [{ label: "The register has no such tie" }]
+          : [
+              { label: "Entities", value: formatCount(pair.entities) },
+              { label: "Groups", value: formatCount(pair.groups) },
+              { label: "Entities of the largest group", value: formatCount(pair.largest) },
+            ];
+      if (owner.code === host.code)
+        rows.push({ label: "Parent and entity in one country: no tie across a border" });
+      else {
+        if (pair.entities > 0)
+          rows.push({
+            label: "Share of foreign-owned there",
+            value: formatPercent(pair.entities / host.hosted),
+          });
+        rows.push({
+          label: `${groupsOf(host.code)} in ${place(owner.code)}`,
+          value: formatCount(ownership.pair(host.code, owner.code).entities),
+        });
+      }
+      return { title: `${groupsOf(owner.code)} in ${place(host.code)}`, rows };
     }
-    const top = owner?.hosts[0];
     if (owner !== undefined)
       return {
         title: `${groupsOf(owner.code)} abroad`,
         rows: [
           { label: "Entities", value: formatCount(owner.owned), colour: COLOUR.foreign },
-          { label: "Countries they are in", value: formatCount(owner.ownedIn) },
-          ...(top === undefined
-            ? []
-            : [{ label: `Most: in ${place(top.host)}`, value: formatCount(top.entities) }]),
+          { label: "Countries they are in", value: formatCount(owner.hosts.length) },
+          ...owner.hosts.slice(0, 1).map((top) => ({
+            label: `Most: in ${place(top.host)}`,
+            value: formatCount(top.entities),
+          })),
         ],
       };
-    const lead = host?.owners[0];
     if (host !== undefined)
       return {
         title: `Foreign-owned in ${place(host.code)}`,
         rows: [
           { label: "Entities", value: formatCount(host.hosted), colour: COLOUR.foreign },
-          { label: "Countries of their parents", value: formatCount(host.ownersFrom) },
-          ...(lead === undefined
-            ? []
-            : [{ label: `Most: ${groupsOf(lead.owner)}`, value: formatCount(lead.entities) }]),
+          { label: "Countries of their parents", value: formatCount(host.owners.length) },
+          ...host.owners.slice(0, 1).map((top) => ({
+            label: `Most: ${groupsOf(top.owner)}`,
+            value: formatCount(top.entities),
+          })),
         ],
       };
     return undefined;
   });
-
-  /** The tooltip for a screen reader, in one line. */
-  const said = $derived(
-    tip === undefined
-      ? ""
-      : `${tip.title}: ${tip.rows.map((r) => `${r.label} ${r.value ?? ""}`.trim()).join(", ")}`,
-  );
 
   let box = $state<HTMLElement>();
   /** What was chosen before a touch began, to give back if the touch turns out to be a scroll. */
@@ -238,10 +220,10 @@
     const [x, y] = [e.clientX - bounds.left - pad.left, e.clientY - bounds.top - pad.top];
     const c = x < plot ? xs.findLastIndex((column) => column.x <= x) : -1;
     const r = y >= 0 && y < tall ? Math.floor(y / row) : -1;
-    active = (c < 0 && r < 0) || y < TITLE - pad.top ? undefined : { r, c };
-  }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) active = undefined;
+    active =
+      (c < 0 && r < 0) || y < TITLE - pad.top
+        ? undefined
+        : { r, c, far: c < 0 ? x >= plot : y >= tall };
   }
   function onkeydown(e: KeyboardEvent) {
     const steps: Partial<Record<string, readonly [number, number]>> = {
@@ -258,32 +240,32 @@
     const step = steps[e.key];
     if (step === undefined || box === undefined) return;
     e.preventDefault();
-    // -1 is the names: a whole column above the first row, a whole row left of the first column.
+    // The first press goes to the first cell. -1 is the names: a whole column above the first row, a
+    // whole row left of the first column.
+    const { r, c } = active ?? { r: -step[0], c: -step[1] };
     const next = {
-      r: Math.max(-1, Math.min(n - 1, (active?.r ?? 0) + (active ? step[0] : 0))),
-      c: Math.max(-1, Math.min(n - 1, (active?.c ?? 0) + (active ? step[1] : 0))),
+      r: Math.max(-1, Math.min(n - 1, r + step[0])),
+      c: Math.max(-1, Math.min(n - 1, c + step[1])),
+      far: false,
     };
     if (next.r < 0 && next.c < 0) return;
     active = next;
     // The chart is taller than some windows: the page follows the row, with room for its tooltip.
     const y = box.getBoundingClientRect().top + pad.top + next.r * row;
     const room = Math.min(150, innerHeight / 3);
-    const by = y < room ? y - room : y > innerHeight - room ? y - (innerHeight - room) : 0;
-    if (by !== 0) scrollBy({ top: by, behavior: "instant" });
+    const by = Math.min(0, y - room) + Math.max(0, y - (innerHeight - room));
+    scrollBy({ top: by, behavior: "instant" });
   }
   /** The middle of what is pointed at; on a phone well above or below it, clear of the finger. */
   const spot = $derived.by(() => {
-    const { r, c } = active ?? { r: -1, c: -1 };
-    const y = pad.top + (r < 0 ? 40 : (r + 0.5) * row);
+    const { r, c, far } = active ?? { r: -1, c: -1, far: false };
+    const y = pad.top + (r >= 0 ? (r + 0.5) * row : far ? tall : 40);
     return {
-      x: c < 0 ? pad.left : pad.left + xAt(c) + across(c) / 2,
+      x: pad.left + (c >= 0 ? xAt(c) + across(c) / 2 : far ? plot + GAP : 0),
       y: wide || r < 0 ? y : y + (r >= n / 2 ? -96 : 96),
     };
   });
 </script>
-
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
 
 <div class="font-chart space-y-3">
   <ul class="flex flex-wrap gap-x-4 gap-y-1 text-xs" aria-label="What the cells show">
@@ -294,20 +276,12 @@
         {step.label}
       </li>
     {/each}
-    <li class="inline-flex items-center gap-1.5">
-      <span class="on-white inline-block size-3 rounded-[2px]"></span>
-      none
-    </li>
-    <li class="inline-flex items-center gap-1.5">
-      <span class="on-white inline-block size-3 rounded-[2px]"
-        ><span class="block size-full rounded-[2px] bg-track"></span></span
-      >
-      same country
-    </li>
-    <li class="inline-flex items-center gap-1.5">
-      <span class="on-white inline-block size-3 rounded-[2px] border-2 border-ink"></span>
-      the country's most common foreign owner
-    </li>
+    {#each OTHERS as [label, look] (label)}
+      <li class="inline-flex items-center gap-1.5">
+        <span class="on-white inline-block size-3 rounded-[2px] {look}"></span>
+        {label}
+      </li>
+    {/each}
   </ul>
 
   <!-- role="application": a custom keyboard widget, which Svelte's lint does not count as one. -->
@@ -316,6 +290,7 @@
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
     style:height="{height}px"
     bind:this={box}
+    {@attach dismiss(() => (active = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="heatmap"
@@ -409,7 +384,7 @@
               height={size(c.hosted)}
               fill={COLOUR.foreign}
             />
-            {#if printed}
+            {#if printed || (!wide && c.hosted === mostHosted)}
               <text
                 {x}
                 y={tall + FOOT + size(c.hosted) + 13}
@@ -422,14 +397,6 @@
                 transform="translate({x},{tall + FOOT + size(c.hosted) + 4}) rotate(-90)"
                 dy="0.36em"
                 text-anchor="end"
-                class="mark-label tabular-nums"
-                fill={ink.primary}>{formatCount(c.hosted)}</text
-              >
-            {:else if c.hosted === Math.max(...countries.map((d) => d.hosted))}
-              <text
-                {x}
-                y={tall + FOOT + size(c.hosted) + 13}
-                text-anchor="middle"
                 class="mark-label tabular-nums"
                 fill={ink.primary}>{formatCount(c.hosted)}</text
               >
@@ -467,13 +434,13 @@
               />
             {/each}
             {#each cells as cell (`${String(cell.r)}-${String(cell.c)}`)}
-              {#if cell.same || cell.fill !== undefined}
+              {#if cell.fill !== undefined}
                 <rect
                   x={xAt(cell.c)}
                   y={cell.r * row}
                   width={across(cell.c)}
                   height={row - gap}
-                  fill={cell.same ? ink.track : cell.fill}
+                  fill={cell.fill}
                 />
               {/if}
               {#if printed && !cell.same && cell.fill !== undefined}
@@ -527,7 +494,7 @@
       </Chart>
     {/if}
 
-    <p class="sr-only" role="status">{said}</p>
+    <p class="sr-only" role="status">{tip ? spoken(tip.title, tip.rows) : ""}</p>
     {#if tip !== undefined}
       <Tip x={spot.x} y={spot.y} gap={unit / 2 + 10} {width} {height}>
         <TipRows title={tip.title} rows={tip.rows} />

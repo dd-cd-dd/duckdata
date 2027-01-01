@@ -1,7 +1,7 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { TEXT } from "../../../font";
-  import { ink } from "../../../palette";
+  import { ink, palette } from "../../../palette";
   import {
     formatCount,
     formatDollars,
@@ -11,108 +11,75 @@
     textWidth,
   } from "../format";
   import Tip from "../Tip.svelte";
-  import { TAIL, bandLabel, type Band, type Block, type Pay } from "./load";
+  import type { Pay } from "./load";
 
   let { pay }: { pay: Pay } = $props();
 
   let width = $state(0);
-  // One row per $5k band, highest pay at the top; the open-ended last band sits apart below a gap.
+  // One row per band, highest pay at the top; the open-ended first one sits apart above a gap.
   const ROW = 18;
   const BAR = 15;
   const BREAK = 8;
   const pad = { top: 24, right: 12, bottom: 44, left: 52 } as const;
   const height = $derived(pad.top + pay.bands.length * ROW + BREAK + pad.bottom);
-  const rowTop = (i: number): number =>
-    pad.top + i * ROW + ((pay.bands[i]?.hi ?? 0) === Infinity ? BREAK : 0);
 
   // Not niced: the longest bar runs the full width, so more of its blocks have room for a name.
-  const x = $derived(
-    scaleLinear()
-      .domain([0, Math.max(...pay.bands.map((b) => b.jobs))])
-      .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
-  );
-  const xTicks = $derived(x.ticks(width < 560 ? 3 : 6));
+  const most = $derived(Math.max(...pay.bands.map((b) => b.jobs)));
+  const x = $derived(scaleLinear([0, most], [pad.left, width - pad.right]));
 
   // Each band's blocks, laid end to end; a block wide enough to see on its own is cut off from the
-  // next by a 1px gap, so the many small occupations run together as their family's colour. A
-  // block names itself when its name fits inside.
-  interface Placed {
-    readonly o: Block;
-    readonly x0: number;
-    readonly x1: number;
-    readonly label: boolean;
-  }
+  // next by a 1px gap, so the many small occupations run together as their family's colour. The
+  // first is at least 2px, so that no band with jobs looks empty.
   const rows = $derived(
     pay.bands.map((band, i) => {
-      let at = 0;
-      const blocks = band.occupations.map((o): Placed => {
-        const [x0, x1] = [x(at), x(at + o.jobs)];
-        at += o.jobs;
-        return { o, x0, x1, label: textWidth(o.short, TEXT.markLabel) + 4 <= x1 - x0 - 1 };
+      let sum = 0;
+      const blocks = band.occupations.map((o, k) => {
+        const x0 = x(sum);
+        const x1 = x((sum += o.jobs));
+        return { o, x0, x1, w: Math.max(k === 0 ? 2 : 0, x1 - x0 - (x1 - x0 >= 3 ? 1 : 0)) };
       });
-      return { band, i, top: rowTop(i) + (ROW - BAR) / 2, blocks };
+      return { band, top: pad.top + i * ROW + (i > 0 ? BREAK : 0), blocks };
     }),
   );
-  const gapAfter = (b: Placed): number => (b.x1 - b.x0 >= 3 ? 1 : 0);
 
-  // What the pointer or keyboard is on: a band, and an occupation in it when on a block.
+  // What the pointer or keyboard is on: a band, and an occupation in it unless the band is empty.
   let at = $state<{ band: number; occupation: number }>();
-  const band = $derived<Band | undefined>(at && pay.bands[at.band]);
-  const hovered = $derived<Block | undefined>(
-    at && band ? band.occupations[at.occupation] : undefined,
-  );
-  const hoveredBlock = $derived(
-    at === undefined ? undefined : rows[at.band]?.blocks[at.occupation],
-  );
+  const row = $derived(at && rows[at.band]);
+  const block = $derived(at && row?.blocks[at.occupation]);
 
   function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    if (box === undefined) return;
-    const [px, py] = [e.clientX - box.left, e.clientY - box.top];
-    const i = rows.findIndex((r) => py >= rowTop(r.i) && py < rowTop(r.i) + ROW);
-    const row = rows[i];
-    if (row === undefined) {
-      at = undefined;
-      return;
-    }
+    const band = rows.findLastIndex((r) => e.offsetY >= r.top);
+    const blocks = rows[band]?.blocks ?? [];
     // Past the bar's end the last block is picked, so a short bar is easy to read.
-    const k = row.blocks.findIndex((b) => px < b.x1);
-    at = { band: i, occupation: k < 0 ? row.blocks.length - 1 : k };
+    const k = blocks.findIndex((b) => e.offsetX < b.x1);
+    at = band < 0 ? undefined : { band, occupation: k < 0 ? blocks.length - 1 : k };
   }
 
   function key(e: KeyboardEvent) {
-    const cur = at ?? {
-      band: pay.bands.findIndex((b) => b.jobs === Math.max(...pay.bands.map((c) => c.jobs))),
+    const from = at ?? { band: pay.bands.findIndex((b) => b.jobs === most), occupation: 0 };
+    const within = (i: number, length: number): number => Math.max(0, Math.min(length - 1, i));
+    const toBand = (step: number) => ({
+      band: within(from.band + step, rows.length),
       occupation: 0,
-    };
-    const last = (i: number): number => Math.max(0, (pay.bands[i]?.occupations.length ?? 1) - 1);
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-      const next = Math.min(
-        pay.bands.length - 1,
-        Math.max(0, cur.band + (e.key === "ArrowUp" ? -1 : 1)),
-      );
-      at = { band: next, occupation: 0 };
-    } else if (e.key === "ArrowLeft" || e.key === "ArrowRight")
-      at = {
-        band: cur.band,
-        occupation: Math.min(
-          last(cur.band),
-          Math.max(0, cur.occupation + (e.key === "ArrowLeft" ? -1 : 1)),
-        ),
-      };
+    });
+    const toOccupation = (step: number) => ({
+      band: from.band,
+      occupation: within(from.occupation + step, rows[from.band]?.blocks.length ?? 0),
+    });
+    if (e.key === "ArrowUp") at = toBand(-1);
+    else if (e.key === "ArrowDown") at = toBand(1);
+    else if (e.key === "ArrowLeft") at = toOccupation(-1);
+    else if (e.key === "ArrowRight") at = toOccupation(1);
     else if (e.key === "Escape") at = undefined;
     else return;
     e.preventDefault();
   }
 
   const valueText = $derived(
-    band === undefined
+    row === undefined
       ? "Pay bands; up and down step bands, left and right step occupations"
-      : `${bandLabel(band)}: ${formatJobs(band.jobs)} jobs${hovered ? `; ${hovered.name}, ${formatJobs(hovered.jobs)} jobs, median ${formatDollars(hovered.median)}` : ""}`,
+      : `${row.band.label}: ${formatJobs(row.band.jobs)} jobs${block ? `; ${block.o.name}, ${formatJobs(block.o.jobs)} jobs, median ${formatDollars(block.o.median)}` : ""}`,
   );
-  const tipTop = $derived(at === undefined ? 0 : rowTop(at.band) + ROW + 4);
-  const tipFlip = $derived(at !== undefined && tipTop > height - 150);
 </script>
 
 <div
@@ -123,7 +90,7 @@
   role="slider"
   aria-label="Jobs by the median pay of their occupation"
   aria-valuemin={0}
-  aria-valuemax={pay.bands.length - 1}
+  aria-valuemax={rows.length - 1}
   aria-valuenow={at?.band ?? 0}
   aria-valuetext={valueText}
   onkeydown={key}
@@ -138,7 +105,7 @@
         text-anchor="middle"
         class="axis-title">Jobs</text
       >
-      {#each xTicks as t (t)}
+      {#each x.ticks(width < 560 ? 3 : 6) as t (t)}
         <line
           x1={x(t)}
           x2={x(t)}
@@ -151,45 +118,34 @@
         >
       {/each}
 
-      {#each rows as r (r.band.lo)}
-        {@const top = rowTop(r.i)}
-        {#if r.band.hi === Infinity}
-          <text x={pad.left - 6} y={top + ROW / 2} dy="0.32em" text-anchor="end" class="tick"
-            >{formatK(TAIL)}+</text
+      {#each rows as { band, top, blocks }, i (band.lo)}
+        <!-- A label marks its band's lower edge, but the middle of the open-ended one. -->
+        {#if i === 0 || i === rows.length - 1 || band.lo % 20_000 === 0}
+          {@const y = top + (i === 0 ? ROW / 2 : ROW)}
+          <text x={pad.left - 6} {y} dy="0.32em" text-anchor="end" class="tick"
+            >{formatK(band.lo)}{i === 0 ? "+" : ""}</text
           >
-        {:else if r.band.lo % 20_000 === 0}
-          <text x={pad.left - 6} y={top + ROW} dy="0.32em" text-anchor="end" class="tick"
-            >{formatK(r.band.lo)}</text
-          >
-          <line x1={pad.left - 3} x2={pad.left} y1={top + ROW} y2={top + ROW} stroke={ink.axis} />
+          <line x1={pad.left - 3} x2={pad.left} y1={y} y2={y} stroke={ink.axis} />
         {/if}
-        {#each r.blocks as b (b.o.code)}
-          {#if b.x1 - b.x0 - gapAfter(b) > 0.3}
-            <rect
-              x={b.x0}
-              y={r.top}
-              width={b.x1 - b.x0 - gapAfter(b)}
-              height={BAR}
-              fill={b.o.family.color}
-            />
-          {/if}
-          {#if b.label}
+        {#each blocks as { o, x0, w } (o.code)}
+          <rect x={x0} y={top + (ROW - BAR) / 2} width={w} height={BAR} fill={o.family.color} />
+          {#if textWidth(o.short, TEXT.markLabel) + 4 <= w}
             <text
-              x={b.x0 + 3}
-              y={r.top + BAR / 2}
+              x={x0 + 3}
+              y={top + ROW / 2}
               dy="0.34em"
-              fill={b.o.family.text}
-              class="mark-label pointer-events-none">{b.o.short}</text
+              fill={palette.marker_color}
+              class="mark-label">{o.short}</text
             >
           {/if}
         {/each}
       {/each}
 
-      {#if hoveredBlock && at}
+      {#if row && block}
         <rect
-          x={hoveredBlock.x0 - 1}
-          y={(rows[at.band]?.top ?? 0) - 1}
-          width={Math.max(2, hoveredBlock.x1 - hoveredBlock.x0 - gapAfter(hoveredBlock) + 2)}
+          x={block.x0 - 1}
+          y={row.top + (ROW - BAR) / 2 - 1}
+          width={block.w + 2}
           height={BAR + 2}
           fill="none"
           stroke={ink.primary}
@@ -198,43 +154,43 @@
       {/if}
 
       <rect
-        x={0}
-        y={0}
         {width}
         height={height - pad.bottom}
         fill="transparent"
         role="presentation"
+        onpointerdown={point}
         onpointermove={point}
-        onpointerleave={() => (at = undefined)}
+        onpointerleave={(e) => {
+          if (e.pointerType === "mouse") at = undefined;
+        }}
       />
     </svg>
 
-    {#if band && at}
+    {#if row}
+      {@const below = row.top + ROW + 4}
+      {@const flip = below > height - 150}
       <Tip
         width={288}
-        top={tipFlip ? undefined : tipTop}
-        bottom={tipFlip ? height - rowTop(at.band) + 4 : undefined}
-        left={Math.min(
-          Math.max(pad.left, (hoveredBlock?.x0 ?? pad.left) - 20),
-          Math.max(0, width - 288),
-        )}
+        top={flip ? undefined : below}
+        bottom={flip ? height - row.top + 4 : undefined}
+        left={Math.max(pad.left, (block?.x0 ?? 0) - 20)}
       >
-        {#if hovered}
-          <p class="font-semibold">{hovered.name}</p>
-          <p class="text-secondary">{hovered.family.label}</p>
+        {#if block}
+          <p class="font-semibold">{block.o.name}</p>
+          <p class="text-secondary">{block.o.family.label}</p>
           <dl class="mt-1 grid grid-cols-[auto_1fr] gap-x-3 tabular-nums">
             <dt class="text-secondary">Jobs</dt>
-            <dd class="text-right font-semibold">{formatCount(hovered.jobs)}</dd>
+            <dd class="text-right font-semibold">{formatCount(block.o.jobs)}</dd>
             <dt class="text-secondary">Median pay</dt>
-            <dd class="text-right font-semibold">{formatDollars(hovered.median)}</dd>
+            <dd class="text-right font-semibold">{formatDollars(block.o.median)}</dd>
           </dl>
         {/if}
         <p class="mt-1.5 text-secondary">
-          {bandLabel(band)}: {formatJobs(band.jobs)} jobs ({formatPercent(
-            band.jobs / pay.all.jobs,
+          {row.band.label}: {formatJobs(row.band.jobs)} jobs ({formatPercent(
+            row.band.jobs / pay.all.jobs,
           )}) in
-          {band.occupations.length}
-          {band.occupations.length === 1 ? "occupation" : "occupations"}
+          {row.blocks.length}
+          {row.blocks.length === 1 ? "occupation" : "occupations"}
         </p>
       </Tip>
     {/if}

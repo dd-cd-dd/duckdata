@@ -1,54 +1,34 @@
-import { POSTAL } from "../areas";
-import {
-  SECTORS,
-  SHORT_SECTORS,
-  TOTAL,
-  isSector,
-  loadStates,
-  type AreaRow,
-  type Sector,
-} from "../data";
+import type { Bool, Float64, Int16, Utf8 } from "apache-arrow";
+import { query } from "../../../access";
+import { SECTORS, SHORT_SECTORS, TOTAL, isSector } from "../data";
+import { formatChange } from "../format";
 import { groupBy } from "../stats";
 
-/** A statewide unit: a state, DC, Puerto Rico or the Virgin Islands. */
-export interface Unit {
+/** One supersector in one state (or "" for the 50 states and DC pooled) in one year. */
+export interface Point {
   readonly fips: string;
   readonly name: string;
-  /** USPS code, the line's end label. */
-  readonly postal: string;
-}
-
-/** A year's share of the unit's (or the nation's) total nonfarm jobs, as a fraction. */
-export interface Point {
   readonly year: number;
+  /** Its share of all nonfarm jobs there, and the change in that since the first year: fractions. */
   readonly share: number;
+  readonly change: number;
+  /** Not published, so the total less the other nine. */
+  readonly filled: boolean;
 }
 
-/** One unit's line in one panel; it starts in the first year, so `points[0]` is its baseline. */
+/** One state's points in one panel, by year. */
 export interface Line {
-  readonly unit: Unit;
   readonly points: readonly Point[];
-  readonly first: number;
-  readonly last: number;
-  /** Any point is the total less the other nine supersectors (see loadShift). */
-  readonly filled: boolean;
+  readonly first: Point;
+  readonly last: Point;
 }
 
 export interface Panel {
   readonly code: string;
   readonly name: string;
-  readonly lines: readonly Line[];
-  /** All 50 states and DC: their summed sector jobs over their summed totals. */
+  /** The states, DC and the territories, from the highest change to the lowest. */
+  readonly states: readonly Line[];
   readonly nation: Line;
-  /** Lines whose last share is above their first. */
-  readonly rose: number;
-}
-
-/** Where the pointer is: its panel, its year, and the nearest line's unit ("" for the nation). */
-export interface Pointer {
-  readonly code: string;
-  readonly year: number;
-  readonly fips: string;
 }
 
 export interface Shift {
@@ -56,119 +36,75 @@ export interface Shift {
   readonly lastYear: number;
   /** By the nation's change in share, largest gain first. */
   readonly panels: readonly Panel[];
-  /** Every unit, by name. */
-  readonly units: readonly Unit[];
-  /** The y domain shared by every panel: change in share since the first year, as a fraction. */
+  /** Every state's name by its FIPS code, in the names' order. */
+  readonly states: ReadonlyMap<string, string>;
+  /** The lowest and highest change, the y domain every panel shares. */
   readonly domain: readonly [number, number];
 }
 
 /**
- * Every statewide unit's ten supersectors as shares of its total nonfarm jobs, every year they are
- * published (1990 on), one line per unit and sector that starts in the first year. The ten sum to
- * the total to within BLS's rounding of annual averages, so where exactly one is missing (Florida's
- * and Puerto Rico's mining, logging and construction before 2002 and 2001) it is the total less the
- * other nine; a unit-year missing more is left out.
+ * The ten supersectors sum to the total to within rounding, so the one that Florida and Puerto Rico
+ * lack in early years (mining, logging and construction) is the total less the other nine. A year
+ * missing more is left out, as are those before 1990, which have only the total.
  */
 export async function loadShift(): Promise<Shift> {
-  const rows = await loadStates();
-  const firstYear = Math.min(...rows.filter((r) => isSector(r.code)).map((r) => r.year));
-  const lastYear = Math.max(...rows.map((r) => r.year));
-  const codes = Object.keys(SECTORS).filter(isSector);
-  const units = new Map<string, Unit>();
-  /** By sector, then unit: each year's sector and total jobs, and whether the sector was filled. */
-  type Years = { year: number; jobs: number; total: number; filled: boolean }[];
-  const sectors = new Map<Sector, Map<string, Years>>();
-  const unitYears = groupBy(
-    rows.filter((r) => r.year >= firstYear && (r.code === TOTAL || isSector(r.code))),
-    (r) => `${r.area}/${String(r.year)}`,
-  );
-  for (const own of unitYears.values()) {
-    const total = own.find((r) => r.code === TOTAL);
-    const published = new Map(
-      own.flatMap((r): [Sector, AreaRow][] => (isSector(r.code) ? [[r.code, r]] : [])),
-    );
-    const missing = codes.filter((c) => !published.has(c));
-    if (total === undefined || missing.length > 1) continue;
-    const rest = total.jobs - [...published.values()].reduce((s, r) => s + r.jobs, 0);
-    if (!units.has(total.area))
-      units.set(total.area, {
-        fips: total.area,
-        name: total.name,
-        postal: POSTAL[total.area] ?? total.area,
-      });
-    for (const code of codes) {
-      const byUnit = sectors.get(code) ?? new Map<string, Years>();
-      const jobs = published.get(code)?.jobs ?? rest;
-      byUnit.set(total.area, [
-        ...(byUnit.get(total.area) ?? []),
-        { year: total.year, jobs, total: total.jobs, filled: !published.has(code) },
-      ]);
-      sectors.set(code, byUnit);
-    }
-  }
-  const line = (unit: Unit, points: readonly Point[], filled: boolean): Line | undefined => {
-    const [head] = points;
-    const tail = points.at(-1);
-    return head && tail && head.year === firstYear
-      ? { unit, points, first: head.share, last: tail.share, filled }
-      : undefined;
-  };
-  const NATION: Unit = { fips: "", name: "50 states and DC", postal: "US" };
-  const panels = [...sectors].flatMap(([code, byUnit]): Panel[] => {
-    const lines = [...byUnit].flatMap(([fips, ys]) => {
-      const unit = units.get(fips);
-      const l =
-        unit &&
-        line(
-          unit,
-          ys.map((y) => ({ year: y.year, share: y.jobs / y.total })),
-          ys.some((y) => y.filled),
-        );
-      return l ? [l] : [];
+  const rows = await query<{
+    code: Utf8;
+    fips: Utf8;
+    name: Utf8;
+    year: Int16;
+    share: Float64;
+    change: Float64;
+    filled: Bool;
+  }>(`with jobs as (
+  select year, state_fips as fips, state_name as name, industry_code as code,
+    employment_not_seasonally_adjusted as jobs
+  from lake.data.bls.sae.state_annual
+  where industry_level in ('total', 'supersector')
+), totals as (
+  select year, fips, name, max(jobs) filter (code = '${TOTAL}') as total,
+    total - sum(jobs) filter (code != '${TOTAL}') as rest
+  from jobs
+  group by all
+  having count(*) >= 10
+), filled as (
+  select code, fips, name, year, coalesce(jobs, rest) as jobs, total, jobs is null as filled
+  from totals
+  cross join (select distinct code from jobs where code != '${TOTAL}')
+  left join jobs using (year, fips, name, code)
+), pooled as (
+  from filled
+  union all
+  -- Puerto Rico (72) and the Virgin Islands (78) are left out.
+  select code, '', '50 states and DC', year, sum(jobs), sum(total), false
+  from filled where fips <= '56' group by code, year
+)
+select code, fips, name, year, jobs / total as share, filled,
+  share - first(share) over (partition by code, fips order by year) as change
+from pooled
+order by name, year`);
+  const panels = [...groupBy(rows, (r) => r.code)].flatMap(([code, own]): Panel[] => {
+    const lines = [...groupBy(own, (p) => p.fips).values()].flatMap((points): Line[] => {
+      const [first, last] = [points[0], points.at(-1)];
+      return first && last ? [{ points, first, last }] : [];
     });
-    const sums = new Map<number, { jobs: number; total: number }>();
-    for (const [fips, ys] of byUnit)
-      for (const y of ys)
-        // State FIPS codes stop at 56; Puerto Rico (72) and the Virgin Islands (78) are not pooled.
-        if (Number(fips) <= 56) {
-          const s = sums.get(y.year) ?? { jobs: 0, total: 0 };
-          sums.set(y.year, { jobs: s.jobs + y.jobs, total: s.total + y.total });
-        }
-    const nation = line(
-      NATION,
-      [...sums]
-        .toSorted(([a], [b]) => a - b)
-        .map(([year, s]) => ({ year, share: s.jobs / s.total })),
-      false,
-    );
-    return nation
-      ? [
-          {
-            code,
-            name: SHORT_SECTORS[code] ?? SECTORS[code],
-            lines,
-            nation,
-            rose: lines.filter((l) => l.last > l.first).length,
-          },
-        ]
-      : [];
+    const nation = lines.find((l) => l.first.fips === "");
+    if (nation === undefined || !isSector(code)) return [];
+    const states = lines
+      .filter((l) => l !== nation)
+      .toSorted((a, b) => b.last.change - a.last.change);
+    return [{ code, name: SHORT_SECTORS[code] ?? SECTORS[code], states, nation }];
   });
-  const changes = panels.flatMap((p) =>
-    p.lines.flatMap((l) => l.points.map((q) => q.share - l.first)),
-  );
+  const years = rows.map((r) => r.year);
+  const changes = rows.map((r) => r.change);
   return {
-    firstYear,
-    lastYear,
-    panels: panels.toSorted(
-      (a, b) => b.nation.last - b.nation.first - (a.nation.last - a.nation.first),
-    ),
-    units: [...units.values()].toSorted((a, b) => a.name.localeCompare(b.name)),
-    domain: [Math.min(0, ...changes), Math.max(0, ...changes)],
+    firstYear: Math.min(...years),
+    lastYear: Math.max(...years),
+    panels: panels.toSorted((a, b) => b.nation.last.change - a.nation.last.change),
+    states: new Map(rows.filter((r) => r.fips !== "").map((r) => [r.fips, r.name])),
+    domain: [Math.min(...changes), Math.max(...changes)],
   };
 }
 
 /** "+6.8 pts", "−17.3 pts": a change in share, in percentage points. */
-export function formatPoints(change: number): string {
-  const pts = Math.round(change * 1000) / 10;
-  return `${pts > 0 ? "+" : pts < 0 ? "−" : "±"}${Math.abs(pts).toFixed(1)} pts`;
-}
+export const formatPoints = (change: number): string => formatChange(change).replace("%", " pts");

@@ -1,24 +1,25 @@
 import type { Float64, Int32, Utf8 } from "apache-arrow";
 import { query } from "../../../access";
 
-/**
- * The Consumer Expenditure Survey's ways of splitting households (consumer units, by their
- * reference person). Age and income fifths are the two traced as paths; the rest are context.
- */
-type Dimension =
-  | "age"
-  | "income"
-  | "composition"
-  | "earners"
-  | "size"
-  | "race"
-  | "region"
-  | "occupation"
-  | "education"
-  | "generation";
+/** The survey's ways of splitting households, by their reference person. */
+export const DIMENSIONS = {
+  all: "Whole survey",
+  age: "Age of the reference person",
+  income: "Income before taxes, fifths",
+  composition: "Household composition",
+  earners: "Number of earners",
+  size: "Household size",
+  race: "Race or Hispanic origin",
+  region: "Region",
+  occupation: "Occupation",
+  education: "Highest education",
+  generation: "Generation",
+} as const;
+export type Dimension = keyof typeof DIMENSIONS;
 
 /** A year's split of one group's households: whole percents, as BLS publishes them. */
-export interface Tenure {
+interface Tenure {
+  readonly year: number;
   readonly mortgage: number;
   readonly outright: number;
   /** The remainder, 100 less the two owner shares. */
@@ -30,33 +31,17 @@ export interface Group {
   readonly code: string;
   readonly dimension: Dimension;
   readonly label: string;
-  /** Every year both shares are published. */
+  /** Every year both shares are published, oldest first. */
   readonly years: ReadonlyMap<number, Tenure>;
 }
 
 export interface Households {
-  /** All consumer units, every year. */
-  readonly all: ReadonlyMap<number, Tenure>;
-  /** Age bands, youngest first, then income fifths, lowest first, then the context groups. */
+  /** In the order of `GROUPS`: age bands run youngest first and income fifths lowest first. */
   readonly groups: readonly Group[];
-  /** The first year every age band and income fifth is published. */
+  /** The first and last year of the survey. */
   readonly first: number;
-  /** The last year every age band and income fifth is published. */
   readonly last: number;
 }
-
-export const DIMENSIONS: Readonly<Record<Dimension, string>> = {
-  age: "Age of the reference person",
-  income: "Income before taxes, fifths",
-  composition: "Household composition",
-  earners: "Number of earners",
-  size: "Household size",
-  race: "Race",
-  region: "Region",
-  occupation: "Occupation",
-  education: "Highest education",
-  generation: "Generation",
-};
 
 /**
  * The groups drawn, by CE characteristic code. Totals that overlap their parts (age 65 or over,
@@ -65,6 +50,7 @@ export const DIMENSIONS: Readonly<Record<Dimension, string>> = {
  * split and the ended urban/rural split are left out.
  */
 const GROUPS: readonly (readonly [code: string, dimension: Dimension, label: string])[] = [
+  ["LB0101", "all", "All households"],
   ["LB0402", "age", "Under 25"],
   ["LB0403", "age", "25–34"],
   ["LB0404", "age", "35–44"],
@@ -122,7 +108,6 @@ const GROUPS: readonly (readonly [code: string, dimension: Dimension, label: str
   ["LB1604", "generation", "Born 1946–1964"],
   ["LB1609", "generation", "Born 1945 or earlier"],
 ];
-const ALL = "LB0101";
 
 /**
  * Today's values of the two percent-of-households measures, every group and year: series ids
@@ -130,39 +115,30 @@ const ALL = "LB0101";
  * prunes `observations` to the row groups of the CE series, a few hundred kB.
  */
 export async function loadHouseholds(): Promise<Households> {
-  const rows = await query<{ code: Utf8; year: Int32; mortgage: Float64; outright: Float64 }>(
+  const rows = await query<{
+    code: Utf8;
+    year: Int32;
+    mortgage: Float64;
+    outright: Float64;
+    renting: Float64;
+  }>(
     `select substr(series_id, 10, 6) as code, year(date)::int as year,
-  any_value(value) filter (where series_id like 'CXU980230%') as mortgage,
-  any_value(value) filter (where series_id like 'CXU980240%') as outright
+  any_value(value) filter (series_id like 'CXU980230%') as mortgage,
+  any_value(value) filter (series_id like 'CXU980240%') as outright,
+  100 - mortgage - outright as renting
 from lake.data.fred.series.observations
-where series_id like 'CXU9802%' and latest and value is not null
+where series_id like 'CXU9802%' and latest
 group by all
-having mortgage is not null and outright is not null`,
+having renting is not null
+order by year`,
   );
-  const byCode = new Map<string, Map<number, Tenure>>();
-  for (const r of rows) {
-    const years = byCode.get(r.code) ?? new Map<number, Tenure>();
-    years.set(r.year, {
-      mortgage: r.mortgage,
-      outright: r.outright,
-      renting: 100 - r.mortgage - r.outright,
-    });
-    byCode.set(r.code, years);
-  }
-  const allYears = byCode.get(ALL);
-  if (allYears === undefined || allYears.size === 0)
-    throw new Error("No Consumer Expenditure tenure shares for all consumer units");
-  const groups = GROUPS.flatMap(([code, dimension, label]): Group[] => {
-    const years = byCode.get(code);
-    return years === undefined || years.size === 0 ? [] : [{ code, dimension, label, years }];
+  const first = rows.at(0)?.year;
+  const last = rows.at(-1)?.year;
+  if (first === undefined || last === undefined)
+    throw new Error("No Consumer Expenditure tenure shares");
+  const groups = GROUPS.map(([code, dimension, label]) => {
+    const years = new Map(rows.filter((r) => r.code === code).map((t) => [t.year, t]));
+    return { code, dimension, label, years };
   });
-  const traced = groups.filter((g) => g.dimension === "age" || g.dimension === "income");
-  const common = [...allYears.keys()]
-    .filter((y) => traced.every((g) => g.years.has(y)))
-    .toSorted((a, b) => a - b);
-  const first = common.at(0);
-  const last = common.at(-1);
-  if (first === undefined || last === undefined || traced.length < 12)
-    throw new Error("Age and income groups have no year in common");
-  return { all: allYears, groups, first, last };
+  return { groups, first, last };
 }

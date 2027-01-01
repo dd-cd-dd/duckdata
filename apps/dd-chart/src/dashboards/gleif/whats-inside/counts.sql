@@ -6,9 +6,8 @@
 -- would write out every statement first, and runs out of memory.
 --
 -- Run from the repo root with the rdf extension installed (`install rdf from community`) and the nine tables of
--- lake.data.gleif.golden_copy in the current schema (`use`), and write the rows as CSV with a header. Snapshot:
--- GLEIF 2026-12-30 16:00 UTC. It takes a minute and a half, in 4 GB of memory with the two
--- settings below; more threads need more.
+-- lake.data.gleif.golden_copy in the current schema (`use`), write the rows as CSV with a header, and set COUNTED in
+-- load.ts. It takes a minute and a half, in 4 GB of memory with the two settings below; more threads need more.
 load rdf;
 set preserve_insertion_order = false;
 set threads = 2;
@@ -70,15 +69,9 @@ set variable counts = (
 
 with classes as (
     select
-        replace(
-            replace(
-                replace(
-                    replace(v_class, 'https://www.gleif.org/ontology/Base/', 'gleif-base:'),
-                    'https://www.gleif.org/ontology/L1/', 'gleif-L1:'
-                ),
-                'https://www.gleif.org/ontology/L2/', 'gleif-L2:'
-            ),
-            'https://www.gleif.org/ontology/ReportingException/', 'gleif-repex:'
+        regexp_replace(
+            replace(replace(v_class, '/Base/', '/base/'), '/ReportingException/', '/repex/'),
+            '^https://www.gleif.org/ontology/(\w+)/', 'gleif-\1:'
         ) as term,
         v_n::bigint as n
     from execute_sparql('select ?class (count(*) as ?n) { ?s a ?class } group by ?class', getvariable('mapping'))

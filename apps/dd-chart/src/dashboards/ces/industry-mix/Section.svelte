@@ -10,10 +10,8 @@
 </script>
 
 <Frame
-  title="Manufacturing has gone from the largest employer to the sixth"
-  deck="{measure === 'share'
-    ? 'Share'
-    : 'Number'} of nonfarm payroll jobs in each supersector, annual averages. Dots mark the years another sector passed manufacturing."
+  title="Manufacturing, once the largest employer, has been passed by sector after sector"
+  deck="Jobs by supersector, annual averages. Dots: another sector passes manufacturing."
   {load}
   what="annual jobs by supersector"
   height="420px"
@@ -34,17 +32,17 @@
   {#snippet table(mix: Mix)}
     <TableView
       summary="{mix.years.length} years"
-      columns={["Year", ...mix.sectors.map((s) => s.short), "All nonfarm"]}
-      rows={mix.years.map((year, i) => ({
-        key: String(year),
-        cells: [
-          String(year),
-          ...mix.sectors.map((s) =>
-            formatValue((measure === "share" ? s.share : s.jobs)[i] ?? 0, measure),
-          ),
-          formatValue(mix.totals[i] ?? 0, "jobs"),
-        ],
-      }))}
+      columns={["Year", ...mix.sectors.map((s) => s.short), "All nonfarm jobs"]}
+      rows={mix.years
+        .map((year, i) => ({
+          key: String(year),
+          cells: [
+            String(year),
+            ...mix.sectors.map((s) => formatValue(s[measure][i] ?? 0, measure)),
+            formatValue(mix.totals[i] ?? 0, "jobs"),
+          ],
+        }))
+        .toReversed()}
     />
   {/snippet}
 </Frame>

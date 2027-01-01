@@ -1,18 +1,7 @@
-<script module lang="ts">
-  /** A row of a tooltip under its heading. */
-  export interface TipRow {
-    /** What the value is; alone, a sentence across the box. */
-    readonly label: string;
-    /** The value, right-aligned in tabular figures. */
-    readonly value?: string;
-    /** A swatch before the label, in the colour of the mark the row is about. */
-    readonly colour?: string;
-  }
-</script>
-
 <script lang="ts">
-  // What every tooltip on the page holds: the thing in bold, then at most five rows, six with it.
-  // Inside a LayerChart `Tooltip.Root classes={ROOT}` or the shared `Tip`.
+  import type { TipRow } from "./format";
+
+  // What every tooltip on the page holds, inside a `Tip`: the thing in bold, then a few rows.
   let {
     title,
     sub,
@@ -24,11 +13,6 @@
     sub?: string;
     rows: readonly TipRow[];
   } = $props();
-
-  $effect(() => {
-    if (import.meta.env.DEV && rows.length > 5)
-      console.warn(`Tooltip "${title}" has ${String(rows.length + 1)} rows, over 6`);
-  });
 </script>
 
 <p class="max-w-64 text-[13px] font-semibold whitespace-normal">

@@ -1,4 +1,4 @@
-import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
+import type { Bool, Float64, Int16, Int32, List, Null, Utf8 } from "apache-arrow";
 import { query } from "../../access";
 
 // The reads more than one chart shares. Each runs once per page; DuckDB caches the files they read.
@@ -51,65 +51,53 @@ export interface AreaRow {
   readonly pay: Pay | undefined;
 }
 
-async function read(sql: string, what: string): Promise<AreaRow[]> {
+type Nullable = Float64 | Null;
+
+/** Reads the measures and then `rest`: the area's columns, and which rows. */
+async function read(rest: string): Promise<AreaRow[]> {
   const rows = await query<{
-    year: Int32;
+    year: Int16;
     area: Utf8;
     name: Utf8;
     code: Utf8;
     jobs: Float64;
-    paid: Bool;
-    hours: Float64;
-    hourly: Float64;
-    weekly: Float64;
-  }>(sql);
-  if (rows.length === 0) throw new Error(`${what} has no rows`);
-  return rows.map(({ year, area, name, code, jobs, paid, hours, hourly, weekly }) => ({
-    year,
-    area,
-    name,
-    code,
-    jobs,
-    pay: paid ? { hours, hourly, weekly } : undefined,
+    hours: Nullable;
+    hourly: Nullable;
+    weekly: Nullable;
+  }>(`select year, industry_code as code,
+  employment_not_seasonally_adjusted::double as jobs, avg_weekly_hours as hours,
+  avg_hourly_earnings as hourly, avg_weekly_earnings as weekly, ${rest}`);
+  if (rows.length === 0) throw new Error(`No rows for ${rest}`);
+  return rows.map(({ hours, hourly, weekly, ...row }) => ({
+    ...row,
+    pay:
+      hours === null || hourly === null || weekly === null ? undefined : { hours, hourly, weekly },
   }));
 }
 
-const PAY = `avg_weekly_hours is not null and avg_hourly_earnings is not null
-    and avg_weekly_earnings is not null as paid,
-  coalesce(avg_weekly_hours, 0) as hours, coalesce(avg_hourly_earnings, 0) as hourly,
-  coalesce(avg_weekly_earnings, 0) as weekly`;
-
 let states: Promise<AreaRow[]> | undefined;
 /**
- * Every statewide unit (50 states, DC, Puerto Rico '72', the Virgin Islands '78'): total nonfarm
- * every year from 1939, the ten supersectors from 1990, and construction alone, which carries pay
- * for far more states than its supersector. state_annual is one 0.83 MB file.
+ * Every statewide unit (50 states, DC, Puerto Rico '72', the Virgin Islands '78') in every year:
+ * total nonfarm, the ten supersectors, and construction alone, which carries pay for far more
+ * states than its supersector.
  */
 export const loadStates = (): Promise<AreaRow[]> =>
-  (states ??= read(
-    `select year::int as year, state_fips as area, state_name as name, industry_code as code,
-  employment_not_seasonally_adjusted::double as jobs, ${PAY}
+  (states ??= read(`state_fips as area, state_name as name
 from lake.data.bls.sae.state_annual
 where industry_level in ('total', 'supersector') or industry_code = '${CONSTRUCTION}'
-order by year, area, code`,
-    "lake.data.bls.sae.state_annual",
-  ));
+order by year, area, code`));
 
 let metros: Promise<AreaRow[]> | undefined;
 /**
- * Every metro (393, six of them in Puerto Rico) in the latest annual year: total nonfarm, the
- * supersectors it publishes, and total private with its pay. metro_annual is one 1.17 MB file.
+ * Every metro, Puerto Rico's too, in the latest annual year: total nonfarm, the supersectors it
+ * publishes, and total private with its pay.
  */
 export const loadMetros = (): Promise<AreaRow[]> =>
-  (metros ??= read(
-    `select year::int as year, metro_code as area, metro_name as name, industry_code as code,
-  employment_not_seasonally_adjusted::double as jobs, ${PAY}
+  (metros ??= read(`metro_code as area, metro_name as name
 from lake.data.bls.sae.metro_annual
 where year = (select max(year) from lake.data.bls.sae.metro_annual)
   and (industry_level in ('total', 'supersector') or industry_code = '${TOTAL_PRIVATE}')
-order by area, code`,
-    "lake.data.bls.sae.metro_annual",
-  ));
+order by area, code`));
 
 export type Universe = "states" | "msas";
 export type Span = 1 | 3 | 6 | 12;
@@ -126,44 +114,30 @@ export interface Month {
 }
 
 let diffusion: Promise<Month[]> | undefined;
-/** All of diffusion_index (3,440 rows, one 20 KB file), one record per month, without gaps. */
+/** All of diffusion_index, one record per month, without gaps. */
 export const loadDiffusion = (): Promise<Month[]> =>
   (diffusion ??= (async () => {
     const rows = await query<{
-      t: Int32;
-      year: Int32;
+      year: Int16;
       month: Int32;
-      universe: Utf8;
-      span: Int32;
-      value: Float64;
       preliminary: Bool;
-    }>(`select (year(date) * 12 + month(date) - min(year(date) * 12 + month(date)) over ())::int as t,
-  year(date)::int as year, month(date)::int as month, universe, span_months::int as span,
-  diffusion_index as value, preliminary
+      values: List<Float64>;
+    }>(
+      `select year, month(date)::int as month, bool_or(preliminary) as preliminary,
+  list(diffusion_index order by universe desc, span_months) as values
 from lake.data.bls.sae.diffusion_index
-order by date`);
-    const cells = new Map<number, Map<string, number>>();
-    for (const { t, universe, span, value } of rows)
-      cells.set(
-        t,
-        (cells.get(t) ?? new Map<string, number>()).set(`${universe}/${String(span)}`, value),
-      );
-    return rows
-      .filter((r, i) => rows[i - 1]?.t !== r.t)
-      .map(({ t, year, month, preliminary }, i): Month => {
-        if (t !== i)
-          throw new Error(`diffusion_index skips a month before ${String(year)}-${String(month)}`);
-        const of = (universe: Universe) => {
-          const at = (span: Span): number => {
-            const v = cells.get(t)?.get(`${universe}/${String(span)}`);
-            if (v === undefined)
-              throw new Error(
-                `diffusion_index has no ${universe} ${String(span)}-month value in ${String(year)}-${String(month)}`,
-              );
-            return v;
-          };
-          return { 1: at(1), 3: at(3), 6: at(6), 12: at(12) };
-        };
-        return { t, year, month, preliminary, index: { states: of("states"), msas: of("msas") } };
-      });
+group by year, date
+having count(*) = 8
+order by date`,
+    );
+    return rows.map(({ year, month, preliminary, values }, t): Month => {
+      const first = rows[0] ?? { year, month };
+      if ((year - first.year) * 12 + month - first.month !== t)
+        throw new Error(`diffusion_index skips a month before ${String(year)}-${String(month)}`);
+      const spans = (from: number): Record<Span, number> => {
+        const [one = NaN, three = NaN, six = NaN, twelve = NaN] = values.toArray().slice(from);
+        return { 1: one, 3: three, 6: six, 12: twelve };
+      };
+      return { t, year, month, preliminary, index: { states: spans(0), msas: spans(4) } };
+    });
   })());

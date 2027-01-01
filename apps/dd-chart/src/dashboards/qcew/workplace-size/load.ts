@@ -1,5 +1,5 @@
 import { palette } from "../../../palette";
-import { SECTORS, loadNational, type YearRow } from "../data";
+import { SECTORS, loadNational } from "../data";
 
 /** One series of the chart: the all-industry total, or one private NAICS sector. */
 export interface Pair {
@@ -8,18 +8,16 @@ export interface Pair {
   /** A short name that fits a small panel; `full` is the published one. */
   readonly name: string;
   readonly full: string;
-  /** Annual average establishments and jobs, one per year of `Sizes.years`. */
+  /** Annual averages, one per year of `Sizes.years`, and jobs per establishment. */
   readonly establishments: readonly number[];
   readonly jobs: readonly number[];
+  readonly sizes: readonly number[];
   /** Indexes into `years` where a reclassification starts; the lines break just before each. */
   readonly breaks: readonly number[];
-  /**
-   * Establishments and jobs as an index of the first year (= 100), linked across each break: the
-   * year a reclassification starts is taken to change nothing, so the step it made is left out.
-   */
+  /** Each as an index of the first year (= 100), taking a break to change nothing in its year. */
   readonly establishmentsIndex: readonly number[];
   readonly jobsIndex: readonly number[];
-  /** Jobs per establishment, last year over first, chained across any break: 0.29 is −71%. */
+  /** Jobs per establishment, last year over first, less any break's step: −0.71 is −71%. */
   readonly change: number;
 }
 
@@ -27,62 +25,58 @@ export interface Sizes {
   readonly years: readonly number[];
   /** Every ownership and industry: the national total row. */
   readonly total: Pair;
-  /** The 19 private sectors (Unclassified, 99, left out), most shrunk first. */
+  /** The private sectors, most shrunk first. */
   readonly sectors: readonly Pair[];
 }
 
-/** About 500k household employers moved from 8141 (in sector 81) to 6241 (in 62) in 2013. */
+/** About 500K household employers moved from 8141 (in sector 81) to 6241 (in 62) in 2013. */
 const BREAKS: Readonly<Record<string, number>> = { "62": 2013, "81": 2013 };
 
-/** The national total and the 19 private sectors of the shared national read, every year. */
 export async function loadSizes(): Promise<Sizes> {
-  const rows = (await loadNational()).rows.filter(
-    (r) => r.level === "total" || r.level === "sector",
-  );
-  const years = [...new Set(rows.map((r) => r.year))].sort((a, b) => a - b);
-  const byCode = new Map<string, YearRow[]>();
-  for (const r of rows) byCode.set(r.code, [...(byCode.get(r.code) ?? []), r]);
-  const pair = (code: string): Pair => {
-    const series = byCode.get(code) ?? [];
-    const first = series[0];
-    if (first === undefined || series.length !== years.length)
+  const { latest, rows } = await loadNational();
+  const all = rows.filter((r) => r.level === "total");
+  const sectors = rows.filter((r) => r.level === "sector");
+  const years = all.map((r) => r.year);
+  const pair = (code: string, series: typeof rows): Pair => {
+    if (series.length !== years.length)
       throw new Error(`national_annual does not have industry ${code} in every year`);
-    const establishments = series.map((r) => r.establishments);
-    const jobs = series.map((r) => r.jobs);
-    if (establishments.some((v) => !(v > 0)))
-      throw new Error(`industry ${code} has a year without establishments`);
-    const at = BREAKS[code];
-    const breaks = at === undefined ? [] : [years.indexOf(at)].filter((i) => i > 0);
-    const link = (v: readonly number[]) => {
-      let scale = 100 / (v[0] ?? 1);
-      return v.map((s, i) => {
-        if (breaks.includes(i)) scale *= (v[i - 1] ?? 1) / s;
-        return s * scale;
+    const full = series[0]?.name ?? code;
+    const breaks = years.flatMap((year, i) => (year === BREAKS[code] ? [i] : []));
+    const index = (values: readonly number[]) => {
+      let scale = 100 / (values[0] ?? 1);
+      return values.map((v, i) => {
+        if (breaks.includes(i)) scale *= (values[i - 1] ?? v) / v;
+        return v * scale;
       });
     };
-    const establishmentsIndex = link(establishments);
-    const jobsIndex = link(jobs);
-    const last = years.length - 1;
+    const establishments = series.map((r) => r.establishments);
+    const jobs = series.map((r) => r.jobs);
+    const sizes = series.map((r) => r.jobs / r.establishments);
     return {
       code,
-      name: SECTORS[code] ?? first.name,
-      full: first.name,
+      name: SECTORS[code] ?? full,
+      full,
       establishments,
       jobs,
+      sizes,
       breaks,
-      establishmentsIndex,
-      jobsIndex,
-      change: (jobsIndex[last] ?? 0) / (establishmentsIndex[last] ?? 1),
+      establishmentsIndex: index(establishments),
+      jobsIndex: index(jobs),
+      change: (index(sizes).at(-1) ?? 100) / 100 - 1,
     };
   };
-  const sectors = [...byCode.keys()]
-    .filter((code) => code !== "10")
-    .map(pair)
-    .sort((a, b) => a.change - b.change);
   return {
     years,
-    total: { ...pair("10"), name: "All workplaces" },
-    sectors,
+    total: pair("10", all),
+    sectors: sectors
+      .filter((r) => r.year === latest)
+      .map(({ code }) =>
+        pair(
+          code,
+          sectors.filter((r) => r.code === code),
+        ),
+      )
+      .sort((a, b) => a.change - b.change),
   };
 }
 

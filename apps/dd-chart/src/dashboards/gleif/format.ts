@@ -1,6 +1,6 @@
 import { TEXT, chartFont } from "../../font";
 
-// The dashboard's one set of formatters. Fractions in, true minus signs out.
+// The dashboard's one set of formatters, for counts and shares: none of them is ever below zero.
 
 const whole = new Intl.NumberFormat("en-GB");
 
@@ -8,34 +8,39 @@ const whole = new Intl.NumberFormat("en-GB");
 export const formatCount = (n: number): string => whole.format(n);
 /** A count for an axis or a label: "3.5m", "424k", "9.7k", "950". */
 export function formatCompact(n: number): string {
-  const abs = Math.abs(n);
   // The unit is chosen after rounding, so 999,960 is "1m" and not "1000k".
-  const [scaled, unit] =
-    abs >= 999_500 ? [abs / 1e6, "m"] : abs >= 999.5 ? [abs / 1e3, "k"] : [abs, ""];
-  const text = unit === "" || scaled >= 99.95 ? scaled.toFixed(0) : scaled.toFixed(1);
-  return `${n < 0 ? "−" : ""}${text.replace(/\.0$/, "")}${unit}`;
+  const [scaled, unit] = n >= 999_500 ? [n / 1e6, "m"] : n >= 999.5 ? [n / 1e3, "k"] : [n, ""];
+  return `${scaled.toFixed(unit === "" || scaled >= 99.95 ? 0 : 1).replace(/\.0$/, "")}${unit}`;
 }
-/** A fraction as a percentage: "46.9%", "−0.4%" with a true minus sign, "34%" with no digits; never "−0.0%". */
+/** A fraction as a percentage: "46.9%", or "47%" with no digits. */
 export const formatPercent = (fraction: number, digits = 1): string =>
-  `${(fraction * 100)
-    .toFixed(digits)
-    .replace(/^-(0\.?0*)$/, "$1")
-    .replace(/^-/, "−")}%`;
-/** A fraction as a whole percentage, for a mark: "34%", "−27%", "+47%" where `signed`; never "−0%". */
-export const formatPercentWhole = (fraction: number, signed = false): string =>
-  `${signed && Math.round(fraction * 100) > 0 ? "+" : ""}${formatPercent(fraction, 0)}`;
-/** A change: "+613", "−429" with a true minus sign, "+1.5" with digits, "0" for what rounds to zero. */
-export function formatSigned(v: number, digits = 0): string {
-  const text = Math.abs(v).toLocaleString("en-GB", {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-  return /[1-9]/.test(text) ? `${v < 0 ? "−" : "+"}${text}` : "0";
-}
+  `${(fraction * 100).toFixed(digits)}%`;
+export const formatPercentWhole = (fraction: number): string => formatPercent(fraction, 0);
+
+const long = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
+/** "30 December 2026", of "2026-12-30" or of an instant, whose day is then UTC's. */
+export const formatDay = (iso: string): string => long.format(new Date(iso));
+
+const conjunction = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** "a", "a and b", "a, b and c". */
+export const listed = (parts: readonly string[]): string => conjunction.format(parts);
 
 /** "1 group", "247 groups"; a plural that is not the singular with an s is given: `plural(2, "entry", "entries")`. */
 export const plural = (n: number, one: string, many = `${one}s`): string =>
   `${formatCount(n)} ${n === 1 ? one : many}`;
+
+/** A row of a tooltip under its heading. */
+export interface TipRow {
+  /** What the value is; alone, a sentence across the box. */
+  readonly label: string;
+  /** The value, right-aligned in tabular figures. */
+  readonly value?: string;
+  /** A swatch before the label, in the colour of the mark the row is about. */
+  readonly colour?: string;
+}
+/** A tooltip in one line, for a screen reader. */
+export const spoken = (title: string, rows: readonly TipRow[]): string =>
+  `${title}: ${rows.map((r) => `${r.label} ${r.value ?? ""}`.trim()).join(", ")}`;
 
 const context = document.createElement("canvas").getContext("2d");
 

@@ -1,80 +1,51 @@
 <script lang="ts">
   import { formatDenialRate } from "../data";
   import { formatCompact } from "../format";
-  import Pending from "../Pending.svelte";
+  import Key from "../Key.svelte";
   import Section from "../Section.svelte";
-  import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
-  import { GROUPS, OTHER_GROUPS, loadDenials, type Denials } from "./load";
-
-  let denials = $state.raw<Denials>();
-  let failed = $state("");
+  import { GROUPS, TABLE_GROUPS, loadDenials, type Denials } from "./load";
 </script>
 
 <Section
   title="Black and Hispanic applicants are denied more often than White applicants for every kind of loan"
-  deck="Share of decided applications denied{denials
-    ? ` in ${String(denials.year)}`
-    : ''}, by product and race or ethnicity, with no allowance for income, debt or credit score."
-  start={() => {
-    loadDenials().then(
-      (d) => (denials = d),
-      (error: unknown) => (failed = `Could not read the loans: ${String(error)}`),
-    );
-  }}
+  deck={(denials?: Denials) =>
+    `Share of decided applications denied${denials ? ` in ${String(denials.year)}` : ""}, not adjusted for income, debt or credit score. Business loans and reverse mortgages are left out.`}
+  what="the latest year's applications"
+  load={loadDenials}
+  height="h-[474px] sm:h-[378px]"
+  summary={(denials: Denials) => `${String(denials.products.length)} products`}
 >
-  {#if denials === undefined}
-    <Pending
-      height="h-[474px] sm:h-[378px]"
-      label="Reading the latest year's loans: purpose, type, race and ethnicity of every application (about 25 MB)…"
-      error={failed}
-    />
-  {:else}
-    <Chart {denials} />
-  {/if}
-  {#snippet table()}
-    {#if denials !== undefined}
-      {@const d = denials}
-      <TableView summary="{d.rows.length} products">
-        <thead>
-          <tr class={TABLE.head}>
-            <th class={TABLE.th}>Group</th>
-            {#each d.rows as r (r.product.key)}
-              <th class={TABLE.thNum} title={r.product.gloss}>{r.product.label}</th>
-            {/each}
-            <th class={TABLE.thNum}>All products</th>
-            <th class={TABLE.thNum}>Decided</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each [...GROUPS, ...OTHER_GROUPS] as g (g.key)}
-            {@const total = d.totals.get(g.key)}
-            <tr class={TABLE.row}>
-              <td class={TABLE.td}>{g.long}</td>
-              {#each d.rows as r (r.product.key)}
-                {@const c = r.groups.get(g.key)}
-                <td
-                  class={TABLE.num}
-                  title={c ? `${formatCompact(c.denied)} of ${formatCompact(c.decided)}` : ""}
-                  >{c ? formatDenialRate(c) : "–"}</td
-                >
-              {/each}
-              <td class={TABLE.num}>{total ? formatDenialRate(total) : "–"}</td>
-              <td class="{TABLE.num} {TABLE.aside}">{total ? formatCompact(total.decided) : "–"}</td
-              >
-            </tr>
+  {#snippet controls()}<Key items={GROUPS} mark="dot" label="Applicant groups" />{/snippet}
+  {#snippet children(denials: Denials)}<Chart {denials} />{/snippet}
+  {#snippet table({ products, total }: Denials)}
+    <thead>
+      <tr class="{TABLE.head} align-bottom whitespace-normal">
+        <th class={TABLE.th}>Group</th>
+        {#each [...products, total] as p (p.key)}
+          <th class={TABLE.thNum} title={p.gloss}>{p.label}</th>
+        {/each}
+        <th class={TABLE.thNum}>Decided</th>
+      </tr>
+    </thead>
+    <tbody>
+      {#each TABLE_GROUPS as g (g.key)}
+        <tr class={[TABLE.row, g.key === "all" && "font-medium"]}>
+          <td class="{TABLE.td} min-w-36 whitespace-normal">{g.label}</td>
+          {#each [...products, total] as p (p.key)}
+            {@const c = p.groups.get(g.key)}
+            <td
+              class={TABLE.num}
+              title={c && `${formatCompact(c.denied)} of ${formatCompact(c.decided)}`}
+              >{c ? formatDenialRate(c) : "–"}</td
+            >
           {/each}
-          <tr class="{TABLE.row} font-medium">
-            <td class={TABLE.td}>All applicants</td>
-            {#each d.rows as r (r.product.key)}
-              <td class={TABLE.num}>{formatDenialRate(r.all)}</td>
-            {/each}
-            <td class={TABLE.num}>{formatDenialRate(d.all)}</td>
-            <td class="{TABLE.num} {TABLE.aside}">{formatCompact(d.all.decided)}</td>
-          </tr>
-        </tbody>
-      </TableView>
-    {/if}
+          <td class="{TABLE.num} {TABLE.aside}"
+            >{formatCompact(total.groups.get(g.key)?.decided ?? 0)}</td
+          >
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Section>

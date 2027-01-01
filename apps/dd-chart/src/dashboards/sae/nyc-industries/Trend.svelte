@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import type { NycIndustries } from "./model";
 
   // The city's total nonfarm jobs since 1950.
@@ -22,13 +22,9 @@
       .map((t, i) => `${i === 0 ? "M" : "L"}${xs(t.year).toFixed(1)},${ys(t.jobs).toFixed(1)}`)
       .join(""),
   );
-  let hovered = $state<{ readonly year: number; readonly jobs: number }>();
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const year = Math.round(xs.invert(e.clientX - box.left - M.left));
+  let hovered = $state.raw<{ readonly year: number; readonly jobs: number }>();
+  function move(x: number) {
+    const year = Math.round(xs.invert(x - M.left));
     hovered = data.totals.find((t) => t.year === Math.max(start, Math.min(data.last, year)));
   }
 </script>
@@ -38,11 +34,20 @@
     <svg
       {width}
       height={M.top + H + M.bottom}
-      role="img"
-      aria-label="New York City total nonfarm jobs, {start} to {data.last}"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={() => (hovered = undefined)}
+      role="slider"
+      tabindex="0"
+      aria-label="New York City total nonfarm jobs, {start} to {data.last}: left and right move between years, Esc leaves"
+      aria-valuemin={start}
+      aria-valuemax={data.last}
+      aria-valuenow={hovered?.year ?? data.last}
+      aria-valuetext={hovered && `${String(hovered.year)}: ${formatCount(hovered.jobs)} jobs`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(move, () => (hovered = undefined))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(data.totals, hovered, x)),
+        (to) => (hovered = to),
+      )}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ys.ticks(3) as t (t)}
@@ -56,7 +61,7 @@
           <text x={-5} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
         {/each}
-        {#each [1950, 1970, 1990, 2010].filter((y) => y >= start) as y (y)}
+        {#each xs.ticks(4) as y (y)}
           <text x={xs(y)} y={H + 18} text-anchor="middle" class="tick">{y}</text>
         {/each}
         <path d={path} fill="none" stroke={ink.primary} stroke-width={2} stroke-linejoin="round" />
@@ -68,7 +73,8 @@
     </svg>
     {#if hovered}
       <Tip
-        {...beside(M.left + xs(hovered.year), width, 10)}
+        x={M.left + xs(hovered.year)}
+        gap={10}
         top={0}
         title="{hovered.year}: {formatCount(hovered.jobs)} jobs"
       />

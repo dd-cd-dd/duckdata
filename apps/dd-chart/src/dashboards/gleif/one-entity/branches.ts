@@ -34,8 +34,6 @@ export const PREFIXES = {
 
 /** The IRI of the entity itself; its LEI record's ends in "-LEI" too. */
 export const iriOf = (lei: string): string => `${PREFIXES.lei}${lei}`;
-/** The LEI in an entity's IRI. */
-export const leiOf = (iri: string): string => iri.slice(PREFIXES.lei.length);
 /** "lei:F0HU…" for an IRI under one of the prefixes, "<https://…>" for another, text as it is. */
 export function shorten(term: string): string {
   const found = Object.entries(PREFIXES).find(([, iri]) => term.startsWith(iri));
@@ -52,48 +50,32 @@ const withPrefixes = (query: string): string =>
     query,
   ].join("\n");
 
-/** The eight kinds of address and how the IRI of each ends; no entity has two that end alike. */
+/** The kinds of address in the order shown, and how the IRI of each ends: no entity has two alike. */
 const ADDRESSES = [
-  ["LEGAL_ADDRESS", "gleif-L1:hasLegalAddress", "LAL"],
-  ["HEADQUARTERS_ADDRESS", "gleif-L1:hasHeadquartersAddress", "HQL"],
-  ["ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS", "gleif-L1:hasAlternativeLanguageLegalAddress", "LAA"],
-  [
-    "ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS",
-    "gleif-L1:hasAlternativeLanguageHeadquartersAddress",
-    "HQA",
-  ],
-  [
-    "PREFERRED_ASCII_TRANSLITERATED_LEGAL_ADDRESS",
-    "gleif-L1:hasPreferredASCIITransliteratedLegalAddress",
-    "LAT",
-  ],
-  [
-    "PREFERRED_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS",
-    "gleif-L1:hasPreferredASCIITransliteratedHeadquartersAddress",
-    "HQT",
-  ],
-  [
-    "AUTO_ASCII_TRANSLITERATED_LEGAL_ADDRESS",
-    "gleif-L1:hasAutoASCIITransliteratedLegalAddress",
-    "LAT",
-  ],
-  [
-    "AUTO_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS",
-    "gleif-L1:hasAutoASCIITransliteratedHeadquartersAddress",
-    "HQT",
-  ],
+  ["LEGAL_ADDRESS", "LAL"],
+  ["HEADQUARTERS_ADDRESS", "HQL"],
+  ["ALTERNATIVE_LANGUAGE_LEGAL_ADDRESS", "LAA"],
+  ["ALTERNATIVE_LANGUAGE_HEADQUARTERS_ADDRESS", "HQA"],
+  ["PREFERRED_ASCII_TRANSLITERATED_LEGAL_ADDRESS", "LAT"],
+  ["PREFERRED_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS", "HQT"],
+  ["AUTO_ASCII_TRANSLITERATED_LEGAL_ADDRESS", "LAT"],
+  ["AUTO_ASCII_TRANSLITERATED_HEADQUARTERS_ADDRESS", "HQT"],
 ] as const;
-/** The names beside the legal one. */
-const NAMES = [
-  ["PREVIOUS_LEGAL_NAME", "gleif-L1:hasPreviousLegalName"],
-  ["TRADING_OR_OPERATING_NAME", "gleif-L1:hasTradingOrOperatingName"],
-  ["ALTERNATIVE_LANGUAGE_LEGAL_NAME", "gleif-L1:hasAlternativeLanguageLegalName"],
-  [
-    "PREFERRED_ASCII_TRANSLITERATED_LEGAL_NAME",
-    "gleif-L1:hasPreferredASCIITransliteratedLegalName",
-  ],
-  ["AUTO_ASCII_TRANSLITERATED_LEGAL_NAME", "gleif-L1:hasAutoASCIITransliteratedLegalName"],
+const ADDRESS_TYPES = ADDRESSES.map(([type]) => type);
+/** The kinds of name beside the legal one. */
+const NAME_TYPES = [
+  "PREVIOUS_LEGAL_NAME",
+  "TRADING_OR_OPERATING_NAME",
+  "ALTERNATIVE_LANGUAGE_LEGAL_NAME",
+  "PREFERRED_ASCII_TRANSLITERATED_LEGAL_NAME",
+  "AUTO_ASCII_TRANSLITERATED_LEGAL_NAME",
 ] as const;
+/** The predicate of a kind of address or name: "gleif-L1:hasLegalAddress" of "LEGAL_ADDRESS". */
+const predicateFor = (type: string): string =>
+  `gleif-L1:has${type
+    .split("_")
+    .map((word) => (word === "ASCII" ? word : word.charAt(0) + word.slice(1).toLowerCase()))
+    .join("")}`;
 
 /** `subject ?p ?o` for the predicates given, a line each, the subject given back as ?s. */
 const facts = (subject: string, predicates: readonly string[]): string =>
@@ -166,7 +148,7 @@ ${["D", "U"]
     label: "Names",
     predicate: "gleif-L1:hasLegalName",
     sparql: (lei: string) => `SELECT ?s ?p ?o {
-    ${facts(`lei:${lei}`, ["gleif-L1:hasLegalName", ...NAMES.map(([, p]) => p)])} }`,
+    ${facts(`lei:${lei}`, ["gleif-L1:hasLegalName", ...NAME_TYPES.map(predicateFor)])} }`,
   },
   entity: {
     label: "The entity",
@@ -190,11 +172,8 @@ ${["D", "U"]
     label: "Addresses",
     predicate: "gleif-L1:hasLegalAddress",
     sparql: (lei: string) => `SELECT ?s ?p ?o {
-  { ${facts(
-    `lei:${lei}`,
-    ADDRESSES.map(([, p]) => p),
-  )} }
-${[...new Set(ADDRESSES.map(([, , end]) => `lei:${lei}-${end}`))].map((a) => `  UNION { ${a} ?p ?o BIND(${a} AS ?s) }`).join("\n")}
+  { ${facts(`lei:${lei}`, ADDRESS_TYPES.map(predicateFor))} }
+${[...new Set(ADDRESSES.map(([, end]) => `lei:${lei}-${end}`))].map((a) => `  UNION { ${a} ?p ?o BIND(${a} AS ?s) }`).join("\n")}
   FILTER(?p != rdf:type) }`,
   },
   registers: {
@@ -229,6 +208,7 @@ ${[
   },
 } as const;
 export type About = keyof typeof ABOUT;
+export const ABOUT_NAMES = Object.keys(ABOUT).filter((b): b is About => Object.hasOwn(ABOUT, b));
 /** The query of a branch, whole. */
 export const aboutSparql = (branch: About, lei: string): string =>
   withPrefixes(ABOUT[branch].sparql(lei));
@@ -254,19 +234,16 @@ export const TIES = {
   replaced: { label: "Took the place of", suffix: "", up: false },
 } as const;
 export type Tie = keyof typeof TIES;
+export const TIE_NAMES = Object.keys(TIES).filter((tie): tie is Tie => Object.hasOwn(TIES, tie));
 
 /** What each suffix is in the graph, and in which colour. `edge` goes from entity to entity. */
 const RELATIONSHIPS = {
-  D: { type: "gleif-L2:DirectConsolidation", edge: "dd:hasDirectParent", colour: COLOUR.parent },
-  U: {
-    type: "gleif-L2:UltimateConsolidation",
-    edge: "dd:hasUltimateParent",
-    colour: COLOUR.parent,
-  },
-  I: { type: "gleif-L2:InternationalBranchRelationship", edge: "", colour: COLOUR.parent },
-  M: { type: "gleif-L2:FundManagementRelationship", edge: "", colour: COLOUR.fund },
-  S: { type: "gleif-L2:SubFundRelationship", edge: "", colour: COLOUR.fund },
-  F: { type: "gleif-L2:FeederMasterFundRelationship", edge: "", colour: COLOUR.fund },
+  D: { type: "DirectConsolidation", edge: "dd:hasDirectParent", colour: COLOUR.parent },
+  U: { type: "UltimateConsolidation", edge: "dd:hasUltimateParent", colour: COLOUR.parent },
+  I: { type: "InternationalBranchRelationship", edge: "", colour: COLOUR.parent },
+  M: { type: "FundManagementRelationship", edge: "", colour: COLOUR.fund },
+  S: { type: "SubFundRelationship", edge: "", colour: COLOUR.fund },
+  F: { type: "FeederMasterFundRelationship", edge: "", colour: COLOUR.fund },
   "": { type: "", edge: "gleif-base:hasSuccessor", colour: COLOUR.entity },
 } as const;
 /** The colour of the dots of a tie. */
@@ -274,16 +251,8 @@ export const colourOf = (tie: Tie): string => RELATIONSHIPS[TIES[tie].suffix].co
 /** What a tie's branch is called in the graph: the edge, or the class of the relationship. */
 export const predicateOf = (tie: Tie): string => {
   const { edge, type } = RELATIONSHIPS[TIES[tie].suffix];
-  return edge === "" ? type : edge;
+  return edge === "" ? `gleif-L2:${type}` : edge;
 };
-
-/** The IRI that a name with one of the prefixes stands for. */
-function expand(name: string): string {
-  const at = name.indexOf(":");
-  const found = Object.entries(PREFIXES).find(([prefix]) => prefix === name.slice(0, at));
-  if (found === undefined) throw new Error(`${name} has no known prefix`);
-  return `${found[1]}${name.slice(at + 1)}`;
-}
 
 /** What the line of an entity in a tie's branch states: the tie, and of the entity what is shown. */
 export function tieStatements(tie: Tie, lei: string, status: string, there: Related): Statement[] {
@@ -298,7 +267,7 @@ export function tieStatements(tie: Tie, lei: string, status: string, there: Rela
     ...(type === ""
       ? []
       : [
-          { s: relationship, p: "rdf:type", o: expand(type) },
+          { s: relationship, p: "rdf:type", o: `${PREFIXES["gleif-L2"]}${type}` },
           { s: relationship, p: "gleif-L2:hasChild", o: iriOf(child) },
           { s: relationship, p: "gleif-L2:hasParent", o: iriOf(parent) },
           { s: relationship, p: "gleif-L2:hasRelationshipStatus", o: status },
@@ -309,10 +278,8 @@ export function tieStatements(tie: Tie, lei: string, status: string, there: Rela
           { s: entity, p: "gleif-L1:hasLegalName", o: there.name },
           { s: record, p: "gleif-L1:identifiesAndRecords", o: entity },
           { s: record, p: "gleif-base:hasRegistrationStatus", o: there.registration },
-        ]),
-    ...(there.jurisdiction === ""
-      ? []
-      : [{ s: entity, p: "gleif-base:hasLegalJurisdiction", o: there.jurisdiction }]),
+          { s: entity, p: "gleif-base:hasLegalJurisdiction", o: there.jurisdiction },
+        ].filter(({ o }) => o !== "")),
   ];
 }
 
@@ -331,21 +298,15 @@ function tieQuery(tie: Tie, lei: string): string {
     OPTIONAL { ?entity gleif-base:hasLegalJurisdiction ?jurisdiction }
   }`;
   // Distinct, as a few entities give the same successor twice.
-  if (tie === "successor")
-    return `SELECT DISTINCT ?entity ?name ?jurisdiction ?registration ?successorName {
+  if (type === "")
+    return `SELECT DISTINCT ?entity ?name ?jurisdiction ?registration${up ? " ?successorName" : ""} {
   {
   ${joined}
 ${entity}
-  }
-  UNION { lei:${lei} gleif-base:hasSuccessorName ?successorName }
-} ORDER BY ?name`;
-  if (tie === "replaced")
-    return `SELECT DISTINCT ?entity ?name ?jurisdiction ?registration {
-  ${joined}
-${entity}
+  }${up ? `\n  UNION { lei:${lei} gleif-base:hasSuccessorName ?successorName }` : ""}
 } ORDER BY ?name`;
   return `SELECT ?entity ?name ?jurisdiction ?registration ?status {
-${edge === "" ? "" : `  ${joined}\n`}  ?tie a ${type} ;
+${edge === "" ? "" : `  ${joined}\n`}  ?tie a gleif-L2:${type} ;
     ${here} lei:${lei} ;
     ${there} ?entity ;
     gleif-L2:hasRelationshipStatus ?status .
@@ -387,10 +348,10 @@ export function aboutSql(lei: string): string {
       ),
     ];
   };
-  const kinds = (column: string, of: readonly (readonly [string, string, string?])[]): string =>
-    `case ${column} ${of.map(([code, p]) => `when '${code}' then '${p}'`).join(" ")} end`;
-  const from = (table: string, rows: readonly string[]): string =>
-    `select unnest([${rows.join(",\n  ")}]) as f from ${table} where lei = '${lei}'`;
+  const kinds = (column: string, types: readonly string[]): string =>
+    `case ${column} ${types.map((type) => `when '${type}' then '${predicateFor(type)}'`).join(" ")} end`;
+  const from = (table: string, rows: readonly string[], more = ""): string =>
+    `select unnest([${rows.join(",\n  ")}]${more}) as f from ${table} where lei = '${lei}'`;
   const address = `${self} || '-' || address_suffix`;
   const event = `'https://rdf.gleif.org/L1/L${lei}-E' || event_key`;
   const exception = `'${PREFIXES.exception}${lei}-' || exception_suffix`;
@@ -415,20 +376,21 @@ ${[
       1,
     ),
   ]),
-  from(TABLE.names, [fact("names", self, kinds("name_type", NAMES), "name", "1 + name_no")]),
+  from(TABLE.names, [fact("names", self, kinds("name_type", NAME_TYPES), "name", "1 + name_no")]),
   from(TABLE.addresses, [
     fact(
       "addresses",
       self,
-      kinds("address_type", ADDRESSES),
+      kinds("address_type", ADDRESS_TYPES),
       address,
       // As ADDRESSES has them, the legal address first, all before what is stated of each.
-      `list_position([${ADDRESSES.map(([type]) => `'${type}'`).join(", ")}], address_type) - ${String(ADDRESSES.length)}`,
+      `list_position([${ADDRESS_TYPES.map((type) => `'${type}'`).join(", ")}], address_type) - ${String(ADDRESS_TYPES.length)}`,
     ),
     ...each("addresses", address, ADDRESS, 1),
   ]),
   from(
-    OTHER_VALIDATION_AUTHORITIES,
+    // Read here only, so not among the page's tables.
+    "lake.data.gleif.golden_copy.lei_other_validation_authorities",
     entry(
       `${self} || '-LEI'`,
       "gleif-L1:hasOtherValidationIdentifier",
@@ -448,17 +410,12 @@ ${[
     ),
     ...each("events", event, EVENT, 1),
   ]),
-  from(TABLE.exceptions, [
-    fact("exceptions", exception, "'rdf:type'", "exception_category_iri", 0),
-  ]),
-  ...(
-    [
-      ["gleif-repex:hasExceptionReason", "exception_reason_iris"],
-      ["gleif-repex:hasExceptionReference", "exception_references"],
-    ] as const
-  ).map(
-    ([p, list], i) => `select ${fact("exceptions", exception, `'${p}'`, "o", i + 1)} as f
-from (select exception_suffix, unnest(${list}) as o from ${TABLE.exceptions} where lei = '${lei}')`,
+  from(
+    TABLE.exceptions,
+    [fact("exceptions", exception, "'rdf:type'", "exception_category_iri", 0)],
+    `
+  || [${fact("exceptions", exception, "'gleif-repex:hasExceptionReason'", "o", 1)} for o in exception_reason_iris]
+  || [${fact("exceptions", exception, "'gleif-repex:hasExceptionReference'", "o", 2)} for o in exception_references]`,
   ),
 ].join("\nunion all\n")}
 )
@@ -466,6 +423,3 @@ where f.o is not null
 group by all
 order by min(f.n), s, p, o`;
 }
-
-/** Read here only, so not among the page's tables: the registers a record was also checked against. */
-const OTHER_VALIDATION_AUTHORITIES = "lake.data.gleif.golden_copy.lei_other_validation_authorities";

@@ -1,4 +1,4 @@
-import type { Float64, Int32, Utf8 } from "apache-arrow";
+import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { loadYears } from "../data";
 
@@ -61,95 +61,39 @@ const NAMES: Readonly<Record<string, string>> = {
   WY: "Wyoming",
 };
 
-/** One area in one year: its records and the median property value they relied on. */
-interface Tally {
-  readonly records: number;
-  /** Median property_value_midpoint, dollars; a $10k band centre, so it moves in $10k steps. */
-  readonly value: number;
-}
-
-/** A drawn area: both years side by side. */
-export interface State {
-  readonly code: string;
-  readonly name: string;
-  readonly from: Tally;
-  readonly to: Tally;
-  /** Records in the latest year over records in the first, minus one: -0.32 is a 32% fall. */
-  readonly change: number;
-  /** The median value's own change, likewise. */
-  readonly valueChange: number;
-}
-
-export interface Comparison {
-  /** The first HMDA year in this form, and the latest. */
-  readonly from: number;
-  readonly to: number;
-  /** Ascending by the first year's median value, then by code. */
-  readonly states: readonly State[];
-  /** Least-squares line of change on log10(first year's value), each area weighted equally. */
-  readonly fit: { readonly slope: number; readonly intercept: number };
-}
-
 /**
- * The first and the latest year of subject_properties, grouped by state: two columns, about 20 MiB
- * a year, of those two years' files alone. A null state_code comes back as '' and is kept apart; a
- * state where no record gave a value (none does today) comes back with value 0 and is not drawn.
+ * The first and the latest year's records and median property values by state, lowest first value
+ * first. `fitted` is the state's change on the least-squares line of change on the log of its first
+ * value, each state weighted equally.
  */
-export async function loadComparison(): Promise<Comparison> {
+export async function loadComparison() {
   const years = (await loadYears()).map((y) => y.year);
-  const [first, last] = [years[0], years.at(-1)];
-  if (first === undefined || last === undefined || first === last)
-    throw new Error("subject_properties needs two years to compare");
-  const rows = await fetched<{ year: Int32; state: Utf8; records: Float64; value: Float64 }>(
-    [last, first]
-      .map(
-        (
-          y,
-        ) => `select ${String(y)} as year, coalesce(state_code, '') as state, count(*)::double as records,
-  coalesce(median(property_value_midpoint), 0)::double as value
+  const [from, to] = [Math.min(...years), Math.max(...years)];
+  const rows = await fetched<{
+    code: Utf8;
+    from_records: Float64;
+    to_records: Float64;
+    from_value: Float64;
+    to_value: Float64;
+    change: Float64;
+    fitted: Float64;
+  }>(
+    `select state_code as code,
+  count(*) filter (where activity_year = ${String(from)})::double as from_records,
+  count(*) filter (where activity_year = ${String(to)})::double as to_records,
+  median(property_value_midpoint) filter (where activity_year = ${String(from)}) as from_value,
+  median(property_value_midpoint) filter (where activity_year = ${String(to)}) as to_value,
+  to_records / from_records - 1 as change,
+  regr_intercept(change, log10(from_value)) over ()
+    + regr_slope(change, log10(from_value)) over () * log10(from_value) as fitted
 from lake.data.ffiec.hmda.subject_properties
-where activity_year = ${String(y)}
-group by all`,
-      )
-      .join("\nunion all\n"),
-    { by: "activity_year", values: [first, last] },
+where activity_year in (${String(from)}, ${String(to)}) and state_code is not null
+group by all
+having least(from_records, to_records) >= ${String(MIN_RECORDS)}
+order by from_value, code`,
+    { by: "activity_year", values: [from, to] },
   );
-  const tally = (year: number, code: string): Tally | undefined => {
-    const row = rows.find((r) => r.year === year && r.state === code && r.value > 0);
-    return row && { records: row.records, value: row.value };
-  };
-
-  const states: State[] = [];
-  for (const code of new Set(rows.flatMap((r) => (r.state === "" ? [] : [r.state])))) {
-    const [a, b] = [tally(first, code), tally(last, code)];
-    const name = NAMES[code];
-    if (a && b && name !== undefined && a.records >= MIN_RECORDS && b.records >= MIN_RECORDS)
-      states.push({
-        code,
-        name,
-        from: a,
-        to: b,
-        change: b.records / a.records - 1,
-        valueChange: b.value / a.value - 1,
-      });
-  }
-  states.sort((p, q) => p.from.value - q.from.value || p.code.localeCompare(q.code));
-
-  const xs = states.map((s) => Math.log10(s.from.value));
-  const ys = states.map((s) => s.change);
-  const mean = (v: readonly number[]) => v.reduce((t, x) => t + x, 0) / Math.max(1, v.length);
-  const [mx, my] = [mean(xs), mean(ys)];
-  let [sxx, sxy] = [0, 0];
-  for (let i = 0; i < states.length; i++) {
-    const [dx, dy] = [(xs[i] ?? mx) - mx, (ys[i] ?? my) - my];
-    sxx += dx * dx;
-    sxy += dx * dy;
-  }
-  const slope = sxx > 0 ? sxy / sxx : 0;
-  return {
-    from: first,
-    to: last,
-    states,
-    fit: { slope, intercept: my - slope * mx },
-  };
+  return { from, to, states: rows.map((r) => ({ ...r, name: NAMES[r.code] ?? r.code })) };
 }
+export type Comparison = Awaited<ReturnType<typeof loadComparison>>;
+export type State = Comparison["states"][number];

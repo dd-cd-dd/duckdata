@@ -1,146 +1,83 @@
-import type { HierarchyNode, HierarchyRectangularNode } from "d3-hierarchy";
+import type { HierarchyNode } from "d3-hierarchy";
 import { formatBytes, formatCompact } from "../format";
-import type { LakeNode, SchemaNode, TableNode } from "../hierarchy";
+import type { LakeNode } from "../hierarchy";
+
+export interface Metric {
+  readonly value: string;
+  /** The radio's label, and the tooltip fact set in bold. */
+  readonly label: string;
+  /** What a tile's area is, for the deck and the list: "row count". */
+  readonly area: string;
+  /** A node's size; a map node sums its tables'. */
+  readonly of: (totals: LakeNode["totals"]) => number;
+  readonly format: (v: number) => string;
+}
 
 /** The measures a tile's area can stand for, in the order the radios offer them. */
-export const METRIC_ORDER = ["bytes", "rows", "columns", "cells"] as const;
-export type Metric = (typeof METRIC_ORDER)[number];
+export const METRICS = [
+  {
+    value: "bytes",
+    label: "On disk",
+    area: "parquet bytes on disk",
+    of: (t) => t.bytes,
+    format: formatBytes,
+  },
+  {
+    value: "rows",
+    label: "Rows",
+    area: "row count",
+    of: (t) => t.rows,
+    format: formatCompact,
+  },
+  {
+    value: "columns",
+    label: "Columns",
+    area: "column count",
+    of: (t) => t.columns,
+    format: formatCompact,
+  },
+  {
+    value: "cells",
+    label: "Rows × columns",
+    area: "rows × columns",
+    of: (t) => t.rows * t.columns,
+    format: formatCompact,
+  },
+] as const satisfies readonly Metric[];
 
-/** A tile's size under every metric, summed over its tables. */
-export type Size = Readonly<Record<Metric, number>>;
-
-export interface TableTile {
-  readonly kind: "table";
-  /** The table's node id: raw.bls.qcew.qtrly_singlefile */
+/** The id pointed at ("" for none): by the mouse on the map, a list row, or a keyboard stop. */
+export interface Pointer {
+  readonly from: "map" | "list" | "keys";
   readonly id: string;
-  readonly name: string;
-  readonly node: TableNode;
-  readonly size: Size;
-}
-/** A schema whose children are all tables: a dataset like raw.bls.qcew. */
-export interface SchemaTile {
-  readonly kind: "schema";
-  /** The deepest node's id, so a merged raw.ffiec + hmda is raw.ffiec.hmda. */
-  readonly id: string;
-  /** The schema's last part, or several parts joined where single-child levels were merged. */
-  readonly name: string;
-  readonly node: SchemaNode;
-  readonly size: Size;
-  readonly children: readonly TableTile[];
-}
-/** A level above datasets (the lake, a layer, a source); "" is the lake itself. */
-export interface GroupTile {
-  readonly kind: "group";
-  readonly id: string;
-  readonly name: string;
-  readonly node: SchemaNode;
-  readonly size: Size;
-  readonly children: readonly Tile[];
-}
-export type Tile = TableTile | SchemaTile | GroupTile;
-
-/** What the tooltip describes: a laid-out node, and whether the keyboard reached it. */
-export interface Pointed {
-  readonly node: HierarchyRectangularNode<Tile>;
-  readonly keyboard: boolean;
 }
 
 /** A summed node's value: d3 types it optional, but every node here is summed. */
-export const valueOf = (n: HierarchyNode<Tile>): number => n.value ?? 0;
-
-export interface MetricSpec {
-  readonly key: Metric;
-  /** The radio's label. */
-  readonly label: string;
-  /** The tooltip fact this metric plots, set in bold there. */
-  readonly fact: "On disk" | "Rows" | "Columns" | "Rows × columns";
-  /** What a table's area is, for the deck: "its parquet bytes on disk". */
-  readonly area: string;
-  /** A bare value: "14.0 GB", "276M", "2.01K". */
-  readonly format: (v: number) => string;
-  /** A value as a phrase: "14.0 GB", "276M rows", "1.06K columns". */
-  readonly phrase: (v: number) => string;
-}
-
-export const METRICS: Readonly<Record<Metric, MetricSpec>> = {
-  bytes: {
-    key: "bytes",
-    label: "Bytes",
-    fact: "On disk",
-    area: "parquet bytes on disk",
-    format: formatBytes,
-    phrase: formatBytes,
-  },
-  rows: {
-    key: "rows",
-    label: "Rows",
-    fact: "Rows",
-    area: "row count",
-    format: formatCompact,
-    phrase: (v) => `${formatCompact(v)} ${v === 1 ? "row" : "rows"}`,
-  },
-  columns: {
-    key: "columns",
-    label: "Columns",
-    fact: "Columns",
-    area: "column count",
-    format: formatCompact,
-    phrase: (v) => `${formatCompact(v)} ${v === 1 ? "column" : "columns"}`,
-  },
-  cells: {
-    key: "cells",
-    label: "Rows × columns",
-    fact: "Rows × columns",
-    area: "rows × columns",
-    format: formatCompact,
-    phrase: (v) => `${formatCompact(v)} values`,
-  },
-};
-
-const ZERO: Size = { bytes: 0, rows: 0, columns: 0, cells: 0 };
-
-/**
- * The lake's node tree as tiles: lake -> layer -> source -> dataset -> table, sized by the catalog's
- * bytes, rows and top-level columns. A level above datasets with a single child is merged into it
- * (raw.ffiec + hmda -> "ffiec.hmda", id raw.ffiec.hmda), so every click on the map changes what is
- * shown.
- */
-export function buildTree(node: LakeNode): Tile {
-  if (node.level === "table") {
-    const { bytes, rows, columns } = node.totals;
-    return {
-      kind: "table",
-      id: node.id,
-      name: node.name,
-      node,
-      size: { bytes, rows, columns, cells: rows * columns },
-    };
-  }
-  const children = node.children.map(buildTree);
-  const size = children.reduce<Size>(
-    (a, { size: b }) => ({
-      bytes: a.bytes + b.bytes,
-      rows: a.rows + b.rows,
-      columns: a.columns + b.columns,
-      cells: a.cells + b.cells,
-    }),
-    ZERO,
-  );
-  const tables = children.filter((c) => c.kind === "table");
-  if (node.level !== "lake" && tables.length === children.length)
-    return { kind: "schema", id: node.id, name: node.name, node, size, children: tables };
-  const [only] = children;
-  if (node.level !== "lake" && only !== undefined && children.length === 1 && only.kind !== "table")
-    return { ...only, name: `${node.name}.${only.name}` };
-  return { kind: "group", id: node.id, name: node.name, node, size, children };
-}
+export const valueOf = (n: HierarchyNode<LakeNode>): number => n.value ?? 0;
 
 /** The label a view goes by in shares and headings: "the lake" or its dotted id. */
-export function viewLabel(view: HierarchyNode<Tile>): string {
-  return view.data.id === "" ? "the lake" : view.data.id;
-}
+export const viewLabel = ({ data: { id } }: HierarchyNode<LakeNode>): string =>
+  id === "" ? "the lake" : id;
 
-/** The child of `view` that a click on `node` opens or selects, or undefined outside the view or at it. */
-export function clickTarget<N extends HierarchyNode<Tile>>(node: N, view: Tile): N | undefined {
-  return node.ancestors().find((a) => a.parent?.data === view);
+/** The child of `view` that a click on `node` opens or selects; undefined at the view or outside it. */
+export const clickTarget = <N extends HierarchyNode<LakeNode>>(
+  node: N,
+  view: LakeNode,
+): N | undefined => node.ancestors().find((a) => a.parent?.data === view);
+
+/** Arrow keys, Home and End move focus among the elements matching `stops`, wrapping at the ends. */
+export function walk(e: KeyboardEvent, stops: string) {
+  const all = [...document.querySelectorAll<HTMLElement | SVGElement>(stops)];
+  const at = all.findIndex((el) => el === e.currentTarget);
+  const moves: Readonly<Record<string, number>> = {
+    ArrowRight: at + 1,
+    ArrowDown: at + 1,
+    ArrowLeft: at - 1,
+    ArrowUp: at - 1,
+    Home: 0,
+    End: -1,
+  };
+  const to = moves[e.key];
+  if (to === undefined) return;
+  e.preventDefault();
+  all.at(to % all.length)?.focus();
 }

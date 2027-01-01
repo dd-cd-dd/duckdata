@@ -1,13 +1,24 @@
-import type { Float64, Utf8 } from "apache-arrow";
-import { query } from "../../access";
+import type { Float64, Int32, Utf8 } from "apache-arrow";
+import { fetched, query } from "../../access";
 import { change, palette } from "../../palette";
 
+let year: Promise<number> | undefined;
+
 /**
- * May 2025, the dashboard's cross-section: the first May in which BLS publishes the top of every
- * wage distribution. Through May 2024 a wage above a ceiling ($239,200 in 2022-24) is a null
- * flagged as top-coded, which hides the best-paid occupations' medians and percentiles.
+ * The latest May published. From the catalog's file statistics, as max(year) over the table reads
+ * every file; a query takes it as a literal, so that only that year's file is read.
  */
-export const YEAR = 2025;
+export function loadYear(): Promise<number> {
+  year ??= query<{ year: Int32 }>(`select max(s.max_value::int) as year
+from __ducklake_metadata_lake.ducklake_file_column_stats s
+  join __ducklake_metadata_lake.ducklake_data_file f using (table_id, data_file_id)
+  join __ducklake_metadata_lake.ducklake_table t using (table_id)
+  join __ducklake_metadata_lake.ducklake_column c using (table_id, column_id)
+where t.table_name = 'national_occupation' and c.column_name = 'year'
+  and f.end_snapshot is null`).then((rows) => rows[0]?.year ?? 0);
+  return year;
+}
+
 /** One of Census's four summary groups of the 22 SOC major groups. */
 export interface Family {
   readonly label: string;
@@ -16,8 +27,6 @@ export interface Family {
   readonly to: number;
   /** The family's colour in every chart whose marks are occupations or major groups. */
   readonly color: string;
-  /** Label ink on that colour. */
-  readonly text: string;
 }
 
 /**
@@ -26,28 +35,15 @@ export interface Family {
  * four colours.
  */
 export const FAMILIES: readonly [Family, Family, Family, Family] = [
-  { label: "Service", from: 31, to: 39, color: palette.categorical[1], text: palette.marker_color },
-  {
-    label: "Sales and office",
-    from: 41,
-    to: 43,
-    color: palette.categorical[0],
-    text: palette.marker_color,
-  },
+  { label: "Service", from: 31, to: 39, color: palette.categorical[1] },
+  { label: "Sales and office", from: 41, to: 43, color: palette.categorical[0] },
   {
     label: "Construction, production and transport",
     from: 45,
     to: 53,
     color: palette.categorical[2],
-    text: palette.marker_color,
   },
-  {
-    label: "Management and professional",
-    from: 11,
-    to: 29,
-    color: palette.categorical[3],
-    text: palette.marker_color,
-  },
+  { label: "Management and professional", from: 11, to: 29, color: palette.categorical[3] },
 ];
 
 /**
@@ -110,10 +106,10 @@ export const SECTORS: ReadonlyMap<string, string> = new Map([
   ["71", "Arts and recreation"],
   ["72", "Hotels and food service"],
   ["81", "Other services"],
-  ["99", "Government"],
+  ["99", "Public administration"],
 ]);
 
-/** One occupation's jobs and the annual pay of its jobs in May YEAR, nominal USD. */
+/** One occupation's jobs and the annual pay of its jobs in the latest May, nominal USD. */
 export interface Occupation {
   /** SOC code: "29-1141"; "00-0000" for all occupations. */
   readonly code: string;
@@ -130,33 +126,29 @@ export interface Occupation {
 export interface Occupations {
   /** Every job in the country. */
   readonly all: Occupation;
-  /** Major group names by their two digits, without the trailing "Occupations". */
-  readonly majors: ReadonlyMap<string, string>;
-  /** The 825 detailed occupations with published annual wages. */
+  /** The detailed occupations with published annual wages. */
   readonly detailed: readonly Occupation[];
 }
 
 /** The median of `values`. */
 export function median(values: readonly number[]): number {
   const s = values.toSorted((a, b) => a - b);
-  const mid = s.length / 2;
-  return s.length % 2 === 1 ? (s[Math.floor(mid)] ?? 0) : ((s[mid - 1] ?? 0) + (s[mid] ?? 0)) / 2;
+  return ((s[Math.floor((s.length - 1) / 2)] ?? 0) + (s[Math.floor(s.length / 2)] ?? 0)) / 2;
 }
 
 let occupations: Promise<Occupations> | undefined;
 
 /**
- * Every occupation's May YEAR jobs and annual wage percentiles, read once for the charts that
- * share them: one ~0.1 MB file of national_occupation. A detailed occupation
- * either has all its annual wages or none (it is paid by the hour only).
+ * Every occupation's jobs and annual wage percentiles in the latest May, read once for the charts
+ * that share them. Since May 2025, the first without a top code, an occupation has all its annual
+ * wages or none (it is paid by the hour only).
  */
 export function loadOccupations(): Promise<Occupations> {
   occupations ??= (async () => {
-    const from = `from lake.data.bls.oews.national_occupation where year = ${String(YEAR)}`;
-    const rows = await query<{
+    const latest = await loadYear();
+    const rows = await fetched<{
       code: Utf8;
       name: Utf8;
-      level: Utf8;
       jobs: Float64;
       p10: Float64;
       p25: Float64;
@@ -164,24 +156,19 @@ export function loadOccupations(): Promise<Occupations> {
       p75: Float64;
       p90: Float64;
       mean: Float64;
-    }>(`select occupation_code as code, occupation_name as name, occupation_group as level,
-  employment::double as jobs, annual_p10_wage as p10, annual_p25_wage as p25,
-  annual_median_wage as median, annual_p75_wage as p75, annual_p90_wage as p90,
-  annual_mean_wage as mean
-${from} and occupation_group in ('total', 'major', 'detailed') and employment is not null
-  and annual_p10_wage is not null and annual_p25_wage is not null
-  and annual_median_wage is not null and annual_p75_wage is not null
-  and annual_p90_wage is not null and annual_mean_wage is not null`);
-    const all = rows.find((r) => r.level === "total");
-    const detailed = rows.filter((r) => r.level === "detailed");
-    if (all === undefined || detailed.length === 0)
-      throw new Error(`national_occupation has no May ${String(YEAR)} wages`);
-    const majors = new Map(
-      rows
-        .filter((r) => r.level === "major")
-        .map((r) => [r.code.slice(0, 2), r.name.replace(/ Occupations$/, "")]),
+    }>(
+      `select occupation_code as code, occupation_name as name, employment::double as jobs,
+  annual_p10_wage as p10, annual_p25_wage as p25, annual_median_wage as median,
+  annual_p75_wage as p75, annual_p90_wage as p90, annual_mean_wage as mean
+from lake.data.bls.oews.national_occupation
+where year = ${String(latest)} and occupation_group in ('total', 'detailed')
+  and employment is not null and annual_p90_wage is not null`,
+      { by: "year", values: [latest] },
     );
-    return { all, majors, detailed };
+    const all = rows.find((r) => r.code === "00-0000");
+    if (all === undefined)
+      throw new Error(`national_occupation has no May ${String(latest)} wages`);
+    return { all, detailed: rows.filter((r) => r !== all) };
   })();
   return occupations;
 }

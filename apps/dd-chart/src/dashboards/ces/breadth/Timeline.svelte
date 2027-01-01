@@ -3,9 +3,19 @@
   // the nearest month and is shared with the scatter through `hovered`.
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
-  import { formatJobsChange, formatMonth } from "../format";
+  import { formatJobsChange } from "../format";
+  import { stepMonth } from "../keys";
   import Tip from "../Tip.svelte";
-  import { PAINT, PLOT, SPANS, spanLabel, type Month, type Span } from "./model";
+  import {
+    HEIGHT,
+    PERIODS,
+    SPANS,
+    changeLabel,
+    spanLabel,
+    y,
+    type Month,
+    type Span,
+  } from "./model";
 
   let {
     months,
@@ -14,94 +24,59 @@
   }: { months: readonly Month[]; span: Span; hovered: number | undefined } = $props();
 
   let width = $state(0);
-  const { top, bottom, height } = PLOT;
   const left = 30;
   const right = 8;
-  const first = $derived(months[0]);
-  const last = $derived(months.at(-1));
+  const first = $derived(months[0]?.month ?? 0);
+  const last = $derived(months.at(-1)?.month ?? 0);
+  // In years, so the ticks fall on them.
   const x = $derived(
     scaleLinear()
-      .domain([first?.year ?? 1991, (last?.year ?? 2026) + 1])
+      .domain([first / 12, last / 12])
       .range([left, Math.max(left + 1, width - right)]),
   );
-  const y = scaleLinear()
-    .domain([0, 100])
-    .range([height - bottom, top]);
-  const years = $derived(x.ticks(4).filter((t) => Number.isInteger(t) && t >= (first?.year ?? 0)));
-  const point = (m: Month) => `${x(m.t).toFixed(1)},${y(m.index[span]).toFixed(1)}`;
-  // One path per run of a period, each starting at the run before's last month so the line is
-  // unbroken; the preliminary months follow as a dashed tail.
+  // One path for each run of a period, the preliminary months a run of their own; each starts at the
+  // last run's final month, so the line is unbroken.
   const runs = $derived.by(() => {
-    const out: { period: Month["period"]; d: string }[] = [];
-    let run: Month[] = [];
-    const final = months.filter((m) => !m.preliminary);
-    for (const [i, m] of final.entries()) {
-      const prev = final[i - 1];
-      if (prev && prev.period !== m.period) {
-        out.push({ period: prev.period, d: `M${run.map(point).join("L")}` });
-        run = [prev];
-      }
-      run.push(m);
+    const out: { start: Month; d: string }[] = [];
+    let from = "";
+    for (const m of months) {
+      const point = `${x(m.month / 12).toFixed(1)},${y(m.index[span]).toFixed(1)}`;
+      const run = out.at(-1);
+      if (run?.start.period === m.period && run.start.preliminary === m.preliminary)
+        run.d += `L${point}`;
+      else out.push({ start: m, d: `M${from}${point}` });
+      from = `${point}L`;
     }
-    const end = run[0];
-    if (end)
-      out.push({ period: run.at(-1)?.period ?? end.period, d: `M${run.map(point).join("L")}` });
     return out;
-  });
-  const tail = $derived.by(() => {
-    const start = months.findIndex((m) => m.preliminary);
-    return start <= 0
-      ? ""
-      : `M${months
-          .slice(start - 1)
-          .map(point)
-          .join("L")}`;
   });
   const at = $derived(months.find((m) => m.month === hovered));
 
-  function nearest(px: number): Month | undefined {
-    const t = x.invert(px);
-    let best: Month | undefined;
-    for (const m of months) if (!best || Math.abs(m.t - t) < Math.abs(best.t - t)) best = m;
-    return best;
-  }
-  function onkeydown(e: KeyboardEvent) {
-    const step = { ArrowLeft: -1, ArrowRight: 1, PageUp: -12, PageDown: 12 }[e.key];
-    if (step === undefined && e.key !== "Home" && e.key !== "End") return;
-    e.preventDefault();
-    const i = months.findIndex((m) => m.month === hovered);
-    const next =
-      e.key === "Home"
-        ? 0
-        : e.key === "End"
-          ? months.length - 1
-          : Math.min(months.length - 1, Math.max(0, (i < 0 ? months.length : i) + (step ?? 0)));
-    hovered = months[next]?.month;
-  }
+  const point = (e: MouseEvent) => {
+    hovered = Math.max(first, Math.min(last, Math.round(x.invert(e.offsetX) * 12)));
+  };
 </script>
 
+<!-- A tap sends no pointermove, only a click, which comes after the leave and blur that clear. -->
 <div
   class="font-chart relative outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-  style:height="{height}px"
+  style:height="{HEIGHT}px"
   bind:clientWidth={width}
   role="slider"
   tabindex="0"
   aria-label="Month"
-  aria-valuemin={0}
-  aria-valuemax={months.length - 1}
-  aria-valuenow={Math.max(
-    0,
-    months.findIndex((m) => m.month === hovered),
-  )}
+  aria-valuemin={first}
+  aria-valuemax={last}
+  aria-valuenow={hovered ?? last}
   aria-valuetext={at
-    ? `${formatMonth(at.month)}: ${spanLabel(span)} index ${at.index[span].toFixed(1)}`
+    ? `${at.name}: ${spanLabel(span)} index ${at.index[span].toFixed(1)}`
     : "No month chosen"}
-  onpointermove={(e) => (hovered = nearest(e.offsetX)?.month)}
+  onpointermove={point}
+  onclick={point}
   onpointerleave={() => (hovered = undefined)}
-  {onkeydown}
+  onkeydown={(e) => (hovered = stepMonth(e, hovered ?? last + 1, first, last) ?? hovered)}
   onblur={() => (hovered = undefined)}
 >
-  <svg {width} {height} class="block" aria-hidden="true">
+  <svg {width} height={HEIGHT} class="block" aria-hidden="true">
     <g class="tick">
       {#each [0, 25, 50, 75, 100] as v (v)}
         <line
@@ -113,57 +88,46 @@
         />
         <text x={left - 6} y={y(v)} dy="0.32em" text-anchor="end">{v}</text>
       {/each}
-      {#each years as yr (yr)}
-        <line
-          x1={x(yr)}
-          x2={x(yr)}
-          y1={height - bottom}
-          y2={height - bottom + 4}
-          stroke={ink.axis}
-        />
-        <text x={x(yr)} y={height - bottom + 16} text-anchor="middle">{yr}</text>
+      {#each x.ticks(4) as year (year)}
+        <line x1={x(year)} x2={x(year)} y1={y(0)} y2={y(0) + 4} stroke={ink.axis} />
+        <text x={x(year)} y={y(0) + 16} text-anchor="middle">{year}</text>
       {/each}
     </g>
-    {#each runs as run, i (i)}
+    {#each runs as { start, d } (start.month)}
       <path
-        d={run.d}
+        {d}
         fill="none"
-        stroke={PAINT[run.period]}
-        stroke-width={run.period === "other" ? 1.25 : 1.75}
+        stroke={PERIODS[start.period].paint}
+        stroke-width={start.period === "other" ? 1.25 : 1.75}
         stroke-linejoin="round"
+        stroke-dasharray={start.preliminary ? "3 2" : undefined}
       />
     {/each}
-    {#if tail !== ""}
-      <path d={tail} fill="none" stroke={PAINT.recent} stroke-width={1.75} stroke-dasharray="3 2" />
-    {/if}
     {#if at}
-      <line x1={x(at.t)} x2={x(at.t)} y1={top} y2={height - bottom} stroke={ink.primary} />
+      {@const cx = x(at.month / 12)}
+      <line x1={cx} x2={cx} y1={y(100)} y2={y(0)} stroke={ink.primary} />
       <circle
-        cx={x(at.t)}
+        {cx}
         cy={y(at.index[span])}
         r={4.5}
-        fill={at.preliminary ? ink.hollow : PAINT[at.period]}
+        fill={at.preliminary ? ink.hollow : PERIODS[at.period].paint}
         stroke={at.preliminary ? ink.primary : "none"}
       />
     {/if}
   </svg>
   {#if at}
-    {@const flip = x(at.t) > width / 2}
     <Tip
-      title="{formatMonth(at.month)}{at.preliminary ? ' (preliminary)' : ''}"
+      title={at.name}
       facts={[
         ...SPANS.map((s) => ({
           label: `${spanLabel(s)} index`,
           value: at.index[s].toFixed(1),
           strong: s === span,
         })),
-        {
-          label: `Jobs a month${span === 1 ? "" : `, ${String(span)}-month average`}`,
-          value: formatJobsChange(at.change[span]),
-        },
+        { label: changeLabel(span), value: formatJobsChange(at.change[span]), strong: true },
       ]}
-      width="w-52"
-      at={flip ? { top: 4, right: width - x(at.t) + 10 } : { top: 4, left: x(at.t) + 10 }}
+      width={208}
+      at={{ x: x(at.month / 12), within: width, top: 4 }}
     />
   {/if}
 </div>

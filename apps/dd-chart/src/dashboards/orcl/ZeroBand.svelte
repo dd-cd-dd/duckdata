@@ -1,17 +1,9 @@
-<script module lang="ts">
-  /** The side in px of a nil square in a zero band, and the step from one to the next. */
-  export const SQUARE = 6;
-  export const SQUARE_STEP = 8;
-</script>
-
 <script lang="ts">
   import { ink } from "../../palette";
-  import { COLOUR } from "./data";
+  import { COLOUR, SQUARE } from "./data";
 
-  // Zero has no place on a log axis: the firms at zero sit in this shaded band under the axis (for a
-  // log y) or left of it (for a log x), ticked "0". A firm that named no client is a square in
-  // COLOUR.nil in it; the chart places the squares and may hand them over to be drawn. An SVG group
-  // for inside a chart's <Svg>.
+  // Zero has no place on a log axis: the firms at zero sit in this shaded band under a log y axis or
+  // left of a log x one. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y,
@@ -25,9 +17,9 @@
     y: number;
     width: number;
     height: number;
-    /** Where its "0" goes: left of the band's middle (a band under a log y axis), below it (a band beside a log x axis), or nowhere. */
+    /** Where its "0" goes. */
     tick?: "left" | "below" | "none";
-    /** The centres of the firms at zero, each drawn as a square of `SQUARE` px in COLOUR.nil. */
+    /** The centres of the firms at zero. */
     squares?: readonly { readonly x: number; readonly y: number }[];
   } = $props();
 </script>

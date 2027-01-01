@@ -1,134 +1,84 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
-  import { denialRate, type Decisions } from "../data";
+  import type { Decisions } from "../data";
   import { formatCompact, formatPercent, formatTimes } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
-  import { GROUPS, type Denials, type Plotted, type Row } from "./load";
+  import { beside, FOCUS, pointing } from "../ui";
+  import { GROUPS, WHITE, type Denials } from "./load";
 
   let { denials }: { denials: Denials } = $props();
 
   let width = $state(0);
-  let svg = $state.raw<SVGSVGElement>();
   const wide = $derived(width >= 640);
   // Wide, the product names sit in a column on the left; narrow, each sits above its row.
   const pad = $derived({ top: 8, right: 16, bottom: 50, left: wide ? 168 : 8 });
   const step = $derived(wide ? 40 : 52);
-  const height = $derived(pad.top + step * denials.rows.length + pad.bottom);
+  const height = $derived(pad.top + step * denials.products.length + pad.bottom);
 
-  const rate = (c: Decisions | undefined): number | undefined => c && denialRate(c);
-  /** A row's dots, in GROUPS order, the groups it has. */
-  const dotsOf = (row: Row): { group: Plotted; r: number }[] =>
-    GROUPS.flatMap((group) => {
-      const r = rate(row.groups.get(group.key));
-      return r === undefined ? [] : [{ group, r }];
-    });
-  /** Rows from the product turned down least often to the most, each with its dots. */
+  // Every count holds a decided application, so this never divides by zero.
+  const rate = (c?: Decisions): number => (c ? c.denied / c.decided : 0);
+  /** From the product turned down least often to the most, the dots of each from left to right. */
   const rows = $derived(
-    denials.rows
-      .toSorted((a, b) => (rate(a.all) ?? 0) - (rate(b.all) ?? 0))
-      .map((row) => {
-        const dots = dotsOf(row);
-        const rs = dots.map((d) => d.r);
-        return { row, dots, all: rate(row.all) ?? 0, lo: Math.min(...rs), hi: Math.max(...rs) };
-      }),
+    denials.products
+      .map(({ label, groups }) => ({
+        label,
+        all: rate(groups.get("all")),
+        dots: GROUPS.flatMap((group) => {
+          const count = groups.get(group.key);
+          return count ? [{ ...group, count, rate: rate(count) }] : [];
+        }).toSorted((a, b) => a.rate - b.rate),
+      }))
+      .toSorted((a, b) => a.all - b.all),
   );
   const x = $derived(
     scaleLinear()
-      .domain([0, Math.ceil(Math.max(0.1, ...rows.map((r) => r.hi)) * 10) / 10])
+      .domain([0, Math.max(0.1, ...rows.flatMap((r) => r.dots.map((d) => d.rate)))])
+      .nice(6)
       .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
   );
-  const ticks = $derived(x.ticks(wide ? 6 : 4));
   /** The centre line of row `i`; narrow, it sits low enough to leave its name room above. */
   const cy = (i: number): number => pad.top + step * i + (wide ? step / 2 : step - 16);
 
-  // The groups are named once, on the row whose dots stand furthest apart; a name that would
-  // touch the one before it drops below the line.
-  const named = $derived.by(() => {
-    const gap = (r: (typeof rows)[number]): number => {
-      const xs = r.dots.map((d) => x(d.r)).toSorted((a, b) => a - b);
-      return Math.min(...xs.slice(1).map((v, i) => v - (xs[i] ?? 0)));
-    };
-    const best = rows.reduce<number | undefined>(
-      (b, r, i) => (b === undefined || gap(r) > gap(rows[b] ?? r) ? i : b),
-      undefined,
-    );
-    if (best === undefined) return [];
-    const placed: { key: string; label: string; x: number; y: number }[] = [];
-    let edge = -Infinity;
-    for (const d of rows[best]?.dots.toSorted((a, b) => a.r - b.r) ?? []) {
-      const half = d.group.label.length * 3.4;
-      const px = x(d.r);
-      const above = px - half > edge + 4;
-      if (above) edge = px + half;
-      placed.push({
-        key: d.group.key,
-        label: d.group.label,
-        x: px,
-        y: cy(best) + (above ? -10 : 19),
-      });
-    }
-    return placed;
-  });
-
   // The dot under the pointer or picked by the keyboard: a row and a group.
-  let at = $state<{ row: number; group: string }>();
-  const white = GROUPS[0]?.key ?? "";
+  let at = $state.raw<{ row: number; group: string }>();
   const pointed = $derived.by(() => {
-    if (at === undefined) return undefined;
-    const r = rows[at.row];
-    const group = GROUPS.find((g) => g.key === at?.group);
-    const count = r?.row.groups.get(at.group);
-    const v = rate(count);
-    if (r === undefined || group === undefined || count === undefined || v === undefined)
-      return undefined;
-    const base = rate(r.row.groups.get(white));
-    return {
-      ...r,
-      group,
-      count,
-      v,
-      y: cy(at.row),
-      times: base === undefined ? undefined : v / base,
-    };
+    const row = rows[at?.row ?? -1];
+    const dot = row?.dots.find((d) => d.key === at?.group);
+    const white = row?.dots.find((d) => d.key === WHITE);
+    return at && row && dot && { row, dot, white, x: x(dot.rate), y: cy(at.row) };
   });
 
-  /** The dot nearest the pointer along its row. */
-  function onpointermove(e: PointerEvent, i: number) {
-    const px = e.clientX - (svg?.getBoundingClientRect().left ?? 0);
-    const nearest = rows[i]?.dots.toSorted(
-      (a, b) => Math.abs(x(a.r) - px) - Math.abs(x(b.r) - px),
-    )[0];
-    if (nearest) at = { row: i, group: nearest.group.key };
+  /** Picks the dot nearest the pointer along its row. */
+  function read(px: number, py: number) {
+    const row = Math.floor((py - pad.top) / step);
+    const [nearest] = (rows[row]?.dots ?? []).toSorted(
+      (a, b) => Math.abs(x(a.rate) - px) - Math.abs(x(b.rate) - px),
+    );
+    at = nearest && { row, group: nearest.key };
   }
 
+  /** Arrows: up and down keep the group, left and right step along the row's dots. */
   function onkeydown(e: KeyboardEvent) {
-    const now = at ?? { row: 0, group: white };
-    const order = (rows[now.row]?.dots ?? []).toSorted((a, b) => a.r - b.r).map((d) => d.group.key);
-    const g = order.indexOf(now.group);
-    const next =
-      e.key === "ArrowUp"
-        ? { row: Math.max(0, now.row - 1), group: now.group }
-        : e.key === "ArrowDown"
-          ? { row: Math.min(rows.length - 1, now.row + 1), group: now.group }
-          : e.key === "ArrowLeft"
-            ? { row: now.row, group: order[Math.max(0, g - 1)] ?? now.group }
-            : e.key === "ArrowRight"
-              ? { row: now.row, group: order[Math.min(order.length - 1, g + 1)] ?? now.group }
-              : undefined;
-    if (next === undefined) return;
+    const down = Number(e.key === "ArrowDown") - Number(e.key === "ArrowUp");
+    const right = Number(e.key === "ArrowRight") - Number(e.key === "ArrowLeft");
+    if (down === 0 && right === 0) return;
     e.preventDefault();
-    at = next;
+    if (at === undefined) {
+      at = { row: 0, group: WHITE };
+      return;
+    }
+    const row = Math.min(Math.max(at.row + down, 0), rows.length - 1);
+    const dots = rows[row]?.dots ?? [];
+    const next = dots.findIndex((d) => d.key === at?.group) + right;
+    at = { row, group: dots[Math.min(Math.max(next, 0), dots.length - 1)]?.key ?? at.group };
   }
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <svg
-      bind:this={svg}
       {width}
       {height}
       role="img"
@@ -136,8 +86,7 @@
       aria-label="Denial rate by applicant group, one row per product; arrow keys step through the dots"
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined), read)}
     >
       <text
         x={(pad.left + width - pad.right) / 2}
@@ -145,7 +94,7 @@
         text-anchor="middle"
         class="axis-title">Share of applications denied</text
       >
-      {#each ticks as t (t)}
+      {#each x.ticks(wide ? 6 : 4) as t (t)}
         <line
           x1={x(t)}
           x2={x(t)}
@@ -154,10 +103,10 @@
           stroke={t === 0 ? ink.axis : ink.hairline}
         />
         <text x={x(t)} y={height - pad.bottom + 18} text-anchor="middle" class="tick"
-          >{Math.round(t * 100)}%</text
+          >{formatPercent(t)}</text
         >
       {/each}
-      {#each rows as { row, dots, lo, hi }, i (row.product.key)}
+      {#each rows as { label, dots }, i (label)}
         {@const y = cy(i)}
         <text
           x={wide ? pad.left - 12 : pad.left + 6}
@@ -167,71 +116,55 @@
           stroke={ink.surface}
           stroke-width="4"
           paint-order="stroke"
-          class={["tick", at?.row === i && "fill-ink"]}>{row.product.label}</text
+          class={["tick", at?.row === i && "fill-ink"]}>{label}</text
         >
-        <line x1={x(lo)} x2={x(hi)} y1={y} y2={y} stroke={ink.axis} stroke-width="2" />
-        {#each dots as d (d.group.key)}
+        <line
+          x1={x(dots[0]?.rate ?? 0)}
+          x2={x(dots.at(-1)?.rate ?? 0)}
+          y1={y}
+          y2={y}
+          stroke={ink.axis}
+          stroke-width="2"
+        />
+        {#each dots as d (d.key)}
           <circle
-            cx={x(d.r)}
+            cx={x(d.rate)}
             cy={y}
             r="5"
-            fill={d.group.fill}
+            fill={d.colour}
             stroke={ink.surface}
-            opacity={at !== undefined && at.group !== d.group.key ? 0.3 : 1}
+            opacity={at !== undefined && at.group !== d.key ? 0.3 : 1}
           />
         {/each}
-        <rect
-          role="presentation"
-          x="0"
-          y={y - step / 2}
-          {width}
-          height={step}
-          fill="transparent"
-          onpointermove={(e) => {
-            onpointermove(e, i);
-          }}
-        />
-      {/each}
-      {#each named as n (n.key)}
-        <text
-          x={n.x}
-          y={n.y}
-          text-anchor="middle"
-          class="mark-label"
-          fill={ink.primary}
-          opacity={at !== undefined && at.group !== n.key ? 0.3 : 1}
-          pointer-events="none">{n.label}</text
-        >
       {/each}
       {#if pointed}
         <circle
-          cx={x(pointed.v)}
+          cx={pointed.x}
           cy={pointed.y}
           r="8.5"
           fill="none"
           stroke={ink.primary}
           stroke-width="1.5"
-          pointer-events="none"
         />
       {/if}
     </svg>
     {#if pointed}
-      {@const p = pointed}
+      {@const { row, dot, white, y } = pointed}
       <Tip
-        {...beside(x(p.v), width)}
-        top={p.y > height / 2 ? undefined : p.y + 14}
-        bottom={p.y > height / 2 ? height - p.y + 14 : undefined}
-        title="{formatPercent(p.v, 1)} denied"
-        sub="{p.group.long} · {p.row.product.label}"
+        {...beside(pointed.x, width)}
+        top={y > height / 2 ? undefined : y + 14}
+        bottom={y > height / 2 ? height - y + 14 : undefined}
+        title="{formatPercent(dot.rate, 1)} denied"
+        sub="{dot.label} · {row.label}"
         facts={[
           {
             label: "Decided applications",
-            value: `${formatCompact(p.count.denied)} denied of ${formatCompact(p.count.decided)}`,
+            value: `${formatCompact(dot.count.denied)} denied of ${formatCompact(dot.count.decided)}`,
           },
-          ...(p.times !== undefined && p.group.key !== white
-            ? [{ label: "Against the White rate", value: formatTimes(p.times) }]
+          ...(white && white !== dot
+            ? [{ label: "Against the White rate", value: formatTimes(dot.rate / white.rate) }]
             : []),
-          { label: "All applicants", value: formatPercent(p.all, 1) },
+          { label: "All applicants", value: formatPercent(row.all, 1) },
         ]}
       />
     {/if}

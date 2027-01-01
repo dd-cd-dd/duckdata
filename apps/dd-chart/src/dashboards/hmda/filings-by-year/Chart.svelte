@@ -1,158 +1,95 @@
 <script lang="ts">
-  import { untrack } from "svelte";
-  import { cubicOut } from "svelte/easing";
-  import { Tween } from "svelte/motion";
-  import { ink } from "../../../palette";
-  import { formatCompact, formatCount, formatPercent } from "../format";
+  import { ink, labelInk } from "../../../palette";
+  import { formatCompact, formatCount, formatPercent, formatTick } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, FOCUS, type Fact } from "../ui";
-  import {
-    EMPTY,
-    interpolate,
-    layout,
-    type Box,
-    type Layout,
-    type Pad,
-    type Placed,
-  } from "./mosaic";
-  import { type Column, type Measure, type Split } from "./model";
+  import { beside, FOCUS, pointing, spoken, type Fact } from "../ui";
+  import type { Column, Measure } from "./model";
 
   // The mosaic: one column per year as wide as the year's total, cut top to bottom into the groups
-  // of the split, so area is records (or lenders) everywhere. Switching the split or the measure
-  // moves every block from where it is to where it goes.
-  let { columns, split, measure }: { columns: readonly Column[]; split: Split; measure: Measure } =
-    $props();
+  // of the split, so area is records (or lenders) everywhere.
+  let { columns, measure }: { columns: readonly Column[]; measure: Measure } = $props();
+
+  /** The top holds the totals, the bottom the years; columns stand GAP apart. */
+  const [TOP, BOTTOM, SIDE, GAP] = [22, 24, 2, 3];
+  /** Blocks and their figures slide to their new places when the split or the measure changes. */
+  const SLIDE =
+    "motion-safe:transition-[x,y,width,height,transform] motion-safe:duration-600 motion-safe:ease-out";
 
   let width = $state(0);
-  const wide = $derived(width >= 640);
-  const height = $derived(wide ? 440 : 380);
-  /** True when the area counts lenders: the action split always counts records. */
-  const lenderArea = $derived(split !== "action" && measure === "lenders");
-  /** Too narrow for a total over each column: the totals go, and the years are cut to two digits. */
-  const crowded = $derived(
-    (Math.min(...columns.map((c) => c.total)) / columns.reduce((sum, c) => sum + c.total, 0)) *
-      width <
-      40,
-  );
-  // The top holds the totals, the bottom the years.
-  const pad = $derived<Pad>({ top: crowded ? 2 : 22, right: 2, bottom: 24, left: 2 });
-
-  // Motion. `target` is where the blocks go, `from` where they were when the columns last changed,
-  // and the tween's progress is how far along. A change of width alone just snaps.
-  const tween = new Tween(0, {
-    duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 600,
-    easing: cubicOut,
-  });
-  let target = $state.raw<Layout>(EMPTY);
-  let from = $state.raw<ReadonlyMap<string, Box>>(EMPTY.boxes);
-  let lastColumns: readonly Column[] | undefined;
-  const settled = $derived(tween.current === 1);
-  const shown = $derived(settled ? target.boxes : interpolate(from, target.boxes, tween.current));
-
-  $effect.pre(() => {
-    const next = layout(columns, width, height, pad);
-    untrack(() => {
-      if (columns !== lastColumns || target.boxes.size === 0) {
-        from = interpolate(from, target.boxes, tween.current);
-        void tween.set(0, { duration: 0 });
-        void tween.set(1);
-      }
-      lastColumns = columns;
-      target = next;
+  const height = $derived(width >= 640 ? 440 : 380);
+  const laid = $derived.by(() => {
+    const total = columns.reduce((sum, c) => sum + c[measure], 0);
+    const room = width - 2 * SIDE - GAP * (columns.length - 1);
+    let right = SIDE;
+    return columns.map((column) => {
+      const x = right;
+      const w = (column[measure] / total) * room;
+      right += w + GAP;
+      let bottom = TOP;
+      const blocks = column.blocks.map((block) => {
+        const y = bottom;
+        const share = block[measure] / column[measure];
+        // Blocks stand 1 px apart.
+        bottom += share * (height - TOP - BOTTOM + 1);
+        return { ...block, share, y, h: Math.max(0, bottom - y - 1) };
+      });
+      return { ...column, x, w, blocks };
     });
   });
+  /** Too narrow for a full total and year over and under each column: both are cut to two figures. */
+  const crowded = $derived(laid.some((c) => c.w < 40));
 
-  // The block under the pointer or picked by the keyboard, held by key and looked up in the
-  // current layout, so a block that has gone from the layout is not held.
-  let at = $state<string>();
-  const rows = $derived(target.placed);
-  const pointed = $derived(rows.find((p) => p.block.key === at));
-  /** What the reader is on: the pointed block, else the last year's top block. */
-  const current = $derived(
-    pointed ?? rows.find((p) => p.column.year === target.columns.at(-1)?.column.year),
-  );
-
-  // Arrows step a year (keeping the group) or a group (keeping the year); the first key press
-  // picks the latest year's top block.
-  function onkeydown(e: KeyboardEvent) {
-    const years = target.columns.map((c) => c.column.year);
-    const i = years.indexOf(pointed?.column.year ?? -1);
-    const inYear = (year: number | undefined) => rows.filter((p) => p.column.year === year);
-    const sameGroup = (year: number | undefined) =>
-      inYear(year).find((p) => p.block.group.key === pointed?.block.group.key) ?? inYear(year)[0];
-    const mine = inYear(pointed?.column.year);
-    const j = mine.findIndex((p) => p === pointed);
-    let next: Placed | undefined;
-    switch (e.key) {
-      case "ArrowLeft":
-        next = sameGroup(years[Math.max(0, i - 1)]);
-        break;
-      case "ArrowRight":
-        next = sameGroup(years[Math.min(years.length - 1, i + 1)]);
-        break;
-      case "ArrowUp":
-        next = mine[Math.max(0, j - 1)];
-        break;
-      case "ArrowDown":
-        next = mine[Math.min(mine.length - 1, j + 1)];
-        break;
-      case "Home":
-        next = sameGroup(years[0]);
-        break;
-      case "End":
-        next = sameGroup(years.at(-1));
-        break;
-      default:
-        return;
-    }
-    e.preventDefault();
-    next = pointed === undefined ? current : next;
-    if (next !== undefined) at = next.block.key;
-  }
-
-  const plotBottom = $derived(height - pad.bottom);
-
-  /** A figure for the measure: "13.5M" records or "4,782" lenders. */
-  const figure = (column: Column): string =>
-    lenderArea && column.lenders !== undefined
-      ? formatCount(column.lenders)
-      : formatCompact(column.records);
-
-  function facts(p: Placed): readonly Fact[] {
-    const { block, column } = p;
-    const byRecords = !lenderArea;
-    const out: Fact[] = [
+  /** The column and block under the pointer or picked by the keyboard. */
+  let at = $state.raw<{ readonly i: number; readonly j: number }>();
+  /** What the reader is on: the picked block, else the latest year's top one. */
+  const here = $derived(at ?? { i: columns.length - 1, j: 0 });
+  const column = $derived(laid[here.i]);
+  const block = $derived(column?.blocks[here.j]);
+  const title = $derived(column && block ? `${block.group.label}, ${String(column.year)}` : "");
+  const facts = $derived.by((): readonly Fact[] => {
+    if (column === undefined || block === undefined) return [];
+    const records = {
+      label: "Records",
+      value: formatCompact(block.records),
+      aside: formatPercent(block.records / column.records),
+      strong: measure === "records",
+    };
+    if (block.lenders === 0) return [records];
+    return [
+      records,
       {
-        label: "Records",
-        value: `${formatCompact(block.records)} (${formatPercent(block.records / column.records)})`,
-        strong: byRecords,
-      },
-    ];
-    if (block.lenders !== undefined && column.lenders !== undefined) {
-      out.push({
         label: "Lenders",
-        value: `${formatCount(block.lenders)} (${formatPercent(block.lenders / column.lenders)})`,
-        strong: !byRecords,
-      });
-      if (block.lenders > 0)
-        out.push({
-          label: "Records per lender",
-          value: formatCompact(Math.round(block.records / block.lenders)),
-        });
-    }
-    return out;
-  }
-
-  const valueText = $derived.by(() => {
-    if (current === undefined) return "";
-    const { block, column } = current;
-    const records = `${formatCompact(block.records)} records, ${formatPercent(block.records / column.records)} of the year's`;
-    const lenders =
-      block.lenders !== undefined && column.lenders !== undefined
-        ? `; ${formatCount(block.lenders)} lenders, ${formatPercent(block.lenders / column.lenders)}`
-        : "";
-    return `${block.group.label}, ${String(column.year)}: ${records}${lenders}`;
+        value: formatCount(block.lenders),
+        aside: formatPercent(block.lenders / column.lenders),
+        strong: measure === "lenders",
+      },
+      { label: "Records per lender", value: formatCompact(block.records / block.lenders) },
+    ];
   });
+
+  /** Years, then groups, each key moves by. */
+  const STEPS: Readonly<Record<string, readonly [number, number]>> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    Home: [-Infinity, 0],
+    End: [Infinity, 0],
+  };
+  function onkeydown(e: KeyboardEvent) {
+    const step = STEPS[e.key];
+    if (step === undefined || column === undefined) return;
+    e.preventDefault();
+    const within = (n: number, length: number) => Math.min(length - 1, Math.max(0, n));
+    // The first key press picks the latest year's top block.
+    at =
+      at === undefined
+        ? here
+        : {
+            i: within(at.i + step[0], laid.length),
+            j: within(at.j + step[1], column.blocks.length),
+          };
+  }
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -162,85 +99,75 @@
       {height}
       role="slider"
       tabindex="0"
-      aria-label="Year and group: records by year, cut by the chosen split; left and right arrows step a year, up and down a group"
+      aria-label="Year and group; left and right arrows step a year, up and down a group"
       aria-valuemin={0}
-      aria-valuemax={Math.max(0, rows.length - 1)}
-      aria-valuenow={Math.max(0, current === undefined ? 0 : rows.indexOf(current))}
-      aria-valuetext={valueText}
+      aria-valuemax={laid.length * (column?.blocks.length ?? 0) - 1}
+      aria-valuenow={here.i * (column?.blocks.length ?? 0) + here.j}
+      aria-valuetext="{title}: {spoken(facts)}"
       class={FOCUS}
       {onkeydown}
-      onpointerleave={() => (at = undefined)}
-      onblur={() => (at = undefined)}
+      {...pointing(() => (at = undefined))}
     >
-      {#each rows as p (p.block.key)}
-        {@const b = shown.get(p.block.key)}
-        {#if b}
+      {#each laid as c, i (c.year)}
+        <!-- By place, not group, so that a change of split slides the blocks too. -->
+        {#each c.blocks as b, j (j)}
+          {@const pick = () => (at = { i, j })}
           <rect
             role="presentation"
-            x={b.x}
+            x={c.x}
             y={b.y}
-            width={b.w}
+            width={c.w}
             height={b.h}
-            fill={p.block.group.fill}
-            onpointerenter={() => (at = p.block.key)}
-            onpointermove={() => (at = p.block.key)}
+            fill={b.group.colour}
+            class={SLIDE}
+            onpointerdown={pick}
+            onpointermove={pick}
           />
-          {#if settled && b.h >= 16 && b.w >= 25}
+          {#if b.h >= 16 && c.w >= 25}
             <text
-              x={b.x + b.w / 2}
-              y={b.y + b.h / 2}
+              style:transform="translate({c.x + c.w / 2}px, {b.y + b.h / 2}px)"
               dy="0.32em"
               text-anchor="middle"
-              class="mark-label pointer-events-none tabular-nums"
-              fill={p.block.group.text}>{formatPercent(p.block.share)}</text
+              class={["mark-label pointer-events-none tabular-nums", SLIDE]}
+              fill={labelInk(b.group.colour)}>{formatPercent(b.share)}</text
             >
           {/if}
-        {/if}
-      {/each}
-      {#if pointed}
-        {@const b = shown.get(pointed.block.key)}
-        {#if b}
-          <rect
-            x={b.x + 1}
-            y={b.y + 1}
-            width={Math.max(0, b.w - 2)}
-            height={Math.max(0, b.h - 2)}
-            fill="none"
-            stroke={pointed.block.group.text}
-            stroke-width="2"
-            class="pointer-events-none"
-          />
-        {/if}
-      {/if}
-      {#each target.columns as c (c.key)}
-        {@const b = shown.get(c.key) ?? c.box}
-        {@const mid = Math.min(width - 18, Math.max(18, b.x + b.w / 2))}
-        {#if settled && !crowded}
-          <text
-            x={mid}
-            y={pad.top - 6}
-            text-anchor="middle"
-            font-weight="600"
-            class="mark-label tabular-nums"
-            fill={ink.primary}>{figure(c.column)}</text
-          >
-        {/if}
-        <text
-          x={mid}
-          y={plotBottom + 16}
+        {/each}
+        <g
+          style:transform="translate({c.x + c.w / 2}px)"
           text-anchor="middle"
-          class={["tick", pointed?.column === c.column && "fill-ink"]}
-          >{crowded ? `’${String(c.column.year).slice(2)}` : c.column.year}</text
+          class={["tabular-nums", SLIDE]}
         >
+          <text y={TOP - 6} font-weight="600" class="mark-label" fill={ink.primary}
+            >{(crowded ? formatTick : measure === "lenders" ? formatCount : formatCompact)(
+              c[measure],
+            )}</text
+          >
+          <text y={height - BOTTOM + 16} class={["tick", at?.i === i && "fill-ink"]}
+            >{crowded ? `’${String(c.year).slice(2)}` : c.year}</text
+          >
+        </g>
       {/each}
+      {#if at && column && block}
+        <rect
+          x={column.x + 1}
+          y={block.y + 1}
+          width={Math.max(0, column.w - 2)}
+          height={Math.max(0, block.h - 2)}
+          fill="none"
+          stroke={labelInk(block.group.colour)}
+          stroke-width="2"
+          class="pointer-events-none"
+        />
+      {/if}
     </svg>
-    {#if pointed}
+    {#if at && column && block}
       <Tip
-        {...beside(pointed.box.x + pointed.box.w / 2, width, pointed.box.w / 2 + 8)}
-        top={Math.min(pointed.box.y + 4, height - 150)}
-        title={`${pointed.block.group.label}, ${String(pointed.column.year)}`}
-        sub={pointed.block.group.gloss}
-        facts={facts(pointed)}
+        {...beside(column.x + column.w / 2, width, column.w / 2 + 8)}
+        top={Math.min(block.y + 4, height - 150)}
+        {title}
+        sub={block.group.gloss}
+        {facts}
       />
     {/if}
   {/if}

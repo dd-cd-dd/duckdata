@@ -5,7 +5,7 @@
   import Swatch from "./Swatch.svelte";
   import type { Fact } from "./ui";
 
-  // The one tooltip body (spec S5): name, what it is, its comment, its facts, then what a click does.
+  // The one tooltip body: name, what it is, its comment, its facts, then what a click does.
   let {
     title,
     paint,
@@ -31,7 +31,7 @@
   <Swatch {paint} />
   <span class="font-mono text-[13px] font-semibold">{title}</span>
 </Tooltip.Header>
-<p class="font-chart text-xs text-secondary">{sub}</p>
+<p class="max-w-sm font-chart text-xs wrap-break-word whitespace-normal text-secondary">{sub}</p>
 {#if comment !== ""}
   <p class="mt-1 max-w-xs text-xs whitespace-normal">{comment}</p>
 {/if}

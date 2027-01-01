@@ -13,42 +13,12 @@
   const name = $props.id();
   const ASPECT = 1.7;
   /**
-   * The radius of a dot, a little larger than in the chart, or it is lost at this size. All but the
+   * The width of a dot, a little larger than in the chart, or it is lost at this size. All but the
    * head have the same: a large dot with a small one beyond it would look like the head of an arrow.
    */
-  const DOT = 1.15 * RADIUS.leaf;
+  const DOT = 2.3 * RADIUS.leaf;
 
-  const drawn = $derived(
-    groups.map((group) => {
-      const plan = layout(group.head, ASPECT);
-      const circle = (x: number, y: number, r: number): string =>
-        `M${(x - r).toFixed(2)},${y.toFixed(2)}a${r.toFixed(2)},${r.toFixed(2)} 0 1 0 ${(2 * r).toFixed(2)},0a${r.toFixed(2)},${r.toFixed(2)} 0 1 0 ${(-2 * r).toFixed(2)},0z`;
-      return {
-        group,
-        plan,
-        lines: plan.dots
-          .filter((d) => d.entity.children.length > 0)
-          .map(
-            ({ x, y, entity }) =>
-              [{ x, y }, plan.dots.find((d) => d.entity === entity.above?.entity)] as const,
-          )
-          .map(([a, b]) =>
-            b === undefined
-              ? ""
-              : `M${a.x.toFixed(2)},${a.y.toFixed(2)}L${b.x.toFixed(2)},${b.y.toFixed(2)}`,
-          )
-          .join(""),
-        // A path a colour, the head's last, so that nothing covers it.
-        fills: (["fund", "unstated", "abroad", "home", "head"] as const).map((place) => ({
-          place,
-          d: plan.dots
-            .filter((d) => d.entity.place === place)
-            .map((d) => circle(d.x, d.y, place === "head" ? d.r : DOT))
-            .join(""),
-        })),
-      };
-    }),
-  );
+  const drawn = $derived(groups.map((group) => ({ group, plan: layout(group.head, ASPECT) })));
   /** The width of every little drawing in the layout's units: what the largest group needs. */
   const span = $derived(
     Math.max(
@@ -61,7 +31,7 @@
 
 <fieldset class="picker grid gap-2">
   <legend class="sr-only">Group</legend>
-  {#each drawn as { group, plan, lines, fills } (group.id)}
+  {#each drawn as { group, plan } (group.id)}
     <label class="font-chart flex cursor-pointer flex-col gap-1 rounded border text-xs">
       <svg
         viewBox="{(plan.left + plan.right - span) / 2} {(plan.top + plan.bottom - span / ASPECT) /
@@ -71,14 +41,26 @@
         aria-hidden="true"
       >
         <path
-          d={lines}
+          d={plan.dots
+            .filter((d) => d.hub)
+            .map(({ x, y, from }) => ["M", from.x, from.y, x, y].join(" "))
+            .join("")}
           fill="none"
           stroke={ink.mixed}
           stroke-width="0.75"
           vector-effect="non-scaling-stroke"
         />
-        {#each fills as { place, d } (place)}
-          <path {d} fill={PLACES[place].colour} />
+        <!-- A path a colour, of round caps on lines of no length; the head last, so nothing covers it. -->
+        {#each ["fund", "abroad", "home", "head"] as const as place (place)}
+          <path
+            d={plan.dots
+              .filter((d) => d.entity.place === place)
+              .map(({ x, y }) => ["M", x, y, "h0"].join(" "))
+              .join("")}
+            stroke={PLACES[place].colour}
+            stroke-width={place === "head" ? 2 * RADIUS.head : DOT}
+            stroke-linecap="round"
+          />
         {/each}
       </svg>
       <span class="flex items-start gap-1.5">

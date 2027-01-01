@@ -27,7 +27,7 @@
   > = $derived(
     new Map([
       ...lake.tables.flatMap((table) =>
-        table.table.columns.map(
+        table.columns.map(
           (c) => [`${table.id}.${c.name}`, { id: table.id, column: c.name, name: c.name }] as const,
         ),
       ),
@@ -37,9 +37,11 @@
     ]),
   );
   const column = $derived(at.level === "table" ? focus.column : "");
-  const crumbs = $derived(
-    at.path.map((name, i) => ({ name, id: at.path.slice(0, i + 1).join(".") })),
-  );
+  const crumbs = $derived([
+    { name: "lake", id: "" },
+    ...at.path.map((name, i) => ({ name, id: at.path.slice(0, i + 1).join(".") })),
+    ...(column === "" ? [] : [{ name: column, id: at.id }]),
+  ]);
   /** Why the last Enter in the search went nowhere; "" once the text changes. */
   let miss = $state("");
 
@@ -84,8 +86,8 @@
     <!-- rtl only to push overflow off the left edge, so the focused end of the path stays. -->
     <div class="min-w-0 overflow-hidden [direction:rtl]">
       <nav aria-label="Focus" class="inline-flex items-baseline gap-x-1.5 [direction:ltr]">
-        {#snippet crumb(name: string, id: string, last: boolean)}
-          {#if last}
+        {#each crumbs as { name, id }, i (i)}
+          {#if i === crumbs.length - 1}
             <span aria-current="location" class="font-mono text-[13px] font-semibold">{name}</span>
           {:else}
             <button
@@ -97,14 +99,7 @@
             >
             <span aria-hidden="true" class="text-secondary">›</span>
           {/if}
-        {/snippet}
-        {@render crumb("lake", "", crumbs.length === 0 && column === "")}
-        {#each crumbs as c, i (c.id)}
-          {@render crumb(c.name, c.id, i === crumbs.length - 1 && column === "")}
         {/each}
-        {#if column !== ""}
-          {@render crumb(column, at.id, true)}
-        {/if}
       </nav>
     </div>
     <span class="shrink-0 text-xs text-secondary">{nodeLine(at)}</span>

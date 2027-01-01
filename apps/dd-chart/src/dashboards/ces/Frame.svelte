@@ -61,10 +61,6 @@
   {:else}
     <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
       {@render children(shown.data)}
-    </div>
-  {/if}
-  {#if shown !== undefined && failed?.load !== load}
-    <div class={["space-y-3 transition-opacity", stale && "opacity-40"]} aria-busy={stale}>
       {@render table(shown.data)}
     </div>
   {/if}

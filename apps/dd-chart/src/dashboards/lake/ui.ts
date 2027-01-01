@@ -12,21 +12,21 @@ export function nodeFacts(node: LakeNode): Fact[] {
   const t = node.totals;
   return [
     ...(node.level === "table" ? [] : [{ label: "Tables", value: formatCount(t.tables) }]),
-    { label: "On disk", value: t.files === 0 ? "inline in the catalog" : formatBytes(t.bytes) },
+    { label: "On disk", value: formatBytes(t.bytes) },
     { label: "Rows", value: formatCount(t.rows) },
     { label: "Columns", value: formatCount(t.columns) },
     { label: "Files", value: formatCount(t.files) },
   ];
 }
 
-/** The focus bar's compact facts: "dataset · 7 tables · 508M rows · 15.8 GB". */
+/** The focus bar's compact facts: "dataset · 7 tables · 508M rows · 15.8 GB"; the lake's name says its level. */
 export function nodeLine(node: LakeNode): string {
   const t = node.totals;
   return [
-    node.level,
+    ...(node.level === "lake" ? [] : [node.level]),
     node.level === "table" ? plural(t.columns, "column") : plural(t.tables, "table"),
     `${formatCompact(t.rows)} ${t.rows === 1 ? "row" : "rows"}`,
-    t.files === 0 ? "inline in the catalog" : formatBytes(t.bytes),
+    formatBytes(t.bytes),
   ].join(" · ");
 }
 
@@ -49,7 +49,3 @@ export const COPY = {
   caption: "text-sm text-secondary",
   failed: "on-white rounded px-2 py-1 text-sm text-red-700",
 } as const;
-
-/** The one line a chart shows when its focus is a table with no parquet files. */
-export const inlineNote = (id: string): string =>
-  `${id} is stored inline in the catalog: it has no parquet files.`;

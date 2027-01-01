@@ -1,17 +1,8 @@
-<script module lang="ts">
-  /** One row of a tooltip: "Jobs" · "1,234,500". */
-  export interface Fact {
-    readonly label: string;
-    readonly value: string;
-    readonly strong?: boolean;
-  }
-</script>
-
 <script lang="ts">
   import type { Snippet } from "svelte";
 
   // The one tooltip: a box placed in its chart's relative container, holding a title, what it
-  // is, its facts, then a note.
+  // is, its facts, then a note. It never leaves the container sideways, wherever `left` asks for.
   let {
     title,
     swatch,
@@ -19,35 +10,34 @@
     facts = [],
     note,
     left,
-    right,
     top,
     bottom,
-    width = "w-64",
+    width = 256,
     children,
   }: {
     title: string;
     swatch?: string | undefined;
     sub?: string | undefined;
-    facts?: readonly Fact[];
+    /** "Jobs" · "1,234,500". */
+    facts?: readonly {
+      readonly label: string;
+      readonly value: string;
+      readonly strong?: boolean;
+    }[];
     note?: string | undefined;
-    left?: number | undefined;
-    right?: number | undefined;
+    left: number;
     top?: number | undefined;
     bottom?: number | undefined;
-    width?: string;
+    width?: number;
     children?: Snippet;
   } = $props();
   const px = (v: number | undefined) => (v === undefined ? undefined : `${String(v)}px`);
 </script>
 
 <div
-  class={[
-    "font-chart",
-    "on-white pointer-events-none absolute z-10 rounded border border-hairline px-2.5 py-2 text-xs whitespace-normal shadow-sm",
-    width,
-  ]}
-  style:left={px(left)}
-  style:right={px(right)}
+  class="on-white pointer-events-none absolute z-10 max-w-full rounded border border-hairline px-2.5 py-2 font-chart text-xs whitespace-normal shadow-sm"
+  style:width={px(width)}
+  style:left="clamp(0px, {left}px, 100% - {width}px)"
   style:top={px(top)}
   style:bottom={px(bottom)}
 >

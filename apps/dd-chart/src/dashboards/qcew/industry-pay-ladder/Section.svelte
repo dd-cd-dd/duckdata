@@ -6,23 +6,19 @@
   import { FAMILIES, loadLadder, type Ladder } from "./load";
 
   const load = loadLadder();
-  let year = $state("the latest year");
-  load.then(
-    (l) => (year = String(l.year)),
-    () => undefined,
-  );
 </script>
 
 <Section
   title="Few jobs are in the best-paid industries"
-  deck="Private industries in {year} by average pay per job, full- and part-time alike, on a log scale. A circle's area is its number of jobs; the bars add up the jobs at each step of pay."
+  deck={(ladder?: Ladder) =>
+    `Private industries in ${String(ladder?.total.year ?? "the latest year")} by average pay per job, full- and part-time alike, on a log scale. A circle's area is its number of jobs; the bars add up the jobs at each step of pay.`}
   {load}
   what="jobs and pay for every private industry"
   height="521px"
 >
   {#snippet children(ladder: Ladder)}
     <ul class="font-chart flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-      {#each FAMILIES as f (f.id)}
+      {#each FAMILIES as f (f.label)}
         <li class="inline-flex items-center gap-1.5">
           <span class="inline-block size-2.5 rounded-sm" style:background-color={f.color}></span>
           {f.label}

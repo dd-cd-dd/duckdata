@@ -2,10 +2,12 @@
   import { scaleLinear, scaleLog } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatChange, formatCompact } from "../format";
+  import { scrub } from "../scrub";
   import { BAND, JOBS, formatSize, type Pair } from "./load";
 
   // One pair of lines: establishments and jobs, each indexed to its first year, on a log scale, with
-  // the band between them shaded by which one grew more. The gap is the change in average size.
+  // the band between them shaded by which one grew more. The gap is the change in average size. The
+  // big one also names its lines and says the year in words.
   let {
     pair,
     years,
@@ -30,17 +32,16 @@
     at: number | undefined;
   } = $props();
 
-  const uid = $props.id();
   let width = $state(0);
   const { left, right, top, bottom } = $derived(
     big
       ? { left: 30, right: 100, top: 10, bottom: 22 }
       : { left: 28, right: 6, top: 8, bottom: dates ? 20 : 4 },
   );
-  const n = $derived(years.length);
+  const last = $derived(years.length - 1);
   const x = $derived(
     scaleLinear()
-      .domain([0, n - 1])
+      .domain([0, last])
       .range([left, Math.max(left + 1, width - right)]),
   );
   const y = $derived(
@@ -50,126 +51,77 @@
   );
   const est = $derived(pair.establishmentsIndex);
   const jobs = $derived(pair.jobsIndex);
-  /** Runs of year indexes between breaks: the lines are drawn run by run. */
-  const runs = $derived(
-    [0, ...pair.breaks].map((from, k) => ({ from, to: (pair.breaks[k] ?? n) - 1 })),
-  );
-  const points = (v: readonly number[], from: number, to: number) =>
-    v.slice(from, to + 1).map((s, k) => `${x(from + k).toFixed(1)},${y(s).toFixed(1)}`);
-  const line = (v: readonly number[], from: number, to: number) =>
-    `M${points(v, from, to).join("L")}`;
-  /** The band from one line to the other over a run, as a closed path. */
-  const band = (from: number, to: number) =>
-    `M${[...points(est, from, to), ...points(jobs, from, to).reverse()].join("L")}Z`;
-  /** A clip region above (y smaller) or below the jobs line over a run. */
-  const side = (from: number, to: number, edge: number) =>
-    `${line(jobs, from, to)}L${x(to).toFixed(1)},${String(edge)}L${x(from).toFixed(1)},${String(edge)}Z`;
+  const higher = $derived(est.map((v, i) => Math.max(v, jobs[i] ?? v)));
+  /** The points of a line in each run of years between breaks. */
+  const runs = (v: readonly number[]) =>
+    [0, ...pair.breaks].map((from, k) =>
+      v.slice(from, pair.breaks[k]).map((s, i) => `${x(from + i).toFixed(1)},${y(s).toFixed(1)}`),
+    );
+  const line = (v: readonly number[]) =>
+    runs(v)
+      .map((run) => `M${run.join("L")}`)
+      .join("");
+  /** The band from a line up to the higher of the two. */
+  const band = (v: readonly number[]) => {
+    const tops = runs(higher);
+    return runs(v)
+      .map((run, k) => `M${[...run, ...(tops[k] ?? []).reverse()].join("L")}Z`)
+      .join("");
+  };
   const ticks = $derived(
     [25, 50, 100, 200, 400, 800].filter((t) => t >= domain[0] && t <= domain[1]),
   );
-  const size = (i: number) => (pair.jobs[i] ?? 0) / (pair.establishments[i] ?? 1);
-  const last = $derived(n - 1);
-  const shown = $derived(at ?? last);
-
-  function point(e: PointerEvent) {
-    if (!(e.currentTarget instanceof Element)) return;
-    const i = Math.round(x.invert(e.clientX - e.currentTarget.getBoundingClientRect().left));
-    at = Math.max(0, Math.min(n - 1, i));
-  }
-  function key(e: KeyboardEvent) {
-    const from = at ?? n - 1;
-    const steps: Readonly<Record<string, number>> = {
-      ArrowLeft: from - 1,
-      ArrowRight: from + 1,
-      Home: 0,
-      End: n - 1,
-    };
-    const to = steps[e.key];
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.max(0, Math.min(n - 1, to));
-  }
+  const dated = $derived(
+    big
+      ? years.filter((year) => year % (width < 480 ? 10 : 5) === 0)
+      : years.filter((_, i) => dates && (i === 0 || i === last)),
+  );
+  const reading = $derived.by(() => {
+    const i = at ?? last;
+    const [e, j] = [est[i] ?? 100, jobs[i] ?? 100];
+    const change = (ratio: number) => formatChange(ratio - 1, 0);
+    return `${String(years[i] ?? "")}: ${formatCompact(pair.establishments[i] ?? 0)} establishments (${change(e / 100)}), ${formatCompact(pair.jobs[i] ?? 0)} jobs (${change(j / 100)}), ${formatSize(pair.sizes[i] ?? 0)} jobs per workplace (${change(j / e)})`;
+  });
 </script>
 
+{#if big}<p class="mark-label mb-1 text-secondary tabular-nums">{reading}</p>{/if}
 <div class="font-chart" bind:clientWidth={width}>
   {#if width > 0}
     <svg
       {width}
       {height}
-      class="block touch-none overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      class="block touch-pan-y overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+      aria-label="Year: {big ? 'all' : pair.full} establishments and jobs"
+      aria-valuetext={reading}
+      {...scrub(x, [0, last], at, (i) => (at = i))}
       role="slider"
       tabindex={big ? 0 : -1}
-      aria-label={big
-        ? "Year: all establishments and jobs, indexed to the first year"
-        : `Year: ${pair.full} establishments and jobs`}
-      aria-valuemin={0}
-      aria-valuemax={n - 1}
-      aria-valuenow={shown}
-      aria-valuetext="{String(years[shown] ?? '')}: {formatCompact(
-        pair.establishments[shown] ?? 0,
-      )} establishments, {formatCompact(pair.jobs[shown] ?? 0)} jobs, {formatSize(
-        size(shown),
-      )} jobs per establishment"
-      onpointermove={point}
-      onpointerleave={() => (at = undefined)}
-      onkeydown={key}
-      onblur={() => (at = undefined)}
     >
-      <defs>
-        {#each runs as r (r.from)}
-          <clipPath id="{uid}-above-{r.from}"><path d={side(r.from, r.to, 0)} /></clipPath>
-          <clipPath id="{uid}-below-{r.from}"><path d={side(r.from, r.to, height)} /></clipPath>
-        {/each}
-      </defs>
-      <g>
-        {#each ticks as t (t)}
-          <line
-            x1={left}
-            x2={x(n - 1)}
-            y1={y(t)}
-            y2={y(t)}
-            stroke={t === 100 ? ink.axis : ink.hairline}
-          />
-          {#if axis}<text x={left - 5} y={y(t) + 4} text-anchor="end" class="tick">{t}</text>{/if}
-        {/each}
-        {#each !dates ? [] : big ? years.filter((yr) => yr % (width < 480 ? 10 : 5) === 0) : [years[0] ?? 0, years[n - 1] ?? 0] as yr (yr)}
-          {@const i = years.indexOf(yr)}
-          <text
-            x={x(i)}
-            y={height - 4}
-            text-anchor={big ? "middle" : i === 0 ? "start" : "end"}
-            class="tick">{yr}</text
-          >
-        {/each}
-      </g>
-      {#each runs as r (r.from)}
-        <path
-          d={band(r.from, r.to)}
-          fill={ink.primary}
-          fill-opacity={BAND.smaller}
-          clip-path="url(#{uid}-above-{r.from})"
+      {#each ticks as t (t)}
+        <line
+          x1={left}
+          x2={x(last)}
+          y1={y(t)}
+          y2={y(t)}
+          stroke={t === 100 ? ink.axis : ink.hairline}
         />
-        <path
-          d={band(r.from, r.to)}
-          fill={JOBS}
-          fill-opacity={BAND.bigger}
-          clip-path="url(#{uid}-below-{r.from})"
-        />
-        <path
-          d={line(jobs, r.from, r.to)}
-          fill="none"
-          stroke={JOBS}
-          stroke-width={big ? 2.5 : 1.5}
-          stroke-linejoin="round"
-        />
-        <path
-          d={line(est, r.from, r.to)}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width={big ? 2 : 1.5}
-          stroke-linejoin="round"
-        />
+        {#if axis}<text x={left - 5} y={y(t) + 4} text-anchor="end" class="tick">{t}</text>{/if}
       {/each}
+      {#each dated as year (year)}
+        {@const i = years.indexOf(year)}
+        <text
+          x={x(i)}
+          y={height - 4}
+          text-anchor={big ? "middle" : i === 0 ? "start" : "end"}
+          class="tick">{year}</text
+        >
+      {/each}
+      <path d={band(jobs)} fill={ink.primary} fill-opacity={BAND.smaller} />
+      <path d={band(est)} fill={JOBS} fill-opacity={BAND.bigger} />
+      <g fill="none" stroke-linejoin="round">
+        <path d={line(jobs)} stroke={JOBS} stroke-width={big ? 2.5 : 1.5} />
+        <path d={line(est)} stroke={ink.primary} stroke-width={big ? 2 : 1.5} />
+      </g>
       {#each pair.breaks as b (b)}
         <text
           x={x(b - 0.5)}
@@ -185,38 +137,9 @@
         <circle cx={x(at)} cy={y(est[at] ?? 100)} r={3} fill={ink.primary} />
       {/if}
       {#if big}
-        {@const e = est[shown] ?? 100}
-        {@const j = jobs[shown] ?? 100}
-        <!-- At a chosen year each line's label gains a second, its value. Such labels need 34px between
-          them: push both apart about their middle. -->
-        {@const push = Math.max(0, 34 - Math.abs(y(e) - y(j))) / 2}
-        {@const apart = e >= j ? [-push, push] : [push, -push]}
-        <g
-          class="mark-label tabular-nums"
-          stroke={ink.surface}
-          stroke-width={3}
-          stroke-linejoin="round"
-          paint-order="stroke"
-        >
-          <text x={x(shown) + 8} y={y(e) + 4 + (apart[0] ?? 0)} fill={ink.primary}>
-            <tspan font-weight={600}>Establishments</tspan>
-            {#if at !== undefined}
-              <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
-                >{formatCompact(pair.establishments[shown] ?? 0)}, {formatChange(
-                  e / 100 - 1,
-                  0,
-                )}</tspan
-              >
-            {/if}
-          </text>
-          <text x={x(shown) + 8} y={y(j) + 4 + (apart[1] ?? 0)} fill={ink.primary}>
-            <tspan font-weight={600}>Jobs</tspan>
-            {#if at !== undefined}
-              <tspan x={x(shown) + 8} dy={14} fill={ink.secondary}
-                >{formatCompact(pair.jobs[shown] ?? 0)}, {formatChange(j / 100 - 1, 0)}</tspan
-              >
-            {/if}
-          </text>
+        <g class="mark-label" font-weight={600} fill={ink.primary}>
+          <text x={x(last) + 8} y={y(est[last] ?? 100) + 4}>Establishments</text>
+          <text x={x(last) + 8} y={y(jobs[last] ?? 100) + 4}>Jobs</text>
         </g>
       {/if}
     </svg>

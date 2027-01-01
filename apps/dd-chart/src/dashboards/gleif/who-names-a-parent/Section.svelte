@@ -3,74 +3,43 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { LISTED, REASONS, loadRegister, type Group, type Register } from "./load";
+  import { LISTED, REASONS, SAYS, loadRegister, type Group, type Register } from "./load";
 
   let { position }: { position: number } = $props();
 
-  const load = loadRegister();
-  /** The register once read, for the figures in the words; `Frame` reports a failure, so it is let pass here. */
-  let read = $state.raw<Register>();
-  load.then(
-    (register) => {
-      read = register;
-    },
-    () => undefined,
-  );
-
-  /** Until the data is in, the words hold the figures of the publish of 2026-12-30 16:00 UTC. */
-  const facts = $derived(read?.all.counts ?? { total: 2_028_770, named: 99_443, unnamed: 97_836 });
-  const alike = $derived(Math.abs(facts.unnamed / facts.named - 1) < 0.1);
-  const title = $derived(
-    `1 in ${formatCount(Math.round(facts.total / facts.named))} current LEIs names a parent, and ${alike ? "as many again" : formatPercentWhole(facts.unnamed / facts.total)} have one they leave unnamed`,
-  );
-  const DECK =
-    "Each bar splits current LEIs by what they say of a parent company; a country's is as tall as its number of LEIs, and those most often with a parent, named or not, come first.";
-  const NOTE =
-    'A parent is one whose accounts take in the entity, so "none" does not mean no owner. Entities report this themselves, and can only name a parent that has an LEI.';
-
-  const words = (r: Register): { caption: string[]; detail: string[] } => {
-    const share = (part: number, whole: number): string => formatPercent(part / whole);
-    const [bloomberg, ubisecure] = [r.issuer("US", "bloomberg"), r.issuer("US", "ubisecure")];
-    const [publisher, eqs] = [r.issuer("DE", "bundesanzeiger", true), r.issuer("DE", "eqs", true)];
-    const [dutch, kvk] = [r.issuer("NL", undefined, true), r.issuer("NL", "kvk", true)];
-    const { counts: all } = r.all;
-    return {
-      caption: [
-        "A current LEI is one whose registration is ISSUED: renewed, and not lapsed or retired. Each is counted once, in the first column that holds: it names a direct or an ultimate accounting parent; it names none and gives a reason that means one exists; it names only a fund manager, umbrella, master fund or head office; it says there is none.",
-        `The last three columns split those that say there is none by the first reason given for the direct parent; ${formatCount(all.none - all.people - all.exempt - all.unknown)} LEIs give no such reason. Country is that of the law the entity is formed under. Countries with fewer than ${formatCount(LISTED)} current LEIs are in the last row; public bodies, branches and international bodies are too few for a bar.`,
-      ],
-      detail: [
-        `${formatPercentWhole(r.funds.tie / r.funds.total)} of the ${formatCount(r.funds.total)} funds are counted under a tie: they name a manager, umbrella or master fund, and neither name nor imply an accounting parent. ${formatPercent(r.funds.named / r.funds.total)} name an accounting parent.`,
-        `Reasons are the entity's own word, and which one is given goes with the issuer of the LEI as well as the country, so the chart tells the three apart only for all LEIs together. Of German companies that say there is no parent, ${share(publisher.unknown, publisher.none)} give "no known person" at Bundesanzeiger Verlag and ${share(eqs.unknown, eqs.none)} at EQS Group; of Dutch ones, ${share(kvk.exempt, kvk.none)} say that their owners need not consolidate at the Kamer van Koophandel and ${share(dutch.exempt - kvk.exempt, dutch.none - kvk.none)} elsewhere.`,
-        `The unnamed parents of the United States go with the issuer too: ${formatPercent(bloomberg.unnamed / bloomberg.total)} of the ${formatCount(bloomberg.total)} US entities registered through Bloomberg have one, and ${formatPercent(ubisecure.unnamed / ubisecure.total)} of the ${formatCount(ubisecure.total)} through Ubisecure. The data does not say whether that is different clients or different practice.`,
-      ],
-    };
+  const title = (r?: Register): string => {
+    if (r === undefined) return "How many current LEIs name a parent, and what the others say";
+    const { total, named, unnamed } = r.all.counts;
+    const alike = Math.abs(unnamed / named - 1) < 0.1;
+    return `1 in ${formatCount(Math.round(total / named))} current LEIs names a parent, and ${alike ? "as many again" : formatPercentWhole(unnamed / total)} have one they leave unnamed`;
   };
+  const caption = ({ all: { counts } }: Register): string[] => [
+    "A current LEI is one whose registration is ISSUED: renewed, and not lapsed or retired. Each is counted once, in the first column that holds: it names a direct or an ultimate accounting parent; it names none and gives a reason that means one exists; it names only a fund manager, umbrella, master fund or head office; it says there is none.",
+    `The last three columns split those that say there is none by the first reason given for the direct parent; ${formatCount(counts.none - counts.people - counts.exempt - counts.unknown)} LEIs give no such reason. Which reason is given goes with the issuer of the LEI as well as the country.`,
+    `Country is that of the law the entity is formed under. Countries with fewer than ${formatCount(LISTED)} current LEIs are in the last row; public bodies, branches and international bodies are too few for a bar.`,
+  ];
 </script>
 
 {#snippet row({ label, counts }: Group)}
   <tr>
     <td class="whitespace-nowrap">{label}</td>
     <td>{formatCount(counts.total)}</td>
-    {#each [counts.named, counts.unnamed, counts.tie, counts.none] as n, i (i)}
-      <td>{formatCount(n)}</td>
-      <td>{formatPercent(n / counts.total)}</td>
+    {#each SAYS as says (says)}
+      <td>{formatCount(counts[says])}</td>
+      <td>{formatPercent(counts[says] / counts.total)}</td>
     {/each}
-    <td>{formatCount(counts.people)}</td>
-    <td>{formatCount(counts.exempt)}</td>
-    <td>{formatCount(counts.unknown)}</td>
+    {#each REASONS as { reason } (reason)}<td>{formatCount(counts[reason])}</td>{/each}
   </tr>
 {/snippet}
 
 <Frame
-  kind="gleif"
   {position}
   {title}
-  deck={DECK}
-  {load}
+  deck="Current LEIs by what they say of a parent company; country bars are as tall as their number of LEIs, those most often with a parent, named or not, first."
+  load={loadRegister()}
   what="what current LEIs say of a parent"
   height="842px"
-  note={NOTE}
+  note="A parent is one whose accounts take in the entity, so having none does not mean having no owner. Entities report this themselves, and can only name a parent that has an LEI."
 >
   {#snippet children(register: Register)}
     <Chart {register} />
@@ -78,11 +47,11 @@
   {#snippet table(register: Register)}
     <TableView
       summary="{plural(register.kinds.length, 'kind of entity', 'kinds of entity')}, {plural(
-        register.listed.filter((g) => g.id !== 'others').length,
+        register.listed.length - 1,
         'country',
         'countries',
       )}"
-      {...words(register)}
+      caption={caption(register)}
     >
       <thead>
         <tr>
@@ -96,9 +65,9 @@
           <th>%</th>
           <th>Say none</th>
           <th>%</th>
-          <th class="whitespace-normal">{REASONS.people}</th>
-          <th class="whitespace-normal">{REASONS.exempt}</th>
-          <th class="whitespace-normal">{REASONS.unknown}</th>
+          {#each REASONS as { reason, label } (reason)}
+            <th class="whitespace-normal">{label}</th>
+          {/each}
         </tr>
       </thead>
       <tbody>{@render row(register.all)}</tbody>

@@ -5,48 +5,39 @@
   import { familyOf } from "../data";
   import { formatChange, formatJobs, textWidth } from "../format";
   import Tip from "../Tip.svelte";
-  import { MOVED_IN, NEW_ESTIMATOR, PANDEMIC, at, type Group, type Groups } from "./model";
+  import { MOVED_IN, NEW_ESTIMATOR, PANDEMIC, type Group, type Groups } from "./model";
 
-  // One panel per major group, fastest growth first, all on one index scale (1 = the group's
-  // jobs in the first May). The pointer picks a year for every panel and a group for the tooltip.
-  let { data, year = $bindable() }: { data: Groups; year: number } = $props();
+  // One panel per major group, fastest growth first, all on one scale: jobs over the group's jobs
+  // in the first May. The pointer picks a year for every panel and a group for the tooltip.
+  let { data }: { data: Groups } = $props();
 
   const GUTTER = 36;
-  const GAP = { x: 14, y: 8 } as const;
+  const GAP = { x: 14, y: 18 } as const;
   const HEAD = 18;
   const PLOT_H = 96;
   const FOOT = 16;
+  const ROW_H = HEAD + PLOT_H + FOOT + GAP.y;
+  /** The narrowest panel, which holds the longest header. */
+  const MIN_W = 176;
 
   let width = $state(0);
-  // As many columns as fit panels of at least MIN_W (the longest header), up to six.
-  const MIN_W = 176;
   const cols = $derived(
     Math.max(2, Math.min(6, Math.floor((width - GUTTER + GAP.x) / (MIN_W + GAP.x)))),
   );
-  const rows = $derived(Math.ceil(data.groups.length / cols));
   const panelW = $derived(Math.max(0, (width - GUTTER - GAP.x * (cols - 1)) / cols));
-  const rowH = HEAD + PLOT_H + FOOT + GAP.y;
-  const height = $derived(rows * rowH - GAP.y);
 
-  const [firstYear, lastYear] = $derived([data.years[0] ?? 0, data.years.at(-1) ?? 0]);
-  const xs = $derived(scaleLinear().domain([firstYear, lastYear]).range([0, panelW]));
-  const indexes = $derived(
+  const years = $derived(data.total.points.map((p) => p.year));
+  const firstYear = $derived(Math.min(...years));
+  const lastYear = $derived(Math.max(...years));
+  const xs = $derived(scaleLinear([firstYear, lastYear], [0, panelW]).clamp(true));
+  const ratios = $derived(
     [...data.groups, data.total].flatMap((g) =>
-      g.points.flatMap((p) => [p.index, p.published / g.first.jobs]),
+      g.points.flatMap((p) => [p.jobs / g.first, p.published / g.first]),
     ),
   );
   const ys = $derived(
-    scaleLinear()
-      .domain([Math.min(...indexes) - 0.04, Math.max(...indexes) + 0.04])
-      .range([PLOT_H, 0]),
+    scaleLinear([Math.min(...ratios) - 0.04, Math.max(...ratios) + 0.04], [PLOT_H, 0]),
   );
-  const yTicks = $derived(
-    [0.6, 1, 1.4, 1.8, 2.2].filter((t) => {
-      const [lo, hi] = ys.domain();
-      return lo !== undefined && hi !== undefined && t >= lo && t <= hi;
-    }),
-  );
-  const step = $derived(panelW / Math.max(1, lastYear - firstYear));
 
   /** The group's name, or its first part where the whole would run into the change beside it. */
   const heading = (g: Group, change: string): string =>
@@ -54,205 +45,153 @@
       ? g.short
       : (g.short.split(/,| and /)[0] ?? g.short);
 
-  const origin = (i: number) => ({
-    x: GUTTER + (i % cols) * (panelW + GAP.x),
-    y: Math.floor(i / cols) * rowH,
-  });
-  const line = (points: readonly { year: number; y: number }[]) =>
-    points
-      .map((p, i) => `${i === 0 ? "M" : "L"}${xs(p.year).toFixed(1)},${ys(p.y).toFixed(1)}`)
-      .join("");
-  const comparable = (g: Group) => line(g.points.map((p) => ({ year: p.year, y: p.index })));
-  // The published figures where they differ, joined to the first restated-free year.
-  const published = (g: Group) =>
-    line(
-      g.points
-        .filter((p) => p.year <= MOVED_IN)
-        .map((p) => ({ year: p.year, y: p.published / g.first.jobs })),
-    );
-  const reference = $derived(comparable(data.total));
+  const line = (g: Group, value: "jobs" | "published") =>
+    g.points.map((p) => `${String(xs(p.year))},${String(ys(p[value] / g.first))}`).join(" ");
+  const at = (g: Group, y: number) => g.points.find((p) => p.year === y);
 
-  let pointed = $state.raw<Group>();
-  let pointer = $state<{ readonly x: number; readonly y: number }>();
+  let picked = $state<number>();
+  const year = $derived(picked ?? lastYear);
+  let pointer = $state.raw<{ readonly x: number; readonly y: number; readonly group: Group }>();
 
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
+  function point(e: PointerEvent & { currentTarget: SVGSVGElement }) {
+    const box = e.currentTarget.getBoundingClientRect();
     const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-    const col = Math.floor((x - GUTTER + GAP.x / 2) / (panelW + GAP.x));
-    const row = Math.floor(y / rowH);
-    const i = row * cols + Math.max(0, Math.min(cols - 1, col));
-    pointed = data.groups[i];
-    pointer = { x, y };
-    const local = x - origin(i).x;
-    year = Math.round(xs.invert(Math.max(0, Math.min(panelW, local))));
+    const pitch = panelW + GAP.x;
+    const col = Math.max(0, Math.min(cols - 1, Math.floor((x - GUTTER + GAP.x / 2) / pitch)));
+    const group = data.groups[Math.floor(y / ROW_H) * cols + col];
+    pointer = group && { x, y, group };
+    picked = Math.round(xs.invert(x - GUTTER - col * pitch));
   }
-  function leave() {
-    pointed = undefined;
+  function clear() {
     pointer = undefined;
-    year = lastYear;
+    picked = undefined;
   }
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") clear();
     const delta = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (delta === 0) return;
     e.preventDefault();
-    year = Math.max(firstYear, Math.min(lastYear, year + delta));
+    picked = Math.max(firstYear, Math.min(lastYear, year + delta));
   }
-
-  const tip = $derived.by(() => {
-    if (!pointed || !pointer) return undefined;
-    const p = at(pointed, year);
-    const prev = at(pointed, year - 1);
-    if (!p) return undefined;
-    return { g: pointed, p, prev };
-  });
 </script>
 
+<p class="font-chart axis-title">Change in jobs from May {firstYear}; figures for May {year}</p>
 <div class="font-chart relative" bind:clientWidth={width}>
   {#if width > 0}
     <!-- The arrow keys move the year every panel reads, so the chart is a slider over the years. -->
     <svg
       {width}
-      {height}
+      height={Math.ceil(data.groups.length / cols) * ROW_H - GAP.y}
       role="slider"
       tabindex="0"
       aria-valuemin={firstYear}
       aria-valuemax={lastYear}
       aria-valuenow={year}
       aria-valuetext="May {year}: all jobs {formatChange(
-        at(data.total, year)?.index ?? 1,
+        (at(data.total, year)?.jobs ?? 0) / data.total.first,
       )} on {firstYear}"
-      aria-label="Jobs in each of the 22 major occupation groups, {firstYear} to {lastYear}, as a change from {firstYear}; left and right arrows pick the year"
-      class="touch-none overflow-visible outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
-      onpointermove={move}
-      onpointerleave={leave}
+      aria-label="Jobs in each major occupation group, {firstYear} to {lastYear}, as a change from {firstYear}; left and right arrows pick the year"
+      class="touch-pan-y overflow-visible outline-none select-none focus-visible:ring-2 focus-visible:ring-axis"
+      onpointerdown={point}
+      onpointermove={point}
+      onpointercancel={clear}
+      onpointerleave={(e) => {
+        // A tapped year stays after the finger lifts.
+        if (e.pointerType === "mouse") clear();
+      }}
+      onblur={clear}
       {onkeydown}
     >
       {#each data.groups as g, i (g.code)}
-        {@const o = origin(i)}
-        {@const p = at(g, year)}
-        {@const change = p ? formatChange(p.index) : ""}
-        {@const below = i + cols >= data.groups.length}
+        {@const ratio = (at(g, year)?.jobs ?? 0) / g.first}
         {@const color = familyOf(g.code).color}
-        <g transform="translate({o.x},{o.y})">
-          <text x={0} y={12} class="mark-label font-semibold" fill={ink.primary}
-            >{heading(g, change)}</text
+        <g
+          transform="translate({GUTTER + (i % cols) * (panelW + GAP.x)},{Math.floor(i / cols) *
+            ROW_H})"
+        >
+          <text y={12} class="mark-label font-semibold" fill={ink.primary}
+            >{heading(g, formatChange(ratio))}</text
           >
           <text
             x={panelW}
             y={12}
             text-anchor="end"
             class="mark-label font-semibold tabular-nums"
-            fill={ink.primary}>{change}</text
+            fill={ink.primary}>{formatChange(ratio)}</text
           >
           <g transform="translate(0,{HEAD})">
             <rect
-              x={xs(PANDEMIC) - step * 0.3}
-              width={step * 0.6}
-              y={0}
+              x={xs(PANDEMIC - 0.3)}
+              width={xs(PANDEMIC + 0.3) - xs(PANDEMIC - 0.3)}
               height={PLOT_H}
               fill={ink.wash}
             />
-            <line
-              x1={xs(NEW_ESTIMATOR)}
-              x2={xs(NEW_ESTIMATOR)}
-              y1={0}
-              y2={PLOT_H}
-              stroke={ink.axis}
-            />
-            {#each yTicks as t (t)}
-              <line
-                x1={0}
-                x2={panelW}
-                y1={ys(t)}
-                y2={ys(t)}
-                stroke={t === 1 ? ink.axis : ink.hairline}
-              />
-            {/each}
-            {#if pointer}
-              <line x1={xs(year)} x2={xs(year)} y1={0} y2={PLOT_H} stroke={ink.secondary} />
-            {/if}
-            <path d={reference} fill="none" stroke={ink.mixed} stroke-width={1} />
-            {#if g.moved}
-              <path
-                d={published(g)}
-                fill="none"
-                stroke={color}
-                stroke-width="2"
-                stroke-dasharray="0.1 4.5"
-                stroke-linecap="round"
-              />
-            {/if}
-            <path
-              d={comparable(g)}
-              fill="none"
-              stroke={color}
-              stroke-width="2"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-            {#if p}
-              <circle cx={xs(p.year)} cy={ys(p.index)} r={pointed === g ? 4.5 : 3} fill={color} />
-            {/if}
-            {#if below}
-              {#each [firstYear, lastYear] as y (y)}
-                <text
-                  x={xs(y)}
-                  y={PLOT_H + 15}
-                  text-anchor={y === firstYear ? "start" : "end"}
-                  class="tick">{y}</text
+            <line x1={xs(NEW_ESTIMATOR)} x2={xs(NEW_ESTIMATOR)} y2={PLOT_H} stroke={ink.axis} />
+            {#each ys.ticks(3) as t (t)}
+              <line x2={panelW} y1={ys(t)} y2={ys(t)} stroke={t === 1 ? ink.axis : ink.hairline} />
+              {#if i % cols === 0}
+                <text x={-5} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+                  >{formatChange(t)}</text
                 >
-              {/each}
-            {/if}
-          </g>
-          {#if i % cols === 0}
-            {#each yTicks as t (t)}
-              <text x={-5} y={HEAD + ys(t)} dy="0.32em" text-anchor="end" class="tick"
-                >{formatChange(t)}</text
-              >
+              {/if}
             {/each}
-          {/if}
+            {#if picked !== undefined}
+              <line x1={xs(year)} x2={xs(year)} y2={PLOT_H} stroke={ink.secondary} />
+            {/if}
+            <polyline points={line(data.total, "jobs")} fill="none" stroke={ink.mixed} />
+            <g fill="none" stroke={color} stroke-width="2" stroke-linecap="round">
+              {#if g.move}
+                <!-- From MOVED_IN on it lies under the solid line. -->
+                <polyline points={line(g, "published")} stroke-dasharray="0.1 4.5" />
+              {/if}
+              <polyline points={line(g, "jobs")} stroke-linejoin="round" />
+            </g>
+            <circle cx={xs(year)} cy={ys(ratio)} r={pointer?.group === g ? 4.5 : 3} fill={color} />
+            <text y={PLOT_H + 15} class="tick">{firstYear}</text>
+            <text x={panelW} y={PLOT_H + 15} text-anchor="end" class="tick">{lastYear}</text>
+          </g>
         </g>
       {/each}
     </svg>
 
-    {#if tip && pointer}
-      {@const left = pointer.x > width / 2}
-      <Tip
-        width={288}
-        top={pointer.y + 16}
-        left={left ? undefined : pointer.x + 14}
-        right={left ? width - pointer.x + 14 : undefined}
-      >
-        <p class="font-semibold">{tip.g.name}</p>
-        <p class="mt-1 tabular-nums">
-          May {tip.p.year}: <span class="font-semibold">{formatJobs(tip.p.jobs)}</span> jobs, {formatChange(
-            tip.p.index,
-          )} on {firstYear}
-        </p>
-        {#if tip.prev}
+    {#if pointer}
+      {@const g = pointer.group}
+      {@const p = at(g, year)}
+      {@const all = at(data.total, year)}
+      {@const before = at(g, year - 1)}
+      {#if p && all}
+        <Tip
+          width={288}
+          top={pointer.y + 16}
+          left={pointer.x > width / 2 ? pointer.x - 302 : pointer.x + 14}
+        >
+          <p class="font-semibold">{g.name}</p>
+          <p class="mt-1 tabular-nums">
+            May {year}: <span class="font-semibold">{formatJobs(p.jobs)}</span> jobs, {formatChange(
+              p.jobs / g.first,
+            )} on {firstYear}
+          </p>
           <p class="text-secondary tabular-nums">
-            {formatChange(tip.p.jobs / tip.prev.jobs)} on May {tip.prev.year}
+            {#if before}{formatChange(p.jobs / before.jobs)} on May {before.year};{/if}
+            all jobs {formatChange(all.jobs / data.total.first)} on {firstYear}
           </p>
-        {/if}
-        {#if tip.p.published !== tip.p.jobs && tip.g.moved}
-          <p class="mt-1 text-secondary">
-            Published as {formatJobs(tip.p.published)}: {tip.g.moved.what} were counted in {tip.g
-              .moved.jobs > 0
-              ? "another group"
-              : "this group"} until {MOVED_IN}.
-          </p>
-        {/if}
-        {#if tip.p.year === PANDEMIC}
-          <p class="mt-1 text-secondary">May 2020: two months into the pandemic.</p>
-        {:else if tip.p.year === NEW_ESTIMATOR}
-          <p class="mt-1 text-secondary">
-            May 2021: a new estimator and the full 2018 classification.
-          </p>
-        {/if}
-      </Tip>
+          {#if g.move && p.published !== p.jobs}
+            <p class="mt-1 text-secondary">
+              Published as {formatJobs(p.published)}: {g.move.what} were counted in {g.move.to ===
+              g.code
+                ? "another group"
+                : "this group"} until {MOVED_IN}.
+            </p>
+          {/if}
+          {#if year === PANDEMIC}
+            <p class="mt-1 text-secondary">May {PANDEMIC}: two months into the pandemic.</p>
+          {:else if year === NEW_ESTIMATOR}
+            <p class="mt-1 text-secondary">
+              May {NEW_ESTIMATOR}: a new estimator and the full 2018 classification.
+            </p>
+          {/if}
+        </Tip>
+      {/if}
     {/if}
   {/if}
 </div>

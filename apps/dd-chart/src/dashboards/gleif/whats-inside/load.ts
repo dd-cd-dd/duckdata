@@ -1,27 +1,24 @@
 import countsCsv from "./counts.csv?raw";
 
 // How many statements each predicate of the GLEIF graph has. counts.csv holds them, as counted by
-// counts.sql in the publish of 2026-12-30: counting them here would mean reading some 50 MB of
-// register numbers alone. The names in words are given here.
+// counts.sql: counting them here would mean reading some 50 MB of register numbers alone.
 
-/** A predicate, or a class for rdf:type, with its statements about each of the two levels. */
-export interface Term {
-  /** As a query writes it: "gleif-L1:hasLegalName". */
+/** The day of the files that counts.csv was counted in; change it with them. */
+export const COUNTED = "2026-12-30";
+
+/** A kind of statement: a predicate, or rdf:type with one class. */
+export interface Statement {
+  readonly kind: string;
+  /** The predicate or class as a query writes it: "gleif-L1:hasLegalName". */
   readonly term: string;
-  /** Statements of who an entity is (Level 1), and of who owns whom (Level 2). */
+  /** What it says, in few enough words to stand beside its bar. */
+  readonly name: string;
+  /** Times it says who an entity is (Level 1), and who owns whom (Level 2). */
   readonly entity: number;
   readonly owner: number;
   readonly total: number;
 }
-export interface Predicate extends Term {
-  /** What it says, in words. */
-  readonly name: string;
-}
 
-/** From how many statements a predicate is on the first scale. */
-export const LARGE = 1_000_000;
-
-/** What each predicate says, in few enough words to stand beside its bar. */
 const NAMES: ReadonlyMap<string, string> = new Map([
   ["dd:conformityFlag", "Conformity flag"],
   ["dd:hasDirectParent", "Direct parent, entity to entity"],
@@ -97,30 +94,33 @@ const NAMES: ReadonlyMap<string, string> = new Map([
   ["lcc-cr:isSubregionOf", "Country of a region"],
 ]);
 
-const rows = countsCsv
+// The most frequent first, as counts.sql orders them.
+const STATEMENTS = countsCsv
   .trim()
-  .split(/\r?\n/)
+  .split("\n")
   .slice(1)
-  .map((line): Term & { readonly kind: string } => {
-    const [, kind = "", term = "", entity = "", owner = ""] =
-      /^(predicate|class),([\w-]+:\w+),(\d+),(\d+)$/.exec(line) ?? [];
-    if (term === "") throw new Error(`counts.csv: cannot read "${line}"`);
-    return {
-      kind,
-      term,
-      entity: Number(entity),
-      owner: Number(owner),
-      total: Number(entity) + Number(owner),
-    };
+  .map((line): Statement => {
+    const [kind = "", term = "", level1, level2] = line.split(",");
+    const [entity, owner] = [Number(level1), Number(level2)];
+    const name = kind === "class" ? "Is of the class" : (NAMES.get(term) ?? term);
+    return { kind, term, name, entity, owner, total: entity + owner };
   });
+export const PREDICATES = STATEMENTS.filter((s) => s.kind === "predicate");
+/** The classes, each with the things rdf:type says are of it. */
+export const CLASSES = STATEMENTS.filter((s) => s.kind === "class");
 
-/** Every predicate but rdf:type, the one with most statements first. */
-export const PREDICATES: readonly Predicate[] = rows
-  .filter((r) => r.kind === "predicate")
-  .map((r) => {
-    const name = NAMES.get(r.term);
-    if (name === undefined) throw new Error(`load.ts has no name for ${r.term}`);
-    return { ...r, name };
-  });
-/** The classes, each with the things rdf:type says are of it, the largest first. */
-export const CLASSES: readonly Term[] = rows.filter((r) => r.kind === "class");
+/** From how many statements a predicate is in the first part. */
+const LARGE = 1_000_000;
+/** The predicates in two parts, each with where its scale ends: on one, the second's would be slivers. */
+export const PARTS = [
+  {
+    title: "Stated a million times or more",
+    rows: PREDICATES.filter((p) => p.total >= LARGE),
+    end: Math.ceil(Math.max(...PREDICATES.map((p) => p.total)) / LARGE) * LARGE,
+  },
+  {
+    title: "Stated fewer than a million times",
+    rows: PREDICATES.filter((p) => p.total < LARGE),
+    end: LARGE,
+  },
+] as const;

@@ -1,43 +1,21 @@
 <script lang="ts">
-  import { formatRatio } from "../format";
+  import { STATES } from "../data";
+  import { formatDollars, formatRatio } from "../format";
   import { marked } from "../marked.svelte";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { loadSpread, type Row, type Spread } from "./load";
+  import { loadSpread, type Cell, type Spread } from "./load";
 
   const load = loadSpread();
-  let year = $state("the latest full year");
-  load.then(
-    (s) => (year = String(s.year)),
-    () => undefined,
-  );
-
-  const fold = (r: Row): number => (r.cells.at(-1)?.ratio ?? 1) / (r.cells[0]?.ratio ?? 1);
-  function rows(s: Spread) {
-    const mark = s.states.find((st) => st.fips === marked.state);
-    return [...s.sectors, ...s.summary].map((r) => {
-      const [lo, hi] = [r.cells[0], r.cells.at(-1)];
-      const mine = r.cells.find((c) => c.state.fips === marked.state);
-      return {
-        key: r.code,
-        cells: [
-          r.label,
-          lo ? `${formatRatio(lo.ratio)} ${lo.state.abbr}` : "",
-          formatRatio(r.p10),
-          formatRatio(r.p90),
-          hi ? `${formatRatio(hi.ratio)} ${hi.state.abbr}` : "",
-          formatRatio(fold(r), 1),
-          ...(mark === undefined ? [] : [mine ? formatRatio(mine.ratio) : "–"]),
-        ],
-      };
-    });
-  }
+  const mark = $derived(STATES.get(marked.state));
+  const cellText = (c?: Cell) => (c ? `${formatRatio(c.ratio)} ${c.state.abbr}` : "–");
 </script>
 
 <Section
   title="Where you work matters far more in some sectors than in others"
-  deck="Each tick is a state's private pay per job in {year} against the sector's national average; bands hold the middle 80% of states. The last rows split a state's gap into what its sectors pay and which sectors it has."
+  deck={(spread?: Spread) =>
+    `Each tick is a state's private pay per job against the sector's national average${spread ? ` in ${String(spread.year)}` : ""}; bands hold the middle 80% of states. States with under 1,000 jobs in a sector, or withheld figures, are left out. The last two rows split a state's gap into what its sectors pay and which sectors it has${spread ? `, for the ${String(spread.summary.at(-1)?.cells.length ?? 0)} states with little withheld` : ""}.`}
   {load}
   what="private pay by state and sector"
   height="678px"
@@ -47,28 +25,43 @@
       Mark a state here and in the charts below
       <select bind:value={marked.state} class="rounded border border-axis px-1.5 py-0.5">
         <option value="">None</option>
-        {#each spread.states as s (s.fips)}
+        {#each STATES.values() as s (s.fips)}
           <option value={s.fips}>{s.name}</option>
         {/each}
       </select>
     </label>
     <Chart {spread} bind:pinned={marked.state} />
   {/snippet}
-  {#snippet table(spread: Spread)}
+  {#snippet table({ sectors, summary }: Spread)}
     <TableView
-      summary="{spread.sectors.length + 3} rows"
+      summary="{sectors.length + summary.length} rows"
       columns={[
         "Row",
+        "National pay",
         "Lowest",
         "10th pct",
         "90th pct",
         "Highest",
-        "Highest / lowest",
-        ...(marked.state === ""
-          ? []
-          : [spread.states.find((s) => s.fips === marked.state)?.name ?? ""]),
+        "90th / 10th",
+        ...(mark ? [mark.name] : []),
       ]}
-      rows={rows(spread)}
+      rows={[...sectors, ...summary].map((r) => {
+        const mine = r.cells.find((c) => c.state === mark);
+        return {
+          key: r.label,
+          cells: [
+            r.label,
+            // The within row has no one national figure: each state's is its own sector mix's.
+            r.kind === "within" ? "–" : formatDollars(r.cells[0]?.base ?? 0),
+            cellText(r.cells[0]),
+            formatRatio(r.p10),
+            formatRatio(r.p90),
+            cellText(r.cells.at(-1)),
+            formatRatio(r.p90 / r.p10),
+            ...(mark ? [mine ? formatRatio(mine.ratio) : "–"] : []),
+          ],
+        };
+      })}
     />
   {/snippet}
 </Section>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MONTHS, formatCompact, formatCount } from "../format";
+  import { MONTHS, formatChange, formatCompact, formatPercent } from "../format";
   import Section from "../Section.svelte";
   import TableView from "../TableView.svelte";
   import Heatmap from "./Heatmap.svelte";
@@ -8,7 +8,6 @@
     QUARTERS,
     SEASONAL,
     fill,
-    formatOff,
     loadCalendar,
     type Calendar,
     type Industry,
@@ -18,33 +17,34 @@
   const load = loadCalendar();
   /** The width of a swatch in the key. */
   const SWATCH = 42;
+  const formatOff = (off = 0) => formatChange(off, 0);
 </script>
 
-{#snippet jobsTip(i: Industry, col: number, c: Calendar)}
-  {@const sector = c.pay.flatMap((g) => g.rows).find((s) => s.code === i.sector)}
-  <p class="text-secondary">NAICS {i.code}{sector ? ` · ${sector.name}` : ""}</p>
+{#snippet jobsTip(i: Industry, col: number)}
+  {@const [low, high] = [Math.min(...i.months), Math.max(...i.months)]}
+  <p class="text-secondary">NAICS {i.code} · {i.sector}</p>
   <p class="mt-1.5">
-    <span class="font-semibold tabular-nums">{formatOff(i.months[col] ?? 100)}</span>
+    <span class="font-semibold tabular-nums">{formatOff(i.months[col])}</span>
     against trend in {MONTHS[col]}
   </p>
   <p class="text-secondary">
-    From {formatOff(i.months[i.low] ?? 100)} in {MONTHS[i.low]} to {formatOff(
-      i.months[i.high] ?? 100,
-    )} in {MONTHS[i.high]}; {formatCompact(i.jobs)} jobs on average
+    From {formatOff(low)} in {MONTHS[i.months.indexOf(low)]} to {formatOff(high)} in {MONTHS[
+      i.months.indexOf(high)
+    ]}; {formatCompact(i.jobs)} jobs on average
   </p>
 {/snippet}
 
 {#snippet payTip(s: Sector, col: number)}
   <p class="mt-1.5">
-    Pay per job <span class="font-semibold tabular-nums">{formatOff(s.quarters[col] ?? 100)}</span>
+    Pay per job <span class="font-semibold tabular-nums">{formatOff(s.quarters[col])}</span>
     against trend in {QUARTERS[col]}
   </p>
   {#if s.widest.length > 0}
-    <p class="mt-1.5 text-secondary">Widest pay calendars inside it, in {QUARTERS[col]}:</p>
+    <p class="mt-1.5 text-secondary">Its industries with the biggest pay swings:</p>
     {#each s.widest as i (i.code)}
       <p class="mt-0.5 flex items-baseline justify-between gap-3 leading-snug">
         <span>{i.name}</span>
-        <span class="tabular-nums">{formatOff(i.quarters[col] ?? 100)}</span>
+        <span class="tabular-nums">{formatOff(i.quarters[col])}</span>
       </p>
     {/each}
   {/if}
@@ -52,69 +52,69 @@
 
 <Section
   title="Most industries barely have a season; a few live by one"
-  deck="Each private industry's jobs by month, and each sector's pay per job by quarter, against their own trend. Only industries with a month {SEASONAL}% or more off trend are listed."
+  deck={(c?: Calendar) =>
+    `Private jobs by month and pay per job by quarter, against their own trend, ${c?.years ?? "in recent years"}. Listed: ${c ? `the ${String(c.listed)} of ${String(c.total)} ` : ""}industries with a month ${formatPercent(SEASONAL)} or more off trend.`}
   {load}
-  what="the national quarterly figures since 2022"
-  height="1002px"
+  what="quarterly jobs and pay by industry"
+  height="1195px"
 >
   {#snippet children(calendar: Calendar)}
-    <div class="space-y-3">
-      <!-- The key: one swatch a class, its edges marked between them. -->
-      <div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1" aria-hidden="true">
-        <span class="axis-title">Above or below trend</span>
-        <svg width={7 * SWATCH} height="26">
-          {#each [-3, -2, -1, 0, 1, 2, 3] as off, i (off)}
-            {@const edge = off === 0 ? 0 : (EDGES[Math.abs(off) - 1] ?? 0)}
-            <rect
-              x={i * SWATCH}
-              width={SWATCH}
-              height="12"
-              fill={fill(100 + Math.sign(off) * edge)}
-            />
-            {#if off !== 0}
-              <text x={(i + (off < 0 ? 1 : 0)) * SWATCH} y="25" text-anchor="middle" class="tick"
-                >{off < 0 ? "−" : "+"}{edge}%</text
-              >
-            {/if}
-          {/each}
-        </svg>
+    <!-- The key: one swatch a class, its edges marked between them. -->
+    <div class="font-chart flex flex-wrap items-center gap-x-2 gap-y-1" aria-hidden="true">
+      <span class="axis-title">Above or below trend</span>
+      <svg width={7 * SWATCH} height="26">
+        {#each [...EDGES.map((e) => -e).toReversed(), 0, ...EDGES] as off, i (off)}
+          <rect x={i * SWATCH} width={SWATCH} height="12" fill={fill(off)} />
+          {#if off !== 0}
+            <text x={(i + (off < 0 ? 1 : 0)) * SWATCH} y="25" text-anchor="middle" class="tick"
+              >{formatOff(off)}</text
+            >
+          {/if}
+        {/each}
+      </svg>
+    </div>
+    <div class="grid gap-8 lg:grid-cols-[2fr_1fr]">
+      <div class="min-w-0">
+        <h3 class="axis-title mb-1">Jobs by month</h3>
+        <Heatmap
+          groups={calendar.jobs}
+          columns={MONTHS}
+          values={(i: Industry) => i.months}
+          label="Jobs by month against trend for the private industries with a season"
+          tip={jobsTip}
+        />
       </div>
-      <div class="grid gap-8 lg:grid-cols-[2fr_1fr]">
-        <div class="min-w-0">
-          <h3 class="axis-title mb-1">Jobs by month</h3>
-          <Heatmap
-            groups={calendar.seasonal}
-            columns={MONTHS}
-            values={(i: Industry) => i.months}
-            label="Jobs by month against trend for the private industries with a month {SEASONAL}% or more off it"
-          >
-            {#snippet tip(i: Industry, col: number)}{@render jobsTip(i, col, calendar)}{/snippet}
-          </Heatmap>
-        </div>
-        <div class="min-w-0">
-          <h3 class="axis-title mb-1">Pay per job by quarter, by sector</h3>
-          <Heatmap
-            groups={calendar.pay}
-            columns={QUARTERS}
-            values={(s: Sector) => s.quarters}
-            label="Pay per job by quarter against trend for all private industries and each private sector"
-            tip={payTip}
-          />
-        </div>
+      <div class="min-w-0">
+        <h3 class="axis-title mb-1">Pay per job by quarter, by sector</h3>
+        <Heatmap
+          groups={calendar.pay}
+          columns={QUARTERS}
+          values={(s: Sector) => s.quarters}
+          label="Pay per job by quarter against trend for all private industries and each private sector"
+          tip={payTip}
+        />
       </div>
     </div>
   {/snippet}
   {#snippet table(calendar: Calendar)}
     <TableView
-      summary="{formatCount(
-        calendar.seasonal.reduce((n, g) => n + g.rows.length, 0),
-      )} seasonal industries, jobs by month against trend"
+      summary="{calendar.listed} seasonal industries, jobs by month against trend"
       columns={["Industry", "Season", ...MONTHS.map((m) => m.slice(0, 3))]}
       text={2}
-      rows={calendar.seasonal.flatMap((g) =>
+      rows={calendar.jobs.flatMap((g) =>
         g.rows.map((i) => ({
           key: i.code,
-          cells: [`${i.code} ${i.name}`, g.label, ...i.months.map(formatOff)],
+          cells: [`${i.code} ${i.name}`, i.season, ...i.months.map((off) => formatOff(off))],
+        })),
+      )}
+    />
+    <TableView
+      summary="pay per job by quarter against trend, by sector"
+      columns={["Sector", ...QUARTERS]}
+      rows={calendar.pay.flatMap((g) =>
+        g.rows.map((s) => ({
+          key: s.code,
+          cells: [s.name, ...s.quarters.map((off) => formatOff(off))],
         })),
       )}
     />

@@ -1,4 +1,5 @@
 // The dashboard's one set of number formatters, and the text measure its labels are placed by.
+import { chartFont } from "../../font";
 
 const exact = new Intl.NumberFormat("en");
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumSignificantDigits: 3 });
@@ -35,8 +36,6 @@ export const formatTimes = (r: number, decimals = 1): string =>
 /** A BLS title in sentence case: "Retail Salespersons" is "Retail salespersons". */
 export const sentenceCase = (title: string): string =>
   title.charAt(0) + title.slice(1).toLowerCase();
-
-import { chartFont } from "../../font";
 
 let canvas: CanvasRenderingContext2D | null | undefined;
 const widths = new Map<string, number>();

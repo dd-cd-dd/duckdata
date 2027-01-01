@@ -1,10 +1,7 @@
 import type { Bool, Float64, Int32, Utf8 } from "apache-arrow";
-import { query } from "../../access";
+import { fetched, query } from "../../access";
 
-// The reads several sections share, each made once per page, and the names they key on. Every
-// table is one parquet file per period in raw order, so a read costs the files of the periods it
-// touches whatever rows it keeps; duckdb-wasm keeps what it fetched, so a later read of the same
-// files and columns is free.
+// The reads several sections share, each made once per page, and the names they key on.
 
 /** The first year of the 2022 NAICS vintage: four-digit codes before it mean other things. */
 export const NAICS_2022 = 2022;
@@ -113,13 +110,13 @@ export function stateOf(code: string): State {
 }
 
 const OWNERSHIPS = ["all", "federal", "state", "local", "private"] as const;
-export type Ownership = (typeof OWNERSHIPS)[number];
+type Ownership = (typeof OWNERSHIPS)[number];
 const LEVELS = ["total", "ownership_total", "sector", "naics4"] as const;
-export type Level = (typeof LEVELS)[number];
+type Level = (typeof LEVELS)[number];
 
-function known<T extends string>(values: readonly T[], value: string, what: string): T {
+function known<T extends string>(values: readonly T[], value: string): T {
   const found = values.find((v) => v === value);
-  if (found === undefined) throw new Error(`unexpected ${what} ${value}`);
+  if (found === undefined) throw new Error(`${value} is not one of ${values.join(", ")}`);
   return found;
 }
 
@@ -141,12 +138,11 @@ export interface QuarterRow {
 let quarterly: Promise<QuarterRow[]> | undefined;
 
 /**
- * national_quarterly: the total and the four ownership totals, the private sectors (Unclassified
- * left out) every quarter, and the private four-digit industries from NAICS_2022: about 9,000
- * rows. Every one of the 146 quarterly files is read whole, about 25 MB.
+ * national_quarterly: the total and the four ownership totals and the private sectors every quarter,
+ * and the private four-digit industries from NAICS_2022, without Unclassified (99): about 9,000 rows.
  */
 export function loadQuarterly(): Promise<QuarterRow[]> {
-  quarterly ??= query<{
+  quarterly ??= fetched<{
     ownership: Utf8;
     level: Utf8;
     code: Utf8;
@@ -161,31 +157,23 @@ export function loadQuarterly(): Promise<QuarterRow[]> {
   (year * 4 + quarter - 1)::int as quarter, preliminary, employment_month1::double as m1,
   employment_month2::double as m2, employment_month3::double as m3, total_wages::double as wages
 from lake.data.bls.qcew.national_quarterly
-where (aggregation_level in ('total', 'ownership_total')
-  or (ownership = 'private' and aggregation_level = 'sector' and industry_code <> '99')
-  or (ownership = 'private' and aggregation_level = 'naics4' and year >= ${String(NAICS_2022)}))
-  and employment_month1 is not null and employment_month2 is not null
-  and employment_month3 is not null and total_wages is not null
-order by level, ownership, code, quarter`).then((rows) => {
-    if (rows.length === 0) throw new Error("national_quarterly returned no rows");
-    return rows.map((r) => ({
-      ownership: known(OWNERSHIPS, r.ownership, "ownership"),
-      level: known(LEVELS, r.level, "aggregation level"),
-      code: r.code,
-      name: r.name,
-      quarter: r.quarter,
-      preliminary: r.preliminary,
-      jobs: [r.m1, r.m2, r.m3],
-      wages: r.wages,
-    }));
-  });
+where aggregation_level in ('total', 'ownership_total')
+  or (ownership = 'private' and industry_code not like '99%' and (aggregation_level = 'sector'
+    or (aggregation_level = 'naics4' and year >= ${String(NAICS_2022)})))
+order by level, ownership, code, quarter`).then((rows) =>
+    rows.map(({ m1, m2, m3, ...r }) => ({
+      ...r,
+      ownership: known(OWNERSHIPS, r.ownership),
+      level: known(LEVELS, r.level),
+      jobs: [m1, m2, m3],
+    })),
+  );
   return quarterly;
 }
 
 /** One national year of a row: every employer, or private: their total, a sector or an industry. */
 export interface YearRow {
   readonly year: number;
-  readonly preliminary: boolean;
   readonly level: Level;
   readonly code: string;
   readonly name: string;
@@ -200,22 +188,15 @@ export interface YearRow {
   readonly contributions: number;
 }
 
-export interface National {
-  readonly latest: number;
-  readonly rows: readonly YearRow[];
-}
-
-let national: Promise<National> | undefined;
+let national: Promise<{ latest: number; rows: YearRow[] }> | undefined;
 
 /**
- * national_annual: the total and the private total and sectors (Unclassified left out) every year,
- * and the private four-digit industries in the latest year: about 1,060 rows from all 36 yearly
- * files, about 10 MB. Nothing in these rows is withheld.
+ * national_annual: the total, the private total and the private sectors every year, and the private
+ * four-digit industries in the latest year, without Unclassified (99): about 1,060 rows.
  */
-export function loadNational(): Promise<National> {
-  national ??= query<{
+export function loadNational(): Promise<{ latest: number; rows: YearRow[] }> {
+  national ??= fetched<{
     year: Int32;
-    preliminary: Bool;
     level: Utf8;
     code: Utf8;
     name: Utf8;
@@ -225,22 +206,18 @@ export function loadNational(): Promise<National> {
     wages: Float64;
     taxable: Float64;
     contributions: Float64;
-  }>(`select year::int as year, preliminary, aggregation_level as level, industry_code as code,
+  }>(`select year::int as year, aggregation_level as level, industry_code as code,
   industry_name as name, avg_establishments::double as establishments,
   avg_employment::double as jobs, avg_annual_pay::double as pay, total_wages::double as wages,
   ui_taxable_wages::double as taxable, ui_contributions::double as contributions
 from lake.data.bls.qcew.national_annual
-where (aggregation_level = 'total' or (ownership = 'private' and (aggregation_level = 'ownership_total'
-  or (aggregation_level = 'sector' and industry_code <> '99')
-  or (aggregation_level = 'naics4' and year = (select max(year) from lake.data.bls.qcew.national_annual)))))
-  and avg_employment is not null and avg_annual_pay is not null and avg_establishments is not null
+where aggregation_level = 'total' or (ownership = 'private' and industry_code not like '99%'
+  and (aggregation_level in ('ownership_total', 'sector') or (aggregation_level = 'naics4'
+    and year = (select max(year) from lake.data.bls.qcew.national_annual))))
 order by year, level, code`).then((rows) => {
     const latest = rows.at(-1)?.year;
     if (latest === undefined) throw new Error("national_annual returned no rows");
-    return {
-      latest,
-      rows: rows.map((r) => ({ ...r, level: known(LEVELS, r.level, "aggregation level") })),
-    };
+    return { latest, rows: rows.map((r) => ({ ...r, level: known(LEVELS, r.level) })) };
   });
   return national;
 }
@@ -257,29 +234,25 @@ const counties = new Map<number, Promise<CountyRow[]>>();
 
 /**
  * county_annual's county totals in one year, the 50 states and DC without each state's unknown-
- * county row: about 3,140 rows from that year's 2-3 files, 4-8 MB, nearly all of it the two
- * measure columns.
+ * county row: about 3,140 rows. Not `fetched`: a year's files are sorted by level, so DuckDB reads
+ * a few of their row groups, not every column whole.
  */
 export function loadCounties(year: number): Promise<CountyRow[]> {
-  let loaded = counties.get(year);
-  if (loaded === undefined) {
-    loaded = query<{ code: Utf8; name: Utf8; withheld: Bool; jobs: Float64; pay: Float64 }>(
+  const loaded =
+    counties.get(year) ??
+    query<{ code: Utf8; name: Utf8; withheld: Bool; jobs: Float64; pay: Float64 }>(
       `select area_code as code, area_name as name, avg_employment is null as withheld,
   coalesce(avg_employment, 0)::double as jobs, coalesce(avg_annual_pay, 0)::double as pay
 from lake.data.bls.qcew.county_annual
 where year = ${String(year)} and aggregation_level = 'total' and in_us_total
   and area_code not like '__999'`,
-    ).then((rows) => {
-      if (rows.length === 0)
-        throw new Error(`county_annual has no county totals for ${String(year)}`);
-      return rows.map((r) => ({
-        code: r.code,
-        name: r.name,
-        published: r.withheld ? null : { jobs: r.jobs, pay: r.pay },
-      }));
-    });
-    loaded.catch(() => counties.delete(year));
-    counties.set(year, loaded);
-  }
+    ).then((rows) =>
+      rows.map(({ code, name, withheld, jobs, pay }) => ({
+        code,
+        name,
+        published: withheld ? null : { jobs, pay },
+      })),
+    );
+  counties.set(year, loaded);
   return loaded;
 }

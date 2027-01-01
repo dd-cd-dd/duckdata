@@ -3,6 +3,7 @@
   // pause in typing, and an answer that comes after a newer question is dropped. The names are read
   // at the first search, and not before.
   import { tick } from "svelte";
+  import { dismiss } from "../dismiss";
   import { formatCount, plural } from "../format";
   import { SHOWN, haveNames, isLei, search, type Hits } from "./load";
   import { placeOf, standing } from "./words";
@@ -20,7 +21,6 @@
   const listed = $derived(open && found !== undefined && found.hits.length > 0);
   /** The option the arrow keys are on, -1 for none. */
   let active = $state(-1);
-  let all = $state.raw<HTMLElement>();
   let box = $state.raw<HTMLInputElement>();
   let list = $state.raw<HTMLElement>();
   /** Whether the reader has gone on to something else: an answer then does not open over it. */
@@ -97,18 +97,13 @@
   }
 </script>
 
-<!-- A press elsewhere need not take the focus: Safari gives a pressed button none. -->
-<svelte:window
-  onpointerdown={({ target }) => {
-    if (target instanceof Node && all?.contains(target)) return;
-    open = false;
-    away = true;
-  }}
-/>
-
 <search
   class="font-chart relative block max-w-3xl text-sm"
-  bind:this={all}
+  {@attach dismiss(() => {
+    // A press elsewhere need not take the focus: Safari gives a pressed button none.
+    open = false;
+    away = true;
+  })}
   onfocusin={() => {
     away = false;
   }}

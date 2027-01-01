@@ -3,53 +3,35 @@
   // year's 30-year loans at it, all rows on one rate axis and one share scale. Under each row a bar
   // spans the middle half of the year's rates, with a dot at the median.
   import { scaleLinear } from "d3-scale";
-  import { ink, palette } from "../../../palette";
+  import { ink } from "../../../palette";
+  import type { YearOf } from "../data";
   import { formatCount, formatPercent, ordinal } from "../format";
-  import { FOCUS } from "../ui";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
-  import {
-    HIGH,
-    KIND_LABEL,
-    LOW,
-    formatRate,
-    formatShare,
-    kindOf,
-    type Kind,
-    type Spread,
-  } from "./load";
+  import { beside, FOCUS, pointing } from "../ui";
+  import { formatRate, HIGH, KIND, kindOf, LOW, type Kind, type Spread } from "./load";
 
-  let {
-    years,
-    spreads,
-    reading,
-  }: {
-    years: readonly number[];
-    spreads: ReadonlyMap<number, Spread>;
-    reading: number | undefined;
-  } = $props();
+  // `reading`: the years with no data yet are still on their way.
+  let { years, reading }: { years: readonly YearOf<Spread>[]; reading: boolean } = $props();
 
-  const PAINT: Readonly<Record<Kind, string>> = {
-    eighth: palette.categorical[0],
-    under: palette.categorical[1],
-    other: ink.axis,
-  };
   // Drawn under first, so the two named kinds sit on top of the residue.
   const ORDER: readonly Kind[] = ["other", "eighth", "under"];
 
   let width = $state(0);
   const narrow = $derived(width < 640);
-  const pad = { left: 40, right: 16, top: 78, bottom: 56 };
-  const STEP = 56;
-  /** A spike of this share is TALL px high; the tallest in the data (13.2%, 2021) is just under it. */
-  const TOP_SHARE = 0.14;
-  const TALL = 76;
+  const pad = { left: 40, right: 16, top: 62, bottom: 56 };
+  /** From one year's baseline to the next, and the tallest spike, which clears the bar above it. */
+  const STEP = 72;
+  const TALL = 58;
   /** The share the height key shows. */
   const SCALE = 0.1;
   const inner = $derived(Math.max(0, width - pad.left - pad.right));
   const height = $derived(pad.top + Math.max(0, years.length - 1) * STEP + pad.bottom);
   const x = $derived(scaleLinear().domain([LOW, HIGH]).range([0, inner]));
-  const h = scaleLinear().domain([0, TOP_SHARE]).range([0, TALL]);
+  const h = $derived(
+    scaleLinear()
+      .domain([0, Math.max(SCALE, ...years.map(({ data: s }) => (s ? s.mode.loans / s.loans : 0)))])
+      .range([0, TALL]),
+  );
   const base = (i: number): number => pad.top + i * STEP;
   /** Every whole point; narrow, every other. */
   const ticks = $derived(
@@ -58,54 +40,44 @@
       .ticks(narrow ? 5 : 10),
   );
 
-  /** Each read year's spikes as one path per kind, in local coordinates (baseline at 0). */
-  const paths = $derived(
-    new Map(
-      [...spreads].map(([year, s]) => {
-        const d: Record<Kind, string> = { eighth: "", under: "", other: "" };
-        for (const c of s.counts) {
-          if (c.milli < LOW || c.milli > HIGH) continue;
-          d[kindOf(c.milli)] += `M${x(c.milli).toFixed(1)},0V${(-h(c.loans / s.loans)).toFixed(1)}`;
-        }
-        return [year, d];
-      }),
-    ),
-  );
-
   /** The spike under the pointer or the keys: a row and a rate, and where the pointer is. */
   let active = $state<{ readonly row: number; readonly milli: number; readonly y?: number }>();
   const shown = $derived.by(() => {
     if (active === undefined) return undefined;
-    const s = spreads.get(years[active.row] ?? 0);
+    const s = years[active.row]?.data;
     if (s === undefined) return undefined;
-    const milli = active.milli;
+    const { row, milli, y = base(row) - 20 } = active;
     const loans = s.counts.find((c) => c.milli === milli)?.loans ?? 0;
     const rank = s.counts.filter((c) => c.loans > loans).length + 1;
-    return { s, milli, loans, rank, row: active.row, y: active.y ?? base(active.row) - 20 };
+    const share = loans / s.loans;
+    // Slivers under a tenth of a percent get three decimals.
+    const percent = formatPercent(share, share < 0.001 ? 3 : 1);
+    return { s, row, milli, y, loans, rank, share, percent };
   });
 
-  /** The tallest spike within 6 px of the pointer, about half an eighth, in the row it is over. */
+  /** The tallest spike within half an eighth of the pointer, in the row it is over. */
   function pick(px: number, py: number) {
-    const row = Math.min(years.length - 1, Math.max(0, Math.ceil((py - pad.top - 6) / STEP)));
-    const s = spreads.get(years[row] ?? 0);
-    if (s === undefined) return undefined;
-    const [lo, hi] = [x.invert(px - pad.left - 6), x.invert(px - pad.left + 6)];
-    let best: { milli: number; loans: number } | undefined;
-    for (const c of s.counts)
-      if (c.milli >= lo && c.milli <= hi && (best === undefined || c.loans > best.loans)) best = c;
-    return best === undefined ? undefined : { row, milli: best.milli, y: py };
+    const row = Math.min(years.length - 1, Math.max(0, Math.ceil((py - pad.top - 12) / STEP)));
+    const rate = x.invert(px - pad.left);
+    const near = years[row]?.data?.counts.filter((c) => Math.abs(c.milli - rate) < 63) ?? [];
+    const [top] = near.toSorted((a, b) => b.loans - a.loans);
+    return top && { row, milli: top.milli, y: py };
   }
 
   function onkeydown(ev: KeyboardEvent) {
-    const loaded = years.flatMap((y, i) => (spreads.has(y) ? [i] : []));
-    const first = loaded.at(-1);
-    if (first === undefined) return;
-    const now = active ?? { row: first, milli: spreads.get(years[first] ?? 0)?.mode.milli ?? 6000 };
+    const loaded = years.flatMap(({ data }, row) => (data ? [{ row, ...data }] : []));
+    const now = loaded.find((s) => s.row === active?.row) ?? loaded.at(-1);
+    if (now === undefined) return;
+    const milli = active?.milli ?? now.mode.milli;
+    const coloured = now.counts.filter(
+      (c) => c.milli >= LOW && c.milli <= HIGH && kindOf(c.milli) !== "other",
+    );
+    const row = now.row;
     const moves: Partial<Record<string, { row: number; milli: number }>> = {
-      ArrowLeft: { row: now.row, milli: Math.max(LOW, Math.ceil(now.milli / 125) * 125 - 125) },
-      ArrowRight: { row: now.row, milli: Math.min(HIGH, Math.floor(now.milli / 125) * 125 + 125) },
-      ArrowUp: { row: loaded.findLast((i) => i < now.row) ?? now.row, milli: now.milli },
-      ArrowDown: { row: loaded.find((i) => i > now.row) ?? now.row, milli: now.milli },
+      ArrowLeft: { row, milli: coloured.findLast((c) => c.milli < milli)?.milli ?? milli },
+      ArrowRight: { row, milli: coloured.find((c) => c.milli > milli)?.milli ?? milli },
+      ArrowUp: { row: loaded.findLast((s) => s.row < row)?.row ?? row, milli },
+      ArrowDown: { row: loaded.find((s) => s.row > row)?.row ?? row, milli },
     };
     const next = moves[ev.key];
     if (next === undefined) return;
@@ -116,7 +88,7 @@
   const readout = $derived(
     shown === undefined
       ? "No rate picked"
-      : `${formatRate(shown.milli)} in ${String(shown.s.year)}: ${formatCount(shown.loans)} loans, ${formatShare(shown.loans / shown.s.loans)} of the year`,
+      : `${formatRate(shown.milli)} in ${String(shown.s.year)}: ${formatCount(shown.loans)} loans, ${shown.percent} of the year`,
   );
 </script>
 
@@ -132,15 +104,13 @@
       aria-valuenow={(shown?.milli ?? LOW) / 1000}
       aria-valuetext={readout}
       tabindex="0"
-      aria-label="Distribution of 30-year mortgage interest rates by year. Left and right arrows step by an eighth of a point, up and down change the year."
+      aria-label="Distribution of 30-year mortgage interest rates by year. Left and right arrows step through the coloured spikes, up and down change the year."
       class={FOCUS}
-      onpointermove={(ev) => {
-        const r = ev.currentTarget.getBoundingClientRect();
-        active = pick(ev.clientX - r.left, ev.clientY - r.top);
-      }}
-      onpointerleave={() => (active = undefined)}
+      {...pointing(
+        () => (active = undefined),
+        (px, py) => (active = pick(px, py)),
+      )}
       {onkeydown}
-      onblur={() => (active = undefined)}
     >
       <!-- Whole-point gridlines through every row, labelled at the foot. -->
       <text x={pad.left + inner / 2} y={height - 6} text-anchor="middle" class="axis-title"
@@ -168,52 +138,53 @@
           stroke-dasharray="2 3"
         />
       {/if}
-      {#each years as year, i (year)}
-        {@const s = spreads.get(year)}
-        {@const d = paths.get(year)}
+      {#each years as { year, data: s }, i (year)}
         <g transform="translate({pad.left},{base(i)})">
           <text x={-8} y={0} text-anchor="end" class="tick">{year}</text>
           <line x1={0} x2={inner} y1={0.5} y2={0.5} stroke={ink.axis} />
-          {#if s !== undefined && d !== undefined}
+          {#if s !== undefined}
             {#each ORDER as kind (kind)}
-              <path d={d[kind]} stroke={PAINT[kind]} stroke-width={narrow ? 1.25 : 2} fill="none" />
+              <path
+                d={s.counts
+                  .filter((c) => c.milli >= LOW && c.milli <= HIGH && kindOf(c.milli) === kind)
+                  .map((c) => `M${x(c.milli).toFixed(1)},0v${(-h(c.loans / s.loans)).toFixed(1)}`)
+                  .join("")}
+                stroke={KIND[kind].colour}
+                stroke-width={narrow ? 1.25 : 2}
+              />
             {/each}
             {#if shown?.row === i}
               <line
                 x1={x(shown.milli)}
                 x2={x(shown.milli)}
                 y1={0}
-                y2={-Math.max(3, h(shown.loans / s.loans))}
+                y2={-Math.max(3, h(shown.share))}
                 stroke={ink.primary}
                 stroke-width="2.5"
               />
             {/if}
-          {:else if reading === year}
-            <text x={inner / 2} y={-6} text-anchor="middle" class="tick">Reading {year}…</text>
-          {/if}
-        </g>
-      {/each}
-      <!-- The middle half and median of each year, over every row's spikes so none hides them. -->
-      {#each years as year, i (year)}
-        {@const s = spreads.get(year)}
-        {#if s !== undefined}
-          <g transform="translate({pad.left},{base(i) + 7})">
+            <!-- The middle half of the year's loans, and the median. -->
             <line
               x1={x(s.q1)}
               x2={x(s.q3)}
+              y1={7}
+              y2={7}
               stroke={ink.tinted}
               stroke-width="3"
               stroke-linecap="round"
             />
             <circle
               cx={x(s.median)}
+              cy={7}
               r={3.5}
               fill={ink.hollow}
               stroke={ink.primary}
               stroke-width="1.5"
             />
-          </g>
-        {/if}
+          {:else if reading}
+            <text x={inner / 2} y={-6} text-anchor="middle" class="tick">Reading {year}…</text>
+          {/if}
+        </g>
       {/each}
       <!-- The measure of a spike's height, in the empty corner above the first row's low rates. -->
       <g transform="translate({pad.left + 10},{pad.top})">
@@ -226,25 +197,19 @@
           fill={ink.primary}
           stroke={ink.surface}
           stroke-width="4"
-          paint-order="stroke"
-          >{formatPercent(SCALE)} of {narrow ? "loans" : "the year's loans"}</text
+          paint-order="stroke">{formatPercent(SCALE)} of loans</text
         >
       </g>
     </svg>
     {#if shown !== undefined}
-      {@const kind = kindOf(shown.milli)}
       <Tip
         {...beside(pad.left + x(shown.milli), width)}
         top={Math.max(0, shown.y - 50)}
         title="{formatRate(shown.milli)} in {shown.s.year}"
-        sub={KIND_LABEL[kind]}
+        sub={KIND[kindOf(shown.milli)].label}
         facts={[
           { label: "Loans at this rate", value: formatCount(shown.loans) },
-          {
-            label: "Share of the year",
-            value: formatShare(shown.loans / shown.s.loans),
-            strong: true,
-          },
+          { label: "Share of the year", value: shown.percent, strong: true },
           { label: "Rank in the year", value: shown.loans === 0 ? "none" : ordinal(shown.rank) },
           { label: "Year's median", value: formatRate(shown.s.median) },
         ]}

@@ -8,27 +8,19 @@
     /** A swatch before the label, in the colour of the mark the row is about. */
     readonly colour?: string;
   }
+  export interface TipText {
+    /** The thing the pointer is on: a firm's short name, a quarter, a client name. */
+    readonly title: string;
+    /** A few words after it, not bold: "Jul to Sep 2026". */
+    readonly sub?: string;
+    readonly rows: readonly TipRow[];
+  }
 </script>
 
 <script lang="ts">
-  // What every tooltip on the page holds: the thing in bold, then at most five rows, six with it.
-  // Inside a LayerChart `Tooltip.Root classes={ROOT}` or the shared `Tip`.
-  let {
-    title,
-    sub,
-    rows,
-  }: {
-    /** The thing the pointer is on: a firm's short name, a quarter, a client name. */
-    title: string;
-    /** A few words after it, not bold: "Jul to Sep 2026". */
-    sub?: string;
-    rows: readonly TipRow[];
-  } = $props();
-
-  $effect(() => {
-    if (import.meta.env.DEV && rows.length > 5)
-      console.warn(`Tooltip "${title}" has ${String(rows.length + 1)} rows, over 6`);
-  });
+  // What every tooltip on the page holds, inside a LayerChart `Tooltip.Root classes={ROOT}` or the
+  // shared `Tip`: the thing in bold, then a few rows.
+  let { title, sub, rows }: TipText = $props();
 </script>
 
 <p class="max-w-64 text-[13px] font-semibold whitespace-normal">

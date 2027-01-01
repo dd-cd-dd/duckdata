@@ -1,4 +1,3 @@
-/** One of the groups the section offers. */
 export interface GroupChoice {
   readonly id: string;
   /** The name of its button. */
@@ -6,12 +5,11 @@ export interface GroupChoice {
   /** The LEI of the entity at its head. */
   readonly head: string;
   /**
-   * Its hubs worth a name in the drawing, most telling first, the head always the first: LEI and a
-   * short form of the name in names.ts. "{n}" is how many entities are directly under it.
+   * Its hubs worth a name in the drawing, the head first, then most telling first, and last the end
+   * of its longest chain: LEI and a short form of the name in names.ts. "{n}" is how many entities
+   * are directly under it.
    */
   readonly names: readonly (readonly [lei: string, name: string])[];
-  /** The short name of the entity at the end of its longest chain. */
-  readonly deepest: readonly [lei: string, name: string];
 }
 
 // Six groups that differ in shape. They were chosen by hand from the publish of 2026-12-30: how each
@@ -30,8 +28,8 @@ export const GROUPS = [
       ["549300N7Q0L1X2GE5967", "Holdings (Africa)"],
       ["984500D52HFU4C89E639", "Funds VCC"],
       ["549300JTJBG2QBI8KD48", "Bank Malaysia"],
+      ["549300QAYFK0267GSJ26", "Sky Harmony Holdings"],
     ],
-    deepest: ["549300QAYFK0267GSJ26", "Sky Harmony Holdings"],
   },
   {
     id: "siemens",
@@ -44,8 +42,8 @@ export const GROUPS = [
       ["335800HJQJFZ3CJLJ709", "Siemens Ltd, India"],
       ["549300UH7BVBKD5YOZ81", "Grupo Siemens, Mexico"],
       ["549300IIO4TTC5QH7V41", "Siemens Industry, US"],
+      ["549300II9ZNGPORK2W30", "Siemens Healthcare Diagnostics"],
     ],
-    deepest: ["549300II9ZNGPORK2W30", "Siemens Healthcare Diagnostics"],
   },
   {
     id: "bank-of-america",
@@ -55,11 +53,10 @@ export const GROUPS = [
       ["9DJT3UXIJIZJI4WXO774", "Bank of America Corporation"],
       ["B4TYDEB6GKMZO031MB27", "Bank of America, N.A.: {n} directly under it"],
       ["5493006EKCCSLNE7N577", "Rock Creek Group"],
-      ["549300J8H1BYG1YAFY05", "Merrill Lynch International"],
       ["5493006I8II6SWXO0J54", "Countrywide Financial"],
       ["KICLUKNX9RFGEJXSJP27", "NB Holdings"],
+      ["54930028LXFKB4GR0K72", "Riga Fund"],
     ],
-    deepest: ["54930028LXFKB4GR0K72", "Riga Fund"],
   },
   {
     id: "berkshire-hathaway",
@@ -76,8 +73,8 @@ export const GROUPS = [
       ["549300CROC666420D051", "Shaw Industries"],
       ["894500Q2LWHBQ5J6NL54", "IMC"],
       ["5493002GITVYZ5SCYG09", "Richline Group"],
+      ["213800MP2MAHFMJB4438", "Northern Electric Finance"],
     ],
-    deepest: ["213800MP2MAHFMJB4438", "Northern Electric Finance"],
   },
   {
     id: "legal-and-general",
@@ -92,8 +89,8 @@ export const GROUPS = [
       ["2138006W11LXEOWV1F46", "L&G ICAV"],
       ["2138002648S3UIVMGO89", "L&G SICAV"],
       ["213800B6FLPJHQJ9N688", "Multi-Index Funds"],
+      ["21380017N1VVS6LC7V69", "Future World Global Opportunities"],
     ],
-    deepest: ["21380017N1VVS6LC7V69", "Future World Global Opportunities"],
   },
   {
     id: "carne",
@@ -103,14 +100,10 @@ export const GROUPS = [
       ["529900EDAVMMWRBDGI31", "Carne Global Fund Managers"],
       ["529900Z4KHHLU1O6Q459", "iCapital"],
       ["529900DSTHW0P3WHHQ48", "S64 AltoFlex IV"],
-      ["549300MY95YB1HVJW417", "Athora Lux Invest"],
-      ["222100EISQG6K3T66A98", "Matthews Asia"],
       ["5493006ABEDTBBJXLU40", "Redwheel"],
-      ["2138008LDQ13234VTC52", "Columbia Threadneedle"],
       ["549300JE1UVY3LOXWX14", "Swiss Re Funds"],
       ["254900RR7YURI37JNS56", "Apollo"],
     ],
-    deepest: ["21380012XH3WOKJOYQ92", "CT (Lux) Sustainable Opportunities"],
   },
 ] as const satisfies readonly GroupChoice[];
 export type GroupId = (typeof GROUPS)[number]["id"];

@@ -21,8 +21,9 @@ export const MONTHS = [
 export const formatMonth = (month: number): string =>
   `${MONTHS[month % 12]?.slice(0, 3) ?? ""} ${String(Math.floor(month / 12))}`;
 
-const sign = (v: number, text: string): string =>
-  `${v > 0 && Number(text) !== 0 ? "+" : v < 0 && Number(text) !== 0 ? "−" : ""}${text}`;
+/** The size of `v`, written out, with its sign in front; none when it is written as zero. */
+const sign = (v: number, size: string): string =>
+  `${Number(size) === 0 ? "" : v > 0 ? "+" : "−"}${size}`;
 
 const compact = new Intl.NumberFormat("en", {
   notation: "compact",
@@ -35,8 +36,7 @@ export const formatJobs = (n: number): string =>
   Math.abs(n) < 1000 ? String(Math.round(n)) : compact.format(n);
 
 /** A change in jobs, signed: "+212K", "−19.6M". */
-export const formatJobsChange = (n: number): string =>
-  `${n > 0 ? "+" : n < 0 ? "−" : ""}${formatJobs(Math.abs(n))}`;
+export const formatJobsChange = (n: number): string => sign(n, formatJobs(Math.abs(n)));
 
 /** A fraction as a percentage: "30.8%". */
 export const formatPercent = (fraction: number, digits = 1): string =>
@@ -48,20 +48,17 @@ export const formatChange = (fraction: number, digits = 1): string =>
 
 /** A difference of two fractions in percentage points: "23.4 points", "+2.8 points" when signed. */
 export const formatPoints = (fraction: number, signed = false): string => {
-  const text = Math.abs(fraction * 100).toFixed(1);
-  return `${signed ? sign(fraction, text) : (fraction * 100).toFixed(1)} points`;
+  const size = Math.abs(fraction * 100).toFixed(1);
+  return `${signed ? sign(fraction, size) : size} points`;
 };
-
-const cents = new Intl.NumberFormat("en", { style: "currency", currency: "USD" });
-const dollars = new Intl.NumberFormat("en", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
 
 /** "$20.88", or "$2,625" without cents. */
 export const formatDollars = (v: number, withCents = true): string =>
-  (withCents ? cents : dollars).format(v);
+  v.toLocaleString("en", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: withCents ? 2 : 0,
+  });
 
 /** "36.9 hours". */
 export const formatHours = (h: number): string => `${h.toFixed(1)} hours`;

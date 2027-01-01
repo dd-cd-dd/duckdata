@@ -4,7 +4,6 @@ import { change } from "../../palette";
 
 /** Table-view classes: hairline rows, numbers right-aligned in tabular figures. */
 export const TABLE = {
-  head: "sticky top-0 border-b border-axis bg-surface",
   row: "border-b border-hairline",
   th: "px-2 py-1.5 text-left font-medium whitespace-nowrap",
   thNum: "px-2 py-1.5 text-right font-medium whitespace-nowrap",
@@ -19,14 +18,66 @@ export interface Fact {
   readonly strong?: boolean;
 }
 
-/** A tooltip beside a point at `x` in a box `within` wide: right of it in the left half, else left. */
-export const beside = (x: number, within: number, gap = 12) =>
-  x <= within / 2 ? { left: x + gap } : { right: within - x + gap };
+/**
+ * The handlers that read a chart under the pointer, whose place in the element goes to `at`. A mouse
+ * clears the reading as it leaves; a tap's stays, to be read. Give the element touch-pan-y, so a
+ * swipe over it still scrolls the page.
+ */
+export function pointing(at: (x: number, y: number) => void, clear: () => void) {
+  const read = (e: PointerEvent & { readonly currentTarget: Element }) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    at(e.clientX - box.left, e.clientY - box.top);
+  };
+  return {
+    onpointerdown: read,
+    onpointermove: read,
+    onpointerleave: (e: PointerEvent) => {
+      if (e.pointerType === "mouse") clear();
+    },
+  };
+}
+
+const ARROWS: Readonly<Record<string, readonly [x: number, y: number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/**
+ * The handlers that move a chart's reading from the keyboard. `next` is where an arrow leads, by its
+ * step right and down, or undefined if it leads nowhere, which leaves the key to the page. Esc and
+ * leaving the chart `set` no reading, if `now` is one: a press on the panel beside reads there before
+ * focus leaves this one.
+ */
+export const stepping = <T>(
+  now: () => T | undefined,
+  next: (x: number, y: number) => T | undefined,
+  set: (to: T | undefined) => void,
+) => ({
+  onkeydown: (e: KeyboardEvent) => {
+    // With a modifier the arrows are the browser's: Alt and left goes back a page.
+    const arrow = e.altKey || e.ctrlKey || e.metaKey ? undefined : ARROWS[e.key];
+    const to = arrow && next(...arrow);
+    if (to === undefined && (e.key !== "Escape" || now() === undefined)) return;
+    e.preventDefault();
+    set(to);
+  },
+  onblur: () => {
+    if (now() !== undefined) set(undefined);
+  },
+});
+
+/** The item `by` after `now`, held at the ends; from none, the first for a step on, the last for one back. */
+export function along<T>(items: readonly T[], now: T | undefined, by: number): T | undefined {
+  const at = now === undefined ? -1 : items.indexOf(now);
+  return at < 0
+    ? items.at(by > 0 ? 0 : -1)
+    : items[Math.max(0, Math.min(items.length - 1, at + by))];
+}
 
 /** Where a diverging() scale and its key stop, in multiples of its `clear`: below 0, then above. */
 export type Ends = readonly [low: number, high: number];
-/** Past the clearest colours, to tell large values apart, but short of black. */
-export const TAILS: Ends = [-1.5, 1.5];
 
 /**
  * Near white at 0 to the clearest blue at −clear and the clearest green at +clear, for marks on a

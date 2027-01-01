@@ -1,50 +1,52 @@
 <script lang="ts">
   import { ink } from "../../../palette";
-  import { MEASURES, formatR, pairKey, type Pair } from "./model";
+  import { MEASURES, type Pair } from "./model";
 
   // Every pair of measures as a row, strongest correlation first: a bar out from zero, left for a
-  // negative r and right for a positive one, in ink as the plot's
-  // colours are sectors. A row is a radio button; choosing one redraws the plot.
+  // negative r and right for a positive one, in ink as the plot's colours are sectors. Choosing a
+  // row redraws the plot; on a phone the rows scroll, to keep the plot in sight.
   let {
     pairs,
     selected = $bindable(),
   }: {
     pairs: readonly Pair[];
-    selected: string;
+    selected: Pair["key"];
   } = $props();
 
   const name = $props.id();
-  const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 </script>
 
-<fieldset class="font-chart text-[13px] sm:columns-2 sm:gap-x-6 lg:columns-1">
-  <legend class="mb-1 text-sm text-secondary">Pick a pair to plot · r weighted by jobs</legend>
-  {#each pairs as pair (pairKey(pair))}
-    {@const key = pairKey(pair)}
+<fieldset
+  class="font-chart text-[13px] max-md:max-h-64 max-md:overflow-y-auto md:columns-2 md:gap-x-6 lg:columns-1"
+>
+  <legend class="mb-1 text-sm text-secondary">
+    Correlation (−1 to +1, weighted by jobs): pick a pair
+  </legend>
+  {#each pairs as { key, x, y, r } (key)}
     {@const on = key === selected}
     <label
       class={[
-        "grid break-inside-avoid cursor-pointer grid-cols-[1fr_4.5rem_2.75rem] items-center gap-x-2 rounded px-1 py-[3px] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink",
+        "grid break-inside-avoid cursor-pointer grid-cols-[1fr_3.5rem_2.5rem] items-center gap-x-2 rounded px-1 py-[3px] has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-ink",
         on ? "bg-track font-semibold" : "hover:bg-wash",
       ]}
     >
       <input type="radio" class="sr-only" {name} value={key} bind:group={selected} />
       <span class="truncate">
-        {capital(MEASURES[pair.y].short)} <span class="text-secondary">×</span>
-        {MEASURES[pair.x].short}
+        {MEASURES[y].label} <span class="text-secondary">×</span>
+        {MEASURES[x].label.toLowerCase()}
       </span>
       <svg width="100%" height="10" viewBox="-50 0 100 10" preserveAspectRatio="none">
         <line x1="0" x2="0" y1="0" y2="10" stroke={ink.axis} stroke-width="1" />
         <rect
-          x={Math.min(0, pair.r * 50)}
+          x={Math.min(0, r * 50)}
           y="1"
-          width={Math.abs(pair.r * 50)}
+          width={Math.abs(r * 50)}
           height="8"
           rx="1.5"
           fill={on ? ink.primary : ink.mixed}
         />
       </svg>
-      <span class="text-right tabular-nums">{formatR(pair.r)}</span>
+      <span class="text-right tabular-nums">{r < 0 ? "−" : "+"}{Math.abs(r).toFixed(2)}</span>
     </label>
   {/each}
 </fieldset>

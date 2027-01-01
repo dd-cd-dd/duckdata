@@ -2,117 +2,85 @@
   import { scaleLinear } from "d3-scale";
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
+  import Field from "../Field.svelte";
   import { formatPercent, formatSigned } from "../format";
+  import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
-  import { formatBp, formatQuarter, type Panel, type Quarter, type Role } from "./model";
+  import type { Panel, Quarter } from "./load";
 
-  // One panel of spread lines on the y scale every panel shares. The quarter under the pointer (or
-  // the keyboard's cursor) is shared too: each panel rules it, the one in use shows the tooltip.
   let {
     panel,
     quarters,
-    domain,
     active = $bindable(),
   }: {
     panel: Panel;
     quarters: readonly Quarter[];
-    domain: readonly [number, number];
-    active?: number | undefined;
+    active: { readonly i: number; readonly title: string } | undefined;
   } = $props();
 
-  const M = { top: 30, right: 84, bottom: 24, left: 34 } as const;
-  // Every panel draws a basis point the same height, so a shorter range makes a shorter panel.
+  const M = { top: 30, right: 98, bottom: 24, left: 34 } as const;
   const PX_PER_BP = 1.8;
   const LABEL_GAP = TEXT.markLabel + 2;
-  const DRAW: Readonly<Record<Role, { width: number; order: number }>> = {
-    quiet: { width: 2, order: 0 },
-    reference: { width: 1.5, order: 1 },
-    lead: { width: 2, order: 2 },
-  };
   let width = $state(0);
-  // Whether this panel holds the pointer or focus, so it alone shows the tooltip.
-  let here = $state(false);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
-  const plotH = $derived((domain[1] - domain[0]) * PX_PER_BP);
+  // Every panel has the same top and the same height per basis point, but its own bottom: the
+  // credit panels never go below 0.
+  const yTicks = $derived.by(() => {
+    const own = quarters.flatMap((q) => panel.lines.map((l) => q.spreads.get(l.id) ?? 0));
+    const low = Math.floor(Math.min(0, ...own) / 20);
+    const high = Math.ceil(Math.max(...quarters.flatMap((q) => [...q.spreads.values()])) / 20);
+    return Array.from({ length: high - low + 1 }, (_, i) => (low + i) * 20);
+  });
+  const plotH = $derived((yTicks.length - 1) * 20 * PX_PER_BP);
   const height = $derived(plotH + M.top + M.bottom);
   const xs = $derived(
     scaleLinear()
       .domain([0, quarters.length - 1])
       .range([0, plotW]),
   );
-  const ys = $derived(scaleLinear().domain(domain).range([plotH, 0]));
-  const yTicks = $derived(
-    Array.from({ length: (domain[1] - domain[0]) / 20 + 1 }, (_, i) => domain[0] + i * 20),
-  );
+  const ys = $derived((bp: number) => plotH - (bp - (yTicks[0] ?? 0)) * PX_PER_BP);
   // Every year, or every other where those would touch.
   const xTicks = $derived(
-    quarters.flatMap((p, i) =>
-      p.quarter === 1 && (plotW >= 360 || p.year % 2 === 1) ? [{ year: p.year, i }] : [],
+    quarters.flatMap(({ year, quarter }, i) =>
+      quarter === 1 && (xs(4) >= 36 || year % 2 === 1) ? [{ year, i }] : [],
     ),
   );
 
-  function path(values: Panel["lines"][number]["values"]): string {
-    let d = "";
-    let pen = false;
-    values.forEach((v, i) => {
-      if (v === undefined) pen = false;
-      else {
-        d += `${pen ? "L" : "M"}${xs(i).toFixed(1)},${ys(v.spread).toFixed(1)}`;
-        pen = true;
-      }
-    });
-    return d;
-  }
-
-  // Right-edge names, each with its line's colour, at the line's last quarter, pushed apart to
-  // LABEL_GAP, then back up from the bottom.
+  // Right-edge names at each line's last value, from the lowest up, each pushed clear of the one below.
   const labels = $derived.by(() => {
-    const placed = panel.lines
-      .map((line) => {
-        const last = line.values.findLast((v) => v !== undefined);
-        return { line, y: last === undefined ? plotH : ys(last.spread) };
+    let below = plotH + LABEL_GAP;
+    return panel.lines
+      .flatMap((line) => {
+        const last = quarters.findLast((q) => q.spreads.has(line.id))?.spreads.get(line.id);
+        return last === undefined ? [] : [{ line, y: ys(last) }];
       })
-      .toSorted((a, b) => a.y - b.y);
-    for (let i = 1; i < placed.length; i++) {
-      const [prev, now] = [placed[i - 1], placed[i]];
-      if (prev && now) now.y = Math.max(now.y, prev.y + LABEL_GAP);
-    }
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const [now, next] = [placed[i], placed[i + 1]];
-      if (now) now.y = Math.min(now.y, next ? next.y - LABEL_GAP : plotH);
-    }
-    return placed;
+      .toSorted((a, b) => b.y - a.y)
+      .map(({ line, y }) => {
+        below = Math.min(y, below - LABEL_GAP);
+        return { line, y: below };
+      });
   });
 
   const at = $derived.by(() => {
-    const quarter = active === undefined ? undefined : quarters[active];
+    const quarter = active && quarters[active.i];
     if (active === undefined || quarter === undefined) return undefined;
-    const i = active;
     const rows = panel.lines
       .flatMap((line) => {
-        const v = line.values[i];
-        return v === undefined ? [] : [{ line, ...v }];
+        const spread = quarter.spreads.get(line.id);
+        return spread === undefined ? [] : [{ line, spread }];
       })
       .toSorted((a, b) => b.spread - a.spread);
-    return { i, quarter, rows };
+    return { i: active.i, here: active.title === panel.title, quarter, rows };
   });
 
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const x = e.clientX - box.left - M.left;
-    here = true;
-    active = Math.round(xs.invert(Math.max(0, Math.min(plotW, x))));
-  }
+  const read = (i: number) => {
+    active = { i: Math.max(0, Math.min(quarters.length - 1, i)), title: panel.title };
+  };
+  const leave = () => {
+    active = undefined;
+  };
 
   function key(e: KeyboardEvent) {
-    if (e.key === "Escape" && active !== undefined) {
-      active = undefined;
-      e.preventDefault();
-      return;
-    }
     const steps: Readonly<Record<string, number>> = {
       ArrowLeft: -1,
       ArrowRight: 1,
@@ -120,10 +88,10 @@
       PageDown: 4,
     };
     const step = steps[e.key];
-    if (step === undefined) return;
+    if (step !== undefined) read((active?.i ?? quarters.length) + step);
+    else if (e.key === "Escape" && active !== undefined) leave();
+    else return;
     e.preventDefault();
-    here = true;
-    active = Math.max(0, Math.min(quarters.length - 1, (active ?? quarters.length) + step));
   }
 </script>
 
@@ -135,87 +103,86 @@
         {width}
         {height}
         role="slider"
-        aria-label="{panel.title}: mean spread over the best-priced borrower by quarter, in basis points. Arrow keys move between quarters, Esc leaves."
+        aria-label="{panel.title}: mean spread over the benchmark by quarter, in basis points. Arrow keys move between quarters, Esc leaves."
         aria-valuemin={0}
         aria-valuemax={quarters.length - 1}
         aria-valuenow={at?.i ?? quarters.length - 1}
         aria-valuetext={at === undefined
           ? undefined
-          : `${formatQuarter(at.quarter)}: ${at.rows.map((r) => `${r.line.label} ${formatBp(r.spread)}`).join(", ")}`}
+          : `${at.quarter.label}: ${at.rows.map((r) => `${r.line.label} ${formatSigned(r.spread)} bp`).join(", ")}`}
         tabindex="0"
-        class="block touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-        onpointermove={move}
-        onpointerleave={() => {
-          here = false;
-          active = undefined;
-        }}
+        class="block touch-pan-y select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
         onkeydown={key}
-        onblur={() => {
-          here = false;
-          active = undefined;
-        }}
+        {...pointing((x) => {
+          read(Math.round(xs.invert(x - M.left)));
+        }, leave)}
       >
         <g transform="translate({M.left},{M.top})">
-          <text x={-M.left} y="-14" class="axis-title">Basis points</text>
+          <text x={-M.left} y="-14" class="axis-title">Basis points over the benchmark</text>
           {#each yTicks as t (t)}
-            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+            <text x={-10} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
               >{formatSigned(t)}</text
             >
           {/each}
           {#each xTicks as t (t.year)}
-            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 6} stroke={ink.axis} />
             <text x={xs(t.i)} y={plotH + 20} text-anchor="middle" class="tick">{t.year}</text>
           {/each}
-          <g>
-            {#each yTicks as t (t)}
-              <line
-                x1={0}
-                x2={plotW}
-                y1={ys(t)}
-                y2={ys(t)}
-                stroke={t === 0 ? ink.axis : ink.hairline}
-              />
-            {/each}
-            {#if at !== undefined}
-              <line
-                x1={xs(at.i)}
-                x2={xs(at.i)}
-                y1={0}
-                y2={plotH}
-                stroke={ink.mixed}
-                stroke-dasharray={here ? undefined : "2 3"}
-              />
-            {/if}
-            <!-- Quiet lines underneath, lead lines on top. -->
-            {#each panel.lines.toSorted((a, b) => DRAW[a.role].order - DRAW[b.role].order) as line (line.id)}
-              <path
-                d={path(line.values)}
-                fill="none"
-                stroke={line.colour}
-                stroke-width={DRAW[line.role].width}
-                stroke-linejoin="round"
-              />
-            {/each}
-            {#if at !== undefined}
-              {#each at.rows as r (r.line.id)}
-                <circle cx={xs(at.i)} cy={ys(r.spread)} r="3.5" fill={r.line.colour} />
-              {/each}
-            {/if}
-          </g>
           {#each labels as l (l.line.id)}
-            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} />
             <text x={plotW + 18} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
               >{l.line.label}</text
             >
           {/each}
+          {#if panel.field}
+            <!-- Out to the names' dots, which are in the lines' colours. -->
+            <Field width={plotW} height={plotH} out={15}>{@render marks()}</Field>
+          {:else}
+            {@render marks()}
+          {/if}
         </g>
+        {#snippet marks()}
+          {#each yTicks as t (t)}
+            <line x2={plotW} y1={ys(t)} y2={ys(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
+          {/each}
+          {#each xTicks as t (t.year)}
+            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 5} stroke={ink.axis} />
+          {/each}
+          {#if at !== undefined}
+            <line
+              x1={xs(at.i)}
+              x2={xs(at.i)}
+              y2={plotH}
+              stroke={ink.mixed}
+              stroke-dasharray={at.here ? undefined : "2 3"}
+            />
+          {/if}
+          {#each panel.lines as { id, colour } (id)}
+            <polyline
+              points={quarters
+                .flatMap(({ spreads }, i) => {
+                  const bp = spreads.get(id);
+                  return bp === undefined ? [] : [`${String(xs(i))},${String(ys(bp))}`];
+                })
+                .join(" ")}
+              fill="none"
+              stroke={colour}
+              stroke-width="2"
+              stroke-linejoin="round"
+            />
+          {/each}
+          {#if at !== undefined}
+            {#each at.rows as r (r.line.id)}
+              <circle cx={xs(at.i)} cy={ys(r.spread)} r="3.5" fill={r.line.colour} />
+            {/each}
+          {/if}
+          {#each labels as l (l.line.id)}
+            <circle cx={plotW + 9} cy={l.y} r="3.5" fill={l.line.colour} />
+          {/each}
+        {/snippet}
       </svg>
-      {#if at !== undefined && here}
+      {#if at?.here}
         <Tip x={M.left + xs(at.i)} y={M.top + plotH / 2} {width} {height}>
-          <p class="font-semibold">{formatQuarter(at.quarter)}</p>
-          <p class="text-secondary">
-            Best-priced borrower {formatPercent(at.quarter.base)}
-          </p>
+          <p class="font-semibold">{at.quarter.label}</p>
+          <p class="text-secondary">Benchmark {formatPercent(at.quarter.base)}</p>
           <table class="mt-1 w-full">
             <tbody>
               {#each at.rows as r (r.line.id)}
@@ -227,10 +194,10 @@
                     </span>
                   </td>
                   <td class="text-right font-semibold whitespace-nowrap tabular-nums"
-                    >{formatBp(r.spread)}</td
+                    >{formatSigned(r.spread)} bp</td
                   >
                   <td class="pl-2 text-right whitespace-nowrap text-secondary tabular-nums"
-                    >{formatPercent(r.rate)}</td
+                    >{formatPercent(at.quarter.base + r.spread / 100)}</td
                   >
                 </tr>
               {/each}

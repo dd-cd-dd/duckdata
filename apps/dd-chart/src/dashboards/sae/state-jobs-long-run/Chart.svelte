@@ -3,11 +3,11 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatMultiple, ordinal } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside } from "../ui";
-  import { growth, type StateJobs, type StateSeries } from "./model";
+  import { along, pointing, stepping } from "../ui";
+  import type { StateJobs, StateSeries } from "./model";
 
-  // One line per statewide unit on a log scale. Hover (or a table-view row) brings one state
-  // forward; a region picked in the key brings its states forward.
+  // One line per statewide unit on a log scale. Hover, the arrow keys or a table-view row bring one
+  // state forward; a region picked in the key brings its states forward.
   let {
     data,
     pointed = $bindable(""),
@@ -16,33 +16,26 @@
 
   const M = { top: 34, right: 70, bottom: 26, left: 42 } as const;
   const LABEL_GAP = 14;
+  // The range of the data since 1939, which later years can only widen.
+  const Y_TICKS = [3e4, 1e5, 3e5, 1e6, 3e6, 1e7];
   let width = $state(0);
   const height = $derived(width < 640 ? 440 : 540);
   const plotW = $derived(Math.max(0, width - M.left - M.right));
   const plotH = $derived(height - M.top - M.bottom);
 
-  const lows = $derived(data.states.flatMap((s) => s.points.map((p) => p.jobs)));
-  const xs = $derived(scaleLinear().domain([data.firstYear, data.lastYear]).range([0, plotW]));
+  const jobs = $derived(data.states.flatMap((s) => s.points.map((p) => p.jobs)));
+  const xs = $derived(
+    scaleLinear().domain([data.firstYear, data.lastYear]).range([0, plotW]).clamp(true),
+  );
   const ys = $derived(
     scaleLog()
-      .domain([Math.min(...lows) * 0.9, Math.max(...lows) * 1.1])
+      .domain([Math.min(...jobs) * 0.9, Math.max(...jobs) * 1.1])
       .range([plotH, 0]),
-  );
-  const yTicks = $derived(
-    [1e4, 1e5, 1e6, 1e7].filter((t) => {
-      const [lo, hi] = ys.domain();
-      return lo !== undefined && hi !== undefined && t >= lo && t <= hi;
-    }),
-  );
-  const xTicks = $derived(
-    Array.from({ length: 10 }, (_, i) => 1940 + i * 10).filter(
-      (y) => y >= data.firstYear && y <= data.lastYear && (width >= 640 || y % 20 === 0),
-    ),
   );
   /** The picked region over the rest, and the labelled lines over their neighbours. */
   const drawn = $derived.by(() => {
     const rank = (s: StateSeries) =>
-      (s.region === region ? 2 : 0) + (data.labelled.has(s.fips) ? 1 : 0);
+      (s.region === region ? 2 : 0) + (data.labelled.includes(s) ? 1 : 0);
     return data.states.toSorted((a, b) => rank(a) - rank(b));
   });
   const path = (s: StateSeries) =>
@@ -50,54 +43,44 @@
       .map((p, i) => `${i === 0 ? "M" : "L"}${xs(p.year).toFixed(1)},${ys(p.jobs).toFixed(1)}`)
       .join("");
 
-  // Right-edge names, pushed apart to LABEL_GAP and back
-  // up if they run off the bottom.
+  // Right-edge names, largest first, each pushed down to clear the one above.
   const labels = $derived.by(() => {
-    const placed = data.states
-      .filter((s) => data.labelled.has(s.fips))
-      .map((s) => ({ s, y: ys(s.last.jobs) }))
-      .toSorted((a, b) => a.y - b.y);
-    for (let i = 1; i < placed.length; i++) {
-      const [prev, here] = [placed[i - 1], placed[i]];
-      if (prev && here) here.y = Math.max(here.y, prev.y + LABEL_GAP);
-    }
-    for (let i = placed.length - 1; i >= 0; i--) {
-      const [here, next] = [placed[i], placed[i + 1]];
-      if (here) here.y = Math.min(here.y, next ? next.y - LABEL_GAP : plotH);
-    }
-    return placed;
+    let above = -Infinity;
+    return data.labelled.map((s) => {
+      above = Math.max(ys(s.last.jobs), above + LABEL_GAP);
+      return { s, y: above };
+    });
   });
 
-  let pointer = $state<{ readonly x: number; readonly y: number }>();
+  /** The year under the pointer or the keyboard's cursor; none while the state is picked in the table. */
+  let year = $state<number>();
   const hovered = $derived(data.states.find((s) => s.fips === pointed));
-  const at = $derived.by(() => {
-    if (!hovered) return undefined;
-    const year = pointer ? Math.round(xs.invert(pointer.x)) : hovered.last.year;
-    return (
-      hovered.points.find((p) => p.year === year) ??
-      (year < hovered.first.year ? hovered.first : hovered.last)
-    );
-  });
+  const at = $derived(hovered?.points.find((p) => p.year === year) ?? hovered?.last);
 
-  function move(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : undefined
-    )?.getBoundingClientRect();
-    if (!box) return;
-    const [x, y] = [e.clientX - box.left - M.left, e.clientY - box.top - M.top];
-    pointer = { x, y };
-    const year = Math.round(xs.invert(Math.max(0, Math.min(plotW, x))));
-    let best: { fips: string; d: number } = { fips: "", d: 28 };
+  function move(px: number, py: number) {
+    year = Math.round(xs.invert(px - M.left));
+    let best = { fips: "", d: 28 };
     for (const s of data.states) {
       const p = s.points.find((q) => q.year === year);
-      const d = p ? Math.abs(ys(p.jobs) - y) : Infinity;
+      const d = p ? Math.abs(ys(p.jobs) + M.top - py) : Infinity;
       if (d < best.d) best = { fips: s.fips, d };
     }
     pointed = best.fips;
   }
   function leave() {
-    pointer = undefined;
+    year = undefined;
     pointed = "";
+  }
+  /** Left and right along the line; up and down to the state next larger or smaller that year. */
+  function step(x: number, y: number) {
+    if (!hovered || !at) return data.states[0]?.last;
+    if (y === 0) return along(hovered.points, at, x);
+    const inYear = data.states.flatMap((s) => s.points.filter((p) => p.year === at.year));
+    return along(
+      inYear.toSorted((a, b) => a.rank - b.rank),
+      at,
+      y,
+    );
   }
 </script>
 
@@ -106,39 +89,56 @@
     <svg
       {width}
       {height}
-      role="img"
-      aria-label="Annual nonfarm jobs by state, {data.firstYear} to {data.lastYear}, log scale"
-      class="touch-none select-none"
-      onpointermove={move}
-      onpointerleave={leave}
+      role="slider"
+      tabindex="0"
+      aria-label="Annual nonfarm jobs by state, {data.firstYear} to {data.lastYear}, log scale: left and right move between years, up and down between states, Esc leaves"
+      aria-valuemin={data.firstYear}
+      aria-valuemax={data.lastYear}
+      aria-valuenow={at?.year ?? data.lastYear}
+      aria-valuetext={hovered &&
+        at &&
+        `${hovered.name}, ${String(at.year)}: ${formatCompact(at.jobs)} jobs, ${ordinal(at.rank)} of ${String(at.units)}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
+      {...pointing(move, leave)}
+      {...stepping(
+        () => at,
+        step,
+        (to) => {
+          year = to?.year;
+          pointed = data.states.find((s) => s.points.some((p) => p === to))?.fips ?? "";
+        },
+      )}
     >
       <text x="0" y="12" class="axis-title">Nonfarm jobs</text>
       <g transform="translate({M.left},{M.top})">
-        {#each yTicks as t (t)}
+        {#each Y_TICKS as t (t)}
           <line x1={0} x2={plotW} y1={ys(t)} y2={ys(t)} stroke={ink.hairline} />
           <text x={-6} y={ys(t)} dy="0.32em" text-anchor="end" class="tick">{formatCompact(t)}</text
           >
         {/each}
-        {#each xTicks as y (y)}
+        {#each xs.ticks(width < 640 ? 4 : 8) as y (y)}
           <text x={xs(y)} y={plotH + 18} text-anchor="middle" class="tick">{y}</text>
         {/each}
         <line x1={0} x2={plotW} y1={plotH} y2={plotH} stroke={ink.axis} />
 
         {#each drawn as s (s.fips)}
-          {@const named = data.labelled.has(s.fips)}
           {@const out = region !== "" && s.region !== region}
-          {@const w = named || region !== "" ? 2 : 1.25}
-          <g fill="none" stroke-linejoin="round" opacity={hovered ? 0.25 : out ? 0.5 : 1}>
-            <path d={path(s)} stroke={out ? ink.axis : s.colour} stroke-width={w} />
-          </g>
+          <path
+            d={path(s)}
+            fill="none"
+            stroke={out ? ink.axis : s.colour}
+            stroke-width={region !== "" || data.labelled.includes(s) ? 2 : 1.25}
+            stroke-linejoin="round"
+            opacity={hovered ? 0.25 : out ? 0.5 : 1}
+          />
         {/each}
 
         {#each data.passings as p (p.state.fips)}
           <circle cx={xs(p.year)} cy={ys(p.jobs)} r={4} fill={ink.primary} />
           <text
-            x={plotW - xs(p.year) < 14 ? plotW : xs(p.year)}
+            x={Math.min(xs(p.year), plotW - 14)}
             y={ys(p.jobs) - 9}
-            text-anchor={plotW - xs(p.year) < 14 ? "end" : "middle"}
+            text-anchor="middle"
             class="mark-label tabular-nums"
             fill={ink.primary}
             stroke={ink.surface}
@@ -147,7 +147,7 @@
           >
         {/each}
 
-        {#if hovered}
+        {#if hovered && at}
           <path
             d={path(hovered)}
             fill="none"
@@ -155,9 +155,7 @@
             stroke-width="3"
             stroke-linejoin="round"
           />
-          {#if at}
-            <circle cx={xs(at.year)} cy={ys(at.jobs)} r={4.5} fill={hovered.colour} />
-          {/if}
+          <circle cx={xs(at.year)} cy={ys(at.jobs)} r={4.5} fill={hovered.colour} />
         {/if}
 
         {#each labels as { s, y } (s.fips)}
@@ -175,25 +173,21 @@
 
     {#if hovered && at}
       <Tip
-        {...beside(M.left + xs(at.year), width, 14)}
-        top={M.top + ys(at.jobs) + (ys(at.jobs) < 90 ? 14 : -78)}
+        x={M.left + xs(at.year)}
+        gap={14}
+        top={M.top + ys(at.jobs) - 78}
         title={hovered.name}
-        sub={hovered.region === "Territory" ? "territory" : hovered.region}
+        sub={hovered.region}
         facts={[
           { label: String(at.year), value: `${formatCompact(at.jobs)} jobs`, strong: true },
           { label: "Rank", value: `${ordinal(at.rank)} of ${String(at.units)}` },
-          {
-            label: `Against ${String(hovered.first.year)}`,
-            value: formatMultiple(at.jobs / hovered.first.jobs),
-          },
-          ...(at.year === hovered.last.year
-            ? []
-            : [
-                {
-                  label: `By ${String(hovered.last.year)}`,
-                  value: formatMultiple(growth(hovered)),
-                },
-              ]),
+          // Growth to the hovered year and to the last, once where they are the same.
+          ...[...new Set([at, hovered.last])]
+            .filter((p) => p !== hovered.first)
+            .map((p) => ({
+              label: `${String(hovered.first.year)} to ${String(p.year)}`,
+              value: formatMultiple(p.jobs / hovered.first.jobs),
+            })),
         ]}
       />
     {/if}

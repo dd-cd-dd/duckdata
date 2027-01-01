@@ -11,25 +11,18 @@ export interface Month {
   readonly funds: number;
 }
 
-/**
- * The 30-year fixed mortgage rate against the effective federal funds rate, every month both exist
- * (April 1971 on), in date order. The weekly mortgage survey is averaged to months in SQL so it
- * meets the monthly policy rate on one grain; DFF, the daily policy rate, would cost 30 times the
- * rows for the same monthly answer. Both ids sit in row groups the series_id sort prunes to, and
- * `latest` keeps one version of each value, so this reads well under 1 MB.
- */
+/** Every month that has both rates, in date order; a month still under way has no FEDFUNDS yet. */
 export async function loadRates(): Promise<[Month, ...Month[]]> {
-  const rows = await query<{ month: Int32; mortgage: Float64; funds: Float64 }>(
+  const [head, ...rest] = await query<{ month: Int32; mortgage: Float64; funds: Float64 }>(
     `select (year(date) * 12 + month(date) - 1)::int as month,
   avg(value) filter (series_id = 'MORTGAGE30US') as mortgage,
   avg(value) filter (series_id = 'FEDFUNDS') as funds
 from lake.data.fred.series.observations
-where series_id in ('MORTGAGE30US', 'FEDFUNDS') and latest and value is not null
+where series_id in ('MORTGAGE30US', 'FEDFUNDS') and latest
 group by 1
-having count(*) filter (series_id = 'MORTGAGE30US') > 0 and count(*) filter (series_id = 'FEDFUNDS') > 0
+having mortgage is not null and funds is not null
 order by 1`,
   );
-  const [head, ...rest] = rows;
   if (head === undefined)
     throw new Error("lake.data.fred.series.observations has no months with both rates");
   return [head, ...rest];

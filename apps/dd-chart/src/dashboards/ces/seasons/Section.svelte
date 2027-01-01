@@ -4,9 +4,9 @@
   import RadioGroup from "../RadioGroup.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { ERAS, formatWindow, label, loadSeasons, type Era, type Seasons } from "./model";
+  import { ERAS, RECENT, loadSeasons, type Seasons } from "./model";
 
-  let era = $state<Era>("recent");
+  let era = $state(RECENT);
   const load = $derived(loadSeasons(era));
 </script>
 
@@ -15,7 +15,7 @@
   deck="How far unadjusted jobs sit above or below the seasonally adjusted count in each calendar month, averaged over the years chosen."
   {load}
   what="monthly employment, both adjustments"
-  height="800px"
+  height="815px"
 >
   {#snippet controls()}
     <RadioGroup label="Years" options={ERAS} bind:value={era} />
@@ -28,7 +28,7 @@
     <TableView
       summary="{all.length} rows"
       columns={[
-        `${formatWindow(seasons)}, unadjusted against adjusted`,
+        `${seasons.years}, unadjusted against adjusted`,
         ...MONTHS.map((m) => m.slice(0, 3)),
         "Swing",
         "Swing, jobs",
@@ -36,7 +36,7 @@
       rows={all.map((s) => ({
         key: s.code,
         cells: [
-          label(s),
+          s.label,
           ...s.months.map((m) => formatChange(m.gap)),
           formatPoints(s.swing),
           formatJobs(s.swingJobs),

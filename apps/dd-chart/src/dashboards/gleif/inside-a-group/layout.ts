@@ -34,9 +34,12 @@ interface Disc extends Circle {
   readonly hub: Entity;
   readonly from: Point;
 }
-/** An entity in the drawing. */
+/** An entity in the drawing, and the middle of the one it hangs from (the head: its own). */
 export interface Dot extends Circle {
   readonly entity: Entity;
+  readonly from: Point;
+  /** Others hang from it. */
+  readonly hub: boolean;
   /** Of a hub, the radius out to the edge of its leaves; of a leaf, its own. */
   readonly disc: number;
 }
@@ -185,8 +188,18 @@ export function layout(head: Entity, aspect: number): Layout {
           ...at(i, best.turn),
           r: RADIUS.leaf,
           disc: RADIUS.leaf,
+          from: disc,
+          hub: false,
         })),
-        { entity: hub, x, y, r: hub.above === undefined ? RADIUS.head : RADIUS.hub, disc: r },
+        {
+          entity: hub,
+          x,
+          y,
+          r: hub.above === undefined ? RADIUS.head : RADIUS.hub,
+          disc: r,
+          from,
+          hub: true,
+        },
       ];
     }),
   };

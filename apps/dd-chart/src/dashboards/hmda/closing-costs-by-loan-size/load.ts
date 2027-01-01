@@ -1,44 +1,15 @@
-import type { Float64, Int32, Utf8 } from "apache-arrow";
+import type { Float64, Struct, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { palette } from "../../../palette";
 import { loadLatestYear } from "../data";
 
-/** The three loan types drawn, by the federal backing of the loan; USDA loans are too few for a line. */
-export type LoanType = "conventional" | "fha" | "va";
-
-export interface Kind {
-  readonly key: LoanType;
-  readonly label: string;
-  readonly gloss: string;
-  readonly stroke: string;
-}
-
-/**
- * FHA and VA have the colours of the loan-type panel on the FRED page. Some are nearly as light as the
- * background, so every line is named at its end.
- */
-export const KINDS: readonly Kind[] = [
-  {
-    key: "fha",
-    label: "FHA",
-    gloss:
-      "Insured by the Federal Housing Administration; the upfront insurance premium, 1.75% of the loan, is a closing cost",
-    stroke: palette.categorical[1],
-  },
-  {
-    key: "va",
-    label: "VA",
-    gloss:
-      "Guaranteed by Veterans Affairs; its funding fee is a closing cost, waived for disabled veterans",
-    stroke: palette.categorical[2],
-  },
-  {
-    key: "conventional",
-    label: "Conventional",
-    gloss: "No government backing",
-    stroke: palette.categorical[0],
-  },
-];
+/** The loan types, by federal backing. Some colours are light, so every line is named at its end. */
+const KINDS = [
+  { key: "fha", label: "FHA", stroke: palette.categorical[1] },
+  { key: "rhs_or_fsa", label: "USDA", stroke: palette.categorical[3] },
+  { key: "va", label: "VA", stroke: palette.categorical[2] },
+  { key: "conventional", label: "Conventional", stroke: palette.categorical[0] },
+] as const;
 
 /** Bands of loan amount per tenfold: twelve, so each is about 21% wider than the last. */
 const PER_DECADE = 12;
@@ -48,11 +19,7 @@ const MIN_LOANS = 1000;
 const FLOOR = 50_000;
 
 /** The 25th, 50th and 75th percentiles. */
-export interface Quartiles {
-  readonly low: number;
-  readonly mid: number;
-  readonly high: number;
-}
+type Quartiles = Struct<{ low: Float64; mid: Float64; high: Float64 }>;
 
 /** One loan-amount band of one type (or of all loans). */
 export interface Band {
@@ -63,81 +30,54 @@ export interface Band {
   /** Median loan amount: where the band is drawn. */
   readonly amount: number;
   readonly loans: number;
-  readonly dollars: Quartiles;
+  readonly dollars: Quartiles["TValue"];
   /** Total loan costs as a fraction of the loan. */
-  readonly percent: Quartiles;
+  readonly percent: Quartiles["TValue"];
 }
 
 export interface Costs {
   readonly year: number;
-  /** Bands of each drawn type with at least MIN_LOANS loans, smallest loans first. */
-  readonly lines: ReadonlyMap<LoanType, readonly Band[]>;
-  /** Every band over all loan types (USDA included), for the table and the crosshair. */
+  /** Each loan type and its bands, smallest loans first. */
+  readonly lines: readonly ((typeof KINDS)[number] & { readonly bands: readonly Band[] })[];
+  /** The bands over all loan types, for the table and the crosshair. */
   readonly all: readonly Band[];
 }
 
 /**
- * The latest year's first-lien originations with a Closing Disclosure total: loans joined to
- * origination_fees on (activity_year, loan_id), the year on both sides, as only that year's files
- * of each table are read (≈ 130 MiB, the two loan_id columns most of it). Quartiles per band of loan amount, per type and
- * over all types in one pass. A total of the loan amount or more is a filing error (one 2025 total
- * is $110 billion), and loans under FLOOR are too coarse; both are left out.
+ * The latest year's first-lien originations with a Closing Disclosure total. A total of the loan
+ * amount or more is a filing error (one 2025 total is $110 billion) and is left out.
  */
 export async function loadCosts(): Promise<Costs> {
   const year = await loadLatestYear();
-  const y = String(year);
   const rows = await fetched<{
     type: Utf8;
-    bin: Int32;
-    loans: Float64;
+    bin: Float64;
+    from: Float64;
+    to: Float64;
     amount: Float64;
-    lo: Float64;
-    hi: Float64;
-    d25: Float64;
-    d50: Float64;
-    d75: Float64;
-    p25: Float64;
-    p50: Float64;
-    p75: Float64;
+    loans: Float64;
+    dollars: Quartiles;
+    percent: Quartiles;
   }>(
     `with d as (
-  select l.loan_type as type, l.loan_amount_midpoint::double as amount, f.total_loan_costs as cost,
-    floor(log10(l.loan_amount_midpoint) * ${String(PER_DECADE)})::int as bin
-  from lake.data.ffiec.hmda.loans l
-  join lake.data.ffiec.hmda.origination_fees f on f.activity_year = l.activity_year and f.loan_id = l.loan_id
-  where l.activity_year = ${y} and f.activity_year = ${y}
-    and l.action_taken = 'originated' and l.lien_status = 'first_lien'
-    and l.loan_type is not null and l.loan_amount_midpoint >= ${String(FLOOR)}
-    and f.total_loan_costs < l.loan_amount_midpoint
+  select loan_type as type, loan_amount_midpoint::double as amount, total_loan_costs as cost,
+    cost / amount as share, floor(log10(amount) * ${String(PER_DECADE)}) as bin
+  -- fetched() reads both as read_parquet(), so one needs a name.
+  from lake.data.ffiec.hmda.loans
+  join lake.data.ffiec.hmda.origination_fees f using (activity_year, loan_id)
+  where activity_year = ${String(year)} and action_taken = 'originated' and lien_status = 'first_lien'
+    and amount >= ${String(FLOOR)} and cost < amount
 )
-select if(grouping(type) = 1, 'all', type) as type, bin, count(*)::double as loans,
-  median(amount) as amount, min(amount) - 5000 as lo, max(amount) + 5000 as hi,
-  quantile_cont(cost, 0.25) as d25, quantile_cont(cost, 0.5) as d50, quantile_cont(cost, 0.75) as d75,
-  quantile_cont(cost / amount, 0.25) as p25, quantile_cont(cost / amount, 0.5) as p50,
-  quantile_cont(cost / amount, 0.75) as p75
-from d group by grouping sets ((type, bin), (bin))`,
+select coalesce(type, 'all') as type, bin, min(amount) - 5000 as "from", max(amount) + 5000 as "to",
+  median(amount) as amount, count(*)::double as loans,
+  {low: quantile_cont(cost, 0.25), mid: median(cost), high: quantile_cont(cost, 0.75)} as dollars,
+  {low: quantile_cont(share, 0.25), mid: median(share), high: quantile_cont(share, 0.75)} as percent
+from d
+group by grouping sets ((d.type, bin), (bin))
+having loans >= ${String(MIN_LOANS)}
+order by bin`,
     { by: "activity_year", values: [year] },
   );
-  const lines = new Map<LoanType, Band[]>(KINDS.map((k) => [k.key, []]));
-  const all: Band[] = [];
-  for (const r of rows) {
-    const band: Band = {
-      bin: r.bin,
-      from: r.lo,
-      to: r.hi,
-      amount: r.amount,
-      loans: r.loans,
-      dollars: { low: r.d25, mid: r.d50, high: r.d75 },
-      percent: { low: r.p25, mid: r.p50, high: r.p75 },
-    };
-    const kind = KINDS.find((k) => k.key === r.type);
-    if (r.type === "all") all.push(band);
-    else if (kind !== undefined && r.loans >= MIN_LOANS) lines.get(kind.key)?.push(band);
-  }
-  const order = (a: Band, b: Band) => a.bin - b.bin;
-  return {
-    year,
-    lines: new Map([...lines].map(([k, bands]) => [k, bands.toSorted(order)])),
-    all: all.toSorted(order),
-  };
+  const of = (type: string) => rows.filter((r) => r.type === type);
+  return { year, lines: KINDS.map((k) => ({ ...k, bands: of(k.key) })), all: of("all") };
 }

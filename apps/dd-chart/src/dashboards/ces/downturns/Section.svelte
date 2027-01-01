@@ -3,18 +3,18 @@
   import Frame from "../Frame.svelte";
   import TableView from "../TableView.svelte";
   import Chart from "./Chart.svelte";
-  import { loadDownturns, span, type Downturns } from "./model";
+  import { loadDownturns, type Downturns } from "./model";
 
   const load = loadDownturns();
   let active = $state("");
 </script>
 
 <Frame
-  title="Each jobs recovery since 1980 took longer than the last, until 2020"
-  deck="Nonfarm payroll jobs, seasonally adjusted, with every fall of six months or more shaded; below, each fall from its peak until jobs recovered."
+  title="Until 2020, each jobs downturn since 1980 lasted longer than the last"
+  deck="Nonfarm payroll jobs, seasonally adjusted. A downturn is six months or more below a peak, until jobs are back at it. Blue: the deepest; orange: the longest."
   {load}
   what="monthly payroll jobs since 1939"
-  height="567px"
+  height="597px"
 >
   {#snippet children({ series, episodes }: Downturns)}
     <Chart {series} {episodes} bind:active />
@@ -32,7 +32,7 @@
         "Peak regained",
         "Months to regain",
       ]}
-      rows={episodes.map((e) => ({
+      rows={episodes.toReversed().map((e) => ({
         key: e.key,
         cells: [
           e.label,
@@ -42,11 +42,10 @@
           formatChange(e.depth),
           formatJobs(e.peak.jobs - e.trough.jobs),
           e.regained ? formatMonth(e.end.month) : "not yet",
-          `${String(span(e))}${e.regained ? "" : "+"}`,
+          `${String(e.months)}${e.regained ? "" : "+"}`,
         ],
       }))}
-      {active}
-      onhover={(key: string | undefined) => (active = key ?? "")}
+      bind:active
     />
   {/snippet}
 </Frame>

@@ -1,88 +1,55 @@
 <script lang="ts">
   import { ink, labelInk, palette } from "../../../palette";
-  import { AGENCIES, LENDER_KIND_ORDER, LENDER_KINDS } from "../data";
+  import { AGENCIES, LENDER_KEY, LENDER_KINDS, type Year } from "../data";
   import { formatCount } from "../format";
   import Key from "../Key.svelte";
-  import Pending from "../Pending.svelte";
   import Section from "../Section.svelte";
-  import TableView from "../TableView.svelte";
   import { TABLE } from "../ui";
   import Chart from "./Chart.svelte";
   import { TOP, formatShare, loadRanks, type Ranks } from "./load";
 
-  let ranks = $state.raw<Ranks>();
-  let failed = $state("");
-
   /**
-   * The latest year's records by the size of the lender that filed them: three ordered classes, on
-   * the ramp of the filings chart's size bands, where the darker is the bigger.
+   * The latest year's records by the size of the lender that filed them, on the ramp of the filings
+   * chart's size bands, where the darker is the bigger.
    */
-  function skew(end: Ranks["years"][number]) {
-    return [
-      {
-        label: `Top ${String(TOP)}`,
-        records: end.top10,
-        fill: palette.sequential.discrete(5),
-      },
-      {
-        label: "Next 90",
-        records: end.top100 - end.top10,
-        fill: palette.sequential.discrete(3),
-      },
-      {
-        label: `Other ${formatCount(end.filers - 100)}`,
-        records: end.records - end.top100,
-        fill: palette.sequential.discrete(1),
-      },
-    ];
-  }
+  const skew = ({ filers, records, top10, top100 }: Year) => [
+    { label: "Top 10", records: top10, fill: palette.sequential.discrete(5) },
+    { label: "Next 90", records: top100 - top10, fill: palette.sequential.discrete(3) },
+    {
+      label: `Other ${formatCount(filers - 100)}`,
+      records: records - top100,
+      fill: palette.sequential.discrete(1),
+    },
+  ];
 
   const YEAR_ROWS = [
-    { label: "Filers", value: (y: Ranks["years"][number]) => formatCount(y.filers) },
-    {
-      label: "Top 10 share",
-      value: (y: Ranks["years"][number]) => formatShare(y.top10 / y.records),
-    },
-    {
-      label: "Top 100 share",
-      value: (y: Ranks["years"][number]) => formatShare(y.top100 / y.records),
-    },
-    {
-      label: "Median filer's records",
-      value: (y: Ranks["years"][number]) => formatCount(y.median),
-    },
+    { label: "Filers", value: (y: Year) => formatCount(y.filers) },
+    { label: "Top 10 share", value: (y: Year) => formatShare(y.top10 / y.records) },
+    { label: "Top 100 share", value: (y: Year) => formatShare(y.top100 / y.records) },
+    { label: "Median filer's records", value: (y: Year) => formatCount(y.median) },
   ];
 </script>
 
 <Section
-  title="Non-bank lenders have overtaken the banks"
-  deck="Rank by HMDA records filed, for every lender ever in a year's top {TOP}. In colour, the five biggest of the first year and of the latest."
-  start={() => {
-    loadRanks().then(
-      (r) => (ranks = r),
-      (error: unknown) => (failed = `Could not read the filers table: ${String(error)}`),
-    );
-  }}
+  title="Non-bank lenders took the top places from the banks"
+  deck="Every lender ever in a year's top {TOP} by records filed. In colour, the top five of the first or latest year."
+  what="every lender's records by year"
+  load={loadRanks}
+  height="h-[400px] sm:h-[470px]"
+  summary={(ranks: Ranks) => `${String(ranks.lenders.length)} lenders`}
 >
-  <Key
-    items={[
-      // A credit union outside both top fives is in colour only when picked: its tooltip names the type.
-      ...LENDER_KIND_ORDER.filter(
-        (k) => k !== "credit_union" || ranks?.lenders.some((l) => l.lead && l.kind === k),
-      ).map((k) => ({ label: LENDER_KINDS[k].plural, colour: LENDER_KINDS[k].fill })),
-      { label: `Others ever in a year's top ${String(TOP)}`, colour: ink.axis },
-    ]}
-    mark="line"
-    label="Line colours"
-  />
-  {#if ranks === undefined}
-    <Pending
-      height="h-[400px] sm:h-[470px]"
-      label="Reading the filers table (39K rows, 2 MB)…"
-      error={failed}
+  {#snippet children(ranks: Ranks)}{@const end = ranks.years.at(-1)}
+    {@const leads = ranks.lenders
+      .filter((l) => l.lead)
+      .map((l) => LENDER_KINDS[l.latest.kind].fill)}
+    <Key
+      items={[
+        ...LENDER_KEY.filter((k) => leads.includes(k.colour)),
+        { label: "Others", colour: ink.axis },
+      ]}
+      mark="line"
+      label="Line colours"
     />
-  {:else}
-    {@const end = ranks.years.at(-1)}
     <Chart {ranks} />
     {#if end}
       {@const parts = skew(end)}
@@ -110,44 +77,40 @@
         </div>
       </div>
     {/if}
-  {/if}
-  {#snippet table()}
-    {#if ranks !== undefined}
-      <TableView summary="{ranks.lenders.length} lenders">
-        <thead>
-          <tr class={TABLE.head}>
-            <th class={TABLE.th}>Lender</th>
-            <th class={TABLE.th}>Supervisor</th>
-            {#each ranks.years as y (y.year)}
-              <th class={TABLE.thNum}>{y.year}</th>
-            {/each}
-          </tr>
-        </thead>
-        <tbody>
-          {#each ranks.lenders as lender (lender.lei)}
-            <tr class={TABLE.row}>
-              <td class={TABLE.td}>{lender.label}</td>
-              <td class={TABLE.td}>{AGENCIES[lender.latest.agency]}</td>
-              {#each ranks.years as y (y.year)}
-                {@const f = lender.filings.find((g) => g.year === y.year)}
-                <td
-                  class={TABLE.num}
-                  title={f ? `${formatCount(f.records)} records` : "did not file"}
-                  >{f ? f.rank : "–"}</td
-                >
-              {/each}
-            </tr>
+  {/snippet}
+  {#snippet table(data: Ranks)}
+    <thead>
+      <tr class={TABLE.head}>
+        <th class={TABLE.th}>Lender</th>
+        <th class={TABLE.th}>Type</th>
+        <th class={TABLE.th}>Supervisor</th>
+        {#each data.years as y (y.year)}
+          <th class={TABLE.thNum}>{y.year}</th>
+        {/each}
+      </tr>
+    </thead>
+    <tbody>
+      {#each data.lenders as lender (lender.lei)}
+        <tr class={TABLE.row}>
+          <td class={TABLE.td}>{lender.latest.name}</td>
+          <td class={TABLE.td}>{LENDER_KINDS[lender.latest.kind].label}</td>
+          <td class={TABLE.td}>{AGENCIES[lender.latest.agency]}</td>
+          {#each data.years as y (y.year)}
+            {@const f = lender.filings.find((g) => g.year === y.year)}
+            <td class={TABLE.num} title={f ? `${formatCount(f.records)} records` : "did not file"}
+              >{f ? f.rank : "–"}</td
+            >
           {/each}
-          {#each YEAR_ROWS as row (row.label)}
-            <tr class="{TABLE.row} {TABLE.aside}">
-              <td class={TABLE.td} colspan="2">{row.label}</td>
-              {#each ranks.years as y (y.year)}
-                <td class={TABLE.num}>{row.value(y)}</td>
-              {/each}
-            </tr>
+        </tr>
+      {/each}
+      {#each YEAR_ROWS as row (row.label)}
+        <tr class="{TABLE.row} {TABLE.aside}">
+          <td class={TABLE.td} colspan="3">{row.label}</td>
+          {#each data.years as y (y.year)}
+            <td class={TABLE.num}>{row.value(y)}</td>
           {/each}
-        </tbody>
-      </TableView>
-    {/if}
+        </tr>
+      {/each}
+    </tbody>
   {/snippet}
 </Section>

@@ -8,12 +8,12 @@
   import { Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
   import { COLOUR, countryName } from "../data";
-  import { formatCount, plural, textWidth } from "../format";
+  import { dismiss } from "../dismiss";
+  import { formatCount, textWidth } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
   import TipRows from "../TipRows.svelte";
-  import { RECENT, UK, formatQuarter, formatQuarterStart, type Clients, type Tied } from "./load";
-  import { rowsOf, type CountryRow } from "./rows";
+  import { RECENT, UK, formatQuarter, type Clients, type Tied } from "./load";
 
   let { clients }: { clients: Clients } = $props();
 
@@ -30,88 +30,54 @@
   const BAR = { top: 22, height: 14 } as const;
   const left = $derived(narrow ? 0 : 154);
 
-  interface Part {
-    readonly count: number;
-    readonly label: string;
-    readonly colour: string;
-    readonly x0: number;
-    readonly x1: number;
-    /** Where its label stands, and the line of labels it is on. */
-    readonly x: number;
-    readonly anchor: "start" | "middle" | "end";
-    readonly line: number;
-  }
+  /** The UK entities matched: the bar. */
+  const matched = $derived(clients.unnamed.length + clients.lapsed + clients.home + clients.abroad);
   /**
-   * The bar's four parts. Each has its words under its middle where every one of them fits there;
-   * else the last three step down to the right, each ending under the end of its part, so that no
-   * leader crosses words.
+   * The bar's four parts. The words of the first start under it, those of each other end under its
+   * end: on one line where they fit, else stepping down to the right, so that no leader crosses words.
    */
-  const parts = $derived.by((): Part[] => {
-    const wide = [
-      { count: clients.unnamed.length, label: "name no ultimate parent", colour: COLOUR.context },
+  const parts = $derived.by(() => {
+    const all = [
+      {
+        count: clients.unnamed.length,
+        label: narrow ? "name none" : "name no ultimate parent",
+        colour: COLOUR.context,
+      },
       { count: clients.lapsed, label: "only in a lapsed record", colour: ink.hairline },
-      { count: clients.home.length, label: "in the UK", colour: COLOUR.parent },
-      { count: clients.abroad.length, label: "abroad", colour: COLOUR.foreign },
-    ].map((part, i, all) => {
-      const before = all.slice(0, i).reduce((sum, p) => sum + p.count, 0);
-      const words = `${formatCount(part.count)} ${narrow && i === 0 ? "name none" : part.label}`;
-      return {
-        ...part,
-        label: words,
-        half: textWidth(words) / 2,
-        x0: (before / clients.uk) * width,
-        x1: ((before + part.count) / clients.uk) * width,
-      };
+      { count: clients.home, label: "in the UK", colour: COLOUR.parent },
+      { count: clients.abroad, label: "abroad", colour: COLOUR.foreign },
+    ];
+    const scale = width / matched;
+    let end = 0;
+    const placed = all.map(({ count, label, colour }) => {
+      const x0 = end;
+      end += count * scale;
+      return { label: `${formatCount(count)} ${label}`, colour, x0, x1: end };
     });
-    const level = wide.slice(2).every((p) => p.half * 2 + 10 <= p.x1 - p.x0);
-    return wide.map((p, i) => ({
-      ...p,
-      ...(i === 0
-        ? { x: 0, anchor: "start" as const, line: 0 }
-        : level && i > 1
-          ? { x: (p.x0 + p.x1) / 2, anchor: "middle" as const, line: 0 }
-          : { x: p.x1 - 1, anchor: "end" as const, line: level ? 0 : i - 1 }),
-    }));
+    const level = placed.slice(2).every((p) => textWidth(p.label) + 10 <= p.x1 - p.x0);
+    return placed.map((p, i) => ({ ...p, line: level ? 0 : Math.max(0, i - 1) }));
   });
   /** The baseline of the first line of words under the bar, and of the title of the rows. */
   const WORDS = BAR.top + BAR.height + 17;
   const title = $derived(WORDS + Math.max(...parts.map((p) => p.line)) * LINE + 34);
 
-  const rows = $derived(rowsOf(clients));
-
-  interface Dot {
-    readonly t: Tied;
-    readonly row: CountryRow;
-    readonly cx: number;
-    readonly cy: number;
-  }
   interface Label {
     readonly t: Tied;
     readonly client: string;
-    readonly parent: string;
     readonly x: number;
     readonly y: number;
     readonly width: number;
   }
-  interface Placed {
-    readonly row: CountryRow;
-    /** The middle of its first line of dots, and the baseline of its name. */
-    readonly cy: number;
-    readonly name: number;
-    readonly dots: readonly Dot[];
-    readonly labels: readonly Label[];
-  }
   /** The rows from the top down, each as high as its dots and the words after them need. */
-  const layout = $derived.by((): { rows: Placed[]; height: number; rule: number } => {
+  const layout = $derived.by(() => {
     const perLine = Math.max(1, Math.floor((width - left) / PITCH));
     let y = title + 12;
     let rule = 0;
-    const placed = rows.map((row): Placed => {
+    const placed = clients.rows.map((row) => {
       const name = narrow ? y + 11 : y + PITCH / 2 + 4;
       const cy = (narrow ? y + 18 : y) + PITCH / 2;
       const dots = row.dots.map((t, i) => ({
         t,
-        row,
         cx: left + (i % perLine) * PITCH + PITCH / 2,
         cy: cy + Math.floor(i / perLine) * PITCH,
       }));
@@ -119,41 +85,33 @@
       // The words go after the last dot as far as they fit, whole and in their order, then on lines
       // under the dots until two are said, or two such lines are full.
       const labels: Label[] = [];
-      let base = end.cy + 4;
-      let x = end.cx + PITCH / 2 + 9;
-      let foot = end.cy + PITCH / 2;
-      let left_over = row.labels.map(({ dot, client }) => ({
+      let rest = row.labels.map(({ dot, client }) => ({
         t: dot,
         client,
-        parent: `(${dot.parent.name})`,
         width: textWidth(`${client} (${dot.parent.name})`),
       }));
       for (let line = 0; line < 3 && (line === 0 || labels.length < 2); line++) {
-        if (line > 0) {
-          base = line === 1 ? end.cy + PITCH / 2 + 13 : base + LINE;
-          x = left + 1;
-        }
-        const later: typeof left_over = [];
-        for (const word of left_over)
-          if (x + word.width <= width) {
-            labels.push({ ...word, x, y: base });
-            x += word.width + SPACE;
-            foot = Math.max(foot, base + 4);
-          } else later.push(word);
-        left_over = later;
+        let x = line === 0 ? end.cx + PITCH / 2 + 9 : left + 1;
+        const base = end.cy + (line === 0 ? 4 : PITCH / 2 + 13 + (line - 1) * LINE);
+        rest = rest.filter((word) => {
+          if (x + word.width > width) return true;
+          labels.push({ ...word, x, y: base });
+          x += word.width + SPACE;
+          return false;
+        });
       }
+      const foot = Math.max(end.cy + PITCH / 2, (labels.at(-1)?.y ?? 0) + 4);
       y = foot + (narrow ? 10 : 8);
       // The United Kingdom apart from the countries abroad.
       if (row.code === UK) {
         rule = y + 2;
         y += narrow ? 8 : 12;
       }
-      return { row, cy, name, dots, labels };
+      return { row, name, dots, labels };
     });
     return { rows: placed, height: Math.ceil(y), rule };
   });
   const dots = $derived(layout.rows.flatMap((r) => r.dots));
-  const height = $derived(layout.height);
 
   let box = $state<HTMLElement>();
   let lei = $state<string>();
@@ -170,51 +128,41 @@
     const word = layout.rows
       .flatMap((r) => r.labels)
       .find((l) => x >= l.x - 3 && x <= l.x + l.width + 3 && y >= l.y - 12 && y <= l.y + 4);
-    const near = dots
-      .map((d) => ({ d, far: Math.hypot(d.cx - x, d.cy - y) }))
-      .filter((n) => n.far <= PITCH)
-      .toSorted((a, b) => a.far - b.far)[0];
-    lei = word?.t.lei ?? near?.d.t.lei;
-  }
-  function away(e: PointerEvent) {
-    if (!(e.target instanceof Node) || box?.contains(e.target) !== true) lei = undefined;
+    const far = (d: { cx: number; cy: number }): number => Math.hypot(d.cx - x, d.cy - y);
+    const near = dots.filter((d) => far(d) <= PITCH).toSorted((a, b) => far(a) - far(b))[0];
+    lei = word?.t.lei ?? near?.t.lei;
   }
   /** One tab stop: left and right go from dot to dot, up and down to the nearest dot of the next line. */
   function onkeydown(e: KeyboardEvent) {
-    if (e.key === "Escape" && lei !== undefined) {
-      lei = undefined;
-      e.preventDefault();
-      return;
-    }
+    if (e.key === "Escape") lei = undefined;
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
     e.preventDefault();
-    const at = on === undefined ? -1 : dots.indexOf(on);
-    const lines = [...new Set(dots.map((d) => d.cy))];
+    const step = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
     const next =
       on === undefined
         ? dots[0]
-        : e.key === "ArrowLeft"
-          ? dots[at - 1]
-          : e.key === "ArrowRight"
-            ? dots[at + 1]
-            : dots
-                .filter(
-                  (d) => d.cy === lines[lines.indexOf(on.cy) + (e.key === "ArrowUp" ? -1 : 1)],
-                )
-                .toSorted((a, b) => Math.abs(a.cx - on.cx) - Math.abs(b.cx - on.cx))[0];
+        : e.key === "ArrowLeft" || e.key === "ArrowRight"
+          ? dots[dots.indexOf(on) + step]
+          : dots
+              .filter((d) => (d.cy - on.cy) * step > 0)
+              .toSorted(
+                (a, b) => (a.cy - b.cy) * step || Math.abs(a.cx - on.cx) - Math.abs(b.cx - on.cx),
+              )[0];
     if (next === undefined) return;
     lei = next.t.lei;
     // On a phone the chart is taller than the window: the page follows the dot, with room for its tooltip.
     const y = (box?.getBoundingClientRect().top ?? 0) + next.cy;
     const room = Math.min(120, innerHeight / 3);
-    const by = y < room ? y - room : y > innerHeight - room ? y - (innerHeight - room) : 0;
-    if (by !== 0) scrollBy({ top: by, behavior: "instant" });
+    scrollBy({
+      top: Math.min(0, y - room) || Math.max(0, y - innerHeight + room),
+      behavior: "instant",
+    });
   }
 
   const tipRows = (t: Tied): { label: string; value: string; colour?: string }[] => [
     {
       label: "Ultimate parent",
-      value: t.parent.name,
+      value: kin.length > 1 ? `${t.parent.name} (${String(kin.length)} dots)` : t.parent.name,
       colour: t.parent.country === UK ? COLOUR.parent : COLOUR.foreign,
     },
     { label: "Under the law of", value: countryName(t.parent.country) },
@@ -226,25 +174,22 @@
           ? formatQuarter(t.first)
           : `${formatQuarter(t.first)} to ${formatQuarter(t.last)}`,
     },
-    { label: "Matched by", value: t.clients[0].method },
+    { label: "Matched by", value: t.method },
   ];
   /** The tooltip's words in a sentence, for a screen reader. */
   const says = (t: Tied): string =>
-    [t.clients[0].client, ...tipRows(t).map((r) => `${r.label}: ${r.value}`)].join(", ");
-  const since = $derived(formatQuarterStart(clients.last - RECENT + 1));
+    [t.client, ...tipRows(t).map((r) => `${r.label}: ${r.value}`)].join(", ");
+  const since = $derived(formatQuarter(clients.last - RECENT + 1));
 </script>
-
-<!-- A tap anywhere else puts the tooltip away, as leaving does for a mouse. -->
-<svelte:document onpointerdown={away} />
 
 <div class="font-chart space-y-3">
   <Key
     label="When an entity was last named as a client"
     items={[
-      { label: `Named since ${since}`, colour: COLOUR.foreign, mark: "dot" },
+      { label: `Named since ${since}`, colour: ink.primary, mark: "dot" },
       {
         label: "Last named earlier",
-        colour: COLOUR.foreign,
+        colour: ink.primary,
         mark: "ring",
         gloss: `Last named as a client before ${since}. The parent is the one reported now, which may not have been the parent then.`,
       },
@@ -254,14 +199,15 @@
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
     class="relative touch-pan-y outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
-    style:height="{height}px"
+    style:height="{layout.height}px"
     bind:this={box}
+    {@attach dismiss(() => (lei = undefined))}
     bind:clientWidth={width}
     role="application"
     aria-roledescription="dot chart"
     aria-label="A dot for each of {formatCount(
       dots.length,
-    )} UK entities named as clients that name an ultimate parent, in rows by the country whose law the parent is under: {rows
+    )} UK entities named as clients that name an ultimate parent, in rows by the country whose law the parent is under: {clients.rows
       .map((r) => `${r.name} ${String(r.dots.length)}`)
       .join(', ')}. Arrow keys move between dots; the table view has every entity."
     tabindex="0"
@@ -277,7 +223,7 @@
       <Chart padding={{ left: 0, right: 0, top: 0, bottom: 0 }}>
         <Svg>
           <text x="0" y="13" class="axis-title"
-            >{formatCount(clients.uk)} matched UK entities, by ultimate parent</text
+            >{formatCount(matched)} matched UK entities, by ultimate parent</text
           >
           {#each parts as p, i (p.label)}
             <!-- A gap of the background parts it from the next. -->
@@ -298,9 +244,9 @@
               />
             {/if}
             <text
-              x={p.x}
+              x={i === 0 ? 0 : p.x1 - 1}
               y={WORDS + p.line * LINE}
-              text-anchor={p.anchor}
+              text-anchor={i === 0 ? "start" : "end"}
               class="mark-label"
               fill={ink.primary}>{p.label}</text
             >
@@ -326,8 +272,8 @@
                 fill={ink.primary}>{r.row.dots.length}</text
               >
             {/if}
+            {@const colour = r.row.code === UK ? COLOUR.parent : COLOUR.foreign}
             {#each r.dots as d (d.t.lei)}
-              {@const colour = d.t.parent.country === UK ? COLOUR.parent : COLOUR.foreign}
               <circle
                 cx={d.cx}
                 cy={d.cy}
@@ -345,7 +291,7 @@
                 class="mark-label"
                 fill={ink.primary}
                 opacity={on === undefined || kin.some((d) => d.t === l.t) ? 1 : 0.4}
-                >{l.client} <tspan fill={ink.secondary}>{l.parent}</tspan></text
+                >{l.client} <tspan fill={ink.secondary}>({l.t.parent.name})</tspan></text
               >
             {/each}
           {/each}
@@ -370,14 +316,16 @@
       <!-- Under its row in the upper half and over it in the lower, so the row's other dots stay in sight. -->
       <Tip
         x={narrow ? 0 : on.cx - 14}
-        y={on.cy + (on.cy < height / 2 ? 84 : narrow ? -98 : -84)}
+        y={on.cy + (on.cy < layout.height / 2 ? 84 : narrow ? -98 : -84)}
         gap={0}
         {width}
-        {height}
+        height={layout.height}
       >
         <TipRows
-          title={on.t.clients[0].client}
-          sub={`is ${on.t.legalName}${kin.length < 2 ? "" : `, one of ${plural(kin.length, "dot")} with this parent`}`}
+          title={on.t.client}
+          sub={on.t.legalName.toLowerCase() === on.t.client.toLowerCase()
+            ? ""
+            : `is ${on.t.legalName}`}
           rows={tipRows(on.t)}
         />
       </Tip>

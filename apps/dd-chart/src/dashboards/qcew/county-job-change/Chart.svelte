@@ -1,82 +1,78 @@
 <script lang="ts">
+  import { scaleLinear } from "d3-scale";
   import { ink } from "../../../palette";
-  import { MARKED } from "../marked.svelte";
+  import { MARKED, marked } from "../marked.svelte";
   import { formatChange, formatCount, formatPercent } from "../format";
+  import { scrub } from "../scrub";
   import Tip from "../Tip.svelte";
-  import { HEIGHT, WIDTH, type Atlas, type Comparison, type County, type Figure } from "./load";
-  import { BARS, DOWN, SPLIT, UP, binColor, colorOf, type Model } from "./model";
+  import { HEIGHT, WIDTH, type Comparison, type County, type Figure } from "./load";
+  import { BARS, DOWN, SPLIT, UP, binColor, type Model } from "./model";
 
-  // The map and its legend, a histogram of the same counties by the same colour classes. Hovering
-  // a county names it and marks its bar; hovering a bar picks out its counties on the map.
-  let {
-    atlas,
-    comparison,
-    model,
-    mark = "",
-  }: {
-    atlas: Atlas;
-    comparison: Comparison;
-    model: Model;
-    /** The two-digit FIPS code of a state to outline, "" for none. */
-    mark?: string;
-  } = $props();
-
-  const fill = (county: County) =>
-    county.outcome.kind === "change"
-      ? colorOf(county.outcome.change, model.step)
-      : "url(#cjc-none)";
-  const binOf = $derived(new Map(model.counted.map((c) => [c.county.id, c.bin])));
+  // The map and its legend, a histogram of the same counties by the same colour classes. Pointing
+  // at a county names it and marks its bar; pointing at a bar picks out its counties on the map.
+  let { comparison, model }: { comparison: Comparison; model: Model } = $props();
 
   let width = $state(0);
-  let tall = $state(0);
-  /** The county under the pointer, and where the pointer is in the container. */
-  let pointed = $state.raw<{ county: County; x: number; y: number }>();
-  /** The histogram bar under the pointer. */
+  const mapHeight = $derived((width * HEIGHT) / WIDTH);
+  /** The index of the county under the pointer, and where the pointer is on the map. */
+  let pointed = $state.raw<{ i: number; x: number; y: number }>();
+  /** The histogram bar under the pointer or the keyboard. */
   let bar = $state<number>();
-  const pointedBin = $derived(pointed && binOf.get(pointed.county.id));
+  const county = $derived(
+    pointed && bar === undefined ? comparison.counties[pointed.i] : undefined,
+  );
 
-  function point(e: PointerEvent) {
-    const box =
-      e.currentTarget instanceof Element ? e.currentTarget.getBoundingClientRect() : undefined;
-    const index = e.target instanceof SVGPathElement ? Number(e.target.dataset["i"] ?? "") : NaN;
-    const county = comparison.counties[index];
-    pointed = county && box && { county, x: e.clientX - box.left, y: e.clientY - box.top };
+  function point(e: PointerEvent & { readonly currentTarget: SVGSVGElement }) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const i = e.target instanceof SVGPathElement ? Number(e.target.dataset["i"]) : NaN;
+    pointed = { i, x: e.clientX - box.left, y: e.clientY - box.top };
   }
-
-  // Histogram geometry, in pixels of its own width.
-  const H = { top: 30, plot: 84, axis: 20, gap: 6 } as const;
-  const histWidth = $derived(Math.min(width, 640));
-  const unit = $derived((histWidth - 2 * H.gap) / BARS);
-  const xOfBar = (i: number) => i * unit + (i === 0 ? 0 : i === BARS - 1 ? 2 * H.gap : H.gap);
-  const xOfEdge = (k: number) => xOfBar(1 + (k + DOWN) * SPLIT);
-  const tallest = $derived(Math.max(1, ...model.bins));
-  const yOf = (n: number) => H.top + H.plot - (n / tallest) * H.plot;
-  const zero = $derived(xOfEdge(0));
-  const tickEvery = $derived(histWidth < 480 ? 2 : 1);
-
   const figure = (f: Figure) =>
-    f.kind === "jobs" ? formatCount(f.jobs) : f.kind === "withheld" ? "withheld" : "no county";
-  /** A class edge: "+20%", "−2.5%"; one decimal on a scale of 2.5% classes. */
-  const tick = (v: number) => formatChange(v, model.step < 0.05 ? 1 : 0);
+    typeof f === "number" ? formatCount(f) : f === "withheld" ? "withheld" : "no figure";
+  const whyNone = ({ id, from, to }: County) =>
+    from === "withheld" || to === "withheld"
+      ? "Withheld to protect employers' confidentiality."
+      : id.startsWith("09")
+        ? "Connecticut now reports nine planning regions instead of its counties."
+        : "The census does not list this county in every year.";
+
+  // The histogram's geometry, in pixels of its own width.
+  const [top, base] = [30, 114];
+  const histWidth = $derived(Math.min(width, 640));
+  const unit = $derived(histWidth / BARS);
+  const x = $derived(scaleLinear([0, BARS - 1], [unit / 2, histWidth - unit / 2]));
+  const y = $derived(scaleLinear([0, Math.max(1, ...model.bins)], [base, top]));
+  /** Where colour class `k` starts, counted from zero. */
+  const xOfEdge = (k: number) => (1 + (k + DOWN) * SPLIT) * unit;
+  const zero = $derived(xOfEdge(0));
+
+  /** An edge `k` classes from zero: "+20%", "−2.5%". */
+  const edge = (k: number) => formatChange(k * model.step).replace(".0%", "%");
   const describe = (i: number) =>
-    `${formatCount(model.bins[i] ?? 0)} counties ${
+    `${formatCount(model.bins[i] ?? 0)} of ${formatCount(model.binOf.size)} counties ${
       i === 0
-        ? `fell more than ${formatPercent(DOWN * model.step, model.step < 0.05 ? 1 : 0)}`
+        ? `fell more than ${formatPercent(DOWN * model.step)}`
         : i === BARS - 1
-          ? `grew ${tick(UP * model.step)} or more`
-          : `changed ${tick(((i - 1) / SPLIT - DOWN) * model.step)} to ${tick((i / SPLIT - DOWN) * model.step)}`
+          ? `grew ${formatPercent(UP * model.step)} or more`
+          : `changed ${edge((i - 1) / SPLIT - DOWN)} to ${edge(i / SPLIT - DOWN)}`
     }`;
 </script>
 
-<div bind:clientWidth={width} bind:clientHeight={tall} class="font-chart relative">
-  <div class="overflow-hidden">
+<!-- A tap keeps its tooltip until the next press anywhere. -->
+<svelte:window onpointerdowncapture={() => (pointed = undefined)} />
+
+<div bind:clientWidth={width} class="space-y-2 font-chart">
+  <div class="relative">
     <svg
       viewBox="0 0 {WIDTH} {HEIGHT}"
       class="block h-auto w-full"
       role="img"
       aria-label="Map of US counties coloured by change in jobs from {comparison.from} to {comparison.to}"
+      onpointerdown={point}
       onpointermove={point}
-      onpointerleave={() => (pointed = undefined)}
+      onpointerleave={(e) => {
+        if (e.pointerType !== "touch") pointed = undefined;
+      }}
     >
       <defs>
         <pattern
@@ -91,119 +87,96 @@
         </pattern>
       </defs>
       <g stroke={ink.surface} stroke-width="0.25" stroke-linejoin="round">
-        {#each comparison.counties as county, i (county.id)}
-          {@const dim = bar !== undefined && binOf.get(county.id) !== bar}
-          <path d={county.d} data-i={i} fill={dim ? ink.track : fill(county)} />
+        {#each comparison.counties as c, i (c.id)}
+          {@const bin = model.binOf.get(c.id)}
+          <path
+            d={c.d}
+            data-i={i}
+            fill={bar !== undefined && bin !== bar
+              ? ink.track
+              : bin === undefined
+                ? "url(#cjc-none)"
+                : binColor(bin)}
+          />
         {/each}
       </g>
-      <path
-        d={atlas.borders}
-        fill="none"
-        stroke={ink.surface}
-        stroke-width="1"
-        stroke-linejoin="round"
-      />
-      <path
-        d={atlas.states.get(mark) ?? ""}
-        fill="none"
-        stroke={MARKED}
-        vector-effect="non-scaling-stroke"
-        stroke-width="2"
-        stroke-linejoin="round"
-        pointer-events="none"
-      />
-      {#if pointed}
+      <g fill="none" stroke-linejoin="round" pointer-events="none">
+        <path d={comparison.borders} stroke={ink.surface} />
         <path
-          d={pointed.county.d}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width="1.5"
-          pointer-events="none"
-        />
-      {/if}
-    </svg>
-  </div>
-
-  {#if pointed}
-    {@const c = pointed.county}
-    {@const below = pointed.y > (width * HEIGHT) / WIDTH / 2}
-    <Tip
-      title={c.name}
-      facts={[
-        { label: `Jobs in ${String(comparison.from)}`, value: figure(c.from) },
-        { label: `Jobs in ${String(comparison.to)}`, value: figure(c.to) },
-        ...(c.outcome.kind === "change"
-          ? [{ label: "Change", value: formatChange(c.outcome.change), strong: true }]
-          : []),
-      ]}
-      note={c.outcome.kind === "none" ? c.outcome.why : undefined}
-      left={Math.max(0, Math.min(pointed.x + 14, width - 264))}
-      top={below ? undefined : pointed.y + 14}
-      bottom={below ? tall - pointed.y + 14 : undefined}
-    />
-  {/if}
-
-  {#if width > 0}
-    <svg
-      width={histWidth}
-      height={H.top + H.plot + H.axis}
-      class="mt-2 block overflow-visible"
-      role="group"
-      aria-label="Counties by change in jobs, coloured as on the map"
-    >
-      <text x={zero - 6} y={12} text-anchor="end" class="mark-label" fill={ink.primary}
-        >{formatCount(model.fewer)} with fewer jobs</text
-      >
-      <text x={zero + 6} y={12} class="mark-label" fill={ink.primary}
-        >{formatCount(model.counted.length - model.fewer)} with more</text
-      >
-      <line x1={zero} x2={zero} y1={2} y2={H.top + H.plot} stroke={ink.primary} />
-      {#each model.bins as n, i (i)}
-        {@const x = xOfBar(i) + 1}
-        <rect
-          {x}
-          y={yOf(n)}
-          width={Math.max(1, unit - 2)}
-          height={H.top + H.plot - yOf(n)}
-          fill={binColor(i)}
-          stroke={i === pointedBin || i === bar ? ink.primary : "none"}
+          d={comparison.states.get(marked.state)}
+          stroke={MARKED}
+          vector-effect="non-scaling-stroke"
           stroke-width="2"
         />
-        <rect
-          x={x - 1}
-          y={0}
-          width={unit}
-          height={H.top + H.plot}
-          fill="transparent"
-          role="img"
-          aria-label={describe(i)}
-          onpointerenter={() => (bar = i)}
-          onpointerleave={() => (bar = undefined)}
-        />
-      {/each}
-      <line x1={0} x2={histWidth} y1={H.top + H.plot} y2={H.top + H.plot} stroke={ink.axis} />
-      <!-- The end bars hold everything past the scale, so they take a label of their own in place of
-        the edge beside them; nothing falls below -100%. -->
-      {#each Array.from({ length: DOWN + UP - 1 }, (_, j) => j - DOWN + 1) as k (k)}
-        {#if k % tickEvery === 0 && k * model.step >= -1}
-          <text x={xOfEdge(k)} y={H.top + H.plot + 16} text-anchor="middle" class="tick"
-            >{tick(k * model.step)}</text
-          >
-        {/if}
-      {/each}
-      {#if DOWN * model.step < 1}
-        <text x={0} y={H.top + H.plot + 16} class="tick">&lt;{tick(-DOWN * model.step)}</text>
-      {/if}
-      <text x={histWidth} y={H.top + H.plot + 16} text-anchor="end" class="tick"
-        >&gt;{tick(UP * model.step)}</text
-      >
+        <path d={county?.d} stroke={ink.primary} stroke-width="1.5" />
+      </g>
     </svg>
-    {#if bar !== undefined}
+    {#if pointed && county}
+      {@const below = pointed.y > mapHeight / 2}
       <Tip
-        title={describe(bar)}
-        left={Math.max(0, Math.min(xOfBar(bar), width - 264))}
-        bottom={H.top + H.plot + H.axis + 4}
+        title={county.name}
+        facts={[
+          { label: `Jobs in ${String(comparison.from)}`, value: figure(county.from) },
+          { label: `Jobs in ${String(comparison.to)}`, value: figure(county.to) },
+          ...(county.change === undefined
+            ? []
+            : [{ label: "Change", value: formatChange(county.change), strong: true }]),
+        ]}
+        note={county.change === undefined ? whyNone(county) : undefined}
+        left={pointed.x + 14}
+        top={below ? undefined : pointed.y + 14}
+        bottom={below ? mapHeight - pointed.y + 14 : undefined}
       />
     {/if}
+  </div>
+
+  {#if width > 0}
+    <div class="relative">
+      <svg
+        width={histWidth}
+        height={base + 40}
+        class="block touch-pan-y overflow-visible outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
+        aria-label="Counties by change in jobs, coloured as on the map"
+        aria-valuetext={describe(bar ?? BARS - 1)}
+        {...scrub(x, [0, BARS - 1], bar, (i) => (bar = i))}
+      >
+        <text x={zero - 6} y={12} text-anchor="end" class="mark-label" fill={ink.primary}
+          >{formatCount(model.fewer)} counties lost jobs</text
+        >
+        <text x={zero + 6} y={12} class="mark-label" fill={ink.primary}
+          >{formatCount(model.binOf.size - model.fewer)} did not</text
+        >
+        <line x1={zero} x2={zero} y1={2} y2={base} stroke={ink.primary} />
+        {#each model.bins as n, i (i)}
+          <!-- A wider gap sets the end bars apart: they hold everything past the scale. -->
+          {@const gap = i === 0 || i === BARS - 1 ? 8 : 2}
+          <rect
+            x={i * unit + (i === 0 ? 1 : gap - 1)}
+            y={y(n)}
+            width={unit - gap}
+            height={base - y(n)}
+            fill={binColor(i)}
+            stroke={i === bar || (county && i === model.binOf.get(county.id))
+              ? ink.primary
+              : "none"}
+            stroke-width="2"
+          />
+        {/each}
+        <line x1={0} x2={histWidth} y1={base} y2={base} stroke={ink.axis} />
+        {#each Array.from({ length: DOWN + UP - 1 }, (_, j) => j - DOWN + 1) as k (k)}
+          {#if histWidth >= 480 || k % 2 === 0}
+            <text x={xOfEdge(k)} y={base + 16} text-anchor="middle" class="tick">{edge(k)}</text>
+          {/if}
+        {/each}
+        <text x={0} y={base + 16} class="tick">&lt; {edge(-DOWN)}</text>
+        <text x={histWidth} y={base + 16} text-anchor="end" class="tick">≥ {edge(UP)}</text>
+        <text x={histWidth / 2} y={base + 34} text-anchor="middle" class="axis-title"
+          >Number of counties by change in jobs</text
+        >
+      </svg>
+      {#if bar !== undefined}
+        <Tip title={describe(bar)} left={bar * unit} bottom={base + 44} />
+      {/if}
+    </div>
   {/if}
 </div>

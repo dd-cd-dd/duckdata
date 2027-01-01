@@ -1,6 +1,5 @@
 import type { Int32, Utf8 } from "apache-arrow";
-import { TABLE, countryName, once, read } from "../data";
-import { REGIONS } from "./regions";
+import { TABLE, countryName, groupBy, once, read, type COLOUR } from "../data";
 
 // All entities, whatever the state of their LEI, split in four ways. Each way is one query of an
 // outer and an inner code and a count, in which every LEI falls once, so all four add up to the
@@ -10,12 +9,12 @@ import { REGIONS } from "./regions";
 export const SPLITS = ["category", "ownership", "jurisdiction", "registration"] as const;
 export type SplitId = (typeof SPLITS)[number];
 
-/** What a tile is filled with: a meaning of `COLOUR`. */
-export type Tone = "entity" | "fund" | "parent" | "foreign" | "context";
+/** What a tile is filled with. */
+export type Tone = Exclude<keyof typeof COLOUR, "reference">;
 
 /** A tile: some entities, and the groups they fall into, if they are split any further. */
 export interface Group {
-  /** Its code, unique among its siblings. */
+  /** Its code, or a region's name: unique among its siblings. */
   readonly id: string;
   readonly label: string;
   readonly tone: Tone;
@@ -27,7 +26,9 @@ export interface Group {
 }
 type Name = Pick<Group, "label" | "tone" | "meaning">;
 
-const bySize = (a: Group, b: Group): number => b.entities - a.entities || a.id.localeCompare(b.id);
+/** The largest first. */
+export const bySize = (a: Group, b: Group): number =>
+  b.entities - a.entities || a.id.localeCompare(b.id);
 const sum = (groups: readonly Group[]): number => groups.reduce((s, g) => s + g.entities, 0);
 /** `groups` as one; a single group inside says nothing its outer one does not, and is left out. */
 const gather = (id: string, name: Name, groups: readonly Group[]): Group => ({
@@ -44,19 +45,13 @@ async function split(
   name: (outer: string, inner?: string) => Name,
 ): Promise<Group[]> {
   const rows = await read<{ whole: Utf8; part: Utf8; n: Int32 }>(sql, what);
-  return [...new Set(rows.map((r) => r.whole))]
-    .map((outer) =>
+  return [...groupBy(rows, (r) => r.whole)]
+    .map(([outer, parts]) =>
       gather(
         outer,
         name(outer),
-        rows
-          .filter((r) => r.whole === outer)
-          .map((r) => ({
-            id: r.part,
-            ...name(outer, r.part),
-            entities: r.n,
-            inside: [],
-          }))
+        parts
+          .map((r) => ({ id: r.part, ...name(outer, r.part), entities: r.n, inside: [] }))
           .toSorted(bySize),
       ),
     )
@@ -112,43 +107,42 @@ const ABROAD = "Highest parent it names is in another country";
 const UNKNOWN: Name = { label: "Parent's country not known", tone: "context" };
 /**
  * The place of an entity in the trees that accounting parents make, direct (D) and ultimate (U),
- * then what fits the place. A tie that has ended (INACTIVE, 59 rows) and one of an entity to itself
- * (3,286, nearly all self-managed funds) puts nobody in a tree; one whose status does not apply
- * (NULL, 377) does. The reasons that mean a parent exists are those of who-names-a-parent/load.ts.
+ * then what fits the place. A tie that has ended and one of an entity to itself put nobody in a
+ * tree; one whose status does not apply (the word NULL) does. The reasons that mean a parent exists
+ * are those of who-names-a-parent/load.ts.
  */
 const ownership = (): Promise<Group[]> =>
   split(
     `with ties as (
-  select child_lei, parent_lei, relationship_suffix as kind
+  select child_lei, parent_lei, relationship_suffix as kind, kind in ('D', 'U') as accounting
   from ${TABLE.relationships}
   where relationship_status <> 'INACTIVE' and child_lei <> parent_lei
 ), ends as (
-  select child_lei as lei, parent_lei as other, kind, true as below from ties
+  select child_lei as lei, parent_lei as other, kind, accounting, true as below from ties
   union all
-  select parent_lei, child_lei, kind, false from ties
-), members as (
-  select s.lei, s.other, s.kind, s.below, e.legal_jurisdiction_country as country
-  from ${TABLE.entities} as e
-  inner join ends as s on s.lei = e.lei
+  select parent_lei, child_lei, kind, accounting, false from ties
 ), tied as (
   select
-    m.lei,
-    m.country,
-    bool_or(m.below and m.kind in ('D', 'U')) as names_one,
-    bool_or(not m.below and m.kind in ('D', 'U')) as is_one,
-    coalesce(bool_or(not m.below and m.kind in ('D', 'U') and o.country <> m.country), false)
-      as reaches_abroad,
-    arg_max(o.country, m.kind) filter (m.below and m.kind in ('D', 'U')) as parent_country,
+    s.lei,
+    bool_or(s.below and s.accounting) as names_one,
+    bool_or(not s.below and s.accounting) as is_one,
+    bool_or(
+      not s.below and s.accounting
+      and o.legal_jurisdiction_country <> e.legal_jurisdiction_country
+    ) as reaches_abroad,
+    arg_max(o.legal_jurisdiction_country, s.kind) filter (s.below and s.accounting)
+      = e.legal_jurisdiction_country as at_home,
     case
-      when bool_or(m.below and m.kind = 'I') then 'branch'
-      when bool_or(m.below and m.kind = 'S') then 'subfund'
-      when bool_or(m.below and m.kind = 'F') then 'feeder'
-      when bool_or(m.below) then 'managed'
+      when bool_or(s.below and s.kind = 'I') then 'branch'
+      when bool_or(s.below and s.kind = 'S') then 'subfund'
+      when bool_or(s.below and s.kind = 'F') then 'feeder'
+      when bool_or(s.below) then 'managed'
       else 'over'
     end as fund_tie
-  from members as m
-  left join (select distinct lei, country from members) as o on o.lei = m.other
-  group by m.lei, m.country
+  from ends as s
+  inner join ${TABLE.entities} as e on e.lei = s.lei
+  left join ${TABLE.entities} as o on o.lei = s.other
+  group by s.lei, e.legal_jurisdiction_country
 ), untied as (
   select
     lei,
@@ -168,11 +162,9 @@ const ownership = (): Promise<Group[]> =>
       else 'tied'
     end as whole,
     case
-      when is_one and not names_one then if(reaches_abroad, 'abroad', 'home')
-      when not names_one then fund_tie
-      when parent_country = country then 'home'
-      when parent_country <> country then 'abroad'
-      else 'unknown'
+      when names_one then if(at_home is null, 'unknown', if(at_home, 'home', 'abroad'))
+      when is_one then if(reaches_abroad, 'abroad', 'home')
+      else fund_tie
     end as part,
     count(*) as n
   from tied
@@ -248,37 +240,32 @@ select 'alone', 'silent', ((select count(lei) from ${TABLE.entities}) - sum(n)):
 export const OWN_TILE = 0.01;
 /** The id of a group that is the smallest of its siblings folded together. */
 export const REMAINDER = "others";
-/** Codes GLEIF uses in place of a country's, and the four entities with none. */
+/** Codes GLEIF uses in place of a country's, and the entities with none. */
 export const NOT_PLACES: Readonly<Partial<Record<string, string>>> = {
   XX: "International bodies",
   UN: "United Nations",
   EU: "European Union",
   "": "Not stated",
 };
-const REGION_WORDS: Readonly<Partial<Record<string, string>>> = {
-  US: "state",
-  CA: "province",
-  AE: "emirate",
-};
 const jurisdiction = async (): Promise<Group[]> => {
   const all = await split(
+    // The list names a region with its country: "Delaware (United States of America)".
     `select
   coalesce(e.legal_jurisdiction_country, '') as whole,
-  if(e.legal_jurisdiction like '%-%', e.legal_jurisdiction, '') as part,
+  case
+    when e.legal_jurisdiction like '%-%'
+      then coalesce(split_part(j.name, ' (', 1), e.legal_jurisdiction)
+    else ''
+  end as part,
   count(*)::int as n
 from ${TABLE.entities} as e
+left join ${TABLE.jurisdictions} as j on j.jurisdiction_code = e.legal_jurisdiction
 group by all`,
     "entities by jurisdiction",
-    (country, region) => ({
-      label:
-        region === undefined
-          ? (NOT_PLACES[country] ?? countryName(country))
-          : region === ""
-            ? `No ${REGION_WORDS[country] ?? "region"} given`
-            : (REGIONS[region] ?? region),
-      // All of one colour. No region given is not grey: in half of the few countries with any it is
-      // nearly everyone, as in the United Kingdom, where it takes in England and Wales. And too few
-      // state no country (four) for a grey tile to be seen.
+    (country, region = NOT_PLACES[country] ?? countryName(country)) => ({
+      label: region === "" ? "No region given" : region,
+      // No region given is not grey: in half of the few countries with any it is nearly everyone,
+      // as in the United Kingdom, where it takes in England and Wales.
       tone: "entity",
     }),
   );
@@ -298,11 +285,6 @@ const registration = (): Promise<Group[]> => {
     meaning: "The LEI was not renewed when due",
   };
   const archival: Name = { label: "Moving, to be archived", tone: "context" };
-  const retired: Name = {
-    label: "Retired",
-    tone: "context",
-    meaning: "The LEI was closed, as the entity has ceased",
-  };
   return split(
     `select e.entity_status as whole, e.registration_status as part, count(*)::int as n
 from ${TABLE.entities} as e
@@ -315,7 +297,11 @@ group by all`,
       "ACTIVE/PENDING_TRANSFER": { label: "Moving to another issuer", tone: "context" },
       "ACTIVE/PENDING_ARCHIVAL": archival,
       INACTIVE: { label: "Ceased", tone: "context", meaning: "No longer registered or operating" },
-      "INACTIVE/RETIRED": retired,
+      "INACTIVE/RETIRED": {
+        label: "Retired",
+        tone: "context",
+        meaning: "The LEI was closed, as the entity has ceased",
+      },
       "INACTIVE/LAPSED": lapsed,
       "INACTIVE/PENDING_ARCHIVAL": archival,
       NULL: {
@@ -335,15 +321,12 @@ group by all`,
   );
 };
 
-const QUERIES = { category, ownership, jurisdiction, registration } as const satisfies Record<
-  SplitId,
-  () => Promise<Group[]>
->;
-const load = (id: SplitId) => once(async () => gather("all", ROOT, await QUERIES[id]()));
+const load = (groups: () => Promise<Group[]>) =>
+  once(async () => gather("all", ROOT, await groups()));
 /** The register under each split: one group of every entity. */
 export const LOAD = {
-  category: load("category"),
-  ownership: load("ownership"),
-  jurisdiction: load("jurisdiction"),
-  registration: load("registration"),
+  category: load(category),
+  ownership: load(ownership),
+  jurisdiction: load(jurisdiction),
+  registration: load(registration),
 } as const satisfies Record<SplitId, () => Promise<Group>>;

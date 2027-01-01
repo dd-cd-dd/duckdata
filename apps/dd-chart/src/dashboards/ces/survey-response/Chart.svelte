@@ -1,327 +1,239 @@
 <script lang="ts">
   import { scaleLinear } from "d3-scale";
   import { ink, labelInk, palette } from "../../../palette";
-  import { formatMonth, formatPoints } from "../format";
+  import { formatMonth, formatPercent, formatPoints } from "../format";
+  import { stepMonth } from "../keys";
   import Tip from "../Tip.svelte";
-  import { pct, yearOf, type Measure, type Month, type Rate, type Survey } from "./model";
+  import type { Month } from "./model";
 
-  let { survey }: { survey: Survey } = $props();
-
-  /** The closings in order, as steps of one ramp: what the first print rests on is darkest,
-   *  and light enough for the black line over it. */
-  const STEP: Readonly<Record<"c1" | "c2" | "c3", string>> = {
-    c1: palette.sequential.discrete(4),
-    c2: palette.sequential.discrete(2),
-    c3: palette.sequential.discrete(1),
-  };
+  let { months }: { months: readonly Month[] } = $props();
 
   let width = $state(0);
-  const pad = { left: 40, right: 12, top: 28 };
-  /** Pixels per percentage point in both panels, so their slopes compare. */
-  const PX = 2.6;
-  const top = { y0: pad.top, y1: pad.top + 100 * PX };
-  const months = $derived(survey.months);
-  const first = $derived(months[0]?.index ?? 0);
-  const last = $derived(months.at(-1)?.index ?? 0);
-  // Each month is drawn as a step one month wide, so a single missing month leaves a visible gap.
+  const narrow = $derived(width < 560);
+  const left = 40;
+  const right = 12;
+  const first = $derived(months[0]?.month ?? 0);
+  const last = $derived(months.at(-1)?.month ?? 0);
   const x = $derived(
     scaleLinear()
-      .domain([first, last + 1])
-      .range([pad.left, Math.max(pad.left + 1, width - pad.right)]),
+      .domain([first, last])
+      .range([left, Math.max(left + 1, width - right)]),
   );
-  const yTop = scaleLinear().domain([0, 100]).range([top.y1, top.y0]);
+  const decades = $derived(months.map((m) => m.month).filter((month) => month % 120 === 0));
 
-  // The response panel: its own range, rounded out to tens, at the same pixels per point.
-  const responses = $derived(
-    months.flatMap((m) => (typeof m.rates.rr === "number" ? [m.rates.rr] : [])),
+  /** Pixels per percentage point in both panels, so their slopes compare. */
+  const PX = 2.6;
+  const TOP = 28;
+  const BASE = TOP + 100 * PX;
+  const yTop = scaleLinear().domain([0, 100]).range([BASE, TOP]);
+  // The response panel has its own range, rounded out to tens.
+  const responses = $derived(months.filter((m) => m.rr !== null));
+  const rStart = $derived(responses[0]?.month ?? first);
+  const rates = $derived(responses.flatMap((m) => m.rr ?? []));
+  const rLo = $derived(Math.floor(Math.min(...rates) / 10) * 10);
+  const rHi = $derived(Math.ceil(Math.max(...rates) / 10) * 10);
+  const floor = $derived(BASE + 72 + (rHi - rLo) * PX);
+  const yBottom = $derived(
+    scaleLinear()
+      .domain([rLo, rHi])
+      .range([floor, BASE + 72]),
   );
-  const rLo = $derived(Math.floor(Math.min(...responses) / 10) * 10);
-  const rHi = $derived(Math.ceil(Math.max(...responses) / 10) * 10);
-  const bottom = $derived({ y0: top.y1 + 72, y1: top.y1 + 72 + (rHi - rLo) * PX });
-  const yBottom = $derived(scaleLinear().domain([rLo, rHi]).range([bottom.y1, bottom.y0]));
-  const height = $derived(bottom.y1 + 8);
-  const rStart = $derived(months.find((m) => typeof m.rates.rr === "number")?.index ?? first);
 
-  const num = (r: Rate): number | undefined => (typeof r === "number" ? r : undefined);
-  const f = (n: number) => n.toFixed(1);
-
-  /** Closed step paths from 0 up to `value`, one per run of months that have one. */
-  function area(value: (m: Month) => number | undefined) {
-    const paths: string[] = [];
-    let run: string[] = [];
-    const close = () => {
-      const [a, b] = [run[0]?.split(",")[0], run.at(-1)?.split(",")[0]];
-      if (a !== undefined && b !== undefined)
-        paths.push(`M${a},${f(yTop(0))}L${run.join("L")}L${b},${f(yTop(0))}Z`);
-      run = [];
-    };
-    for (const m of months) {
-      const v = value(m);
-      if (v === undefined) close();
-      else run.push(`${f(x(m.index))},${f(yTop(v))}`, `${f(x(m.index + 1))},${f(yTop(v))}`);
-    }
-    close();
-    return paths.join("");
-  }
-
-  /** A polyline through month centres, broken wherever `value` has none. */
-  function line(value: (m: Month) => number | undefined, y: (v: number) => number) {
+  /** A line through the months' values, broken where a month has none. */
+  function line(key: "c1" | "rr" | "a1" | "a2" | "a3", y: (v: number) => number) {
     let d = "";
-    let open = false;
+    let pen = "M";
     for (const m of months) {
-      const v = value(m);
-      if (v === undefined) {
-        open = false;
-        continue;
-      }
-      d += `${open ? "L" : "M"}${f(x(m.index + 0.5))},${f(y(v))}`;
-      open = true;
+      const v = m[key];
+      if (v !== null) d += `${pen}${x(m.month).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = v === null ? "M" : "L";
     }
     return d;
   }
 
-  // The areas are 12-month averages, the widest drawn first; the month-to-month first print is
-  // the thin line over them.
-  const areas = $derived(
-    (["c3", "c2", "c1"] as const).map((key) => ({ key, d: area((m) => m.smooth[key]) })),
-  );
-  const monthly = $derived(line((m) => num(m.rates.c1), yTop));
-  const response = $derived(
-    line(
-      (m) => num(m.rates.rr),
-      (v) => yBottom(v),
+  /** What the first print rests on is the darkest step of the ramp, and light enough for black over it. */
+  const FIRST = palette.sequential.discrete(4);
+  const by = $derived(narrow ? "" : "by the ");
+  /** The 12-month averages, widest first, each named `drop` px under its edge in the survey's early years. */
+  const bands = $derived([
+    { key: "a3", fill: palette.sequential.discrete(1), name: `+ ${by}second revision`, drop: 13 },
+    { key: "a2", fill: palette.sequential.discrete(2), name: `+ ${by}first revision`, drop: 16 },
+    { key: "a1", fill: FIRST, name: "In by the first print", drop: 60 },
+  ] as const);
+  function area(key: "a1" | "a2" | "a3") {
+    const has = months.filter((m) => m[key] !== null).map((m) => x(m.month).toFixed(1));
+    return `${line(key, yTop)}L${has.at(-1) ?? ""},${String(BASE)}L${has[0] ?? ""},${String(BASE)}Z`;
+  }
+  const peak = $derived(
+    months.reduce<Month | undefined>(
+      (best, m) => (m.full && (m.a1 ?? 0) > (best?.a1 ?? 0) ? m : best),
+      undefined,
     ),
   );
 
-  // Band labels sit in the survey's early years, at the middle of each band's average there.
-  const early = $derived(months.slice(24, 96));
-  const avg = (key: Measure) => {
-    const vs = early.flatMap((m) => (typeof m.rates[key] === "number" ? [m.rates[key]] : []));
-    return vs.reduce((a, b) => a + b, 0) / Math.max(1, vs.length);
-  };
-  const narrow = $derived(width < 560);
-  const labels = $derived([
-    { text: narrow ? "First print" : "In hand at the first print", y: avg("c1") / 2, on: STEP.c1 },
-    {
-      text: narrow ? "+ first revision" : "+ by the first revision",
-      // Higher on a phone, where the monthly line climbs into the name.
-      y: (avg("c1") + avg("c2")) / 2 + (narrow ? 5 : 0),
-      on: STEP.c2,
-    },
-    {
-      text: narrow ? "+ second revision" : "+ by the second revision",
-      y: (avg("c2") + avg("c3")) / 2,
-      on: STEP.c3,
-    },
-  ]);
-  const yearTicks = $derived.by(() => {
-    const out: number[] = [];
-    for (let y = Math.ceil(yearOf(first) / 10) * 10; y * 12 <= last; y += 10) out.push(y);
-    return out;
-  });
-
   // Pointer and keyboard both move one month cursor.
-  let at = $state<number | undefined>(undefined);
-  const hovered = $derived(at === undefined ? undefined : months.find((m) => m.index === at));
-  function point(e: PointerEvent) {
-    const box = (
-      e.currentTarget instanceof Element ? e.currentTarget : null
-    )?.getBoundingClientRect();
-    if (box === undefined) return;
-    const i = Math.floor(x.invert(e.clientX - box.left));
-    at = Math.min(last, Math.max(first, i));
-  }
-  function onkeydown(e: KeyboardEvent) {
-    const step: Readonly<Record<string, number>> = {
-      ArrowLeft: -1,
-      ArrowDown: -1,
-      ArrowRight: 1,
-      ArrowUp: 1,
-      PageDown: -12,
-      PageUp: 12,
-    };
-    const by = step[e.key];
-    const to =
-      e.key === "Home"
-        ? first
-        : e.key === "End"
-          ? last
-          : by === undefined
-            ? undefined
-            : (at ?? last) + by;
-    if (to === undefined) return;
-    e.preventDefault();
-    at = Math.min(last, Math.max(first, to));
-  }
+  let at = $state<number>();
+  const hovered = $derived(months.find((m) => m.month === at));
+  const point = (e: MouseEvent) => {
+    at = Math.max(first, Math.min(last, Math.round(x.invert(e.offsetX))));
+  };
 
-  const describe = (r: Rate): string =>
-    typeof r === "number"
-      ? pct(r)
-      : r === "pending"
-        ? "not closed yet"
-        : r === "missing"
-          ? "not published"
-          : "not recorded";
-  const rows = (m: Month) => [
-    { label: "First print", value: describe(m.rates.c1), strong: true },
-    { label: "First revision", value: describe(m.rates.c2), strong: false },
-    { label: "Second revision", value: describe(m.rates.c3), strong: false },
-    ...(typeof m.rates.c1 === "number" && typeof m.rates.c3 === "number"
-      ? [
-          {
-            label: "Arrived after the print",
-            value: formatPoints((m.rates.c3 - m.rates.c1) / 100, true),
-            strong: false,
-          },
-        ]
-      : []),
-  ];
+  /** The month's rates with their averages; a rate closes `wait` months after the first print. */
+  const facts = (m: Month) => {
+    const row = (label: string, rate: number | null, average: number | null, wait: number) => ({
+      label,
+      value: [
+        rate !== null
+          ? formatPercent(rate / 100)
+          : m.month > last - wait
+            ? "not closed yet"
+            : "not published",
+        ...(average === null ? [] : [formatPercent(average / 100)]),
+      ].join(" · "),
+      strong: wait === 0,
+    });
+    return [
+      row("By the first print", m.c1, m.a1, 0),
+      row("By the first revision", m.c2, m.a2, 1),
+      row("By the second revision", m.c3, m.a3, 2),
+      ...(m.c1 === null || m.c3 === null
+        ? []
+        : [{ label: "Gained after the print", value: formatPoints((m.c3 - m.c1) / 100, true) }]),
+      ...(m.month < rStart ? [] : [row("Private response rate", m.rr, null, 2)]),
+    ];
+  };
 </script>
 
-<div class="font-chart relative" bind:clientWidth={width} style:height="{height}px">
+<div class="font-chart relative" bind:clientWidth={width} style:height="{floor + 24}px">
   {#if width > 0}
+    <!-- A tap sends no pointermove, only a click, which comes after the leave and blur that clear. -->
     <svg
       {width}
-      {height}
+      height={floor + 24}
       role="slider"
       tabindex="0"
-      aria-label="Month: share of the CES sample collected by the first print and the two revisions since {yearOf(
-        first,
-      )}, and the private response rate since {yearOf(
-        rStart,
-      )}. Arrow keys step a month, Page Up and Down a year."
+      aria-label="Month: share of the sample collected by the first print and the two revisions, and the private response rate. Arrow keys step a month, Page Up and Down a year."
       aria-valuemin={first}
       aria-valuemax={last}
       aria-valuenow={at ?? last}
-      aria-valuetext={hovered === undefined
-        ? undefined
-        : `${formatMonth(hovered.index)}: ${rows(hovered)
-            .map((r) => `${r.label} ${r.value}`)
-            .join(", ")}`}
+      aria-valuetext={months
+        .filter((m) => m.month === (at ?? last))
+        .map(
+          (m) =>
+            `${formatMonth(m.month)}, rate and 12-month average: ${facts(m)
+              .map((r) => `${r.label} ${r.value}`)
+              .join(", ")}`,
+        )
+        .join("")}
       class="block outline-offset-2 focus-visible:outline-2 focus-visible:outline-ink"
       onpointermove={point}
-      onpointerdown={point}
+      onclick={point}
       onpointerleave={() => (at = undefined)}
       onblur={() => (at = undefined)}
-      {onkeydown}
+      onkeydown={(e) => (at = stepMonth(e, at ?? last, first, last) ?? at)}
     >
       <text x="0" y="12" class="axis-title">Share of the sample collected</text>
       {#each [0, 25, 50, 75, 100] as t (t)}
-        <text x={pad.left - 6} y={yTop(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text>
+        <text x={left - 6} y={yTop(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text>
+        <line x1={left} x2={x(last)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
       {/each}
-      <g class="mark-label">
-        {#each [0, 25, 50, 75, 100] as t (t)}
-          <line x1={pad.left} x2={x(last + 1)} y1={yTop(t)} y2={yTop(t)} stroke={ink.hairline} />
-        {/each}
-        {#each areas as a (a.key)}
-          <path d={a.d} fill={STEP[a.key]} />
-        {/each}
-        <path
-          d={monthly}
-          fill="none"
-          stroke={ink.primary}
-          stroke-width={width < 760 ? 0.5 : 1}
-          stroke-linejoin="round"
-        />
-        {#each labels as l (l.text)}
+      {#each bands as b (b.key)}
+        <path d={area(b.key)} fill={b.fill} />
+      {/each}
+      <path
+        d={line("c1", yTop)}
+        fill="none"
+        stroke={labelInk(FIRST)}
+        stroke-width={narrow ? 0.5 : 1}
+        stroke-linejoin="round"
+      />
+      <g class="mark-label font-medium" paint-order="stroke" stroke-width="3">
+        {#each bands as b (b.key)}
           <text
             x={x(first + 18)}
-            y={yTop(l.y)}
+            y={yTop(months[48]?.[b.key] ?? 0) + b.drop}
             dy="0.32em"
-            fill={labelInk(l.on)}
-            paint-order="stroke"
-            stroke={l.on}
-            stroke-width="3"
-            class="font-medium">{l.text}</text
+            fill={labelInk(b.fill)}
+            stroke={b.fill}>{b.name}</text
           >
         {/each}
-
-        <circle
-          cx={x(survey.peak.index + 0.5)}
-          cy={yTop(survey.peak.pct)}
-          r="3.5"
-          fill={ink.primary}
-          stroke={ink.surface}
-          stroke-width="1.5"
-        />
-        <text
-          x={x(survey.peak.index + 0.5)}
-          y={yTop(survey.peak.pct) + 44}
-          text-anchor="middle"
-          fill={labelInk(STEP.c1)}
-          paint-order="stroke"
-          stroke={STEP.c1}
-          stroke-width="3"
-          class="font-medium"
-        >
-          {yearOf(survey.peak.index)}
-        </text>
+        <!-- The headline's two ends: the highest 12-month average of the first print, and the newest. -->
+        {#each [peak, months.at(-1)] as m, i (i)}
+          {#if m && m.a1 !== null}
+            <circle
+              cx={x(m.month)}
+              cy={yTop(m.a1)}
+              r="3.5"
+              paint-order="normal"
+              fill={ink.primary}
+              stroke={ink.surface}
+              stroke-width="1.5"
+            />
+            <text
+              x={x(m.month) - 3 * i}
+              y={yTop(m.a1) + 52}
+              text-anchor={i === 0 ? "middle" : "end"}
+              fill={labelInk(FIRST)}
+              stroke={FIRST}
+              >{formatPercent(m.a1 / 100, 0)}
+              {i === 0 ? `in ${String(Math.floor(m.month / 12))}` : "now"}</text
+            >
+          {/if}
+        {/each}
       </g>
 
-      <!-- Bottom panel: the response rate, its own measure, on its own axis. -->
+      <text x={x(rStart) - 36} y={BASE + 54} class="axis-title">Private response rate</text>
       {#each yBottom.ticks(2) as t (t)}
-        <line
-          x1={x(rStart)}
-          x2={x(last + 1)}
-          y1={yBottom(t)}
-          y2={yBottom(t)}
-          stroke={ink.hairline}
-        />
+        <line x1={x(rStart)} x2={x(last)} y1={yBottom(t)} y2={yBottom(t)} stroke={ink.hairline} />
         <text x={x(rStart) - 6} y={yBottom(t)} dy="0.32em" text-anchor="end" class="tick">{t}%</text
         >
       {/each}
-      <text x={x(rStart) - 36} y={bottom.y0 - 18} class="axis-title">Private response rate</text>
       <path
-        d={response}
+        d={line("rr", yBottom)}
         fill="none"
         stroke={ink.primary}
         stroke-width="2"
         stroke-linejoin="round"
       />
 
-      {#each yearTicks as y (y)}
-        <text x={x(y * 12)} y={top.y1 + 18} text-anchor="middle" class="tick">{y}</text>
-        <line x1={x(y * 12)} x2={x(y * 12)} y1={top.y1} y2={top.y1 + 5} stroke={ink.axis} />
+      {#each decades as month (month)}
+        {#each month < rStart ? [BASE] : [BASE, floor] as y (y)}
+          <line x1={x(month)} x2={x(month)} y1={y} y2={y + 5} stroke={ink.axis} />
+          <text x={x(month)} y={y + 18} text-anchor="middle" class="tick">{month / 12}</text>
+        {/each}
       {/each}
 
-      {#if hovered !== undefined}
-        {@const cx = x(hovered.index + 0.5)}
-        <line x1={cx} x2={cx} y1={top.y1} y2={bottom.y1} stroke={ink.axis} />
-        <g>
-          <line x1={cx} x2={cx} y1={top.y0} y2={top.y1} stroke={ink.primary} stroke-opacity="0.6" />
-          {#each ["c1", "c2", "c3"] as const as k (k)}
-            {@const v = num(hovered.rates[k])}
-            {#if v !== undefined}
-              <circle
-                {cx}
-                cy={yTop(v)}
-                r="3"
-                fill={ink.primary}
-                stroke={ink.surface}
-                stroke-width="1.5"
-              />
-            {/if}
-          {/each}
-        </g>
-        {@const r = num(hovered.rates.rr)}
-        {#if r !== undefined}
-          <circle {cx} cy={yBottom(r)} r="3" fill={ink.primary} />
+      {#if hovered}
+        {@const cx = x(hovered.month)}
+        <line
+          x1={cx}
+          x2={cx}
+          y1={TOP}
+          y2={hovered.rr === null ? BASE : floor}
+          stroke={ink.secondary}
+        />
+        {#each [hovered.a1, hovered.a2, hovered.a3].flatMap((a) => a ?? []) as a, i (i)}
+          <circle
+            {cx}
+            cy={yTop(a)}
+            r="3"
+            fill={ink.primary}
+            stroke={ink.surface}
+            stroke-width="1.5"
+          />
+        {/each}
+        {#if hovered.rr !== null}
+          <circle {cx} cy={yBottom(hovered.rr)} r="3" fill={ink.primary} />
         {/if}
       {/if}
     </svg>
-    {#if hovered !== undefined}
-      {@const cx = x(hovered.index + 0.5)}
+    {#if hovered}
       <Tip
-        title={formatMonth(hovered.index)}
-        sub="Share of the sample collected by"
-        facts={[
-          ...rows(hovered),
-          ...(hovered.index >= rStart
-            ? [{ label: "Response rate", value: describe(hovered.rates.rr) }]
-            : []),
-        ]}
-        width="w-60"
-        at={cx > width / 2 ? { top: 16, right: width - cx + 12 } : { top: 16, left: cx + 12 }}
+        title={formatMonth(hovered.month)}
+        sub="The month's rate · its 12-month average"
+        facts={facts(hovered)}
+        width={264}
+        at={{ x: x(hovered.month), within: width, top: 16 }}
       />
     {/if}
   {/if}

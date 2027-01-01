@@ -12,7 +12,6 @@
   /** Panels per row: as many as keep each at least about 210px wide. */
   const cols = $derived(Math.max(2, Math.min(5, Math.floor((gridWidth + 16) / 226))));
 
-  const size = (p: Pair, i: number) => (p.jobs[i] ?? 0) / (p.establishments[i] ?? 1);
   /** The index range of a set of pairs, padded a little, for a shared log scale. */
   function span(pairs: readonly Pair[]): readonly [number, number] {
     const all = pairs.flatMap((p) => [...p.establishmentsIndex, ...p.jobsIndex]);
@@ -22,10 +21,10 @@
 
 <Section
   title="Workplaces have multiplied faster than jobs, so the average one has shrunk"
-  deck="Establishments (a shop, an office, a plant) and, in blue, the jobs in them, each as an index of 1990 on a log scale."
+  deck="Establishments (a shop, an office, a plant) and, in blue, the jobs in them, on a log scale."
   {load}
-  what="36 years of national establishment counts"
-  height="836px"
+  what="national establishment counts"
+  height="890px"
 >
   {#snippet children(sizes: Sizes)}
     {@const { years, total, sectors } = sizes}
@@ -42,15 +41,14 @@
         ></span>Got bigger</span
       >
     </div>
+    {@const base = `(${String(years[0] ?? "")} = 100)`}
     <div class="font-chart">
-      <p class="axis-title">
-        {at === undefined
-          ? `All employers, private and public (${String(years[0] ?? "")} = 100)`
-          : `All employers, ${String(years[at] ?? "")}: ${formatSize(size(total, at))} jobs per workplace`}
-      </p>
+      <p class="axis-title">All employers, private and public {base}</p>
       <Panel pair={total} {years} domain={span([total])} height={220} big bind:at />
     </div>
-    <p class="font-chart axis-title">Private sectors, most shrunk first</p>
+    <p class="font-chart axis-title">
+      Private sectors by change in jobs per workplace, most shrunk first {base}
+    </p>
     {@const domain = span(sectors)}
     <div
       bind:clientWidth={gridWidth}
@@ -61,9 +59,11 @@
         <div>
           <p class="flex items-baseline justify-between gap-2">
             <span class="axis-title truncate" title={p.full}>{p.name}</span>
-            {#if at !== undefined}
-              <span class="mark-label text-secondary tabular-nums">{formatSize(size(p, at))}</span>
-            {/if}
+            <span class="mark-label whitespace-nowrap text-secondary tabular-nums"
+              >{at === undefined
+                ? formatChange(p.change, 0)
+                : `${String(years[at] ?? "")}: ${formatSize(p.sizes[at] ?? 0)}`}</span
+            >
           </p>
           <Panel
             pair={p}
@@ -83,7 +83,7 @@
     {@const n = years.length}
     {@const [first, latest] = [String(years[0] ?? ""), String(years[n - 1] ?? "")]}
     <TableView
-      summary="{sectors.length + 1} rows; * linked across the 2013 reclassification"
+      summary="{sectors.length} sectors; * change leaves out the 2013 break, when about 500K household employers moved from Other services to Health care"
       columns={[
         "Industry",
         `Establishments ${first}`,
@@ -102,9 +102,9 @@
           formatCompact(p.establishments[n - 1] ?? 0),
           formatCompact(p.jobs[0] ?? 0),
           formatCompact(p.jobs[n - 1] ?? 0),
-          formatSize(size(p, 0)),
-          formatSize(size(p, n - 1)),
-          `${formatChange(p.change - 1, 0)}${p.breaks.length > 0 ? "*" : ""}`,
+          formatSize(p.sizes[0] ?? 0),
+          formatSize(p.sizes[n - 1] ?? 0),
+          `${formatChange(p.change, 0)}${p.breaks.length > 0 ? "*" : ""}`,
         ],
       }))}
     />

@@ -1,6 +1,6 @@
-import type { Float64, Int32 } from "apache-arrow";
+import type { Float64 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { formatPercent } from "../format";
+import { ink, palette } from "../../../palette";
 
 /**
  * Where a rate sits on the price grid: on an eighth of a point (6.625), one hundredth or one
@@ -11,18 +11,28 @@ export type Kind = "eighth" | "under" | "other";
 export const kindOf = (milli: number): Kind =>
   milli % 125 === 0 ? "eighth" : milli % 500 === 490 || milli % 500 === 499 ? "under" : "other";
 
-export const KIND_LABEL: Readonly<Record<Kind, string>> = {
-  eighth: "on an eighth of a point",
-  under: "just under a half or whole point",
-  other: "off the grid",
+export const KIND: Readonly<
+  Record<Kind, Readonly<Record<"label" | "example" | "colour", string>>>
+> = {
+  eighth: {
+    label: "On an eighth of a point",
+    example: "6.625%",
+    colour: palette.categorical[0],
+  },
+  under: {
+    label: "Just under a half or whole point",
+    example: "6.49%, 5.99%",
+    colour: palette.categorical[1],
+  },
+  other: { label: "Any other rate", example: "6.55%", colour: ink.axis },
 };
 
-/** The drawn rate axis, in thousandths of a point; 98.4% to 99.97% of each year's rates fall inside. */
+/** The drawn rate axis, in thousandths of a point. */
 export const LOW = 1500;
 export const HIGH = 11000;
 
 /** How many 30-year loans of one year carry one exact rate. */
-export interface Count {
+interface Count {
   /** The note rate in thousandths of a point: 6625 is 6.625%. Every filed rate has at most three decimals. */
   readonly milli: number;
   readonly loans: number;
@@ -39,21 +49,20 @@ export interface Spread {
   readonly q3: number;
   /** The single most common rate. */
   readonly mode: Count;
-  readonly shares: Readonly<Record<Kind, number>>;
-  /** Share of the year's loans whose rate is off the drawn axis, below LOW or above HIGH. */
+  /** Shares of the year's loans: on an eighth, just under a half or whole point, off the drawn axis. */
+  readonly eighth: number;
+  readonly under: number;
   readonly outside: number;
 }
 
 /**
- * Every distinct interest rate on one year's 30-year loans, with its count, and what they add up
- * to. A 30-year loan is a 360-month term with a reported rate spread, which excludes purchased
- * loans (so no loan is counted twice), reverse mortgages and the exempt; rates outside 0.5 to 20,
- * the FIG's own warning levels, are typos and typed codes (1111, 795,000) and are dropped. Three
- * columns of one year, about 20 MiB, return some 4,000 to 7,000 rows.
+ * One year's rates on 360-month loans with a reported rate spread: originated, or approved and not
+ * taken up. That leaves out purchased loans (so none is counted twice), reverse mortgages and the
+ * exempt. Rates outside 0.5 to 20, the FIG's own warning levels, are typos and typed codes.
  */
 export async function loadSpread(year: number): Promise<Spread> {
-  const counts = await fetched<{ milli: Int32; loans: Float64 }>(
-    `select round(interest_rate * 1000)::int as milli, count(*)::double as loans
+  const counts = await fetched<{ milli: Float64; loans: Float64 }>(
+    `select round(interest_rate * 1000) as milli, count(*)::double as loans
 from lake.data.ffiec.hmda.repayment_terms
 where activity_year = ${String(year)} and loan_term_months = 360 and rate_spread_status = 'reported'
   and interest_rate between 0.5 and 20
@@ -61,23 +70,16 @@ group by 1
 order by 1`,
     { by: "activity_year", values: [year] },
   );
-  const loans = counts.reduce((sum, c) => sum + c.loans, 0);
-  const [head] = counts;
-  if (head === undefined) throw new Error(`no 30-year loans with a rate in ${String(year)}`);
-  // The rate at which the running count first reaches each share of the year's loans.
-  const at = (p: number): number => {
+  if (counts.length === 0) throw new Error(`no 30-year loans with a rate in ${String(year)}`);
+  const count = (test: (milli: number) => boolean): number =>
+    counts.reduce((sum, c) => (test(c.milli) ? sum + c.loans : sum), 0);
+  const loans = count(() => true);
+  const mode = counts.reduce((top, c) => (c.loans > top.loans ? c : top));
+  // The rate at which the running count first reaches a share of the year's loans.
+  const at = (share: number): number => {
     let running = 0;
-    for (const c of counts) if ((running += c.loans) >= p * loans) return c.milli;
-    return counts.at(-1)?.milli ?? head.milli;
+    return counts.find((c) => (running += c.loans) >= share * loans)?.milli ?? mode.milli;
   };
-  const by: Record<Kind, number> = { eighth: 0, under: 0, other: 0 };
-  let mode = head;
-  let outside = 0;
-  for (const c of counts) {
-    by[kindOf(c.milli)] += c.loans;
-    if (c.loans > mode.loans) mode = c;
-    if (c.milli < LOW || c.milli > HIGH) outside += c.loans;
-  }
   return {
     year,
     counts,
@@ -86,18 +88,12 @@ order by 1`,
     median: at(0.5),
     q3: at(0.75),
     mode,
-    shares: { eighth: by.eighth / loans, under: by.under / loans, other: by.other / loans },
-    outside: outside / loans,
+    eighth: count((milli) => kindOf(milli) === "eighth") / loans,
+    under: count((milli) => kindOf(milli) === "under") / loans,
+    outside: count((milli) => milli < LOW || milli > HIGH) / loans,
   };
 }
 
 /** A rate in thousandths of a point as a percent with no trailing zeros: 6.625%, 6.5%, 5.99%, 7%. */
 export const formatRate = (milli: number): string =>
   `${(milli / 1000).toFixed(3).replace(/\.?0+$/, "")}%`;
-
-/** A span of rates in points: "0.5 point", "1.875 points". */
-export const formatPoints = (milli: number): string =>
-  `${(milli / 1000).toFixed(3).replace(/\.?0+$/, "")} ${milli === 1000 ? "point" : "points"}`;
-
-/** A share of a year's loans: one decimal, three for the slivers under a tenth of a percent. */
-export const formatShare = (share: number): string => formatPercent(share, share < 0.001 ? 3 : 1);

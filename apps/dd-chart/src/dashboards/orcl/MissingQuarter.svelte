@@ -1,10 +1,10 @@
 <script lang="ts">
   import { ink } from "../../palette";
+  import Annotation from "./Annotation.svelte";
   import { MISSING_QUARTER_LABEL } from "./data";
 
-  // 2023 Q2, which no firm's page shows: the page's one hatch, and its one label. An SVG group for
-  // inside a chart's <Svg>, over the span of the quarter (and of whatever else cannot be drawn for
-  // want of it: the quarter after, in a chart of changes). Hatching means nothing else on the page.
+  // The quarter no firm's page shows: the page's one hatch, over whatever cannot be drawn for want
+  // of it. An SVG group for inside a chart's <Svg>.
   let {
     x,
     y = 0,
@@ -12,7 +12,6 @@
     height,
     label = true,
     labelX,
-    labelY,
     anchor = "middle",
   }: {
     /** The hatched box, in the plot's px. */
@@ -20,15 +19,13 @@
     y?: number;
     width: number;
     height: number;
-    /** Whether "2023 Q2: not published" is written: once a chart, where two boxes are drawn. */
+    /** Whether its label is written: once a chart, where two boxes are drawn. */
     label?: boolean;
-    /** Where the label's baseline starts, ends or is centred: 6 px above the box's middle unless given. */
+    /** Where the label, 6 px above the box, starts, ends or is centred: the box's middle unless given. */
     labelX?: number;
-    labelY?: number;
     anchor?: "start" | "middle" | "end";
   } = $props();
 
-  /** Names this hatch apart from every other on the page. */
   const hatch = $props.id();
 </script>
 
@@ -46,17 +43,12 @@
   </defs>
   <rect {x} {y} width={Math.max(0, width)} height={Math.max(0, height)} fill="url(#{hatch})" />
   {#if label}
-    <!-- Knocked out of whatever is behind it, as it may sit inside the plot. -->
-    <text
+    <Annotation
       x={labelX ?? x + width / 2}
-      y={labelY ?? y - 6}
-      text-anchor={anchor}
-      class="mark-label"
+      y={y - 6}
+      text={MISSING_QUARTER_LABEL}
+      {anchor}
       fill={ink.secondary}
-      stroke={ink.surface}
-      stroke-width="3"
-      stroke-linejoin="round"
-      paint-order="stroke">{MISSING_QUARTER_LABEL}</text
-    >
+    />
   {/if}
 </g>

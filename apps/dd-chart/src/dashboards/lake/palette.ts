@@ -19,33 +19,25 @@ export interface Paint {
 
 const [blue, orange, pink, red, green, yellow, cyan] = palette.categorical;
 
-/** The sources the lake holds today, on blue, pink, orange and green. Name a new one here to fix its colour. */
-const SOURCE_FILLS: ReadonlyMap<string, CssColor> = new Map([
+/** Every source by name, so a new one never repaints another: it is neutral until named here. */
+const SOURCE_FILLS: ReadonlyMap<string | undefined, CssColor> = new Map([
   ["bls", blue],
   ["fanniemae", pink],
   ["ffiec", orange],
   ["fred", green],
+  ["gleif", red],
+  ["orcl", yellow],
+  ["ukec", cyan],
 ]);
-/** The rest of the palette, for sources not named above in alphabetical order; past these, neutral. */
-const SPARE_FILLS: readonly CssColor[] = [red, yellow, cyan];
 
 /** Marks spanning sources: one light grey everywhere, so the key matches the charts. */
 const NEUTRAL: CssColor = `color-mix(in srgb, ${ink.light} 70%, ${palette.marker_color})`;
 
-/** The paint of any schema path (`["raw", "bls", "qcew"]`), given every source in the lake. */
-export function paints(sources: readonly string[]): (path: readonly string[]) => Paint {
-  const spare = sources.filter((source) => !SOURCE_FILLS.has(source)).sort();
-  return ([layer, source]) => {
-    const fill =
-      source === undefined
-        ? NEUTRAL
-        : (SOURCE_FILLS.get(source) ?? SPARE_FILLS[spare.indexOf(source)] ?? NEUTRAL);
-    return {
-      fill,
-      raw: layer === "raw",
-    };
-  };
-}
+/** The paint of any schema path: `["raw", "bls", "qcew"]`, or [] for the lake. */
+export const paintOf = ([layer, source]: readonly string[]): Paint => ({
+  fill: SOURCE_FILLS.get(source) ?? NEUTRAL,
+  raw: layer === "raw",
+});
 
 /** A band under the pointer: its colour, paler, so black text on it only gains contrast. */
 export const hoverFill = (fill: CssColor): CssColor =>

@@ -1,5 +1,5 @@
-import { NO_COMMENT, type Catalog, type CatalogTable, type Comment } from "./catalog";
-import { paints, type Paint } from "./palette";
+import type { Catalog, CatalogTable, ColumnInfo, Comment } from "./catalog";
+import { paintOf, type Paint } from "./palette";
 
 /** The lake's levels, outermost first: duckdata.<layer>.<source>.<dataset>.<table>. */
 export type Level = "lake" | "layer" | "source" | "dataset" | "table";
@@ -9,9 +9,8 @@ interface Totals {
   /** Top-level columns, summed over the tables */
   readonly columns: number;
   readonly rows: number;
-  /** Bytes of live parquet files */
+  /** Bytes and number of live parquet files */
   readonly bytes: number;
-  /** Live parquet files */
   readonly files: number;
   /** Tables whose catalog comment has a headline */
   readonly commented: number;
@@ -28,7 +27,7 @@ interface Base {
   /** Schema nodes, then tables, each sorted by name; [] for a table */
   readonly children: readonly LakeNode[];
   readonly totals: Totals;
-  /** The table's catalog comment, or the schema's; NO_COMMENT when there is none */
+  /** The table's catalog comment; empty for a schema, which DuckLake keeps none for */
   readonly comment: Comment;
   /** The node's colour: its source's, or neutral above the sources */
   readonly paint: Paint;
@@ -38,7 +37,7 @@ export type SchemaNode = Base & { readonly level: Exclude<Level, "table"> };
 /** A table always sits in a schema, so its parent is never undefined. */
 export type TableNode = Base & {
   readonly level: "table";
-  readonly table: CatalogTable;
+  readonly columns: readonly ColumnInfo[];
   readonly parent: SchemaNode;
 };
 export type LakeNode = SchemaNode | TableNode;
@@ -49,48 +48,16 @@ export interface Lake {
   readonly byId: ReadonlyMap<string, LakeNode>;
   /** Every live table, in schema then name order */
   readonly tables: readonly TableNode[];
-  /** Schema nodes holding at least one table directly, in id order */
-  readonly datasets: readonly SchemaNode[];
-  /** The source names (second segment), sorted */
-  readonly sources: readonly string[];
-  /** The paint of any schema path */
-  readonly paint: (path: readonly string[]) => Paint;
   readonly targetFileSize: number;
 }
 
-const ZERO: Totals = { tables: 0, columns: 0, rows: 0, bytes: 0, files: 0, commented: 0 };
-
-/** The node tree of the lake, its totals and paints, built once from the catalog. */
-export function buildLake(catalog: Catalog): Lake {
-  // Every schema that holds a live table, directly or below, with its totals.
-  const totals = new Map<string, Totals>([["", ZERO]]);
-  for (const t of catalog.tables) {
-    const segments = t.schema.split(".");
-    for (let depth = 0; depth <= segments.length; depth++) {
-      const id = segments.slice(0, depth).join(".");
-      const sum = totals.get(id) ?? ZERO;
-      totals.set(id, {
-        tables: sum.tables + 1,
-        columns: sum.columns + t.columns.length,
-        rows: sum.rows + t.rows,
-        bytes: sum.bytes + t.bytes,
-        files: sum.files + t.files,
-        commented: sum.commented + (t.headline === "" ? 0 : 1),
-      });
-    }
-  }
-  const schemaIds = [...totals.keys()].sort();
-  const sources = [...new Set(schemaIds.flatMap((id) => id.split(".").slice(1, 2)))].sort();
-  const paint = paints(sources);
-  const tablesIn = new Map<string, CatalogTable[]>();
-  for (const t of catalog.tables.toSorted((a, b) => a.name.localeCompare(b.name)))
-    tablesIn.set(t.schema, (tablesIn.get(t.schema) ?? []).concat(t));
-
+/** The node tree of the lake, built once from the catalog. */
+export function buildLake({ tables: all, targetFileSize }: Catalog): Lake {
   const byId = new Map<string, LakeNode>();
   const tables: TableNode[] = [];
-  const datasets: SchemaNode[] = [];
-  function schemaNode(id: string, parent: SchemaNode | undefined): SchemaNode {
-    const path = id === "" ? [] : id.split(".");
+  function schemaNode(path: readonly string[], parent: SchemaNode | undefined): SchemaNode {
+    const id = path.join(".");
+    const held = all.filter((t) => within(t.schema, id));
     const children: LakeNode[] = [];
     const node: SchemaNode = {
       id,
@@ -98,51 +65,26 @@ export function buildLake(catalog: Catalog): Lake {
       path,
       parent,
       children,
-      totals: totals.get(id) ?? ZERO,
-      comment: catalog.schemaNotes.get(id) ?? NO_COMMENT,
-      paint: paint(path),
-      level:
-        path.length === 0
-          ? "lake"
-          : path.length === 1
-            ? "layer"
-            : path.length === 2
-              ? "source"
-              : "dataset",
+      totals: totalsOf(held),
+      comment: { headline: "", notes: [] },
+      paint: paintOf(path),
+      level: (["lake", "layer", "source"] as const)[path.length] ?? "dataset",
     };
     byId.set(id, node);
-    const depth = path.length + 1;
-    for (const child of schemaIds)
-      if (
-        child !== "" &&
-        child.split(".").length === depth &&
-        (id === "" || child.startsWith(`${id}.`))
-      )
-        children.push(schemaNode(child, node));
-    const own = tablesIn.get(id) ?? [];
-    if (own.length > 0) datasets.push(node);
-    for (const t of own) {
+    for (const name of new Set(held.flatMap((t) => t.schema.split(".").at(path.length) ?? [])))
+      children.push(schemaNode([...path, name], node));
+    for (const t of held.filter(({ schema }) => schema === id)) {
       const table: TableNode = {
         id: `${id}.${t.name}`,
         name: t.name,
         path: [...path, t.name],
         parent: node,
         children: [],
-        totals: {
-          tables: 1,
-          columns: t.columns.length,
-          rows: t.rows,
-          bytes: t.bytes,
-          files: t.files,
-          commented: t.headline === "" ? 0 : 1,
-        },
-        comment:
-          t.headline === "" && t.notes.length === 0
-            ? NO_COMMENT
-            : { headline: t.headline, notes: t.notes },
-        paint: paint(path),
+        totals: totalsOf([t]),
+        comment: t.comment,
+        paint: node.paint,
         level: "table",
-        table: t,
+        columns: t.columns,
       };
       byId.set(table.id, table);
       tables.push(table);
@@ -150,16 +92,18 @@ export function buildLake(catalog: Catalog): Lake {
     }
     return node;
   }
-  const root = schemaNode("", undefined);
+  return { root: schemaNode([], undefined), byId, tables, targetFileSize };
+}
 
+function totalsOf(tables: readonly CatalogTable[]): Totals {
+  const sum = (of: (t: CatalogTable) => number) => tables.reduce((total, t) => total + of(t), 0);
   return {
-    root,
-    byId,
-    tables,
-    datasets: datasets.toSorted((a, b) => a.id.localeCompare(b.id)),
-    sources,
-    paint,
-    targetFileSize: catalog.targetFileSize,
+    tables: tables.length,
+    columns: sum((t) => t.columns.length),
+    rows: sum((t) => t.rows),
+    bytes: sum((t) => t.bytes),
+    files: sum((t) => t.files),
+    commented: sum((t) => (t.comment.headline === "" ? 0 : 1)),
   };
 }
 
@@ -172,10 +116,13 @@ export function resolve(lake: Lake, id: string): LakeNode {
   return lake.root;
 }
 
+/** True for a dataset: a schema with nothing but tables in it. */
+export const isDataset = ({ level, children }: LakeNode): boolean =>
+  level !== "table" && children.every((c) => c.level === "table");
+
 /** The schema a node is shown in: the node itself, or a table's dataset. */
-export function scopeOf(node: LakeNode): SchemaNode {
-  return node.level === "table" ? node.parent : node;
-}
+export const scopeOf = (node: LakeNode): SchemaNode =>
+  node.level === "table" ? node.parent : node;
 
 /**
  * Where Up goes from a node: a table's dataset; otherwise the nearest ancestor with two or more
@@ -189,19 +136,15 @@ export function above(node: LakeNode): LakeNode {
 }
 
 /** True when `id` is `ancestor` or sits under it; "" is the lake and holds everything. */
-export function within(id: string, ancestor: string): boolean {
-  return ancestor === "" || id === ancestor || id.startsWith(`${ancestor}.`);
-}
+export const within = (id: string, ancestor: string): boolean =>
+  ancestor === "" || id === ancestor || id.startsWith(`${ancestor}.`);
 
 /** `id` written relative to `ancestor`: raw.bls.qcew under raw is bls.qcew. */
-export function relative(id: string, ancestor: string): string {
-  return ancestor === "" || !id.startsWith(`${ancestor}.`) ? id : id.slice(ancestor.length + 1);
-}
+export const relative = (id: string, ancestor: string): string =>
+  ancestor !== "" && id.startsWith(`${ancestor}.`) ? id.slice(ancestor.length + 1) : id;
 
 /** What a node is, in words: "the whole lake", "layer", "source in raw", "table in raw.bls.qcew". */
 export function kindLine(node: LakeNode): string {
   if (node.level === "lake") return "the whole lake";
-  if (node.level === "layer") return "layer";
-  const parent = node.parent?.id ?? "";
-  return `${node.level} in ${parent === "" ? "the lake" : parent}`;
+  return node.level === "layer" ? "layer" : `${node.level} in ${node.parent?.id ?? "the lake"}`;
 }

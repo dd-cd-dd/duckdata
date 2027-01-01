@@ -9,7 +9,7 @@ import { ANCHORS } from "./places";
 // resized.
 
 /** A place's circle: the outer one is every LEI, the inner one the current ones. */
-export interface Spot {
+interface Spot {
   readonly place: Place;
   readonly x: number;
   readonly y: number;
@@ -45,11 +45,11 @@ const HEADROOM = 26;
  * How large circles are, in units: `largest` is the outer radius of the place with most, `floor` the
  * least of any place, `gap` the space between two.
  */
-export const FORM = {
+const FORM = {
   wide: { largest: 38, floor: 2.2, gap: 1 },
   narrow: { largest: 48, floor: 3, gap: 1.2 },
 } as const;
-export type Form = keyof typeof FORM;
+type Form = keyof typeof FORM;
 
 /** Steps in which the circles grow to size, and then settle with nothing pulling them back. */
 const GROW = 300;
@@ -89,9 +89,7 @@ export function layOut(places: readonly Place[], land: FeatureCollection, form: 
         n.y += (n.ay - n.y) * PULL;
       }
     for (const [i, a] of nodes.entries())
-      for (let j = i + 1; j < nodes.length; j++) {
-        const b = nodes[j];
-        if (b === undefined) break;
+      for (const b of nodes.slice(i + 1)) {
         const reach = (a.outer + b.outer) * size + gap;
         const [dx, dy] = [b.x - a.x, b.y - a.y];
         if (Math.abs(dx) >= reach || Math.abs(dy) >= reach) continue;
@@ -116,7 +114,7 @@ export function layOut(places: readonly Place[], land: FeatureCollection, form: 
     [WIDTH, HEIGHT],
   ]);
   return {
-    spots: nodes.map(({ place, x, y, outer, inner }) => ({ place, x, y, outer, inner })),
+    spots: nodes,
     land: geoPath(projection)(land) ?? "",
     radius,
   };

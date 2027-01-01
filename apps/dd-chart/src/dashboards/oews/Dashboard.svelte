@@ -12,17 +12,14 @@
 </script>
 
 <!--
-  The sections run from the occupations themselves (what the jobs are, what they pay and how far
-  pay spreads inside one), to fifteen years of change (jobs, then pay), to who employs them
-  (industries, then public against private), to where (states, metros). The states' wage floors
-  come last: they bring the page back to its main trend, the rise of pay at the bottom, and theirs
-  is the one heavy read (every May of the state table), which no other chart then waits behind.
+  The occupations themselves, their change over time, who employs them, then where. The wage floors
+  come last: theirs is the one heavy read, which no other chart then waits behind.
 -->
 <main class="mx-auto max-w-7xl space-y-12 px-4 pb-16 text-ink">
   <header class="space-y-1.5">
     <h1 class="text-2xl font-semibold">Occupational Employment and Wage Statistics</h1>
     <p class="max-w-4xl text-sm">
-      What each occupation pays and how many jobs it holds, from a yearly survey of US employers.
+      What each occupation pays and how many jobs it holds each May, from a survey of US employers.
     </p>
   </header>
   <JobsByPay />

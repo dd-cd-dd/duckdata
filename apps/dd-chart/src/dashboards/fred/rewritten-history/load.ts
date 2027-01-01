@@ -1,130 +1,89 @@
-import type { Float64, Int32, Utf8 } from "apache-arrow";
+import type { Float64 } from "apache-arrow";
 import { query } from "../../../access";
+import { formatMonth, formatSigned } from "../format";
 
 /**
- * The series the picker offers: the three H.8 closed-end home-loan series that split the banking
- * system by size (large, small, and all banks, which they sum to), then three widely watched
- * series revised in more ordinary ways. A free picker over all 4,904 series would mostly draw one
- * line: 78% of values have a single version.
+ * The series the picker offers, all seasonally adjusted and dated by publication: the three H.8
+ * closed-end home-loan series that split the banks by size, then three widely watched series revised
+ * in more ordinary ways. Most other FRED series are hardly revised, and would draw one line.
  */
 export const EXEMPLARS = [
-  {
-    id: "CRLLCBW027SBOG",
-    label: "Large banks' home loans",
-  },
-  {
-    id: "CRLSCBW027SBOG",
-    label: "Small banks' home loans",
-  },
-  {
-    id: "CRLACBW027SBOG",
-    label: "All banks' home loans",
-  },
-  {
-    id: "JTSJOL",
-    label: "Job openings",
-  },
-  {
-    id: "MDSP",
-    label: "Mortgage debt service",
-  },
-  {
-    id: "ICSA",
-    label: "Jobless claims",
-  },
+  { value: "CRLLCBW027SBOG", label: "Large banks' home loans", axis: "Home loans, $ billions" },
+  { value: "CRLSCBW027SBOG", label: "Small banks' home loans", axis: "Home loans, $ billions" },
+  { value: "CRLACBW027SBOG", label: "All banks' home loans", axis: "Home loans, $ billions" },
+  { value: "JTSJOL", label: "Job openings", axis: "Job openings, thousands" },
+  { value: "MDSP", label: "Mortgage debt service", axis: "% of disposable income" },
+  { value: "ICSA", label: "Jobless claims", axis: "Initial claims per week" },
 ] as const;
-export type SeriesId = (typeof EXEMPLARS)[number]["id"];
+export type SeriesId = (typeof EXEMPLARS)[number]["value"];
 
-/** One observation date's value as a vintage published it; `day` is days since 1970-01-01. */
+/** A value of one observation date, `t` in ms since 1970. */
 export interface Point {
-  readonly day: number;
+  readonly t: number;
   readonly value: number;
 }
 
-/** The whole series as it stood on one publication day: every date it then held a value for. */
+/** The whole series as it stood on one publication day. */
 export interface Rung {
-  /** The vintage, days since 1970-01-01: the last publication of its calendar year. */
-  readonly day: number;
-  /** In date order; a date withdrawn (null) at that vintage is absent, not zero. */
+  /** That day, in ms since 1970: the last publication of its calendar year. */
+  readonly t: number;
+  /** In date order, without the dates that had no value then. */
   readonly points: readonly Point[];
+  /** Per date the latest rung holds too, how far this one's value is from it: −0.19 is 19% below. */
+  readonly changes: readonly Point[];
 }
 
 export interface History {
-  readonly id: SeriesId;
-  readonly title: string;
-  /** Today's units: every rung is expressed in them. */
-  readonly units: string;
-  /** Oldest first; the last is today's series. Never empty. */
-  readonly rungs: readonly [Rung, ...Rung[]];
+  readonly label: string;
+  readonly axis: string;
+  readonly oldest: Rung;
+  /** In date order. */
+  readonly between: readonly Rung[];
+  readonly latest: Rung;
 }
 
-/** SQL for the power of ten a units label states (Billions of ... is 1e9), else 1. */
-const magnitude = (column: string): string =>
-  `case when ${column} like 'Thousands%' then 1e3 when ${column} like 'Millions%' then 1e6
-    when ${column} like 'Billions%' then 1e9 when ${column} like 'Trillions%' then 1e12 else 1 end`;
-
-const cache = new Map<SeriesId, Promise<History>>();
-
-/**
- * One series as each year's last vintage saw it. Every stored version holds from its publication
- * day until the next version of the same date (lead over the date's versions), so the as-of value
- * at a rung is the one version whose span contains it: an interval join that returns one row per
- * rung and date instead of shipping every version. `last_modified` rows carry no vintage and are
- * left out; `first_vintage` rows are bounds (published no later than ALFRED's first record), which
- * still makes them correct as-of any later rung. The series_id filter prunes to its row groups: the
- * large-bank series, the most revised, reads about 3 MB, the others well under 1 MB.
- */
-export function loadHistory(id: SeriesId): Promise<History> {
-  const cached = cache.get(id);
-  if (cached !== undefined) return cached;
-  const load = (async (): Promise<History> => {
-    const [rows, meta] = await Promise.all([
-      query<{ rung: Int32; day: Int32; value: Float64 }>(
-        `with o as (
-  select date, dd_as_at_date::date as vintage, value, units
+/** One series as each year's last vintage saw it: a version holds until its date's next version. */
+export async function loadHistory(id: SeriesId): Promise<History> {
+  const rows = await query<{ rung: Float64; t: Float64; value: Float64 }>(
+    `with versions as (
+  select date, value, dd_as_at_date::date as vintage,
+    lead(vintage, 1, date '9999-12-31') over (partition by date order by vintage) as until
   from lake.data.fred.series.observations
-  where series_id = '${id}' and as_at_basis <> 'last_modified'
-),
-spans as (
-  select date, vintage, value, units,
-    lead(vintage, 1, DATE '9999-12-31') over (partition by date order by vintage) as until
-  from o
-),
-ladder as (select max(vintage) as rung from o group by year(vintage)),
-today as (select units from lake.data.fred.series.series where series_id = '${id}')
-select datediff('day', DATE '1970-01-01', l.rung)::int as rung,
-  datediff('day', DATE '1970-01-01', s.date)::int as day,
-  s.value * (${magnitude("s.units")}) / (${magnitude("t.units")}) as value
-from ladder l
-join spans s on s.vintage <= l.rung and l.rung < s.until
-cross join today t
-where s.value is not null
-order by l.rung, s.date`,
-      ),
-      query<{ title: Utf8; units: Utf8 }>(
-        `select title, units from lake.data.fred.series.series where series_id = '${id}'`,
-      ),
-    ]);
-    const head = meta[0];
-    if (head === undefined) throw new Error(`${id} is not in lake.data.fred.series.series`);
-    // Rows arrive ordered by rung, then date: each new rung starts a new run.
-    const rungs = rows.reduce<{ day: number; points: Point[] }[]>((all, r) => {
-      const open = all.at(-1);
-      const point = { day: r.day, value: r.value };
-      if (open?.day === r.rung) open.points.push(point);
-      else all.push({ day: r.rung, points: [point] });
-      return all;
-    }, []);
-    const [first, ...rest] = rungs;
-    if (first === undefined) throw new Error(`${id} has no published values`);
-    return {
-      id,
-      title: head.title,
-      units: head.units,
-      rungs: [first, ...rest],
-    };
-  })();
-  cache.set(id, load);
-  load.catch(() => cache.delete(id));
-  return load;
+  where series_id = '${id}'
+)
+select epoch_ms(rung)::double as rung, epoch_ms(date)::double as t, value
+from (select max(vintage) as rung from versions group by year(vintage))
+join versions on vintage <= rung and rung < until
+where value is not null
+order by all`,
+  );
+  const byRung = new Map<number, Point[]>();
+  for (const { rung, t, value } of rows) {
+    const points = byRung.get(rung);
+    if (points === undefined) byRung.set(rung, [{ t, value }]);
+    else points.push({ t, value });
+  }
+  const now = new Map([...byRung.values()].at(-1)?.map((p) => [p.t, p.value]));
+  const [oldest, ...between] = [...byRung].map(([t, points]) => ({
+    t,
+    points,
+    changes: points.flatMap((p) => {
+      const latest = now.get(p.t);
+      return latest === undefined ? [] : [{ t: p.t, value: p.value / latest - 1 }];
+    }),
+  }));
+  const latest = between.pop();
+  if (oldest === undefined || latest === undefined) throw new Error(`${id} has under two vintages`);
+  const { label, axis } = EXEMPLARS.find((e) => e.value === id) ?? EXEMPLARS[0];
+  return { label, axis, oldest, between, latest };
+}
+
+export const year = (t: number): number => new Date(t).getUTCFullYear();
+/** "28 Dec 2012". */
+export const formatDay = (t: number): string =>
+  `${String(new Date(t).getUTCDate())} ${formatMonth(year(t) * 12 + new Date(t).getUTCMonth())}`;
+/** "+24%", "−1.9%", "−0.41%", "0%": two significant figures. */
+export function formatChange(change: number): string {
+  const pct = Math.abs(change * 100);
+  return `${formatSigned(change * 100, pct >= 9.95 ? 0 : pct >= 0.995 ? 1 : 2)}%`;
 }

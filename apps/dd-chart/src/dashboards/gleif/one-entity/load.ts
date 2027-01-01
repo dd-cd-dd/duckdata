@@ -1,8 +1,16 @@
 import type { Int32, Utf8 } from "apache-arrow";
 import { fetched, query } from "../../../access";
-import { TABLE } from "../data";
-import { ABOUT, TIES, aboutSql, type About, type Statement, type Tie } from "./branches";
-import { CURRENT } from "./words";
+import { TABLE, once } from "../data";
+import {
+  ABOUT_NAMES,
+  TIES,
+  TIE_NAMES,
+  aboutSql,
+  type About,
+  type Statement,
+  type Tie,
+} from "./branches";
+import { CODES, CURRENT } from "./words";
 
 // What an entity's tree is read from. Its own rows are a few in each table, and the tables are sorted
 // by LEI, so they are read where they lie. Its ties are found by the parent too, so four columns of
@@ -46,14 +54,29 @@ const checked = (lei: string): string => {
   return lei;
 };
 
+const readCodes = once(async () => {
+  const rows = await fetched<{ term: Utf8; name: Utf8 }>(`
+select 'region:' || jurisdiction_code as term, name from ${TABLE.jurisdictions}
+union all
+select 'elf:' || legal_form_code, name from ${TABLE.legal_forms}
+where name_no = 1 and name is not null
+union all
+select 'authority:' || registration_authority_code, name from ${TABLE.registration_authorities}
+where name is not null`);
+  for (const { term, name } of rows) CODES.set(term, name);
+});
+
 export async function readAbout(lei: string): Promise<Says> {
-  const rows = await query<{ branch: Utf8; s: Utf8; p: Utf8; o: Utf8 }>(aboutSql(checked(lei)));
-  const says = new Map<About, Statement[]>();
-  const isAbout = (branch: string): branch is About => Object.hasOwn(ABOUT, branch);
-  for (const { branch, s, p, o } of rows)
-    if (isAbout(branch)) says.set(branch, [...(says.get(branch) ?? []), { s, p, o }]);
-  if (says.size === 0) throw new Error(`${lei} is not in the register`);
-  return says;
+  const [rows] = await Promise.all([
+    query<{ branch: Utf8; s: Utf8; p: Utf8; o: Utf8 }>(aboutSql(checked(lei))),
+    readCodes(),
+  ]);
+  if (rows.length === 0) throw new Error(`${lei} is not in the register`);
+  return new Map(
+    ABOUT_NAMES.map((name) => [name, rows.filter(({ branch }) => branch === name)] as const).filter(
+      ([, statements]) => statements.length > 0,
+    ),
+  );
 }
 
 export async function readTies(lei: string): Promise<Ties> {
@@ -76,21 +99,15 @@ order by min(successor_no)`),
     ...relationships,
     ...successors.filter((r) => r.parent !== "").map((r) => ({ ...r, suffix: "", status: "" })),
   ];
-  const isTie = (tie: string): tie is Tie => Object.hasOwn(TIES, tie);
   return {
     links: new Map(
-      Object.keys(TIES)
-        .filter(isTie)
-        .map((tie): [Tie, Link[]] => {
-          const { suffix, up } = TIES[tie];
-          return [
-            tie,
-            rows
-              .filter((r) => r.suffix === suffix && (up ? r.child : r.parent) === lei)
-              .map((r) => ({ lei: up ? r.parent : r.child, status: r.status })),
-          ];
-        })
-        .filter(([, links]) => links.length > 0),
+      TIE_NAMES.map((tie) => {
+        const { suffix, up } = TIES[tie];
+        const links = rows
+          .filter((r) => r.suffix === suffix && (up ? r.child : r.parent) === lei)
+          .map((r) => ({ lei: up ? r.parent : r.child, status: r.status }));
+        return [tie, links] as const;
+      }).filter(([, links]) => links.length > 0),
     ),
     successorNames: [
       ...new Set(successors.filter((r) => r.child === lei && r.name !== "").map((r) => r.name)),
@@ -123,7 +140,7 @@ where lei in (${leis.map((lei) => `'${checked(lei)}'`).join(", ")})`);
 }
 
 /** An entity that a search found. */
-export interface Hit extends Related {
+interface Hit extends Related {
   /** The other name that matched better than the legal one, and its kind: "" where none did. */
   readonly other: string;
   readonly kind: string;
@@ -147,9 +164,10 @@ export async function search(text: string): Promise<Hits> {
     const found = (await readRelated([text.toUpperCase()])).filter((r) => r.name !== "");
     return { text, total: found.length, hits: found.map((r) => ({ ...r, other: "", kind: "" })) };
   }
-  // A no-break or an ideographic space in a name is a space like any other.
+  // A no-break or an ideographic space in a name is a space like any other: by replace, as translate
+  // takes as long as the rest of the search.
   const fold = (sql: string): string =>
-    `lower(strip_accents(translate(${sql}, '\u00a0\u3000', '  ')))`;
+    `lower(strip_accents(replace(replace(${sql}, '\u00a0', ' '), '\u3000', ' ')))`;
   /** Words alone, one space apart, so "Apple Inc." is exactly "apple inc". */
   const words = (sql: string): string =>
     `trim(regexp_replace(${sql}, '[^\\p{L}\\p{N}]+', ' ', 'g'))`;
@@ -158,10 +176,7 @@ export async function search(text: string): Promise<Hits> {
   const wanted = fold(
     `'${text.replaceAll("'", "''").replaceAll(/[a-z]/g, (letter) => letter.toUpperCase())}'`,
   );
-  const rank = (folded: string): string => `case when not contains(${folded}, ${wanted}) then 4
-    when ${words(folded)} = ${words(wanted)} then 0
-    when starts_with(${folded}, ${wanted}) then 1
-    when contains(' ' || ${words(folded)}, ' ' || ${words(wanted)}) then 2 else 3 end`;
+  // An entity is listed by its best name, and of equals by the legal one, whose `kind` is "".
   const rows = await fetched<{
     lei: Utf8;
     name: Utf8;
@@ -171,37 +186,33 @@ export async function search(text: string): Promise<Hits> {
     kind: Utf8;
     total: Int32;
   }>(`
-with other as (
-  select lei, arg_min(name, (${rank("folded")}, length(name))) as name,
-    arg_min(name_type, (${rank("folded")}, length(name))) as kind,
-    min(${rank("folded")}) as rank
-  from (select lei, name, name_type, ${fold("name")} as folded from ${TABLE.names})
-  where contains(folded, ${wanted})
-  group by lei
+with named as (
+  select lei, '' as kind, legal_name as name, ${fold("legal_name")} as folded from ${TABLE.entities}
+  union all
+  select lei, name_type, name, ${fold("name")} from ${TABLE.names}
 ), found as (
-  select e.lei, e.legal_name, coalesce(e.legal_jurisdiction_iri, '') as jurisdiction,
-    e.registration_status_iri as registration, ${rank("e.folded")} as own,
-    coalesce(o.rank, 4) as others, coalesce(o.name, '') as other, coalesce(o.kind, '') as kind
-  from (
-    select lei, legal_name, legal_jurisdiction_iri, registration_status_iri,
-      ${fold("legal_name")} as folded
-    from ${TABLE.entities}
-  ) as e
-  left join other as o on o.lei = e.lei
-  where contains(e.folded, ${wanted}) or o.lei is not null
+  select lei, case
+      when ${words("folded")} = ${words(wanted)} then 0
+      when starts_with(folded, ${wanted}) then 1
+      when contains(' ' || ${words("folded")}, ' ' || ${words(wanted)}) then 2
+      else 3 end as rank,
+    if(kind = '', '', name) as other, kind
+  from named
+  where contains(folded, ${wanted})
+  qualify row_number() over (partition by lei order by rank, kind <> '', length(name)) = 1
 ), under as (
   select parent_lei, count(distinct child_lei) as entities
   from ${TABLE.relationships}
   where child_lei <> parent_lei
   group by parent_lei
 )
-select f.lei, f.legal_name as name, f.jurisdiction, f.registration,
-  if(f.others < f.own, f.other, '') as other, if(f.others < f.own, f.kind, '') as kind,
-  (count(*) over ())::int as total
+select f.lei, e.legal_name as name, coalesce(e.legal_jurisdiction_iri, '') as jurisdiction,
+  e.registration_status_iri as registration, f.other, f.kind, (count(*) over ())::int as total
 from found as f
+join ${TABLE.entities} as e on e.lei = f.lei
 left join under as u on u.parent_lei = f.lei
-order by least(f.own, f.others), regexp_matches(f.registration, '${CURRENT.source}') desc,
-  coalesce(u.entities, 0) desc, length(f.legal_name), f.legal_name, f.lei
+order by f.rank, regexp_matches(registration, '${CURRENT.source}') desc,
+  coalesce(u.entities, 0) desc, length(e.legal_name), e.legal_name, f.lei
 limit ${String(SHOWN)}`);
   whole = true;
   return { text, total: rows[0]?.total ?? 0, hits: rows };
