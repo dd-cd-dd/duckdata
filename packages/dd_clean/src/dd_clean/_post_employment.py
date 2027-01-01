@@ -15,10 +15,12 @@ from datetime import date, datetime, timedelta
 from hashlib import sha256
 from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 
+import duckdb
 import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._bioguide import STAFF_STAY, bioguide_ids
 from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import refuse, unique_key
 from duckdata.registry import table
@@ -56,6 +58,7 @@ class Notifications(TypedDict, closed=True):
     last_name_key: nw.String
     person_kind: nw.String
     member_known_by: nw.String
+    bioguide_id: nw.String
     office_name: nw.String
     office_kind: nw.String
     committee_code: nw.String
@@ -66,6 +69,7 @@ class Notifications(TypedDict, closed=True):
     office_member_first_name: nw.String
     office_member_last_name_key: nw.String
     office_member_first_name_key: nw.String
+    office_member_bioguide_id: nw.String
     office_state: nw.String
     office_district: nw.Int16
     termination_date: nw.Date
@@ -100,6 +104,7 @@ NOTIFICATIONS: Final[Mapping[Chamber, Table[LakeFrame, NotificationsRows]]] = {
                 "nickname",
                 # of Members alone
                 "member_known_by",
+                "bioguide_id",
                 # of an office of that kind alone
                 "committee_code",
                 "committee_name",
@@ -109,6 +114,7 @@ NOTIFICATIONS: Final[Mapping[Chamber, Table[LakeFrame, NotificationsRows]]] = {
                 "office_member_first_name",
                 "office_member_last_name_key",
                 "office_member_first_name_key",
+                "office_member_bioguide_id",
                 "office_state",
                 "office_district",
                 # where the published end is no day
@@ -457,8 +463,16 @@ def notification_id(chamber: Chamber, name: str, office_name: str, terminated: s
     return sha256(said.encode()).hexdigest()[:16]
 
 
-def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> NotificationsRows:
+def stated(
+    con: duckdb.DuckDBPyConnection,
+    chamber: Chamber,
+    read: Sequence[Notification],
+    on: date,
+    version: int,
+) -> NotificationsRows:
     """The rows of ``notifications``, checked; ``on`` is the day the source was last read.
+
+    The Bioguide IDs are those ``house.members`` has at the lake's snapshot ``version``.
 
     ``CheckError`` for a row without its day of termination, a period that is none, or two rows of
     one person, office and day.
@@ -495,6 +509,7 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
                 "last_name_key": name_key(person.last),
                 "person_kind": n.kind,
                 "member_known_by": n.known_by,
+                "bioguide_id": None,
                 "office_name": tidy(n.office_name),
                 "office_kind": n.office.kind,
                 "committee_code": n.office.committee_code,
@@ -507,6 +522,7 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
                 and name_key(n.office.member_last),
                 "office_member_first_name_key": n.office.member_first
                 and given_name_key(n.office.member_first),
+                "office_member_bioguide_id": None,
                 "office_state": n.office.state,
                 "office_district": n.office.district,
                 "termination_date": begins,
@@ -534,6 +550,50 @@ def stated(chamber: Chamber, read: Sequence[Notification], on: date) -> Notifica
             & (pl.col("source_row_no") < pl.col("source_row_no").max().over(same))
         ).then(pl.col("notification_id").sort_by("source_row_no").last().over(same))
     )
+    name: pl.Expr = pl.col("office_member_first_name")
+    for column, people, days in (
+        (
+            "bioguide_id",
+            built.filter(person_kind="member").select(
+                "last_name",
+                first_names=pl.concat_str(
+                    "first_name", "nickname", separator=" ", ignore_nulls=True
+                ),
+                state_code=pl.lit(None, pl.String()),
+                least=1,
+                key="notification_id",
+                day="termination_date",
+            ),
+            5,
+        ),
+        (
+            "office_member_bioguide_id",
+            built.filter(
+                pl.col("office_member_last_name").is_not_null(),
+                pl.col("office_kind") != "vice president",
+            ).select(
+                last_name="office_member_last_name",
+                first_names=name,
+                state_code="office_state",
+                # the Senate mostly writes a surname alone, if only one Senator has it
+                least=name.is_not_null() & pl.col("office_state").is_null(),
+                key="notification_id",
+                day="termination_date",
+            ),
+            STAFF_STAY,
+        ),
+    ):
+        ids: pl.DataFrame = bioguide_ids(
+            con,
+            f"{target.name}.{column}",
+            people.with_columns(chamber=pl.lit(chamber)),
+            version=version,
+            after=days,
+        ).rename({"bioguide_id": column})
+        built = built.drop(column).join(
+            ids, left_on="notification_id", right_on="key", how="left", maintain_order="left"
+        )
+    built = built.select(target.schema.names())
     if not target.staged(built):
         raise ValueError(f"{target.name}: built with the columns {built.schema}")
     lf: pl.LazyFrame = built.lazy()

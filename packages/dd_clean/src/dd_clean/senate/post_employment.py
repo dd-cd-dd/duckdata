@@ -323,7 +323,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             )
         )  # fmt: skip
     read_at: pl.Series = links["dd_sourced_at"].dt.date().unique()  # one landing, so one day
-    notifications: pl.DataFrame = stated("senate", listed, read_at.item())
+    notifications: pl.DataFrame = stated(con, "senate", listed, read_at.item(), version)
     refuse(
         NOTIFICATIONS["senate"].name,
         "two_years_are_a_senators",

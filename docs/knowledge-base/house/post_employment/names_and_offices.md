@@ -84,7 +84,7 @@ Nothing but names and offices joins, and names repeat across people. Use the las
 | Dataset | Joins on | What it adds |
 |---|---|---|
 | [`senate.post_employment`](../../senate/post_employment/names_and_offices.md#joining-the-house-list) | Name | The same person leaving the Senate: 274 pairs of rows, 245 people, by last name, first name and middle initial. Candidates, not matches |
-| `house.members` | A Member's name and last day; the district of a vacant office | Bioguide id, state, party |
+| `house.members` | `bioguide_id`, `office_member_bioguide_id`; the district of a vacant office | State, party, terms |
 | `house.disbursements` | Name and office in the last quarters before leaving | Title and pay: whether the [threshold](restrictions_and_thresholds.md#the-pay-threshold) was passed |
 | `house.financial_disclosures` | Name | The termination report, due within 30 days; agreements with the next employer |
 | `house.lobbying_disclosures`, [`senate.lobbying_disclosures`](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Lobbyist's name, and the office in the text of `covered_position` | Who went on to lobby, for whom, since when |

@@ -32,6 +32,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `last_name_key` | varchar | Always. | `last_name`, lower-case letters alone. Joins `house.members.name_keys.last_name_keys`. |
 | `person_kind` | varchar | Always. | `member` 681, `officer or employee` 4,609, `test` 1. Read from the name and office, not stated: [rules](clean_tables.md#who-is-a-member). |
 | `member_known_by` | varchar | 681: every `member`. | `title` 385, `own office` 296. |
+| `bioguide_id` | varchar | 672. | [Bioguide ID](../members/bioguide_ids.md) of the person, where they were a Member: [how it is found](clean_tables.md#joining). Null for staff, and where nobody or more than one fits. |
 | `office_name` | varchar | Always. | The office left, with single spaces. Mostly cut at 30 characters. 1,339 spellings. |
 | `office_kind` | varchar | Always. | `member` 2,937, `committee` 1,848, `administration` 270, `leadership` 221, `member organization` 14, `test` 1. `unclassified` for one the build does not know: none. |
 | `committee_code` | varchar | 1,792. Null for other offices, ended committees and task forces. | Code of the committee today: `AP00`. Joins `house.members.committees`. |
@@ -42,6 +43,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `office_member_first_name` | varchar | 2,792. Null on 5 offices named by the last name alone. | Given names and initials: `STEPHEN F.`. |
 | `office_member_last_name_key` | varchar | 2,797. | `office_member_last_name`, lower-case letters alone. |
 | `office_member_first_name_key` | varchar | 2,792. Null where `office_member_first_name` is. | Its first word that is no initial, lower-case letters alone, nicknames apart: `michael` of `K. MICHAEL`. All the initials where there is nothing else: `gk`. |
+| `office_member_bioguide_id` | varchar | 2,784. | Bioguide ID of the Member of `office_member_last_name`, found likewise. |
 | `office_state` | varchar | 140: offices named by their district, but for one. | Postal code, `PR` included. |
 | `office_district` | smallint | 141. | Number of the district, 0 at large. |
 | `termination_date` | date | Always. | Last day on the payroll, or of the term ([dates](who_is_listed.md#dates)). The Senate's is [the day after](who_is_listed.md#comparing-with-the-senate). |

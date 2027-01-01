@@ -54,59 +54,24 @@ That is 681 rows, 679 departures. Compared with `house.members` on 2027-01-01 no
 
 ## Joining
 
-**The Members' own rows to `house.members`.** By last name, first initial and the day, 669 of the 681 rows find one Member. Left over are 10 whose name is spelt or ordered in another way, and two pairs of namesakes who served together: Duncan Hunter, father and son, and Mike Rogers of Michigan and of Alabama.
+**Members by their Bioguide ID.** The build finds two, in the [lists of Members](../members/clean_tables.md#which-datasets-have-the-id):
+
+| Column | By | Found |
+|---|---|---|
+| `bioguide_id`, of a Member who left | Last name, first initial and last day; the first name decides between two | 672 of 681. Left over are the namesakes who served together, Duncan Hunter, father and son, and Mike Rogers of Michigan and of Alabama, and names spelt otherwise |
+| `office_member_bioguide_id`, of the Member whose office it was | The same, with the State if the office has one, up to 70 days after the Member's last: staff can stay on the payroll that long | 2,784 of 2,797. Vacant districts have no Member's name |
+
+Whose offices did most senior staff leave since 2020?
 
 ```sql
-select
-    n.person_name, n.termination_date,
-    coalesce(
-        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)),
-        min(k.bioguide_id)
-    ) as bioguide_id
+select p.name, count(*) as staff
 from duckdata.data.house.post_employment.notifications as n
-left join duckdata.data.house.members.name_keys as k
-    on k.chamber = n.chamber
-    and list_contains(k.last_name_keys, n.last_name_key)
-    and list_contains(k.first_initials, n.first_name_key[1])
-    and n.termination_date between k.valid_from and k.valid_to + 5
-where n.person_kind = 'member'
-group by n.notification_id, n.person_name, n.termination_date
-having count(distinct k.bioguide_id) = 1
-    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)) = 1
-order by n.termination_date desc;
+join duckdata.data.house.members.persons as p on p.bioguide_id = n.office_member_bioguide_id
+where n.person_kind = 'officer or employee' and n.termination_date >= '2020-01-01'
+group by all
+order by staff desc, p.name
+limit 5;
 ```
-
-On 12 of the 669 rows the last name and initial fit two people, and the first name decides.
-
-**Staff to the Member they worked for.** Staff can stay on the payroll after their Member has gone, hence 70 days:
-
-```sql
-select
-    n.person_name, n.office_name, n.termination_date,
-    coalesce(
-        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)),
-        min(k.bioguide_id)
-    ) as office_bioguide_id
-from duckdata.data.house.post_employment.notifications as n
-inner join duckdata.data.house.members.name_keys as k
-    on k.chamber = n.chamber
-    and list_contains(k.last_name_keys, n.office_member_last_name_key)
-    and (
-        n.office_member_first_name is null
-        or list_contains(k.first_initials, lower(n.office_member_first_name[1]))
-        or list_contains(k.first_name_keys, n.office_member_first_name_key)
-    )
-    and (n.office_state is null or k.state = n.office_state)
-    and n.termination_date > k.valid_from
-    and n.termination_date <= k.valid_to + 70
-where n.person_kind = 'officer or employee' and n.office_kind = 'member'
-group by n.notification_id, n.person_name, n.office_name, n.termination_date
-having count(distinct k.bioguide_id) = 1
-    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)) = 1
-order by n.termination_date desc, n.person_name;
-```
-
-It finds 2,100 of 2,116. For 14 nobody is found: Members whose name the two lists write or order in another way, such as `ROCHESTER, LISA BLUNT`. Two left a `ROGERS, MIKE`, of whom there were two. The 140 rows of [vacant districts](names_and_offices.md#vacant-districts) have no Member's name.
 
 **Committees** join `house.members.committees` on `committee_code`: all 23 codes are there.
 
@@ -178,7 +143,7 @@ just build house post_employment
 | `a_year_or_two` | A restriction not of about one year. Two are the Senators' alone | A typing error at the source, or a change of the [law](restrictions_and_thresholds.md) |
 | `name_in_parts` | A name with no letters in its first or last part | Read the row in raw |
 
-Two warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose eligibility date is no day: their end, eligibility and `is_in_force` are null. None is today.
+Three warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose eligibility date is no day: their end, eligibility and `is_in_force` are null. None is today. The third counts and names people without a Bioguide ID: if one is a new Member, scrape and build `house members`, then this again.
 
 ## Deliberately left out
 
@@ -188,7 +153,6 @@ Every column of `notifications_txt` is carried. Not carried are:
 - **`The Honorable`** in the parts of a name: `member_known_by` says `title`, and `name_as_published` has the words.
 - **A second space** in `office_name`, 141 rows.
 - **Earlier landings:** the [query above](#what-changed-between-landings).
-- **A Member's Bioguide id:** the join is a judgement that the reader should see.
 - **Any repair** of a misspelling or of a date that looks wrong ([row 1461](who_is_listed.md#rows-to-leave-out)).
 
 ## Reference figures

@@ -37,6 +37,7 @@ The shape of [`duckdata.data.house.post_employment.notifications`](../../house/p
 | `last_name_key` | varchar | Always. | `last_name`, lower-case letters alone. Joins `house.members.name_keys.last_name_keys`, which has Senators too. |
 | `person_kind` | varchar | Always. | `member` 121: a Senator; `vice president` 2; `officer or employee` 4,159. Read from the period, not stated: [rules](clean_tables.md#who-is-a-senator). |
 | `member_known_by` | varchar | 123: every `member` and `vice president`. | `two years` 122, `own office` 1. |
+| `bioguide_id` | varchar | 120. | [Bioguide ID](../../house/members/bioguide_ids.md) of the person, where they were a Senator: [how it is found](clean_tables.md#joining). Null for staff, and where nobody or more than one fits. |
 | `office_name` | varchar | Always. | The office left, with single spaces. Cut at 30 characters. 444 spellings. |
 | `office_kind` | varchar | Always. | `member` 2,277, `committee` 1,765, `leadership` 202, `vice president` 26, `administration` 10, `other` 2. `unclassified` for one the build does not know: none. |
 | `committee_code` | varchar | 1,647. Null for other offices and ended committees. | Code of the committee today: `SSAP00`. Joins `senate.members.committees`. |
@@ -47,6 +48,7 @@ The shape of [`duckdata.data.house.post_employment.notifications`](../../house/p
 | `office_member_first_name` | varchar | 63. | An initial, where the office has one: `SENATOR UDALL (T)`. |
 | `office_member_last_name_key` | varchar | 2,294. | `office_member_last_name`, lower-case letters alone. |
 | `office_member_first_name_key` | varchar | 63. | That initial in lower case. |
+| `office_member_bioguide_id` | varchar | 2,268. | Bioguide ID of the Senator of `office_member_last_name`, found likewise. |
 | `office_state` | varchar | 161. | State in the name of the office: `SENATOR SMITH (OR)`. |
 | `office_district` | smallint | Never. | The House's only. |
 | `termination_date` | date | Always. | `begin_date`: first day of the restriction, for staff the day after their last ([dates](clean_tables.md#dates)). The House's is [the last day](../../house/post_employment/who_is_listed.md#comparing-with-the-senate). |

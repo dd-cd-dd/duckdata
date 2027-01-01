@@ -32,6 +32,13 @@ def test_reports_that_repeat_a_person_are_one_row(lake: Execute) -> None:
     ]
 
 
+@pytest.mark.usefixtures("name_keys")
+def test_a_senator_and_the_senator_of_an_office_have_their_ids() -> None:
+    assert built(
+        "select bioguide_id, office_member_bioguide_id from notifications order by last_name_key"
+    ) == [(None, None), (None, "M001244"), (None, None), ("R000595", "R000595")]
+
+
 def test_a_later_report_corrects_the_day_of_an_earlier(lake: Execute) -> None:
     assert built(
         "select filename, begin_date, is_source, is_corrected from report_entries "

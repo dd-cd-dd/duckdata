@@ -17,6 +17,7 @@ create table lake.data.senate.post_employment.notifications (
     last_name_key varchar not null,
     person_kind varchar not null,
     member_known_by varchar,
+    bioguide_id varchar,
     office_name varchar not null,
     office_kind varchar not null,
     committee_code varchar,
@@ -27,6 +28,7 @@ create table lake.data.senate.post_employment.notifications (
     office_member_first_name varchar,
     office_member_last_name_key varchar,
     office_member_first_name_key varchar,
+    office_member_bioguide_id varchar,
     office_state varchar,
     office_district smallint,
     termination_date date not null,
@@ -71,6 +73,8 @@ comment on column lake.data.senate.post_employment.notifications.person_kind is
 'member, vice president, or officer or employee';
 comment on column lake.data.senate.post_employment.notifications.member_known_by is
 'two years, which Senators alone get, or own office; null for others';
+comment on column lake.data.senate.post_employment.notifications.bioguide_id is
+'Of the person, if a Senator; null for staff, or if not just one fits';
 comment on column lake.data.senate.post_employment.notifications.office_name is
 'Office left, as published but for spare spaces; cut at 30 characters';
 comment on column lake.data.senate.post_employment.notifications.office_kind is
@@ -91,6 +95,8 @@ comment on column lake.data.senate.post_employment.notifications.office_member_l
 'office_member_last_name as last_name_key';
 comment on column lake.data.senate.post_employment.notifications.office_member_first_name_key is
 'First of those names that is no initial, as first_name_key; else initials';
+comment on column lake.data.senate.post_employment.notifications.office_member_bioguide_id is
+'Of the Senator whose office it was; null if it names none, or not just one fits';
 comment on column lake.data.senate.post_employment.notifications.office_state is
 'State, where the office''s name gives it; null on most';
 comment on column lake.data.senate.post_employment.notifications.office_district is

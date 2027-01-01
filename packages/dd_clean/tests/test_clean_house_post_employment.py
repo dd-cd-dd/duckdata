@@ -38,6 +38,17 @@ def test_a_member_has_the_title_or_an_office_of_the_same_name(lake: Execute) -> 
     ]
 
 
+@pytest.mark.usefixtures("name_keys")
+def test_a_member_and_the_member_of_an_office_have_their_ids() -> None:
+    assert built("bioguide_id, office_member_bioguide_id") == [
+        *[("M000725", "M000725")] * 2,
+        (None, "L000562"),
+        (None, None),
+        ("B001149", "B001149"),
+        (None, None),
+    ]
+
+
 def test_a_member_listed_twice_points_to_the_later_row(lake: Execute) -> None:
     rows = built("notification_id, repeats_notification_id")
     assert [again for _, again in rows] == [rows[1][0], *[None] * 5]

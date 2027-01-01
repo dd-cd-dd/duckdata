@@ -139,4 +139,6 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             )
         )  # fmt: skip
     read_at: datetime = max(n.sourced for n in listed)
-    return {target.name: replace(con, target, stated("house", listed, read_at.date()))}
+    return {
+        target.name: replace(con, target, stated(con, "house", listed, read_at.date(), version))
+    }

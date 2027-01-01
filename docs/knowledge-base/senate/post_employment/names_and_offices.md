@@ -84,7 +84,7 @@ By name and office only. Those to the House's list, `senate.members` and `senate
 
 | Dataset | Joins on | What it adds |
 |---|---|---|
-| `senate.members` | A Senator's name, from two-year rows; the Senator of an office by last name and date | Bioguide id, state, party |
+| `senate.members`, `house.members` | `bioguide_id`, `office_member_bioguide_id` | State, party, terms |
 | `senate.disbursements` | Name and office in the last half-years before leaving | Title and pay: whether the threshold was passed |
 | `senate.financial_disclosures` | Name | Termination reports of Senators and senior staff |
 | [`senate.lobbying_disclosures`](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Lobbyist's name, and the office in the text of the covered position | Who went on to lobby, for whom and when. Registrations name covered posts of the [last 20 years](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap26-sec1603.htm) |

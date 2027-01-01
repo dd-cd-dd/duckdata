@@ -72,59 +72,26 @@ Christopher Harris and Tamia Booker share a Senator's last name and have one yea
 
 ## Joining
 
-**Senators to `senate.members`,** by last name, first initial and the day: 120 of 121 find one. Mitt Romney is published as `Willard Mitt`.
+**Senators by their Bioguide ID.** The build finds two, in the [lists of Members](../../house/members/clean_tables.md#which-datasets-have-the-id), which have both chambers:
+
+| Column | By | Found |
+|---|---|---|
+| `bioguide_id`, of a Senator who left | Last name, first initial and last day; the first name decides between two, as for Scott and Sherrod Brown | 120 of 121. Mitt Romney is published as `Willard Mitt` |
+| `office_member_bioguide_id`, of the Senator whose staff it was | Last name, mostly alone, and the initial or State if the office has one, up to 70 days after the Senator's last day | 2,268 of 2,294 |
+
+Staff stay on the payroll for [60 days or more](reports_and_coverage.md#displaced-staff) after their Senator has gone: with 5 days in place of 70, 286 would find nobody. Left over are those of Senators who had gone longer before (Baucus, Bayh, Rockefeller), those of two Senators of one name who sat together, Scott of Florida and of South Carolina or Johnson of South Dakota and of Wisconsin, and those of Vice Presidents. Nothing in the reports tells the namesakes apart.
+
+Whose staff left since 2020?
 
 ```sql
-select
-    n.person_name, n.termination_date,
-    coalesce(
-        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)),
-        min(k.bioguide_id)
-    ) as bioguide_id
+select p.name, count(*) as staff
 from duckdata.data.senate.post_employment.notifications as n
-left join duckdata.data.house.members.name_keys as k
-    on k.chamber = n.chamber
-    and list_contains(k.last_name_keys, n.last_name_key)
-    and list_contains(k.first_initials, n.first_name_key[1])
-    and n.termination_date between k.valid_from and k.valid_to + 5
-where n.person_kind = 'member'
-group by n.notification_id, n.person_name, n.termination_date
-having count(distinct k.bioguide_id) = 1
-    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)) = 1
-order by n.termination_date desc;
+join duckdata.data.house.members.persons as p on p.bioguide_id = n.office_member_bioguide_id
+where n.person_kind = 'officer or employee' and n.termination_date >= '2020-01-01'
+group by all
+order by staff desc, p.name
+limit 5;
 ```
-
-The name keys of both chambers are in `house.members`. For Scott Brown the first name decides, as Sherrod Brown sat beside him.
-
-**Staff to their Senator.** Staff stay on the payroll for [60 days or more](reports_and_coverage.md#displaced-staff) after their Senator has gone: with 5 days in place of 70, 286 would find nobody.
-
-```sql
-select
-    n.person_name, n.office_name, n.termination_date,
-    coalesce(
-        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)),
-        min(k.bioguide_id)
-    ) as office_bioguide_id
-from duckdata.data.senate.post_employment.notifications as n
-inner join duckdata.data.house.members.name_keys as k
-    on k.chamber = n.chamber
-    and list_contains(k.last_name_keys, n.office_member_last_name_key)
-    and (
-        n.office_member_first_name is null
-        or list_contains(k.first_initials, lower(n.office_member_first_name[1]))
-        or list_contains(k.first_name_keys, n.office_member_first_name_key)
-    )
-    and (n.office_state is null or k.state = n.office_state)
-    and n.termination_date > k.valid_from
-    and n.termination_date <= k.valid_to + 70
-where n.person_kind = 'officer or employee' and n.office_kind = 'member'
-group by n.notification_id, n.person_name, n.office_name, n.termination_date
-having count(distinct k.bioguide_id) = 1
-    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)) = 1
-order by n.termination_date desc, n.person_name;
-```
-
-It finds 2,138 of 2,156. Three left offices whose Senator had gone longer before (Baucus, Bayh, Rockefeller). 15 fit two Senators of one name who sat together: Scott of Florida and of South Carolina (10), and Johnson of South Dakota and of Wisconsin (5). Nothing in the reports tells them apart.
 
 **Committees** join `senate.members.committees` on `committee_code`: all 21 codes are there.
 
@@ -173,7 +140,7 @@ just build senate post_employment
 | `name_in_parts` | A name with no letters in its first or last part | Read the line in raw |
 | `pages = reports` | A report with people but without its page, or no front page | Scrape again with `--from-scratch` |
 
-Two warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose last day is no day: Hammond's, on every build.
+Three warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose last day is no day: Hammond's, on every build. The third counts and names people without a Bioguide ID: if one is a new Senator, scrape and build `house members`, then this again.
 
 ## Deliberately left out
 
@@ -183,7 +150,6 @@ Every column of `reports` and `separations` is carried. Not carried are:
 - **`pages.filename`:** the end of `page_url`.
 - **Spaces** around a name or office and doubled within it, and a middle name of spaces alone: `middle_name` is null both where the Senate sends a blank and where it sends no such element.
 - **Earlier landings:** the [query above](#what-changed-between-landings).
-- **A Senator's Bioguide id:** the join is a judgement that the reader should see.
 - **Any repair** of a name, an office or a date.
 
 ## Reference figures
