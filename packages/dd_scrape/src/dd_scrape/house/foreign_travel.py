@@ -749,5 +749,5 @@ DATASET: Final = Dataset(
     ),
     resumes=True,
     stops=True,
-    clean=False,
+    clean=True,
 )
