@@ -1,6 +1,6 @@
 # Accounts and categories
 
-What the headings mean and which money stands under them. Read from the three volumes landed by 2027-01-01 with their PDFs (1969, 1971 and 1989 Q4); other years may differ.
+What the headings mean and which money stands under them. Read from the volumes of 1969, 1971 and 1989 Q4, and in part from that of 1994 Q3; other years may differ.
 
 ## The contingent fund
 
@@ -52,6 +52,8 @@ Order of the [volume of 1989 Q4](https://www.govinfo.gov/app/details/SERIALSET-1
 
 Four fifths of the pages are the Members' offices.
 
+**Five years later,** in [1994 Q3](https://www.govinfo.gov/app/details/SERIALSET-14250_00_00-013-0337-0000), the order is the same, Members' offices still fill pages 51 to 1480, and these are new: House Information Systems (1573), the child care center (1591), a revolving fund for legislative service organizations, which are caucuses (1664), the Office of the Attending Physician (1687), telecommunications (1754), official mail (1789) and [mail by Member](member_allowances.md#official-mail) (1791). Payments on behalf of a caucus can thus be looked up in one place.
+
 ### A Member's office
 
 Ends with a block of totals, "Expenditures for 4th quarter":
@@ -63,7 +65,7 @@ Ends with a block of totals, "Expenditures for 4th quarter":
 | Expenses: official expenses of Members | Everything else |
 | Total | The sum |
 
-Today one budget, the [Members' Representational Allowance](../disbursements/member_allowances.md), pays staff, expenses and mail ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). So clerk hire plus official expenses here is the nearest match to `OFFICIAL EXPENSES OF MEMBERS` there, which holds mail too. Here mail is one account of the whole House; from 1991 on the law also asked for [a table of it by Member](member_allowances.md#official-mail). What a Member could spend, and how many could work there: [member allowances](member_allowances.md).
+Today one budget, the [Members' Representational Allowance](../disbursements/member_allowances.md), pays staff, expenses and mail ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). So clerk hire plus official expenses here is the nearest match to `OFFICIAL EXPENSES OF MEMBERS` there, which holds mail too. Here mail is one account of the whole House; [a table of it by Member](member_allowances.md#official-mail) stands near the end, in 1994 Q3 at least. What a Member could spend, and how many could work there: [member allowances](member_allowances.md).
 
 ### Charges in parentheses
 
@@ -80,16 +82,16 @@ Today one budget, the [Members' Representational Allowance](../disbursements/mem
 
 Money in, money out, and what is left. Its sums check the OCR of every other figure on the page:
 
-| | January to June 1971 | October to December 1989 |
-|---|---:|---:|
-| Left at the start | $51,187,538.68 | $56,437,521.30 |
-| Appropriations and receipts | $11,515,683.27 | $642,581,852.93 |
-| Available | $62,703,221.95 | $699,019,374.23 |
-| Disbursed | $52,634,446.99 | $142,381,273.31 |
-| Transferred | $1,764,476.96 | $9,777.92 |
-| Left at the end | $8,304,298.00 | $556,628,323.00 |
+| | January to June 1971 | October to December 1989 | July to September 1994 |
+|---|---:|---:|---:|
+| Left at the start | $51,187,538.68 | $56,437,521.30 | $276,819,335.75 |
+| Appropriations and receipts | $11,515,683.27 | $642,581,852.93 | $73,847.23 |
+| Available | $62,703,221.95 | $699,019,374.23 | $276,893,182.98 |
+| Disbursed | $52,634,446.99 | $142,381,273.31 | $191,879,973.90 |
+| Transferred | $1,764,476.96 | $9,777.92 | $2,076,006.94 |
+| Left at the end | $8,304,298.00 | $556,628,323.00 | $82,937,202.14 |
 
-Both add up to the cent. They also show a misread digit: the text has $9,771.92 for a receipt of 1989 that only $9,777.92 makes right.
+All three add up to the cent. They also show a misread digit of 1989: the text has $9,771.92 for a receipt of 1989 that only $9,777.92 makes right.
 
 - **Appropriations come once a year,** so the October to December report has the year's money and the others next to none.
 - **The balance at the end of a half year is not a surplus.** It is money of up to three fiscal years, and of funds without a year.

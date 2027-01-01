@@ -4,7 +4,7 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 
 **The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Payees, purposes and amounts still stand in that text: [what reading them out would take](#what-line-items-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 4 of the 230 PDFs and 559 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-01, when 5 of the 230 PDFs and 559 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.disbursement_scans.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 
@@ -13,8 +13,8 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 | Table | What for | Rows |
 |---|---|---:|
 | **`volumes`** | **Which reports there are, what days each covers, and how well it was read. Start here** | 230 |
-| `pages` | The text of each page of their PDFs | 2,249 † |
-| `documents` | Every file landed, and whether its text could be read | 563 † |
+| `pages` | The text of each page of their PDFs | 4,112 † |
+| `documents` | Every file landed, and whether its text could be read | 564 † |
 | `scanned_pages` | The text of each page, as GPO's program read it | 559 † |
 | `scanned_words` | Each word of those, with its place on the page and its confidence | 355,152 † |
 | `scanned_layout` | The blocks, lines and rules of those pages | 115,912 † |
@@ -189,7 +189,7 @@ No attempt is made here. It is a work of its own, and would need:
 4. **A new reading of the worst scans.** In the 1971 report one amount in six is malformed, most often where a comma was read as a digit (`29450.01` for 2,450.01). No rule can mend that for certain.
 5. **A test against the printed totals** of each office and account, with rows that do not add up marked as such.
 
-The quarters of 1982 to 1994 are the place to start: 47 of 51 quarters, ten-digit voucher numbers that hold a date, and one layout, if the others are like 1989 Q4, the only one read so far.
+The quarters of 1982 to 1994 are the place to start: 47 of 51 quarters, ten-digit voucher numbers that hold a date, and one layout, by 1989 Q4 and 1994 Q3, the two read so far.
 
 ## How it is written
 
@@ -272,4 +272,4 @@ A scan GPO adds moves them; no check holds them.
 | Periods, against the [list of the series](series_and_periods.md) | The same for all 165 annual, committee, semiannual and quarterly reports there |
 | Words in the page texts landed, raw and clean † | 355,152 and 355,152 |
 | Blocks, lines and other boxes of them, raw and clean † | 115,912 and 115,912 |
-| Pages of the PDFs landed, and of them with text † | 2,249 and 2,239 |
+| Pages of the PDFs landed, and of them with text † | 4,112 and 4,099 |

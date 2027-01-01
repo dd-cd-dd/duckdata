@@ -1,6 +1,6 @@
 # Reading the volumes
 
-How a page is laid out in each period, where things stand, and how far the machine-read text can be trusted. Read from the volumes whose PDFs had landed by 2027-01-01: January to June 1969, January to June 1971 and 1989 Q4. The pages of the reports before 1961, and of the other quarters, have not been read for this page.
+How a page is laid out in each period, where things stand, and how far the machine-read text can be trusted. Read from the volumes whose PDFs had landed by 2027-01-01: January to June 1969, January to June 1971, 1989 Q4 and 1994 Q3. The pages of the reports before 1961, and of the other quarters, have not been read for this page.
 
 ## Layouts
 
@@ -22,14 +22,15 @@ How a page is laid out in each period, where things stand, and how far the machi
 
 ## Voucher numbers of the quarterly reports
 
-Ten digits in 1989, which seem to hold a date: `9276070001` is year 198**9**, day **276** (October 3), then a batch and a line. This is an inference, tested on the 1989 Q4 volume:
+Ten digits in 1989, which seem to hold a date: `9276070001` is year 198**9**, day **276** (October 3), then a batch and a line. This is an inference, tested on two volumes:
 
-| Of 26,693 lines with a payment date and a ten-digit number | |
-|---|---:|
-| Number begins with 9 | 99.9% |
-| Payment date is 0 to 7 days after the day in the number | 96.6% |
+| Of the lines with a payment date and a ten-digit number | 1989 Q4 | 1994 Q3 |
+|---|---:|---:|
+| Lines | 26,693 | 29,973 |
+| Number begins with the last digit of the year | 99.9% | 100% |
+| Payment date is 0 to 7 days after the day in the number | 96.6% | 98.8% |
 
-So the number says when a claim was entered, and the date beside it when it was paid. Claims entered in the last days of September are in this volume. In the older volumes numbers run upwards: in 1969 from 7 on January 2 to 3042 on June 19, in 1971 from 4515 on January 15 to 8527 on June 30, which looks like a count over the fiscal year.
+So the number says when a claim was entered, and the date beside it when it was paid. Claims entered in the last days of September 1989 are in the volume that begins with October. In the older volumes numbers run upwards: in 1969 from 7 on January 2 to 3042 on June 19, in 1971 from 4515 on January 15 to 8527 on June 30, which looks like a count over the fiscal year.
 
 ## Where things stand
 
@@ -38,13 +39,14 @@ So the number says when a claim was entered, and the date beside it when it was 
 | `CPRT-91HPRT32075` (1969) | 8 | Foreword 5, contents 7 |
 | `SERIALSET-12948_02_00-002-0155-0000` (1971) | 6 | Letter to the Speaker, accountability 7 |
 | `SERIALSET-13990_00_00-002-0153-0000` (1989 Q4) | 10 | Contents 5, accountability 7 |
+| `SERIALSET-14250_00_00-013-0337-0000` (1994 Q3) | 10 | The same |
 
 - **Use the index of a quarterly volume** to find a person: it gives printed pages. The first page of the contents and of the index is often in the catalogue record, `Table of contents, p. V.` and `Index, p. 1627.`
 - **The n-th page text by file name is page n of the PDF,** whatever number the name bears.
 
 ## Quality of the text
 
-By the page files read, the text of 1971 was made with [Tesseract](https://github.com/tesseract-ocr/tesseract) 5.1.0 and that of the 1969 committee print with ABBYY FineReader (`softwareName` in the ALTO). Two programs state their confidence each in its own way, so compare `WC` within one of them. Amounts that are malformed are 0.4% in the 1969 sample, 15.5% in 1971 and 0.9% in 1989 ([sourcing](../../../sourcing/house/SDS_disbursement_scans.md#format)).
+By the page files read, the text of 1971 was made with [Tesseract](https://github.com/tesseract-ocr/tesseract) 5.1.0 and that of the 1969 committee print with ABBYY FineReader (`softwareName` in the ALTO). Two programs state their confidence each in its own way, so compare `WC` within one of them. Amounts that are malformed are 0.4% in the 1969 sample, 15.5% in 1971, 0.9% in 1989 and 0.8% in 1994 ([sourcing](../../../sourcing/house/SDS_disbursement_scans.md#format)).
 
 Page texts landed by 2027-01-01 of two reports:
 

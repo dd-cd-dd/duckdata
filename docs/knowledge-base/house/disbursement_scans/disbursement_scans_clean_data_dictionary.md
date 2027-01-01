@@ -7,8 +7,8 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.house.disbursement_scans`) |
 |---|---|---:|---|
 | [`duckdata.data.house.disbursement_scans.volumes`](#duckdatadatahousedisbursement_scansvolumes) | One row per scanned report: `package_id` | 230 | `packages`, `listing`, `files`, `documents` |
-| [`duckdata.data.house.disbursement_scans.pages`](#duckdatadatahousedisbursement_scanspages) | One row per page of a PDF: (`document_id`, `page_no`) | 2,249 † | `documents` |
-| [`duckdata.data.house.disbursement_scans.documents`](#duckdatadatahousedisbursement_scansdocuments) | One row per file landed: `document_id` | 563 † | `documents` |
+| [`duckdata.data.house.disbursement_scans.pages`](#duckdatadatahousedisbursement_scanspages) | One row per page of a PDF: (`document_id`, `page_no`) | 4,112 † | `documents` |
+| [`duckdata.data.house.disbursement_scans.documents`](#duckdatadatahousedisbursement_scansdocuments) | One row per file landed: `document_id` | 564 † | `documents` |
 | [`duckdata.data.house.disbursement_scans.scanned_pages`](#duckdatadatahousedisbursement_scansscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 559 † | `documents`, `files` |
 | [`duckdata.data.house.disbursement_scans.scanned_words`](#duckdatadatahousedisbursement_scansscanned_words) | One row per word: (`document_id`, `word_no`) | 355,152 † | `documents`, `files` |
 | [`duckdata.data.house.disbursement_scans.scanned_layout`](#duckdatadatahousedisbursement_scansscanned_layout) | One row per box: (`document_id`, `box_no`) | 115,912 † | `documents`, `files` |
@@ -49,13 +49,13 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `issue_date_basis` | varchar | Always. | `day` 200, `period start` 14, `period end` 9, `year` 7. `year`: only the year is known, the date is January 1. `period start`, all the committee prints: GPO dates them by the first day covered. `period end`: the date is the last day covered and the title has not that day: it stands in for the day of printing. |
 | `title_date` | date | 201 of 230. Null where it has none. | Day the House took it up, in the title. |
 | `page_count` | integer | Always. | Pages, as the catalogue and the page texts agree. |
-| `pdf_page_count` | integer | 4 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
+| `pdf_page_count` | integer | 5 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
 | `is_listed` | boolean | Always. | Whether GPO's list still has it. |
 | `is_pdf_landed` | boolean | Always. † | Whether the lake has the PDF, as GPO now records it: pages has its text. |
 | `are_page_texts_landed` | boolean | Always. † | Whether scanned_pages has every page. |
 | `page_texts_landed` | integer | Always. † | Pages that scanned_pages has: 0 to page_count. |
-| `text_page_share` | double | 4 of 230 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
-| `garbled_word_share` | double | 4 of 230 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
+| `text_page_share` | double | 5 of 230 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
+| `garbled_word_share` | double | 5 of 230 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
 | `mean_confidence` | double | 3 of 230 †. Null until page texts land. | Mean of `scanned_words.confidence`, 0 to 1. Two programs read the scans, each with a scale of its own. |
 | `pdf_document_id` | varchar | Always. | File name of the PDF; joins documents and pages. |
 | `pdf_url` | varchar | Always. | The PDF on govinfo. |
@@ -81,9 +81,9 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `media_type` | varchar | Always. | application/pdf or text/xml. |
 | `bytes` | bigint | Always. | Size of the file. |
 | `sha256` | varchar | Always. | Hash of the file. |
-| `page_count` | integer | 4 of 563 †. Null if it is no PDF. | Pages of the PDF. |
-| `text_page_count` | integer | 4 of 563 †. Null if it is no PDF. | Those with text. |
-| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 559, `partial` 3, `text` 1 †. |
+| `page_count` | integer | 5 of 564 †. Null if it is no PDF. | Pages of the PDF. |
+| `text_page_count` | integer | 5 of 564 †. Null if it is no PDF. | Those with text. |
+| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 559, `partial` 4, `text` 1 †. |
 
 ## `duckdata.data.house.disbursement_scans.scanned_pages`
 
