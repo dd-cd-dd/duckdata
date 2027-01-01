@@ -5,7 +5,7 @@ No identifier is shared with any other dataset. Everything below joins by name, 
 | To | By | What it gives | Trap |
 |---|---|---|---|
 | [Statement of Disbursements](../disbursements/README.md), 2009 Q3 on | Kind of payment, office, name | The same report 15 years later, as lines | Fifteen years are missing between them. Allowances were [merged](accounts_and_categories.md#a-members-office); codes exist only there |
-| [Report of the Secretary of the Senate](../../senate/disbursements/README.md) | Period, payee, staff name | The other chamber under the same laws, [scans of 1823 to 1994](../../senate/disbursements/older_reports.md) | From October 1976 its halves are October to March and April to September: two House quarters |
+| [Report of the Secretary of the Senate](https://www.senate.gov/legislative/common/generic/report_secsen.htm) | Period, payee, staff name | The other chamber under the same laws, scans of 1823 to 1994 | From October 1976 its halves are October to March and April to September: two House quarters |
 | [Printed financial disclosure volumes](../printed_financial_disclosures/README.md), 1982 to 1991 | Member's name and year | Outside income and holdings of the Member whose office is paid here | Travel paid by others is there, travel paid by the House here |
 | [Financial disclosure reports](../financial_disclosures/README.md), 2008 on | | Nothing directly: no common years | |
 | A list of Members, such as the [Biographical Directory](https://bioguide.congress.gov/) | `OFFICE OF THE HON. ...` and the quarter | A Bioguide id for each office | Below |
