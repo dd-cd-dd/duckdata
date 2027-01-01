@@ -484,8 +484,8 @@ The FRED catalog, RCL and PEF have `--from-scratch` only.
 
 The rest of `dev/` is an index of the patterns investigated, one file per stage, each row marked used, rejected
 or not done with the reason and what was measured, and a runbook for the one procedure run again and again. They
-hold what is general; what is specific to one dataset is in its [sourcing file](../sourcing/) or its
-[knowledge-base](../knowledge-base/) directory.
+hold what is general; what is specific to one dataset is in its sourcing file or its
+knowledge-base directory, both listed in the [index](../README.md).
 
 | File | Holds |
 |---|---|
