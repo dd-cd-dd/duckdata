@@ -5,11 +5,14 @@ create schema lake.data.senate.gift_travel;
 
 create table lake.data.senate.gift_travel.filings (
     document_id varchar not null,
+    filer_name varchar not null,
     filer_last_name varchar not null,
     filer_first_name varchar not null,
     filer_role varchar not null,
-    office_name varchar not null,
-    senator_bioguide_id varchar,
+    member_name varchar not null,
+    member_last_name varchar not null,
+    member_first_name varchar not null,
+    member_bioguide_id varchar,
     report_title varchar not null,
     begin_travel_date date not null,
     end_travel_date date not null,
@@ -39,16 +42,22 @@ Sponsor, destination, purpose and cost are in the PDF alone, a scan
 Filings the Senate has since dropped (four years on) stay: in_index';
 comment on column lake.data.senate.gift_travel.filings.document_id is
 'Key: year and token of the PDF''s address; joins documents and pages';
+comment on column lake.data.senate.gift_travel.filings.filer_name is
+'The traveller: filer_first_name and filer_last_name';
 comment on column lake.data.senate.gift_travel.filings.filer_last_name is
 'Of the traveller, in capitals; the Senate gives people no id';
 comment on column lake.data.senate.gift_travel.filings.filer_first_name is
 'With any middle name or initial, and a nickname in brackets';
 comment on column lake.data.senate.gift_travel.filings.filer_role is
-'member: a Senator, the one of office_name; employee: Senate staff';
-comment on column lake.data.senate.gift_travel.filings.office_name is
-'Senator the filer works for or is, LAST, FIRST; committee staff under one too';
-comment on column lake.data.senate.gift_travel.filings.senator_bioguide_id is
-'Bioguide ID of that Senator; null for the Secretary of the Senate''s office';
+'member: a Senator, the one of member_name; employee: Senate staff';
+comment on column lake.data.senate.gift_travel.filings.member_name is
+'Senator the filer is or works for, LAST, FIRST; the index''s office_name';
+comment on column lake.data.senate.gift_travel.filings.member_last_name is
+'The last name in member_name';
+comment on column lake.data.senate.gift_travel.filings.member_first_name is
+'The first name in member_name';
+comment on column lake.data.senate.gift_travel.filings.member_bioguide_id is
+'Of that Senator, by name and day; null for the Secretary of the Senate''s office';
 comment on column lake.data.senate.gift_travel.filings.report_title is
 'As sent: Member Reimbursed Travel or Employee Reimbursed Travel';
 comment on column lake.data.senate.gift_travel.filings.begin_travel_date is
@@ -64,7 +73,7 @@ comment on column lake.data.senate.gift_travel.filings.reporting_year is
 comment on column lake.data.senate.gift_travel.filings.opens_with_amendment_cover is
 'Seen on page 1; null: a PDF not looked at. Some amendments have no cover';
 comment on column lake.data.senate.gift_travel.filings.trip_id is
-'document_id of the trip''s first filing: same filer and office, dates overlap';
+'document_id of the trip''s first filing: same filer and Senator, dates overlap';
 comment on column lake.data.senate.gift_travel.filings.trip_filing_no is
 '1 is the first of the trip: by day received, then cover sheets last';
 comment on column lake.data.senate.gift_travel.filings.trip_filing_count is

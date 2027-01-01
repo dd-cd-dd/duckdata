@@ -26,6 +26,7 @@ All join on `document_id`, the Clerk's `DocID`.
 | Filings withdrawn (31) keep their row, marked `is_withdrawn` | The files blank all but the Member. That they were withdrawn is inferred. For 15, the 2018 or 2019 file still has the trip, and `filings` takes it, the year and the type from there. For the other 16 `filing_year` is null, as the year of a blank row is not that of filing |
 | Ten filings take state and district from the 2019 file | The 2020 file leaves them blank for former Members |
 | `trip_filing_no` numbers the filings of one filer with the same two dates, originals before amendments | The Clerk links an amendment to nothing. The match is ours: see below |
+| `member_bioguide_id` is that of the one person of `member_name` who sat in the House on `departure_date`, or up to 70 days before, for the State if the filing has one. Without a date, on June 1 of `filing_year` | Staff travel on for a while after their Member has gone. [How all datasets find it](../members/clean_tables.md#which-datasets-have-the-id) |
 | `destinations` takes the list of the search; for a filing never in it, the rows of the 2018 and 2019 files, else the text of the file as one place | The files join places with the commas that are also inside them |
 | `country` and `us_state_code` are read from the words of the destination, by [`_places.py`](../../../../packages/dd_clean/src/dd_clean/house/_places.py) | `Cambridge, MD`, `Cambridge. MD`, `Austin, Texas` and `Isreal` are all in the list. A city alone (`Tel Aviv`) has no country here, as its words name none |
 | `sponsor` is one line, `sponsor_lines` the lines as typed | In 517 filings the text has several. A break parts two sponsors in some and one long name in others, so the build does not split them |
@@ -39,10 +40,11 @@ All join on `document_id`, the Clerk's `DocID`.
 - **The match can miss.** 67 amendments are the first of their trip here: the original is older than the window, or gives other dates or another spelling of the name. Five trips have filings under two Members: a correction, or two people of one name.
 - **For the latest word on a trip** take `trip_filing_no = trip_filing_count`, but not for its cost: an amendment can be [the corrected page alone](coverage_and_comparability.md#amendments-and-repeats). Of 62 trips with several PDFs held and a cost in any, 9 have it only in an earlier one.
 - **The cost of an amended trip may be the old one.** Of 49 amendments with a sponsor's form that could be read, 37 have it ticked `Original` and 4 `Amendment`. `may_be_superseded` in the query below marks them; the PDF decides.
+- **Group by `member_bioguide_id`,** not by `member_name`, which the Clerk writes anew when a Member's name changes. It is the Member who signs for the traveller, or is the traveller.
 - **Count filings, not rows, of `destinations`:** `count(distinct document_id)`. 970 filings in the search name several places.
 - **Match sponsors by pattern:** `sponsor ilike '%aspen institute%'`. There are 848 spellings, and no id.
 - **`filer_role` is the folder of the PDF.** About 1 filing in 150 is in the wrong one.
-- **`district` is the Member's latest one, on filings of any year.** This is inferred: no Member has two in the files of 2020 to 2026, though most states drew new districts for 2023. To find a Member's id, join `member_last_name` and `state_district` to a list of Members of today, not of the year of the trip.
+- **`district` is the Member's latest one, on filings of any year.** This is inferred: no Member has two in the files of 2020 to 2026, though most states drew new districts for 2023. So join a Member by `member_bioguide_id`.
 - **Dates are as typed.** Four trips have over 20 days between them, two of them 305 and 366: wrong years or months.
 - **There is no column with the date of filing.** `documents.dd_as_at_date`, when the PDF was last changed, is the nearest; PDFs of 2020 show a [stamp](coverage_and_comparability.md#how-late-filings-are). `dd_effective_date` is the day the filing was due.
 
@@ -98,23 +100,23 @@ limit 3;
 
 ## What the forms give
 
-Only forms with text of their own are read. A scan is not, even where a scanner has added text to it: that is a guess. Each PDF has a `parse_status`, each form and letter one of its own.
+Only forms with text of their own are read. A scan is not, even where a scanner has added text to it: that is a guess. Each PDF has a `parse_status`, each form and letter one of its own, in the [words of all datasets](../../../dev/clean-table-patterns.md#parse_status) and two more, `unparsed_blank` and `no_form`.
 
 | `parse_status` | Of a form or letter | Of a PDF |
 |---|---|---|
 | `parsed` | Every answer asked for is read | Both post-travel forms are `parsed` |
-| `partial` | Some are; `unread_answers` names the others | Something of a form is read |
+| `parsed_with_gaps` | Some are; `unread_answers` names the others | Something of a form is read |
 | `unparsed_scan` | It is a scan | No form is read: they are scans, or on pages without text |
-| `unparsed_form` | The form is laid out like none known | No form is read, for that reason |
+| `unparsed_layout` | The form is laid out like none known | No form is read, for that reason |
 | `unparsed_blank` | The form's own words are text, the answers are not | No form is read, for that reason |
 | `no_form` | | Every page has text, and none is a form. One: a portfolio, its forms in files inside it |
-| `unreadable` | | pypdf cannot open the file, or it is no PDF. None so far. A page it cannot read is named in the log, and the others are read |
+| `unparsed_file` | | pypdf cannot open the file, or it is no PDF. None so far. A page it cannot read is named in the log, and the others are read |
 
 The answers asked for are name, dates, destination and sponsors of a traveler's form; sponsors, destination, dates, travelers and expenses of a sponsor's; date, destination, dates and sponsors of a letter. A `signed_date` is mostly typed but can be written by hand, so its absence alone leaves a form `parsed`.
 
 Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, and 134 of 2023. "In the text" counts PDFs in which the form or letter was recognised at all.
 
-| Filing year, folder | PDFs | With any text | Pages with text | `parsed` | `partial` | Neither |
+| Filing year, folder | PDFs | With any text | Pages with text | `parsed` | `parsed_with_gaps` | Neither |
 |---|---:|---:|---:|---:|---:|---:|
 | 2020, `MT` | 61 | 0% | 0% | 0 | 0 | 61 |
 | 2020, `ST` | 301 | 0% | 0% | 0 | 0 | 301 |
@@ -125,16 +127,16 @@ Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, 
 | 2023, `MT`, part | 45 | 53% | 44% | 2 | 12 | 31 |
 | 2023, `ST`, part | 89 | 69% | 55% | 9 | 38 | 42 |
 
-| Filing year | PDFs | Traveler's form: in the text, `parsed`, `partial` | Sponsor's form | Approval letter |
+| Filing year | PDFs | Traveler's form: in the text, `parsed`, `parsed_with_gaps` | Sponsor's form | Approval letter |
 |---|---:|---:|---:|---:|
 | 2020 | 362 | 0 | 0 | 0 |
 | 2021 | 772 | 96, 59, 16 | 189, 164, 7 | 318, 300, 1 |
 | 2022 | 1,590 | 271, 190, 24 | 640, 529, 70 | 905, 872, 3 |
 | 2023, part | 134 | 23, 20, 0 | 56, 45, 9 | 76, 75, 0 |
 
-- **Why a PDF is `partial`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 511 of 742 have the sponsor's form in full and no traveler's form in their text.
+- **Why a PDF is `parsed_with_gaps`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 511 of 742 have the sponsor's form in full and no traveler's form in their text.
 - **Why a form is:** dates without a year (`October 13`), or "See Attached" for the other expenses. Neither is filled in from elsewhere.
-- **Why a form is `unparsed_form`:** somebody has made the form anew instead of filling in the Committee's. Eight of the nine sponsor's forms of this kind are of one event, the Partnership for a Secure America's of September 2022.
+- **Why a form is `unparsed_layout`:** somebody has made the form anew instead of filling in the Committee's. Eight of the nine sponsor's forms of this kind are of one event, the Partnership for a Secure America's of September 2022.
 - **Why a form is `unparsed_blank`:** its answers are drawn as the outlines of letters, with no characters behind them; the page looks typed, and only OCR would read it. 3 forms in the coverage above, but 5 of 24 PDFs tried of 2024 to 2026, not chosen at random, have one on the form of 7/2023. Expect it more in the later years.
 - **Checked against the Clerk's list:** both dates agree on 268 of 282 traveler's forms, 774 of 820 sponsor's forms and 1,177 of 1,260 letters. In the five forms opened beside their PDF, the paper itself says something else than the list, mostly by a slip: a wrong month, a day for a year. A letter can be for other days than the trip took.
 - **Totals in a cell** (`$641.85 (airfare) + $217 (coach bus) = $858.85`) are left out when the other amounts add up to them. When they do not, the cell is `unread`. The forms have no total of their own.
@@ -149,7 +151,7 @@ just build house gift_travel
 
 The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It reads the forms in them the same way, about 2,200 PDFs in 2 minutes; those without any text are not opened. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. The first 873 PDFs (3.8 GB, 21,268 pages) took 4 minutes.
 
-After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_form`: if there are many, of several sponsors, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
+After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_layout`: if there are many, of several sponsors, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
 
 It can run beside a scrape. `pdf_held` is false for a PDF that has not landed, and the next build finds it.
 
@@ -160,6 +162,7 @@ The command logs the check with the first rows that fail it, and exits 1. The th
 | Message | Refuses | What to do |
 |---|---|---|
 | `holds nothing: just scrape ...` | A lake without the index | Run the command it gives |
+| A warning `filings: ... have no Bioguide ID` | Nothing: the filings are there, `member_bioguide_id` is null | If it names a new Member, scrape and build `house members`, then this again. Heads of other offices, such as the Congressional Budget Office's, have none |
 | `one_row_per_destination` | A filing whose rows in one yearly file differ in more than the destination | Read the rows in raw. Decide which row counts, or widen the key |
 | `lists_agree` | More than 20 filings of which the files and the search say different things | Fewer are only logged, and the search wins. Many mean that one of them has a new format, or that they are of different days: scrape again |
 | `filings_whole` | A filing that is not withdrawn without a filer, date, sponsor or destination | If the Clerk now leaves one out, allow it in the check, the comments and the dictionary |
@@ -188,7 +191,7 @@ The command logs the check with the first rows that fail it, and exits 1. The th
 - **The forms of before the trip** (Traveler Form, Primary and Additional Sponsor Form) as columns. Where they have fields, `form_entries` has them by field name; typed text is in `pages`.
 - **Files inside a portfolio.**
 - **Earlier versions of a filing's row:** raw has every landing. The Clerk rewrites names and districts in place.
-- **A Bioguide ID:** the source gives none.
+- **A Bioguide ID of staff:** they have none. Of a Member who travelled, `member_bioguide_id` is the traveller's.
 - **Repairs:** misspelt names, sponsors and places, impossible dates, PDFs in the wrong folder.
 - **Several places typed as one** (`Georgia, Armenia, Azerbaijan`): one row, without a country where they are in more than one.
 

@@ -23,11 +23,14 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | Field | Type | Presence | Semantics | Raw column |
 |---|---|---|---|---|
 | `document_id` | varchar | Always. | `{year}/{token}` of the PDF's address. Joins `documents` and `pages`. | `document_id` |
+| `filer_name` | varchar | Always. | `filer_first_name` and `filer_last_name`: who travelled. | Made of the two |
 | `filer_last_name` | varchar | Always. | Of the traveller, in capitals, as sent: `CHESTNUT TUTOR`, `BURTON JR`. | `last_name` |
 | `filer_first_name` | varchar | Always. | With a middle name or initial, and a nickname in brackets, as sent: `ROLLAND (RON)`. | `first_name` |
-| `filer_role` | varchar | Always. | `member` (107): the Senator of `office_name`. `employee` (1,885): Senate staff. | From `report_title` |
-| `office_name` | varchar | Always. | The Senator the filer is or works for, `LAST, FIRST`, as sent; 119 spellings. Committee staff are under a Senator too. | `office_name` |
-| `senator_bioguide_id` | varchar | 1,986. Null on the 6 of the Secretary of the Senate's office, `BERRY, SONCERIA`. | [Bioguide ID](https://bioguide.congress.gov/) of that Senator; 117. | From `office_name` |
+| `filer_role` | varchar | Always. | `member` (107): the Senator of `member_name`. `employee` (1,885): Senate staff. | From `report_title` |
+| `member_name` | varchar | Always. | The Senator the filer is or works for, `LAST, FIRST`, as sent; 119 spellings. Committee staff are under a Senator too. | `office_name` |
+| `member_last_name` | varchar | Always. | `member_name` before the comma, without a stop: `BUTLER`. | From `office_name` |
+| `member_first_name` | varchar | Always. | `member_name` after the comma. | From `office_name` |
+| `member_bioguide_id` | varchar | 1,986. Null on the 6 of the Secretary of the Senate's office, `BERRY, SONCERIA`. | [Bioguide ID](https://bioguide.congress.gov/) of that Senator; 117. | [Found by name and day](clean_tables.md#shape) |
 | `report_title` | varchar | Always. | `Employee Reimbursed Travel` or `Member Reimbursed Travel`. | `report_title` |
 | `begin_travel_date` | date | Always. | First day of the trip, as the Senate typed it. | `begin_travel_date` |
 | `end_travel_date` | date | Always. | Last day of the trip, likewise. Never before the first. | `end_travel_date` |
@@ -79,7 +82,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | Joins `filings`, `documents` and `pages`. |
-| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unread_form`: a form has text that nothing reads yet; none. `unparsed_text`: page 1 has text without the title of a form; none. `unparsed_file`: not readable as a PDF; none. |
+| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unparsed_layout`: a form, or page 1, has text that nothing reads yet; none. `unparsed_file`: not readable as a PDF; none. |
 | `form_page_nos` | integer[] | Always; empty on all 1,992. | Pages whose text has the title of a form. |
 | `text_page_nos` | integer[] | Always; empty on 1,991. | Pages with any text. `[11, 18]` of `2023/KgTaIVKRp06skdkXdFxaew`: an invitation and an agenda. |
 | `sha256` | varchar | Always. | Of the PDF looked at; that of `documents`. |

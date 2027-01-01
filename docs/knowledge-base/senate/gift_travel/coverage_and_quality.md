@@ -31,7 +31,7 @@ The [Ethics Committee's yearly reports](https://www.ethics.senate.gov/news/annua
 ```sql
 select year(date_received) as received, count(*) as filings, count(*) filter (trip_filing_no = 1) as trips,
     count(distinct (filer_last_name, filer_first_name)) as travellers,
-    count(distinct coalesce(senator_bioguide_id, office_name)) as offices, median(page_count) as median_pages
+    count(distinct coalesce(member_bioguide_id, member_name)) as offices, median(page_count) as median_pages
 from duckdata.data.senate.gift_travel.filings
 group by received
 order by received;

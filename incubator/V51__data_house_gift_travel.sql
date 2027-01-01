@@ -14,6 +14,7 @@ create table lake.data.house.gift_travel.filings (
     member_name varchar not null,
     member_last_name varchar not null,
     member_first_name varchar not null,
+    member_bioguide_id varchar,
     state_code varchar,
     state_name varchar,
     district bigint,
@@ -60,6 +61,8 @@ comment on column lake.data.house.gift_travel.filings.member_last_name is
 'member_name before the comma; with state_district finds the Member''s id';
 comment on column lake.data.house.gift_travel.filings.member_first_name is
 'member_name after the comma; often the formal name, not the one used';
+comment on column lake.data.house.gift_travel.filings.member_bioguide_id is
+'Of that Member, by name, State and day; null if not just one fits';
 comment on column lake.data.house.gift_travel.filings.state_code is
 'State of the Member''s seat, AQ for American Samoa; null if not given';
 comment on column lake.data.house.gift_travel.filings.state_name is

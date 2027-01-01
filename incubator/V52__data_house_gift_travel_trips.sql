@@ -27,7 +27,7 @@ Most forms before 2022 are scans: their answers are only in the PDF';
 comment on column lake.data.house.gift_travel.trip_documents.document_id is
 'Key: the filing; joins filings, documents and pages';
 comment on column lake.data.house.gift_travel.trip_documents.parse_status is
-'parsed (both forms in full), partial, or why neither was: see the docs';
+'parsed (both forms in full), parsed_with_gaps, unparsed_scan, ...: see the docs';
 comment on column lake.data.house.gift_travel.trip_documents.traveler_form_status is
 'Of the traveler''s form, as in traveler_forms; null: none seen in the text';
 comment on column lake.data.house.gift_travel.trip_documents.traveler_form_page_no is
@@ -98,7 +98,7 @@ comment on column lake.data.house.gift_travel.traveler_forms.form is
 comment on column lake.data.house.gift_travel.traveler_forms.form_version is
 'Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown';
 comment on column lake.data.house.gift_travel.traveler_forms.parse_status is
-'parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see the docs';
+'parsed, parsed_with_gaps, unparsed_scan, _layout or _blank: see the docs';
 comment on column lake.data.house.gift_travel.traveler_forms.unread_answers is
 'Of name, dates, destination, sponsors, signed_date, those that are null';
 comment on column lake.data.house.gift_travel.traveler_forms.is_amendment is
@@ -179,7 +179,7 @@ comment on column lake.data.house.gift_travel.sponsor_forms.page_no is
 comment on column lake.data.house.gift_travel.sponsor_forms.form_version is
 'Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown';
 comment on column lake.data.house.gift_travel.sponsor_forms.parse_status is
-'parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see the docs';
+'parsed, parsed_with_gaps, unparsed_scan, _layout or _blank: see the docs';
 comment on column lake.data.house.gift_travel.sponsor_forms.unread_answers is
 'Of the answers asked for, expenses among them, those not read';
 comment on column lake.data.house.gift_travel.sponsor_forms.is_amendment is
@@ -290,7 +290,7 @@ comment on column lake.data.house.gift_travel.trip_approvals.document_id is
 comment on column lake.data.house.gift_travel.trip_approvals.page_no is
 'Page of the PDF; key with document_id';
 comment on column lake.data.house.gift_travel.trip_approvals.parse_status is
-'parsed, partial or unparsed_scan: its text is a scanner''s';
+'parsed, parsed_with_gaps or unparsed_scan: its text is a scanner''s';
 comment on column lake.data.house.gift_travel.trip_approvals.unread_answers is
 'Of letter_date, destination, dates and sponsors, those not read';
 comment on column lake.data.house.gift_travel.trip_approvals.letter_date is

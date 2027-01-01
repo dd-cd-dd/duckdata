@@ -64,10 +64,10 @@ def test_an_amendment_known_by_its_cover_comes_after_a_filing_of_the_same_day(
     ) == [("2023/first", True, 2), ("2023/member", False, 1), ("2023/second", None, 1)]
 
 
-@pytest.mark.usefixtures("lake")
+@pytest.mark.usefixtures("name_keys")
 def test_a_filing_names_its_senator_and_leads_to_its_pages() -> None:
     assert built(
-        "select filer_role, senator_bioguide_id, pdf_held, text_status, page_no, page_text "
+        "select filer_role, member_bioguide_id, pdf_held, text_status, page_no, page_text "
         "from filings left join documents using (document_id) left join pages using (document_id) "
         "order by date_received, document_id, page_no"
     ) == [
@@ -81,6 +81,16 @@ def test_a_filing_names_its_senator_and_leads_to_its_pages() -> None:
     ]
 
 
+def test_an_office_nobody_knows_yet_has_no_id_and_is_named(
+    name_keys: Execute, logs: list[str]
+) -> None:
+    name_keys(f"update {RAW} set office_name = 'NEW, ANN'")  # noqa: S608
+    assert built("select distinct member_last_name, member_bioguide_id from filings") == [
+        ("NEW", None)
+    ]
+    assert any("NEW, ANN" in line for line in logs)
+
+
 @pytest.mark.usefixtures("lake")
 def test_a_pdf_says_whether_a_form_of_it_has_text() -> None:
     assert built(
@@ -88,7 +98,7 @@ def test_a_pdf_says_whether_a_form_of_it_has_text() -> None:
         "order by document_id"
     ) == [
         ("2023/first", "unparsed_scan", [], []),
-        ("2023/member", "unread_form", [2], [1, 2]),
+        ("2023/member", "unparsed_layout", [2], [1, 2]),
     ]
 
 
@@ -97,18 +107,17 @@ def test_a_pdf_with_text_but_no_known_form_is_not_called_a_scan(
     monkeypatch: pytest.MonkeyPatch, logs: list[str]
 ) -> None:
     monkeypatch.setattr("dd_clean.senate.gift_travel.FORM_TITLES", "RE-9")
-    assert built("select document_id from trip_documents where parse_status = 'unparsed_text'") == [
-        ("2023/member",)
-    ]
+    assert built(
+        "select document_id, form_page_nos from trip_documents "
+        "where parse_status = 'unparsed_layout'"
+    ) == [("2023/member", [])]
     assert any("1 PDFs have a form with text to parse" in line for line in logs)
 
 
 @pytest.mark.parametrize(
     ("change", "check"),
     [
-        ("office_name = 'NEW, ANN' where last_name = 'DOE'", "offices_known"),
         ("report_title = 'Family Travel'", "titles_known"),
-        ("last_name = 'ROE' where last_name = 'BUDD'", "members_in_their_own_office"),
         ("document_id = '2023/one'", "unique_key"),
         ("document_id = '2023/one' where document_id = '2023/member'", "documents_listed"),
     ],

@@ -25,16 +25,50 @@ def built(sql: str) -> list[tuple[object, ...]]:
         return con.sql(sql).fetchall()
 
 
-@pytest.mark.usefixtures("lake")
+@pytest.mark.usefixtures("name_keys")
 def test_a_filing_dropped_or_withdrawn_keeps_what_was_last_said_of_it() -> None:
     assert built(
         "select document_id, in_index, in_search, is_withdrawn, filing_year, filer_name, "
-        "member_name, state_district, day(dd_sourced_at) from filings order by document_id"
+        "member_name, member_bioguide_id, state_district, day(dd_sourced_at) "
+        "from filings order by document_id"
     ) == [
-        ("500000001", True, False, True, 2019, "Ann Lee", "Kemp, Eva", "GA05", 2),
-        ("500000002", False, False, False, 2020, "Taylor Nkollo", "Lewis, John", "GA05", 1),
-        ("600000001", True, True, False, 2020, "Taylor Nkollo", "Lewis, John", "GA05", 2),
-        ("600000002", True, True, False, 2020, "Taylor Nkollo", "Lewis, John", "GA05", 2),
+        ("500000001", True, False, True, 2019, "Ann Lee", "Kemp, Eva", None, "GA05", 2),
+        (
+            "500000002",
+            False,
+            False,
+            False,
+            2020,
+            "Taylor Nkollo",
+            "Lewis, John",
+            "L000287",
+            "GA05",
+            1,
+        ),
+        (
+            "600000001",
+            True,
+            True,
+            False,
+            2020,
+            "Taylor Nkollo",
+            "Lewis, John",
+            "L000287",
+            "GA05",
+            2,
+        ),
+        (
+            "600000002",
+            True,
+            True,
+            False,
+            2020,
+            "Taylor Nkollo",
+            "Lewis, John",
+            "L000287",
+            "GA05",
+            2,
+        ),
     ]
 
 
@@ -125,7 +159,7 @@ def test_every_pdf_says_how_far_its_forms_were_read() -> None:
         "sponsor_form_page_no from trip_documents order by document_id"
     ) == [
         ("500000002", "unparsed_scan", None, None, None),
-        ("600000001", "partial", "parsed", "partial", 1),
+        ("600000001", "parsed_with_gaps", "parsed", "parsed_with_gaps", 1),
     ]
 
 

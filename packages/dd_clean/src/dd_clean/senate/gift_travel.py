@@ -14,7 +14,8 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
-from dd_clean._documents import documents_table, pages_table, write_documents
+from dd_clean._bioguide import STAFF_STAY, bioguide_ids
+from dd_clean._documents import ParseStatus, documents_table, pages_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace, replace_together, snapshot, unique_key
 from dd_clean.senate._gift_travel_first_pages import AMENDMENT_COVERS, FIRST_PAGES_READ
@@ -22,9 +23,6 @@ from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
 type FilerRole = Literal["member", "employee"]
-type ParseStatus = Literal["unparsed_scan", "unread_form", "unparsed_text", "unparsed_file"]
-"""No form of the PDF has text, so they are images; one has, and nothing reads it yet; page 1, which
-is a form, has text without its title; the PDF itself could not be read."""
 
 DATASET: Final[KnownDatasetName] = "senate.gift_travel"
 WORKERS: Final = 2
@@ -34,52 +32,6 @@ ROLES: Final[Mapping[str, FilerRole]] = {
     "Employee Reimbursed Travel": "employee",
 }
 """Who files a report of each title."""
-SENATORS: Final[Mapping[str, str]] = {
-    "ALSOBROOKS, ANGELA": "A000382", "ARMSTRONG, ALAN": "A000383", "BALDWIN, TAMMY": "B001230",
-    "BANKS, JIM": "B001299", "BARRASSO, JOHN": "B001261", "BENNET, MICHAEL": "B001267",
-    "BLACKBURN, MARSHA": "B001243", "BLUMENTHAL, RICHARD": "B001277",
-    "BLUNT ROCHESTER,LISA": "B001303", "BOOKER, CORY": "B001288", "BOOZMAN, JOHN": "B001236",
-    "BRAUN, MIKE": "B001310", "BRITT, KATIE": "B001319", "BROWN, SHERROD": "B000944",
-    "BUDD,TED": "B001305", "BUTLER, LAPHONZA": "B001320", "BUTLER., LAPHONZA": "B001320",
-    "CANTWELL, MARIA": "C000127", "CAPITO, SHELLEY MOORE": "C001047", "CARDIN, BEN": "C000141",
-    "CARPER, TOM": "C000174", "CASEY, BOB": "C001070", "CASSIDY, BILL": "C001075",
-    "COLLINS, SUSAN": "C001035", "COONS, CHRIS": "C001088", "CORNYN, JOHN": "C001056",
-    "CORTEZ MASTO, CATHERINE": "C001113", "COTTON, TOM": "C001095", "CRAMER, KEVIN": "C001096",
-    "CRAPO, MIKE": "C000880", "CRUZ, TED": "C001098", "CURTIS, JOHN": "C001114",
-    "DAINES, STEVE": "D000618", "DUCKWORTH, TAMMY": "D000622", "DURBIN, RICHARD": "D000563",
-    "ERNST, JONI": "E000295", "FETTERMAN, JOHN": "F000479", "FISCHER, DEBRA": "F000463",
-    "GALLEGO, RUBEN": "G000574", "GILLIBRAND, KIRSTEN": "G000555", "GRAHAM, LINDSEY": "G000359",
-    "GRASSLEY, CHUCK": "G000386", "HAGERTY, BILL": "H000601", "HASSAN, MAGGIE": "H001076",
-    "HAWLEY, JOSH": "H001089", "HEINRICH, MARTIN": "H001046", "HICKENLOOPER, JOHN": "H000273",
-    "HIRONO, MAZIE": "H001042", "HOEVEN, JOHN": "H001061", "HUSTED, JON": "H001104",
-    "HYDE-SMITH, CINDY": "H001079", "JOHNSON, RON": "J000293", "JUSTICE, JIM": "J000312",
-    "KAINE, TIM": "K000384", "KELLY, MARK": "K000377", "KENNEDY, JOHN": "K000393",
-    "KIM, ANDY": "K000394", "KING, ANGUS": "K000383", "KLOBUCHAR, AMY": "K000367",
-    "LANKFORD, JAMES": "L000575", "LEE, MIKE": "L000577", "LUJAN, BEN RAY": "L000570",
-    "LUMMIS, CYNTHIA": "L000571", "MANCHIN, JOE": "M001183", "MARKEY, ED": "M000133",
-    "MARSHALL, ROGER": "M001198", "MCCONNELL, MITCH": "M000355", "MCCORMICK, DAVID": "M001243",
-    "MENENDEZ, ROBERT": "M000639", "MERKLEY, JEFF": "M001176", "MOODY, ASHLEY": "M001244",
-    "MORAN, JERRY": "M000934", "MORENO, BERNIE": "M001242", "MULLIN, MARKWAYNE": "M001190",
-    "MURKOWSKI, LISA": "M001153", "MURPHY, CHRIS": "M001169", "MURRAY, PATTY": "M001111",
-    "OSSOFF, JON": "O000174", "PADILLA, ALEX": "P000145", "PAUL, RAND": "P000603",
-    "PETERS, GARY": "P000595", "PORTMAN, ROB": "P000449", "REED, JACK": "R000122",
-    "RICKETTS, PETE": "R000618", "RISCH, JAMES E": "R000584", "ROMNEY, MITT": "R000615",
-    "ROSEN, JACKY": "R000608", "ROUNDS, MIKE": "R000605", "RUBIO, MARCO": "R000595",
-    "SANDERS, BERNARD": "S000033", "SASSE, BEN": "S001197", "SCHATZ, BRIAN": "S001194",
-    "SCHIFF, ADAM": "S001150", "SCHMITT, ERIC": "S001227", "SCHUMER, CHUCK": "S000148",
-    "SCOTT, RICK": "S001217", "SCOTT, TIM": "S001184", "SHAHEEN, JEANNE": "S001181",
-    "SHEEHY, TIM": "S001232", "SINEMA, KYRSTEN": "S001191", "SLOTKIN, ELISSA": "S001208",
-    "SMITH, TINA": "S001203", "STABENOW, DEBBIE": "S000770", "SULLIVAN, DAN": "S001198",
-    "THUNE, JOHN": "T000250", "TILLIS, THOM": "T000476", "TOOMEY, PAT": "T000461",
-    "TUBERVILLE, TOMMY": "T000278", "VAN HOLLEN, CHRIS": "V000128", "VANCE, J.D.": "V000137",
-    "WARNER, MARK": "W000805", "WARNOCK, RAPHAEL": "W000790", "WARREN, ELIZABETH": "W000817",
-    "WELCH, PETER": "W000800", "WHITEHOUSE, SHELDON": "W000802", "WICKER, ROGER": "W000437",
-    "WYDEN, RON": "W000779", "YOUNG, TODD": "Y000064",
-}  # fmt: skip
-"""The Bioguide ID of each Senator, by the index's name of the office: from the Senate's lists of
-Senators and of former Senators, and for Lindsey Graham from GPO's Congressional Directory."""
-OTHER_OFFICES: Final = frozenset({"BERRY, SONCERIA"})
-"""Offices of no Senator: she was the Secretary of the Senate."""
 FORM_TITLES: Final = (
     r"(?i)post[- ]travel\s+disclosure\s+of\s+travel\s+expenses"  # RE-2, RE-3
     r"|employee\s+pre[- ]travel\s+authorization"  # RE-1
@@ -95,11 +47,14 @@ class Filings(TypedDict, closed=True):
     """The columns of ``lake.data.senate.gift_travel.filings``."""
 
     document_id: nw.String
+    filer_name: nw.String
     filer_last_name: nw.String
     filer_first_name: nw.String
     filer_role: nw.String
-    office_name: nw.String
-    senator_bioguide_id: nw.String
+    member_name: nw.String
+    member_last_name: nw.String
+    member_first_name: nw.String
+    member_bioguide_id: nw.String
     report_title: nw.String
     begin_travel_date: nw.Date
     end_travel_date: nw.Date
@@ -140,7 +95,7 @@ FILINGS: Final = Table[LakeFrame, FilingsRows](
     table("data", DATASET, "filings"),
     columns(Filings),
     ("document_id",),
-    nullable=frozenset({"senator_bioguide_id", "opens_with_amendment_cover"}),
+    nullable=frozenset({"member_bioguide_id", "opens_with_amendment_cover"}),
 )
 _PAGE_NOS: Final = nw.List(nw.Int32())
 TRIP_DOCUMENTS: Final = Table[LakeFrame, TripDocumentsRows](
@@ -197,7 +152,7 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     filer = (
         "filer_last_name",
         "filer_first_name",
-        pl.coalesce("senator_bioguide_id", "office_name"),
+        pl.coalesce("member_bioguide_id", "member_last_name"),
     )
     dates = ("begin_travel_date", "end_travel_date")
     begins, ended = pl.col("begin_travel_date"), pl.col("end_travel_date").cum_max().shift()
@@ -207,7 +162,7 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
         "transaction_date",
         "document_id",
     )
-    built: pl.DataFrame = (
+    filings: pl.DataFrame = (
         listed.with_columns(
             index_version_count=pl.struct(said).n_unique().over("document_id").cast(pl.Int64)
         )
@@ -218,6 +173,7 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
                 "first_name": "filer_first_name",
                 "pages": "page_count",
                 "doc_url": "pdf_url",
+                "office_name": "member_name",
             }
         )
         .join(current.with_columns(in_index=True).unique(), "document_id", "left")
@@ -225,9 +181,32 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
         .with_columns(
             pl.col("in_index", "pdf_held").fill_null(value=False),
             pl.col("reporting_year", "page_count").cast(pl.Int64),
+            filer_name=pl.format("{} {}", "filer_first_name", "filer_last_name"),
             filer_role=pl.col("report_title").replace_strict(ROLES, default=None),
-            senator_bioguide_id=pl.col("office_name").replace_strict(SENATORS, default=None),
+            member_last_name=pl.col("member_name").str.extract(r"^([^,]+?)\.?,"),
+            member_first_name=pl.col("member_name").str.extract(r", *(.+?) *$"),
         )
+        .collect()
+    )
+    ids: pl.DataFrame = bioguide_ids(
+        con,
+        FILINGS.name,
+        filings.select(
+            key="document_id",
+            last_name="member_last_name",
+            first_names="member_first_name",
+            chamber=pl.lit("senate"),
+            state_code=pl.lit(None, pl.String()),
+            day="begin_travel_date",
+            least=1,
+        ),
+        version=version,
+        after=STAFF_STAY,
+    )
+    built: pl.DataFrame = (
+        filings.lazy()
+        .join(ids.lazy(), left_on="document_id", right_on="key", how="left")
+        .rename({"bioguide_id": "member_bioguide_id"})
         .with_columns(
             trip=((begins > begins.shift()) & (begins >= ended))
             .fill_null(value=False)
@@ -258,29 +237,15 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
         "a report's title is one of ROLES. Find out who files a new one, and name it there.",
         built.lazy().filter(pl.col("filer_role").is_null()).select("document_id", "report_title"),
     )
-    refuse(
-        FILINGS.name,
-        "offices_known",
-        "an office is a Senator's of SENATORS or one of OTHER_OFFICES. Add a new one there.",
-        built.lazy()
-        .filter(
-            pl.col("senator_bioguide_id").is_null() & ~pl.col("office_name").is_in(OTHER_OFFICES)
-        )
-        .select("office_name")
-        .unique()
-        .sort("office_name"),
-    )
-    refuse(
-        FILINGS.name,
-        "members_in_their_own_office",
-        "a Member's report is of the Senator whose office it names, so has the Senator's id.",
-        built.lazy()
-        .filter(
+    for row in (
+        built.filter(
             (pl.col("filer_role") == "member")
-            & (pl.col("office_name").str.extract(r"^([^,]+?)\.?,") != pl.col("filer_last_name"))
+            & (pl.col("member_last_name") != pl.col("filer_last_name"))
         )
-        .select("document_id", "filer_last_name", "filer_first_name", "office_name"),
-    )
+        .select("document_id", "filer_last_name", "member_name")
+        .iter_rows()
+    ):
+        logger.warning(f"{FILINGS.name}: a Member's filing under another's office: {row}")
     refuse(
         FILINGS.name,
         "documents_listed",
@@ -314,8 +279,9 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
     )
     status: dict[ParseStatus, pl.Expr] = {
         "unparsed_file": pl.col("text_status").is_in(["unreadable", "not_pdf"]),
-        "unread_form": pl.col("form_page_nos").list.len() > 0,
-        "unparsed_text": pl.col("text_page_nos").list.contains(1),
+        # a form, or page 1, which is one too, has text that nothing reads yet
+        "unparsed_layout": (pl.col("form_page_nos").list.len() > 0)
+        | pl.col("text_page_nos").list.contains(1),
     }
     scan: ParseStatus = "unparsed_scan"
     built: pl.DataFrame = (
@@ -340,9 +306,7 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
     if not TRIP_DOCUMENTS.staged(built):  # only narrows the type, as in build_filings
         raise ValueError(f"{TRIP_DOCUMENTS.name} has drifted from its schema: {built.schema}")
     unique_key(TRIP_DOCUMENTS.name, TRIP_DOCUMENTS.key, built.lazy())
-    if with_text := built.filter(
-        pl.col("parse_status").is_in(["unread_form", "unparsed_text"])
-    ).height:
+    if with_text := built.filter(pl.col("parse_status") == "unparsed_layout").height:
         logger.warning(f"{TRIP_DOCUMENTS.name}: {with_text:,} PDFs have a form with text to parse")
     return built
 

@@ -42,6 +42,7 @@ The counts of the last six, and of the filled rows in their columns below, are o
 | `member_name` | varchar | Always. | Member the filer is or works for: `Stefanik, Elise`. A few head another office, such as `Swagel, Phillip`. |
 | `member_last_name` | varchar | Always. | `member_name` before the comma. |
 | `member_first_name` | varchar | Always. | `member_name` after the comma. Often the formal name: `Panetta, James` is Jimmy Panetta. |
+| `member_bioguide_id` | varchar | 10,008. | [Bioguide ID](../members/bioguide_ids.md) of that Member, [found by name, State and day](clean_tables.md#shape). Null for heads of other offices, and where nobody or more than one fits. |
 | `state_code` | varchar | 9,991. Null where the Clerk gives none, mostly former Members in 2020. | State of the Member's seat. American Samoa is `AQ`, not the postal `AS`. |
 | `state_name` | varchar | As `state_code`. | The state in words. |
 | `district` | bigint | As `state_code`. | The Member's latest district, on filings of any year. 0 is at large or a delegate. |
@@ -129,7 +130,7 @@ The counts of the last six, and of the filled rows in their columns below, are o
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | Key: the filing; joins filings, documents and pages. |
-| `parse_status` | varchar | Always. | parsed (both forms in full), partial, or why neither was: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `parse_status` | varchar | Always. | `parsed` (both forms in full), `parsed_with_gaps`, or why neither was: see [what the forms give](clean_tables.md#what-the-forms-give). |
 | `traveler_form_status` | varchar | 390. | Of the traveler's form, as in traveler_forms; null: none seen in the text. |
 | `traveler_form_page_no` | integer | 390. | The page to use in traveler_forms: the amended one if there is one. |
 | `sponsor_form_status` | varchar | 885. | Of the sponsor's form, as in sponsor_forms; null: none seen in the text. |
@@ -151,7 +152,7 @@ The counts of the last six, and of the filled rows in their columns below, are o
 | `page_no` | integer | Always. | Page of the PDF; key with document_id. |
 | `form` | varchar | Always. | employee, or member: the form of Members and officers. |
 | `form_version` | varchar | 316. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
-| `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps`, `unparsed_scan`, `unparsed_layout` or `unparsed_blank`: see [what the forms give](clean_tables.md#what-the-forms-give). |
 | `unread_answers` | varchar[] | Always. | Of name, dates, destination, sponsors, signed_date, those that are null. |
 | `is_amendment` | boolean | 193. | Box ticked: Amendment or Original; null if neither or both. |
 | `traveler_name` | varchar | 311. | Question 1, as typed. |
@@ -182,7 +183,7 @@ The counts of the last six, and of the filled rows in their columns below, are o
 | `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
 | `page_no` | integer | Always. | Page of the PDF; key with document_id; joins trip_expenses. |
 | `form_version` | varchar | 835. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
-| `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps`, `unparsed_scan`, `unparsed_layout` or `unparsed_blank`: see [what the forms give](clean_tables.md#what-the-forms-give). |
 | `unread_answers` | varchar[] | Always. | Of the answers asked for, expenses among them, those not read. |
 | `is_amendment` | boolean | 701. | Box ticked: Amendment or Original; null if neither or both. |
 | `sponsors` | varchar | 834. | Question 1, as typed. |
@@ -222,7 +223,7 @@ The counts of the last six, and of the filled rows in their columns below, are o
 |---|---|---|---|
 | `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
 | `page_no` | integer | Always. | Page of the PDF; key with document_id. |
-| `parse_status` | varchar | Always. | parsed, partial or unparsed_scan: its text is a scanner's. |
+| `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps` or `unparsed_scan`: its text is a scanner's. |
 | `unread_answers` | varchar[] | Always. | Of letter_date, destination, dates and sponsors, those not read. |
 | `letter_date` | date | 1,258. | Day of the approval. |
 | `addressee` | varchar | 1,256. | Who may travel, with Mr., Ms. or The Honorable. |

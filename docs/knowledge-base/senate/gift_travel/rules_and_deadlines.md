@@ -95,4 +95,43 @@ Paragraph 2 of the rule reads the same in the [Code of Conduct of 2021](https://
 | Kept online | At most 4 years | 6 years |
 | Index names the sponsor and the destination | No | Yes |
 | Index marks amendments | No | Yes |
-| Office of a staff member | The Senator who signs | The Member |
+| Office of a staff member | The Senator who signs | The Member who signs |
+
+The clean tables `duckdata.data.senate.gift_travel.filings` and `duckdata.data.house.gift_travel.filings` have the same name for what is the same:
+
+| Column | Both |
+|---|---|
+| `filer_name` | The traveller, first name first |
+| `filer_role` | `member` or `employee` |
+| `member_name`, `member_last_name`, `member_first_name`, `member_bioguide_id` | The Member or Senator the traveller works for, or is. The House has the seat beside it |
+| `trip_filing_no`, `trip_filing_count` | The place of a filing among those of one trip, and how many there are |
+| `pdf_url`, `pdf_held`, `in_index` | The PDF, and whether the filing is still listed |
+
+What is not the same has another name:
+
+| Senate | House | Difference |
+|---|---|---|
+| `begin_travel_date`, `end_travel_date` | `departure_date`, `return_date` | First and last day of the trip; first and last day that the sponsor paid, which leaves out days at one's own expense |
+| `opens_with_amendment_cover` | `is_amendment` | Seen on the PDF, so amendments without a cover sheet are missed; stated by the Clerk |
+| `trip_id` | None | The House's filings of a trip have the same filer and dates, the Senate's only overlap |
+| `date_received`, `transaction_date` | None | The House does not say when it received a filing |
+| `filer_last_name`, `filer_first_name` | None | The House has the traveller's name in one |
+| None | `sponsor`, `destinations` | In the Senate only on scans |
+
+Trips of both chambers by month. A trip begins on the day itself in the one, and on the first day paid for in the other:
+
+```sql
+select date_trunc('month', day) as month, chamber, count(*) as trips, count(distinct member_bioguide_id) as offices
+from (
+    select 'house' as chamber, departure_date as day, member_bioguide_id
+    from duckdata.data.house.gift_travel.filings
+    where trip_filing_no = 1
+    union all
+    select 'senate', begin_travel_date, member_bioguide_id
+    from duckdata.data.senate.gift_travel.filings
+    where trip_filing_no = 1
+)
+where day between '2023-01-01' and '2026-12-31'
+group by all
+order by month, chamber;
+```

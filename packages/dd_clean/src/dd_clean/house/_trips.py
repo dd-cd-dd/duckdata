@@ -20,14 +20,14 @@ from dd_clean._lake import Table, columns
 from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
 from dd_clean.house._trip_forms import (
     Filing,
-    ParseStatus,
+    FormStatus,
     form_of,
     read_filing,
 )
 from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
-type DocumentStatus = ParseStatus | Literal["no_form", "unreadable"]
+type DocumentStatus = FormStatus | Literal["no_form"]
 
 _DATASET: Final[KnownDatasetName] = "house.gift_travel"
 
@@ -222,17 +222,17 @@ TABLES: Final = (
 class _Chosen(NamedTuple):
     """Of a document's pages of one kind, the one to use, and whether it was read."""
 
-    status: ParseStatus | None
+    status: FormStatus | None
     page_no: int | None
 
 
-def _chosen(pages: Sequence[tuple[int, ParseStatus, bool]]) -> _Chosen:
+def _chosen(pages: Sequence[tuple[int, FormStatus, bool]]) -> _Chosen:
     """Of ``(page, status, amended)`` the first of the best read, of the amended if there are any.
 
     An amendment that cannot be read is the one to use all the same: the older page beside it has
     answers that no longer hold.
     """
-    best: tuple[ParseStatus, ...] = ("parsed", "partial")
+    best: tuple[FormStatus, ...] = ("parsed", "parsed_with_gaps")
     amended = [page for page in pages if page[2]] or pages
     for page_no, status, _ in sorted(
         amended, key=lambda p: (best.index(p[1]) if p[1] in best else len(best), p[0])
@@ -247,16 +247,16 @@ def _summary(document_id: str, sha256: str, text_status: str, filing: Filing) ->
         _chosen([(f.page_no, f.parse_status, f.is_amendment is True) for f in found])
         for found in (filing.traveler_forms, filing.sponsor_forms)
     ]
-    statuses: list[ParseStatus | None] = [form.status for form in forms]
+    statuses: list[FormStatus | None] = [form.status for form in forms]
     status: DocumentStatus
     if filing.failed or text_status in {"unreadable", "not_pdf"}:
-        status = "unreadable"
+        status = "unparsed_file"
     elif all(s == "parsed" for s in statuses):
         status = "parsed"
-    elif any(s in {"parsed", "partial"} for s in statuses):
-        status = "partial"
-    elif "unparsed_form" in statuses:
-        status = "unparsed_form"
+    elif any(s in {"parsed", "parsed_with_gaps"} for s in statuses):
+        status = "parsed_with_gaps"
+    elif "unparsed_layout" in statuses:
+        status = "unparsed_layout"
     elif "unparsed_blank" in statuses:
         status = "unparsed_blank"
     elif "unparsed_scan" in statuses or text_status != "text":
@@ -343,7 +343,7 @@ def write_trips(
             f"{i} p. {form.page_no}"
             for i, f in found.items()
             for form in (*f.traveler_forms, *f.sponsor_forms)
-            if form.parse_status == "unparsed_form"
+            if form.parse_status == "unparsed_layout"
         ]
         if new_layout:  # perhaps a version of the form that _trip_forms has no places for
             logger.warning(f"forms laid out like none we know: {', '.join(new_layout[:20])}")

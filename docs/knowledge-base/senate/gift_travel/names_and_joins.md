@@ -8,7 +8,7 @@ What identifies a filing, a traveller, an office, a trip and a sponsor, and what
 |---|---|---|
 | Filing | `document_id`, year and token of the PDF's address | Joining `filings`, `documents` and the clean tables. Case matters. The tokens carry no order |
 | Traveller | None. `last_name` with `first_name` | 1,076 names |
-| Office | None. `office_name`, a person's name | 119 spellings of 118 people. `senator_bioguide_id` of the [clean table](clean_tables.md) is the Senator's Bioguide ID |
+| Office | None. `office_name`, a person's name | 119 spellings of 118 people. The clean table calls it `member_name`, and its [`member_bioguide_id`](clean_tables.md) is the Senator's Bioguide ID |
 | Trip | `trip_id` of the [clean table](clean_tables.md), by traveller, office and dates | [Trips and groups](#trips-and-groups) |
 | Sponsor, destination | Not in the index | [Sponsors](#sponsors) |
 
@@ -55,7 +55,7 @@ Party and state are the Senator's, and not in this data. Take them as of the tri
 
 ```sql
 select begin_travel_date, end_travel_date, count(distinct (filer_last_name, filer_first_name)) as travellers,
-    count(distinct coalesce(senator_bioguide_id, office_name)) as offices
+    count(distinct coalesce(member_bioguide_id, member_name)) as offices
 from duckdata.data.senate.gift_travel.filings
 group by all
 order by travellers desc

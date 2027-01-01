@@ -15,6 +15,7 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._bioguide import STAFF_STAY, bioguide_ids
 from dd_clean._documents import documents_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
@@ -47,6 +48,7 @@ class Filings(TypedDict, closed=True):
     member_name: nw.String
     member_last_name: nw.String
     member_first_name: nw.String
+    member_bioguide_id: nw.String
     state_code: nw.String
     state_name: nw.String
     district: nw.Int64
@@ -123,7 +125,8 @@ FILINGS: Final = Table[LakeFrame, FilingsRows](
     ("document_id",),
     nullable=frozenset(
         {
-            "filing_year", "filer_name", "filer_role_code", "filer_role", "state_code",
+            "filing_year", "filer_name", "filer_role_code", "filer_role", "member_bioguide_id",
+            "state_code",
             "state_name", "district", "state_district", "departure_date", "return_date",
             "sponsor", "trip_filing_no", "trip_filing_count", "pdf_url",
         }
@@ -372,10 +375,27 @@ def build_lists(con: duckdb.DuckDBPyConnection, version: int) -> Built:
                 pl.len().over(trip)
             ).cast(pl.Int64),
         )
-        .select(FILINGS.schema.names())
-        .sort("document_id")
         .collect()
     )  # fmt: skip
+    ids: pl.DataFrame = bioguide_ids(
+        con,
+        FILINGS.name,
+        filings.filter(pl.col("member_last_name").is_not_null()).select(
+            "state_code",
+            key="document_id",
+            last_name="member_last_name",
+            first_names="member_first_name",
+            chamber=pl.lit("house"),
+            # a filing that is withdrawn can have no dates
+            day=pl.coalesce("departure_date", pl.date("filing_year", 6, 1)),
+            least=pl.col("state_code").is_null(),  # a surname will do with its State
+        ),
+        version=version,
+        after=STAFF_STAY,
+    ).rename({"key": "document_id", "bioguide_id": "member_bioguide_id"})
+    filings = (
+        filings.join(ids, "document_id", "left").select(FILINGS.schema.names()).sort("document_id")
+    )
     named: list[str] = filings["destinations"].explode().drop_nulls().unique().sort().to_list()
     places = pl.LazyFrame(
         [(text, *place(text)) for text in named],

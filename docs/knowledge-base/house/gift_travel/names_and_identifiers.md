@@ -99,6 +99,7 @@ The most frequent, as typed:
 
 | To | By | How well |
 |---|---|---|
+| [Everybody who sat in Congress](../members/README.md) | `member_bioguide_id` of the clean `filings` to `persons`, `terms` | 10,008 of 10,038 filings. By the date of the trip, so former Members too |
 | [Member list](https://clerk.house.gov/xml/lists/MemberData.xml), with Bioguide ID, party, committees | `state` and `district` to `statedistrict`, and the surname of `member_name` | Current Members only. 2,038 of 2,057 filings of 2026 match, 1,684 of 1,709 of 2025, 1,780 of 2,114 of 2024, 195 of 362 of 2020. The misses are mostly former Members |
 | [congress-legislators](https://github.com/unitedstates/congress-legislators), past Members too | Surname, state and dates | Not by the district of that time: see [above](#state-and-district). Not tried |
 | [Financial disclosure reports](../../../sourcing/house/FD_financial_disclosure_reports.md), Schedule H | Name, sponsor, dates | The [same trips](rules_and_deadlines.md#trips-that-are-filed-elsewhere) of Members and of the senior staff who file, without cost. Its `StateDst` is state and district. Staff reports are not online. Not tried |

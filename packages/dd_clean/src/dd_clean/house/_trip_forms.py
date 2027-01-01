@@ -32,14 +32,14 @@ from pypdf.generic import (
     StreamObject,
 )
 
-from dd_clean._documents import PAGE_S
+from dd_clean._documents import PAGE_S, ParseStatus
 
 type Form = Literal["employee", "member", "sponsor", "approval"]
 """The Employee and the Member/Officer Post-Travel Disclosure Form, the Sponsor Post-Travel
 Disclosure Form, the letter by which the Committee on Ethics approves the trip."""
-type ParseStatus = Literal["parsed", "partial", "unparsed_scan", "unparsed_form", "unparsed_blank"]
-"""Of a page: everything asked for is read; some is; the text is a scanner's; the layout is none we
-know; the form's own words are text, but nothing that was filled in is."""
+type FormStatus = ParseStatus | Literal["unparsed_blank"]
+"""Of a page. Here ``unparsed_scan`` also has text, a scanner's; ``unparsed_blank`` is one where the
+form's own words are text, but nothing that was filled in is."""
 type EntryKind = Literal["field", "checkbox", "signature", "note", "typed"]
 type Matrix = tuple[float, float, float, float, float, float]
 
@@ -73,7 +73,7 @@ class TravelerForm(NamedTuple):
     page_no: int
     form: Form
     form_version: str | None
-    parse_status: ParseStatus
+    parse_status: FormStatus
     unread_answers: list[str]
     is_amendment: bool | None
     traveler_name: str | None
@@ -100,7 +100,7 @@ class SponsorForm(NamedTuple):
 
     page_no: int
     form_version: str | None
-    parse_status: ParseStatus
+    parse_status: FormStatus
     unread_answers: list[str]
     is_amendment: bool | None
     sponsors: str | None
@@ -139,7 +139,7 @@ class Approval(NamedTuple):
     """A letter of the Committee on Ethics that approves a trip."""
 
     page_no: int
-    parse_status: ParseStatus
+    parse_status: FormStatus
     unread_answers: list[str]
     letter_date: date | None
     addressee: str | None
@@ -808,11 +808,15 @@ def amounts(cell: str) -> Amounts:
     return "stated", [(n, said) for (*_, n), said in zip(items, described, strict=True)]
 
 
-def _status(wanted: Mapping[str, object], unread: Sequence[str]) -> ParseStatus:
+def _status(wanted: Mapping[str, object], unread: Sequence[str]) -> FormStatus:
     """By the answers a form is read for; a day of signing, mostly by hand, does not count."""
     missing: list[str] = [w for w in unread if w in wanted]
     return (
-        "parsed" if not missing else "unparsed_blank" if len(missing) == len(wanted) else "partial"
+        "parsed"
+        if not missing
+        else "unparsed_blank"
+        if len(missing) == len(wanted)
+        else "parsed_with_gaps"
     )
 
 
@@ -971,8 +975,8 @@ def _page(
         return yes in answers if (yes in answers) != (no in answers) else None
 
     departed, returned = day(line("departure_date")), day(line("return_date"))
-    unparsed: ParseStatus | None = (
-        "unparsed_scan" if scan else "unparsed_form" if fit is None else None
+    unparsed: FormStatus | None = (
+        "unparsed_scan" if scan else "unparsed_layout" if fit is None else None
     )
     version: str | None = fit.layout.version if fit else None
     if form == "sponsor":
