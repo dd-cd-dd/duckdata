@@ -108,6 +108,11 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     for leaf in ("listings", "archives"):
         rows: str = current(table("raw", NAME, leaf), version=version)
         con.execute(f"create or replace temp view {leaf} as select * from {rows}")  # noqa: S608
+    if not con.sql("from archives limit 1").fetchall():
+        raise ValueError(
+            f"{table('raw', NAME, 'archives')} holds nothing: just scrape --from-scratch "
+            f"{NAME.replace('.', ' ')}"
+        )
     # not each's current rows: a ZIP landed again without an unreadable file has no newer row there
     for leaf in ("unreadable", *(name for name, _ in FORMS.values())):
         con.execute(
