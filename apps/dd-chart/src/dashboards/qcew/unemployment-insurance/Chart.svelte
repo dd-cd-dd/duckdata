@@ -172,8 +172,15 @@
                 stroke-opacity={picked === undefined || a === picked || strong ? 1 : 0.25}
               />
             {/each}
-            <!-- Drawn again, above the other lines. -->
-            {#if marked}<use href="#ui-{marked.code}" />{/if}
+            <!-- Drawn again, above the other lines and edged, as orange is pale on white. -->
+            {#if marked}
+              <path
+                d="M{slopeLeft},{sy(share(marked.first))} L{slopeRight},{sy(share(marked.last))}"
+                stroke={ink.primary}
+                stroke-width="4.5"
+              />
+              <use href="#ui-{marked.code}" />
+            {/if}
             {#if picked}
               {#each [{ cx: slopeLeft, t: picked.first }, { cx: slopeRight, t: picked.last }] as { cx, t } (cx)}
                 <circle

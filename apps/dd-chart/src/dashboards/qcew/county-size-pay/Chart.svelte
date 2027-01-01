@@ -209,7 +209,7 @@
           />
         {/each}
         {#each dots.filter((d) => d.c.code.slice(0, 2) === marked.state) as { c, cx, cy } (c.code)}
-          <circle {cx} {cy} r={c.big ? 5 : 4} fill="none" stroke={MARKED} stroke-width="1.5" />
+          <circle {cx} {cy} r={c.big ? 5 : 4} fill={MARKED} stroke={ink.primary} />
         {/each}
         <polyline
           points={ends.map((jobs) => [x(jobs), y(places.trend(jobs))]).join(" ")}
