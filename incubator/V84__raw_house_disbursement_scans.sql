@@ -81,7 +81,7 @@ comment on table lake.raw.house.disbursement_scans.packages is
 mods is the MODS XML as sent; the other columns are taken from it.
 date_issued is as GPO dates the report: January 1 for some of which it
 knows the year alone, and for a committee print the first day of the period
-it covers.
+it covers; dd_effective_date is then the day after that period.
 dd_as_at_date is the record''s Last-Modified.
 A landing is one package, landed again only when GPO has changed it.
 Every one kept: read the last dd_sourced_at of each package_id';
@@ -99,6 +99,8 @@ comment on table lake.raw.house.disbursement_scans.documents is
 document_id is the file''s name, as in files.file_name.
 A PDF holds the page images and their text; a text/xml is one page''s text in
 ALTO, each word with its place and how sure the recognition was of it.
+A package''s page texts land together, often after its PDF. Those in files
+and not here by document_id and sha256 are still to come.
 One row per part of 4 MiB: join the content of a document_id by part_no.
 bytes and sha256 are of the whole file, and are those GPO states.
 It lands once, and again only if GPO replaces it.

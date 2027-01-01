@@ -20,6 +20,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -55,8 +56,9 @@ from dd_scrape._run import (
     Task,
     insert,
     landed,
+    refused,
 )
-from duckdata import AS_AT_DATE, LINEAGE, claim, current, open_lake
+from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, claim, current, open_lake
 from duckdata.registry import KnownDatasetName, table
 
 GPO: Final = "https://www.govinfo.gov"
@@ -72,18 +74,21 @@ PIECE: Final = 50 << 20
 eight minutes."""
 TAIL: Final = 4 << 20
 """Bytes from the end of a zip that hold its directory, 134 to a file."""
-ASKS: Final = 4
-"""At most this often does a run ask for a zip, which GPO takes minutes, hours or for ever to
-build."""
 AGAIN: Final = 600.0
-"""Seconds until a zip that is not ready may be asked for again: GPO dropped one 25 minutes after it
-had built it, and kept others for over an hour."""
+"""Seconds until a zip that was not ready is asked for again while PDFs are taken, twice as many
+after each ask: GPO takes minutes, hours or for ever to build one, and keeps some for 25 minutes,
+others for over six hours."""
+ROUNDS: Final = 4
+"""This often are the zips still wanted asked for once the PDFs are landed: many build meanwhile."""
+SOON: Final = 60.0
+"""Seconds a zip is left alone after any ask; GPO's ``Retry-After`` says 30."""
 FEW: Final = 20
-"""At most this many texts of a package are asked for one by one, without its zip."""
+"""At most this many texts of a package are asked for one by one without being told to."""
 MODS: Final = "{http://www.loc.gov/mods/v3}"
 PREMIS: Final = "{info:lc/xmlns/premis-v2}"
-LANDS: Final = ("application/pdf", "text/xml")
-"""The formats landed as documents; the other, ``image/gif``, is a thumbnail of each page."""
+LANDS: Final = {"application/pdf": "pdf", "text/xml": "alto"}
+"""The formats landed as documents, each with GPO's folder of them, which a subset may name; the
+other, ``image/gif``, is a thumbnail of each page."""
 SERVED: Final = ("application/pdf", "application/xml")
 """As the web server names the same two."""
 
@@ -124,7 +129,6 @@ FILE_ROWS: Final = pl.Schema(
         "sha256": pl.String(),
         "url": pl.String(),
         "as_at": LINEAGE_SCHEMA[AS_AT_DATE],
-        "date_issued": pl.Date(),
     }
 )
 
@@ -396,7 +400,7 @@ def read_mods(package_id: str, file: RawFile) -> tuple[object, ...]:
     )
 
 
-def read_premis(package_id: str, file: RawFile, issued: date) -> list[tuple[object, ...]]:
+def read_premis(package_id: str, file: RawFile) -> list[tuple[object, ...]]:
     """Rows of ``FILE_ROWS``: each file GPO serves of the package, with its size and SHA-256.
 
     The record also lists the files of its archive, which it gives no name and does not serve, and
@@ -424,7 +428,7 @@ def read_premis(package_id: str, file: RawFile, issued: date) -> list[tuple[obje
                     )
                 size = int(e.findtext(f"{traits}size") or "")
                 url: str = at.removeprefix("Public Access Rendition ")
-                rows.append((package_id, name, media_type, size, sha256, url, file.as_at, issued))
+                rows.append((package_id, name, media_type, size, sha256, url, file.as_at))
             if e.tag in (f"{PREMIS}object", f"{PREMIS}event"):
                 e.clear()
     names: list[object] = [row[1] for row in rows]
@@ -432,6 +436,24 @@ def read_premis(package_id: str, file: RawFile, issued: date) -> list[tuple[obje
     if pdfs != 1 or len({*names}) != len(names):
         raise ValueError(f"{package_id}: its PREMIS lists {pdfs} PDFs and {len(names)} files")
     return rows
+
+
+def effective(issued: pl.Expr) -> pl.Expr:
+    """``dd_effective_date``, by a package's ``package_id`` and ``title``: when it was issued.
+
+    GPO dates a committee print by the first day of the period in its title, months before there
+    was a report: that is the day after the period. It ends a fiscal year, in June, or a half year.
+    """
+    title: pl.Expr = pl.col("title")
+    last: pl.Expr = pl.coalesce(
+        title.str.extract(r"to (\w+ \d+, \d{4})"),
+        "June 30, " + title.str.extract(r"Fiscal year (\d{4})"),
+    )
+    return (
+        pl.when(pl.col("package_id").str.starts_with("CPRT-"))
+        .then(last.str.to_date("%B %-d, %Y", strict=False) + pl.duration(days=1))
+        .otherwise(issued)
+    )
 
 
 def land_index(run: Run, mode: Mode, series: Series) -> tuple[pl.DataFrame, list[Landed]]:
@@ -485,33 +507,37 @@ def land_index(run: Run, mode: Mode, series: Series) -> tuple[pl.DataFrame, list
         mods, premis = ask_mods(), ask_premis()
         if mods is None or premis is None:
             raise ValueError(f"{package_id}: no record held")
-        record: tuple[object, ...] = read_mods(package_id, mods)
-        match record[4]:
-            case date() as issued:
-                hashes += read_premis(package_id, premis, issued)
-        records.append(record)
-    frames: dict[str, tuple[pl.DataFrame, pl.Expr]] = {
-        packages: (pl.DataFrame(records, PACKAGE_ROWS, orient="row"), pl.col("date_issued")),
-        files: (pl.DataFrame(hashes, FILE_ROWS, orient="row"), pl.col("date_issued")),
-    }
+        records.append(read_mods(package_id, mods))
+        hashes += read_premis(package_id, premis)
+    dated: pl.DataFrame = pl.DataFrame(records, PACKAGE_ROWS, orient="row").with_columns(
+        effective(pl.col("date_issued")).alias("effective")
+    )
+    served: pl.DataFrame = pl.DataFrame(hashes, FILE_ROWS, orient="row").join(
+        dated.select("package_id", "effective"), on="package_id", maintain_order="left"
+    )
+    issued: pl.Expr = pl.col("publish_date").str.to_date("%B %-d, %Y")
+    frames: dict[str, pl.DataFrame] = {packages: dated, files: served}
     if not same:
-        frames[listing] = found, pl.col("publish_date").str.to_date("%B %-d, %Y")
-    frames = {name: (rows, effective) for name, (rows, effective) in frames.items() if len(rows)}
+        frames[listing] = found.with_columns(effective(issued).alias("effective"))
+    frames = {name: rows for name, rows in frames.items() if len(rows)}
+    for name, rows in frames.items():
+        if undated := rows.filter(pl.col("effective").is_null())["package_id"].unique().to_list():
+            raise ValueError(f"{name}: no period in the title of {', '.join(undated)}")
     if not frames:
         return found, []
     done: list[Landed] = []
     with open_lake("write") as con, transaction(con):
-        for name, (rows, effective) in frames.items():
+        for name, rows in frames.items():
             units: dict[str, tuple[str, ...]] = (
                 {} if name == listing else {"package_id": tuple(rows["package_id"].unique())}
             )
             claim(con, name, run.sourced_at, **units)
             landing: pl.LazyFrame = stamp(
                 rows.lazy(),
-                effective_date=effective,
+                effective_date=pl.col("effective"),
                 as_at=pl.col("as_at"),
                 sourced_at=run.sourced_at,
-            ).drop("as_at", *(["date_issued"] if name == files else []))
+            ).drop("as_at", "effective")
             done.append(insert(con, name, landing, len(rows)))
     return found, done
 
@@ -527,7 +553,8 @@ def _piece(into: Path, scan: Scan) -> Path | None:
         "Range": f"bytes={have}-{have + PIECE - 1}",
     }
     with SESSION.get(scan.document.url, headers=asked, stream=True, allow_redirects=False) as resp:
-        resp.raise_for_status()
+        if resp.status_code not in (404, 410):  # those are of this file, the others of the site
+            resp.raise_for_status()
         served: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
         if resp.status_code not in (200, 206) or served not in SERVED:
             raise ValueError(f"{scan.document.url}: HTTP {resp.status_code}, {served!r}")
@@ -588,7 +615,7 @@ def _checked(body: IO[bytes], scan: Scan) -> None:
         part.unlink()
         raise ValueError(
             f"{scan.document.id}: {got:,} B, not the {scan.bytes:,} of sha256 {scan.sha256} of its "
-            "PREMIS record. If GPO has replaced the package, start a new run"
+            "PREMIS record"
         )
     part.replace(scan.dest)
 
@@ -605,19 +632,18 @@ def _taken(into: Path, scan: Scan) -> bool:
     return True
 
 
-def _unzipped(into: Path, package_id: str, texts: Sequence[Scan]) -> bool:
-    """Take the texts of a package from its zip, and of the zip only those; whether that was done.
+def _unzipped(into: Path, package_id: str, texts: Sequence[Scan]) -> float | None:
+    """Take the texts of a package from its zip, and of the zip only those.
 
-    Asked for a zip it has not, GPO says 503 and builds it; asked for a range of one, it does not,
-    so the first request is for the whole and is left unread. Anything that goes wrong with a zip is
-    logged and not tried again here, so that no PDF waits for it: a later ask may find it mended.
+    ``None`` once that is done, else the seconds to leave the zip alone. Asked for one it has not,
+    GPO says 503 and builds it; asked for a range of one, it does not, so the first request is for
+    the whole and is left unread. Anything that goes wrong with a zip is logged and not tried again
+    here, so that no PDF waits for it: a later ask may find it mended. Only a refusal is raised.
     """
     zipped: Path = into / f"{package_id}.zip"
     url: str = f"{GPO}/content/pkg/{package_id}.zip"
     try:
         with SESSION.get(url, stream=True, allow_redirects=False) as resp:
-            if resp.status_code == 503:
-                return False
             resp.raise_for_status()
         built: str = _span(url, zipped, f"-{TAIL}")
         with zipfile.ZipFile(zipped) as z:
@@ -626,47 +652,53 @@ def _unzipped(into: Path, package_id: str, texts: Sequence[Scan]) -> bool:
             ends: list[int] = [i.header_offset for i in members.values()] + [z.start_dir]
         end: int = min(at for at in ends if at > starts[-1])
         if _span(url, zipped, f"{starts[0]}-{end - 1}") != built:
-            logger.warning(f"{package_id}: GPO built its zip anew while it was read")
-            return False
+            logger.info(f"{package_id}: GPO built its zip anew while it was read")
+            return SOON
         with zipfile.ZipFile(zipped) as z:
             for scan in texts:
                 with z.open(members[scan.document.id]) as body:
                     _checked(body, scan)
-    except (KeyError, ValueError, niquests.exceptions.RequestException, zipfile.BadZipFile) as e:
-        logger.warning(f"{package_id}: no texts from its zip this time: {e!r}")
-        return False
+    except (
+        EOFError,
+        KeyError,
+        ValueError,
+        niquests.exceptions.RequestException,
+        zipfile.BadZipFile,
+        zlib.error,
+    ) as e:
+        if refused(e):
+            raise
+        logger.info(f"{package_id}: no texts from its zip this time: {e!r}")
+        return max(SOON, _after(e))
     finally:
         zipped.unlink(missing_ok=True)
     logger.info(f"{package_id}: {len(texts):,} texts from {end - starts[0]:,} B of its zip")
-    return True
+    return None
 
 
-def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
-    """Land the PDF and the page texts of ``wanted`` that the lake lacks or GPO has replaced.
+def lacking(
+    series: Series, wanted: Sequence[str], held: Path
+) -> tuple[dict[str, Scan], dict[str, list[Scan]]]:
+    """The PDF and the page texts of each package of ``wanted`` that the lake lacks, newest first.
 
-    Whether it has is told by the hash in ``files``, so an unchanged package costs no request. What
-    the run's cache holds lands first. Then come the PDFs, the small first, and after each piece of
-    one a zip is asked for, if it is ready the texts of its package land, all or none. After the
-    last PDF each zip is asked for once more, and the run ends: the texts it lacks are in ``files``
-    and not in ``documents``, and the next run asks for them.
+    ``wanted`` are package ids, each of both, or with the folder of one of ``LANDS`` after it, of
+    that alone: ``{id}/pdf``, ``{id}/alto``. Whether the lake has a file is told by the hash in
+    ``files``. ``held`` is where the run keeps them.
     """
-    into: Path = run.dir(series.dataset) / "unchecked"
-    held: Path = run.dir(series.dataset) / "documents"
-    for path in (held, into):
-        path.mkdir(parents=True, exist_ok=True)
     have: Mapping[str, str] = {k: v.sha256 for k, v in held_documents(series.dataset).items()}
     with open_lake() as con:
         rows = pl.DataFrame(con.sql(f"from {current(table('raw', series.dataset, 'files'))}"))
-    lacks: pl.DataFrame = rows.filter(
-        pl.col("package_id").is_in([*wanted]),
-        pl.col("media_type").is_in([*LANDS]),
-        pl.col("sha256") != pl.col("file_name").replace_strict(have, default=""),
-    )
+    folder: pl.Expr = pl.col("media_type").replace_strict(LANDS, default="")
     pdfs: dict[str, Scan] = {}
     texts: dict[str, list[Scan]] = {}
-    sizes: pl.Expr = pl.col("bytes").sum().over("package_id")
     for package_id, media_type, name, url, issued, as_at, size, sha256 in (
-        lacks.sort(sizes, "package_id", "file_name")
+        rows.filter(
+            pl.col("package_id").is_in([*wanted])
+            | (pl.col("package_id") + "/" + folder).is_in([*wanted]),
+            pl.col("media_type").is_in([*LANDS]),
+            pl.col("sha256") != pl.col("file_name").replace_strict(have, default=""),
+        )
+        .sort(EFFECTIVE_DATE, "package_id", "file_name", descending=[True, False, False])
         .select("package_id", "media_type", "file_name", "url", *LINEAGE[:2], "bytes", "sha256")
         .iter_rows()
     ):
@@ -676,11 +708,33 @@ def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
             pdfs[package_id] = scan
         else:
             texts.setdefault(package_id, []).append(scan)
+    return pdfs, texts
+
+
+def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
+    """Land the files of ``wanted``, read as by ``lacking``, that the lake lacks or GPO replaced.
+
+    What the run's cache holds lands first. Then come the PDFs, the newest reports' first, and after
+    each piece of one a zip is asked for: if it is ready the texts of its package land, all or none.
+    Then come the texts taken one by one, those of ``{id}/alto`` and the last few of a package, then
+    ``ROUNDS`` rounds of the zips still wanted, and the run ends. Texts it lacks are in ``files``
+    and not in ``documents``: the run resumed, or the next, asks for them.
+
+    A file that is not as its record says is left out, and is a ``ValueError`` once the others have
+    landed.
+    """
+    into: Path = run.dir(series.dataset) / "unchecked"
+    held: Path = run.dir(series.dataset) / "documents"
+    for path in (held, into):
+        path.mkdir(parents=True, exist_ok=True)
+    pdfs, texts = lacking(series, wanted, held)
     logger.info(
         f"{series.dataset}: {len(pdfs)} PDFs and the texts of {len(texts)} packages to take, "
-        f"{lacks['bytes'].sum():,} B"
+        f"{sum(s.bytes for t in ([*pdfs.values()], *texts.values()) for s in t):,} B"
     )
     done: list[Landed] = []
+    wrong: list[str] = []
+    asked: dict[str, tuple[int, float, float]] = {}
 
     def land(scans: Sequence[Scan]) -> None:
         done.extend(
@@ -689,49 +743,82 @@ def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
             )
         )
 
-    asked: dict[str, tuple[int, float]] = {}
+    def took(scan: Scan) -> bool:
+        """Take the next piece of a file; whether that was the last, or the file is wrong."""
+        try:
+            return _taken(into, scan)
+        except ValueError as e:
+            logger.error(f"{scan.document.id} is left out: {e}")
+            wrong.append(scan.document.id)
+            return True
 
-    def due(package_id: str) -> bool:
-        """Whether its zip may be asked for now."""
-        times, last = asked.get(package_id, (0, -math.inf))
-        return times < ASKS and time.monotonic() - last >= AGAIN
-
-    def take(package_id: str) -> None:
-        """Land the texts of a package, unless its zip is wanted and not ready."""
-        todo: list[Scan] = [scan for scan in texts[package_id] if not scan.dest.exists()]
-        if len(todo) > FEW:
-            asked[package_id] = asked.get(package_id, (0, 0.0))[0] + 1, time.monotonic()
-            if not _unzipped(into, package_id, todo):
-                return
-            todo.clear()
-        for scan in todo:
-            while not _taken(into, scan):
-                pass
+    missing: dict[str, int] = {p: sum(not s.dest.exists() for s in t) for p, t in texts.items()}
+    for package_id in [p for p, n in missing.items() if not n]:
         land(texts.pop(package_id))
-        logger.info(f"{package_id}: its texts are landed, those of {len(texts)} are left")
+    singly: list[str] = [p for p in texts if missing[p] <= FEW or f"{p}/alto" in wanted]
+    zipped: dict[str, list[Scan]] = {p: t for p, t in texts.items() if p not in singly}
 
-    for package_id in [p for p, scans in texts.items() if all(s.dest.exists() for s in scans)]:
-        take(package_id)
+    def due(spacing: float) -> list[str]:
+        """Those whose zip may be asked for, if asks are first ``spacing`` apart and then doubly.
+
+        The one asked for the longest ago is first, and those not asked for yet are last.
+        """
+        now: float = time.monotonic()
+        return sorted(
+            (
+                p
+                for p in zipped
+                if p not in asked
+                or now - asked[p][1] >= max(asked[p][2], spacing * 2 ** (asked[p][0] - 1))
+            ),
+            key=lambda p: asked[p][1] if p in asked else math.inf,
+        )
+
+    def ask(package_id: str) -> None:
+        """Land the texts of a package, if its zip is ready."""
+        todo: list[Scan] = [scan for scan in zipped[package_id] if not scan.dest.exists()]
+        wait: float | None = _unzipped(into, package_id, todo)
+        if wait is not None:
+            asked[package_id] = (
+                asked.get(package_id, (0, 0.0, 0.0))[0] + 1,
+                time.monotonic(),
+                wait,
+            )
+            return
+        land(zipped.pop(package_id))
+        logger.info(f"{package_id}: its texts are landed, those of {len(zipped)} are left")
+
     cached_first = sorted(pdfs.items(), key=lambda item: not item[1].dest.exists())
     for left, (package_id, pdf) in zip(range(len(pdfs) - 1, -1, -1), cached_first, strict=True):
         whole: bool = pdf.dest.exists()
         while not whole:
-            whole = _taken(into, pdf)
-            # the one asked for the longest ago, or the next that was not yet
-            turn: list[str] = sorted(
-                filter(due, texts), key=lambda p: asked.get(p, (0, math.inf))[1]
-            )
-            if turn:
-                take(turn[0])
-        land([pdf])
-        logger.info(f"{package_id}: its PDF is landed, {left} are left")
-    for package_id in [p for p in texts if due(p)]:
-        take(package_id)
-    if texts:
+            whole = took(pdf)
+            for turn in due(AGAIN)[:1]:
+                ask(turn)
+        if pdf.dest.exists():
+            land([pdf])
+            logger.info(f"{package_id}: its PDF is landed, {left} are left")
+    for package_id in singly:
+        for scan in texts[package_id]:
+            while not (scan.dest.exists() or took(scan)):
+                pass
+        if all(scan.dest.exists() for scan in texts[package_id]):
+            land(texts[package_id])
+            logger.info(f"{package_id}: its texts are landed, taken one by one")
+    for _ in range(ROUNDS):
+        for package_id in due(0.0):
+            ask(package_id)
+    if zipped:
         logger.warning(
-            f"{series.dataset}: {sum(map(len, texts.values())):,} page texts of {len(texts)} "
-            "packages are left, as GPO has no zip of them ready: scrape --if-changed again "
-            f"soon, as GPO does not keep a zip for long: {', '.join(texts)}"
+            f"{series.dataset}: {sum(map(len, zipped.values())):,} page texts of {len(zipped)} "
+            "packages are left, as GPO has no zip of them ready. Repeat with --resume in half an "
+            "hour; for a zip GPO never builds, name the package with /alto after it, and its texts "
+            f"are taken one by one: {', '.join(zipped)}"
+        )
+    if wrong:
+        raise ValueError(
+            f"not as the PREMIS records of this run say, so left out: {', '.join(wrong)}. If GPO "
+            "has replaced the packages, a new run takes them"
         )
     return done
 
@@ -742,7 +829,7 @@ def dataset(series: Series) -> Dataset:
     def scrape(wanted: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
         found, done = land_index(run, mode, series)
         ids: list[str] = found["package_id"].to_list()
-        if strays := {*wanted} - {*ids}:
+        if strays := {token.partition("/")[0] for token in wanted} - {*ids}:
             raise ValueError(f"GPO lists no {', '.join(sorted(strays))} of this series")
         return done + land_scans(run, series, wanted or ids)
 
@@ -750,13 +837,16 @@ def dataset(series: Series) -> Dataset:
         return [Task("", partial(scrape, wanted))]
 
     def package(token: str) -> None:
-        if not re.fullmatch(r"(SERIALSET|CPRT)-[\w-]+", token):
+        if not re.fullmatch(r"(SERIALSET|CPRT)-[\w-]+(/(pdf|alto))?", token):
             raise ValueError(token)
 
     return Dataset(
         series.about,
         tasks,
-        subset=Subset("the packages to take the files of, by GPO's id", package),
+        subset=Subset(
+            "packages by GPO's id; id/pdf is the PDF alone, id/alto the page texts one by one",
+            package,
+        ),
         clean=False,
         resumes=True,
         stops=True,

@@ -18,7 +18,17 @@ from canned import Canned, Sent
 
 from dd_scrape._run import RawFile, Run
 from dd_scrape.house import _govinfo
-from dd_scrape.house._govinfo import GPO, Series, Shelf, dataset, listed, read_mods, read_premis
+from dd_scrape.house._govinfo import (
+    GPO,
+    ROUNDS,
+    Series,
+    Shelf,
+    dataset,
+    effective,
+    listed,
+    read_mods,
+    read_premis,
+)
 from dd_scrape.house.disbursement_scans import TITLE
 
 type Lake = Callable[[str], pl.DataFrame]
@@ -128,11 +138,11 @@ def test_a_package_s_records_are_read_as_sent_and_an_unknown_format_is_refused(
         "1 p.",
     )
     file.path.write_bytes(gzip.compress(premis(b"%PDF-").encode()))
-    rows = read_premis(ID, file, date(1971, 9, 8))
+    rows = read_premis(ID, file)
     assert [(row[1], row[3]) for row in rows] == [(f"{ID}.pdf", 5), (f"{ID}-0001.xml", 7)]
     file.path.write_bytes(gzip.compress(premis(b"").replace("text/xml", "image/jp2").encode()))
     with pytest.raises(ValueError, match="image/jp2"):
-        read_premis(ID, file, date(1971, 9, 8))
+        read_premis(ID, file)
 
 
 def test_only_reports_of_what_the_house_paid_are_of_the_disbursement_scans() -> None:
@@ -141,6 +151,7 @@ def test_only_reports_of_what_the_house_paid_are_of_the_disbursement_scans() -> 
         f"Contingent expenses of the House. {letter} his annual report. December 7, 1870.",
         "Annual report of A. McDowell, Clerk of the House of Representatives, submitting report",
         "Detailed statement of disbursements.January 1 to June 30, 1969.",
+        "Stationery for committees. Letter from the Postmaster of the House of Representatives",
         "House document. No. 336. Report of Clerk of House, January 1-March 31, 1992.",
     ):
         assert TITLE.search(title), title
@@ -150,6 +161,24 @@ def test_only_reports_of_what_the_house_paid_are_of_the_disbursement_scans() -> 
         "Contingent expenses of the State Department. Letter from the Secretary of State",
     ):
         assert not TITLE.search(title), title
+
+
+def test_a_committee_print_is_effective_once_its_period_has_ended() -> None:
+    issued = date(1961, 7, 1)
+    packages = pl.DataFrame(
+        [
+            ("CPRT-1", "Detailed statement of disbursements. Fiscal year 1962: Committee", issued),
+            ("CPRT-2", "Detailed statement of disbursements.July 1 to December 31, 1961.", issued),
+            ("SERIALSET-1", "Report of the Clerk from January 1 to March 31, 1961", issued),
+        ],
+        ["package_id", "title", "issued"],
+        orient="row",
+    )
+    assert packages.select(effective(pl.col("issued"))).to_series().to_list() == [
+        date(1962, 7, 1),
+        date(1962, 1, 1),
+        issued,
+    ]
 
 
 def test_a_walk_keeps_the_series_and_refuses_a_branch_cut_short(
@@ -203,9 +232,11 @@ def test_a_run_ends_without_the_texts_gpo_has_not_zipped_and_the_next_takes_them
     zipped = _govinfo.SESSION.adapters[f"{GPO}/content/pkg/{ID}.zip"]
     assert isinstance(zipped, Canned)
     zipped.status = 503
+    monkeypatch.setattr(_govinfo, "SOON", 0)
     task.scrape(RUNS[0], "from-scratch")
     assert lake(f"from {RAW}.documents")["document_id"].to_list() == [f"{ID}.pdf"]
-    assert [url for _, url, _ in sent if url.endswith(".zip")] == [f"{GPO}/content/pkg/{ID}.zip"]
+    # once with the PDF, and again in each round after it though ten minutes have not passed
+    assert len([url for _, url, _ in sent if url.endswith(".zip")]) == 1 + ROUNDS
     assert naps == []
     zipped.status = 200
     landings = task.scrape(RUNS[1], "if-changed")
@@ -215,7 +246,7 @@ def test_a_run_ends_without_the_texts_gpo_has_not_zipped_and_the_next_takes_them
     ]
 
 
-def test_a_file_that_is_not_as_the_records_say_is_refused(
+def test_a_file_that_is_not_as_the_records_say_is_left_out_and_the_others_land(
     lake: Lake, monkeypatch: pytest.MonkeyPatch, naps: list[float]
 ) -> None:
     del naps
@@ -225,6 +256,6 @@ def test_a_file_that_is_not_as_the_records_say_is_refused(
         if isinstance(answer, Canned) and answer.body.startswith(b"<premis"):
             answer.body = premis(b"%PDF+").encode()
             answer.headers["Content-Length"] = f"{len(answer.body)}"
-    with pytest.raises(ValueError, match="start a new run"):
+    with pytest.raises(ValueError, match=f"left out: {ID}.pdf"):
         task.scrape(RUNS[0], "from-scratch")
-    assert lake(f"from {RAW}.documents").is_empty()
+    assert lake(f"from {RAW}.documents")["document_id"].to_list() == [f"{ID}-0001.xml"]
