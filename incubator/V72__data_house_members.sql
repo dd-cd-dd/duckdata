@@ -999,7 +999,7 @@ create table lake.data.house.members.service_tenures (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.house.members.service_tenures.bioguide_id is
-'The Member, found by State and name in the Clerk''s lists or, for who has left, in GPO''s records; null where neither tells';
+'The Member, by State and name in the Clerk''s lists or, for who left, in GPO''s records; null where neither tells';
 comment on column lake.data.house.members.service_tenures.name_as_printed is
 'Key with state: surname, then first name, as printed';
 comment on column lake.data.house.members.service_tenures.state is
@@ -1061,7 +1061,7 @@ comment on column lake.data.house.members.terms.state is
 comment on column lake.data.house.members.terms.district is
 'District last told; 0 is at large; null for Senators and where no source tells, as before 1997';
 comment on column lake.data.house.members.terms.party is
-'Party last told, by the Senate''s code: D, R, I, and older ones such as W for Whig (clean_tables.md); null where none is told, where sources of one day differ and where the party has no code, such as the Greenbackers';
+'Party last told, by the Senate''s code: D, R, I, W for Whig (clean_tables.md); null if untold, disputed or without a code';
 comment on column lake.data.house.members.terms.party_name is
 'The same in words, also of a party without a code; null where party is null for another reason';
 comment on column lake.data.house.members.terms.parties is
@@ -1085,7 +1085,7 @@ comment on column lake.data.house.members.terms.congress_start_date is
 comment on column lake.data.house.members.terms.congress_end_date is
 'Day the next one begins by law';
 comment on column lake.data.house.members.terms.told_by is
-'The sources: senate by state, senate chronology, biographical directory, clerk, directory, roll call, history of bills, record, hearing, senate, terms of service';
+'The sources, such as senate by state, biographical directory, clerk, roll call or hearing: all in clean_tables.md';
 comment on column lake.data.house.members.terms.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.house.members.terms.dd_as_at_date is
@@ -1096,7 +1096,7 @@ comment on table lake.data.house.members.terms is
 'Who sat in which chamber in which Congress
 
 One row per person, Congress and chamber, out of every source that says so; told_by names them
-Only who has a Bioguide ID: every Senator since 1789 but one, the House in full since 1983 and in part before (clean_tables.md)';
+Only who has a Bioguide ID: every Senator since 1789 but one; the House in full since 1983, in part before (clean_tables.md)';
 
 create table lake.data.house.members.persons (
     bioguide_id varchar not null,
@@ -1236,7 +1236,7 @@ comment on column lake.data.house.members.name_keys.party is
 comment on column lake.data.house.members.name_keys.valid_from is
 'First day to match from: start_date, else the day the Congress began';
 comment on column lake.data.house.members.name_keys.valid_to is
-'Last day to match to: end_date, else the first day as a Senator of who left the House for the Senate, else the day the next Congress begins';
+'Last day to match to: end_date, else the first day in the Senate of who left for it, else the day the next Congress begins';
 comment on column lake.data.house.members.name_keys.is_stated is
 'Whether the sources state those days; false where the Congress''s stand in';
 comment on column lake.data.house.members.name_keys.same_name_in_state is
@@ -1367,9 +1367,9 @@ comment on column lake.data.house.members.hearings.issued_date is
 comment on column lake.data.house.members.hearings.held_dates is
 'Days it was held; empty where GPO gives none; repeats issued_date where is_day_known is false';
 comment on column lake.data.house.members.hearings.is_day_known is
-'Whether issued_date and held_dates are days of a hearing: false for December 31 and January 1, which stand for a year alone, and for a day outside the Congress';
+'Whether the dates are of a hearing: not December 31 and January 1, which stand for a year, nor days outside the Congress';
 comment on column lake.data.house.members.hearings.hearing_type is
-'GPO''s letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; null where GPO does not say';
+'GPO''s letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; else null';
 comment on column lake.data.house.members.hearings.is_appropriation is
 'Whether GPO marks it as of appropriations; null where GPO does not say';
 comment on column lake.data.house.members.hearings.is_nomination is

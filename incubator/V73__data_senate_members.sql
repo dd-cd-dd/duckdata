@@ -215,7 +215,7 @@ create table lake.data.senate.members.service_periods (
 comment on column lake.data.senate.members.service_periods.service_no is
 'Key: place in the list';
 comment on column lake.data.senate.members.service_periods.bioguide_id is
-'Bioguide ID by the page of the State, found by surname and time (clean_tables.md); null for William Vare, whom the Senate never seated';
+'Bioguide ID by the page of the State, found by surname and time; null for William Vare, whom the Senate never seated';
 comment on column lake.data.senate.members.service_periods.name_as_printed is
 'The name';
 comment on column lake.data.senate.members.service_periods.last_name is
