@@ -1,6 +1,7 @@
 """What two runs landed of the Senate's eFD: seven reports listed, one no longer, two files."""
 
 import hashlib
+import html
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
 from typing import Final
@@ -8,6 +9,7 @@ from typing import Final
 import polars as pl
 from pdfs import pdf
 
+from dd_clean.senate.financial_disclosures._annuals import PARTS
 from dd_scrape._documents import COLUMNS
 from dd_scrape._lineage import LINEAGE_SCHEMA
 from dd_scrape.senate.financial_disclosures import ATTACHMENTS, HOST, IMAGES
@@ -22,8 +24,59 @@ _GIFTS: Final = f"{ATTACHMENTS}production/Toomey-Pat-1/2015/{AMENDED}/gifts.pdf"
 _IMAGE: Final = f"{IMAGES}2014/000/000/1.gif"
 
 
+_NO_COMMENT: Final = '<div class="mb-2"><small><span class="text-muted">n/a</span></small></div>'
+_ROWS: Final[Mapping[str, str]] = {
+    "1": f"""<tr><td></td><td>1</td><td>05/01/2015</td><td>Speech</td><td>$300.00</td>
+<td>A church <div class="muted">Casper, WY</div></td><td>A Charity</td>
+<td>{_NO_COMMENT}</td></tr>""",
+    "2": f"""<tr><td></td><td>1</td><td>Self</td><td>Other <br> <div class="muted">(Advance)</div>
+</td><td>Curb Records<br> <div class="muted">Nashville, TN</div></td><td>$9,500.50</td>
+<td>{_NO_COMMENT}</td></tr>""",
+    "3": """<tr><td>1</td><td><strong>My IRA</strong><div></div></td>
+<td>Retirement Plans<div class="muted">IRA</div></td><td>Joint</td><td>--</td><td> </td><td></td>
+</tr><tr><td>1.1</td><td><strong><a href="q?s=T">T</a> - AT&amp;T Inc.</strong><div class="muted">
+<em>Filer comment: </em>Sold</div></td><td>Corporate Securities<div class="muted">Stock</div></td>
+<td>Joint</td><td>None (or less than $1,001)</td><td>Dividends, Other (Fee)</td>
+<td>$201 - $1,000<br/>Other $-56.00</td></tr><tr><td>2</td><td><strong>Farm</strong>
+<div class="muted"><em>Description:</em> Land (north) (Casper, WY)&nbsp;</div></td>
+<td>Farm/Ranch</td><td>Spouse</td>
+<td>Over $1,000,000 and held independently by spouse or dependent child</td>
+<td>Rent/Royalties</td><td>None (or less than $201)</td></tr>""",
+    "4a": """<tr><td></td><td>1</td><td>01/15/2015</td><td>Self</td><td>-- <br/> T</td>
+<td>Time Warner (Exchanged) <br/> AT&amp;T Inc. Received</td><td>Exchange</td>
+<td>Over $50,000,000</td><td>--</td></tr>""",
+    "5": f"""<tr><td></td><td>1</td><td>07/21/2015</td><td>Self</td><td>A medal</td>
+<td>$1,460.00</td><td>A museum <div class="muted">Oxford, UK</div></td>
+<td>{_NO_COMMENT}</td></tr>""",
+    "6": f"""<tr><td></td><td>1</td><td>02/19/2015 to 02/22/2015</td><td> Self , Spouse </td>
+<td>Charity</td><td>DC to Oxford</td><td>Meals <span class="muted"> Amount: $90.00 </span></td>
+<td>A museum <div class="muted">Oxford, UK</div></td><td>{_NO_COMMENT}</td></tr>""",
+    "7": f"""<tr><td><i class="fa fa-flag text-error" title="Review before filing"></i></td>
+<td>1</td><td>2012</td><td>Joint</td><td>Mortgage</td><td>-</td><td>3.5%<br> (30 years)</td>
+<td>$250,001 - $500,000</td><td>Wells Fargo <div class="muted">Casper, WY</div></td>
+<td>{_NO_COMMENT}</td></tr>""",
+    "8": f"""<tr><td></td><td>1</td><td>Jan 2015 to present</td><td>Director</td>
+<td>A museum <div class="muted">Oxford, UK</div></td><td>Firm</td><td>{_NO_COMMENT}</td></tr>""",
+    "9": f"""<tr><td></td><td>1</td><td>Jul 2009</td><td>A press <div class="muted">Oxford, UK</div>
+</td><td>Royalty Agreement</td><td>For a book</td><td>{_NO_COMMENT}</td></tr>""",
+    "10": f"""<tr><td></td><td>1</td><td>Blue Yonder <div class="muted">Dallas, Texas</div>
+<td>Software</td><td>{_NO_COMMENT}</td></tr>""",
+}
+"""By Part, the lines of both annual reports. The form leaves the second cell of Part 10 open."""
+
+
+def _part(part: str, name: str, columns: tuple[tuple[str, str], ...]) -> str:
+    header: str = "".join(f'<th scope="col">{html.escape(column)}</th>' for column, _ in columns)
+    lines: str | None = _ROWS.get(part)
+    answer: str = "" if part == "4a" else f"<strong> {'Yes' if lines else 'No'} </strong>"
+    listed: str = f"<table><thead><tr>{header}</tr></thead><tbody>{lines}</tbody></table>"
+    return f"""<section class="card"><h3 class="h4">Part {part}. {name}</h3><p>Any
+ <button title="<b>help</b>">reportable</button>? {answer}</p>{listed if lines else ""}</section>"""
+
+
 def _annual(amendment: str, filed: str, attached: str, comments: str) -> str:
-    """The page of an annual report for 2015, with one table and a break within a cell of it."""
+    """The page of an annual report for 2015, with a line or more in all Parts but 4b."""
+    parts: str = "".join(_part(part, *of) for part, of in PARTS.items())
     return f"""<title>eFD:
  Annual Report for 2015 - Toomey, Pat</title><main id="content"><h1>Annual Report for
  Calendar 2015 {amendment}</h1><h2 class="filedReport">The Honorable Patrick J Toomey (Senator)</h2>
@@ -31,9 +84,8 @@ def _annual(amendment: str, filed: str, attached: str, comments: str) -> str:
 <label><input type="checkbox" name="filing_certified" checked="checked"/>I certify</label>
 <label><input type="checkbox" name="filing_cannot_be_edited" checked="checked"/>Final</label>
 <label><input type="checkbox" name="filing_omitted_assets" disabled="disabled"/>Omitted</label>
-<table><tr><th></th><th>Who</th><th>Paid by</th></tr>
-<tr><td></td><td>Self</td><td><a title="<b>help</b>">Curb Records<br>Nashville, TN</a></td></tr>
-</table><h3 class="h4">Attachments & Comments</h3>{attached}{comments}</main>"""
+{parts}<section class="card"><h3 class="h4">Attachments & Comments</h3>{attached}{comments}
+</section></main>"""
 
 
 def _ptr(amendment: str, filed: str, comment: str) -> str:

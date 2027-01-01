@@ -4,8 +4,10 @@
 notice says, ``report_files`` the page images and attachments a report shows, ``report_texts`` the
 words of a report filed online, ``search_filters`` the key to the site's codes (``_reports``, with
 the pages read by ``_pages``). ``ptr_transactions`` has the trades of the reports of trades, and
-``ptr_reports`` how the reading of each went (``_ptrs``). ``documents`` and ``pages`` are the files
-themselves (``dd_clean._documents``). The columns: V47 and V48 in ``incubator/``.
+``ptr_reports`` how the reading of each went (``_ptrs``). ``annual_reports`` and
+``annual_report_parts`` say so of the annual reports, and ten tables from ``honoraria`` to
+``compensation`` have the lines of their Parts (``_annuals``). ``documents`` and ``pages`` are the
+files themselves (``dd_clean._documents``). The columns: V47 to V49 in ``incubator/``.
 """
 
 from typing import Final
@@ -14,6 +16,7 @@ import duckdb
 
 from dd_clean._documents import write_documents
 from dd_clean._polars import replace_together, snapshot
+from dd_clean.senate.financial_disclosures._annuals import build_annuals
 from dd_clean.senate.financial_disclosures._ptrs import (
     PTR_REPORTS,
     PTR_TRANSACTIONS,
@@ -43,6 +46,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     version: int = snapshot(con)
     built = build_tables(con, version)
     ptr_reports, ptr_transactions = build_ptrs(con, version, built.reports)
+    annuals, annual_lines = build_annuals(con, version, built.reports)
     staged = [
         (REPORTS, built.reports),
         (EXTENSION_NOTICES, built.extension_notices),
@@ -51,6 +55,11 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         (SEARCH_FILTERS, built.search_filters),
         (PTR_REPORTS, ptr_reports),
         (PTR_TRANSACTIONS, ptr_transactions),
+        *annuals,
     ]
-    replace_together(con, staged)
-    return {**{of.name: frame.height for of, frame in staged}, **rows}
+    for of, frame in staged:
+        if frame.is_empty():
+            raise ValueError(f"{of.name}: nothing to write")
+    # a Part may have no line yet: of the first 876 reports 12 name a gift
+    replace_together(con, [*staged, *annual_lines], may_be_empty=True)
+    return {**{of.name: frame.height for of, frame in (*staged, *annual_lines)}, **rows}

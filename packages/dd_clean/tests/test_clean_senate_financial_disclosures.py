@@ -70,7 +70,7 @@ def test_the_head_and_the_comments_of_a_page_are_columns(lake: Execute) -> None:
 def test_a_row_of_a_table_is_a_line_of_the_text(lake: Execute) -> None:
     [(text,)] = built(f"select report_text from report_texts where report_id = '{ORIGINAL}'")  # noqa: S608
     assert "[x] I certify\n[x] Final\n[ ] Omitted\n" in str(text)
-    assert "\n\tSelf\tCurb Records Nashville, TN\n" in str(text)
+    assert "\n\t1\tSelf\tOther (Advance)\tCurb Records Nashville, TN\t$9,500.50\tn/a\n" in str(text)
     assert "Print Report" not in str(text)
 
 
@@ -124,6 +124,53 @@ def test_every_ptr_says_whether_its_trades_were_read(lake: Execute) -> None:
         (TRADES, "totals_differ", False, 2, 3, None, 2),
         (RETRADED, "failed", False, None, None, TRADES, 0),
         (PAPER, "unparsed_scan", True, None, None, None, 0),
+    ]
+
+
+def test_an_asset_has_its_account_its_band_and_its_income(lake: Execute) -> None:
+    assert built(
+        "select asset_no, parent_asset_no, has_holdings, ticker, asset_name, asset_category, "
+        "asset_type, owner, value_low, value_high, income_types, income_low, income_high, "
+        "income_other_amount, asset_description, asset_location, comment, bioguide_id "
+        "from assets where is_superseded is not true order by line_no"
+    ) == [
+        ("1", None, True, None, "My IRA", "Retirement Plans", "IRA", "Joint", None, None, None,
+         None, None, None, None, None, None, "T000461"),
+        ("1.1", "1", False, "T", "AT&T Inc.", "Corporate Securities", "Stock", "Joint", 0, 1_000,
+         "Dividends, Other (Fee)", 201, 1_000, -56.0, None, None, "Sold", "T000461"),
+        ("2", None, False, None, "Farm", "Farm/Ranch", None, "Spouse", 1_000_000, None,
+         "Rent/Royalties", 0, 200, None, "Land (north)", "Casper, WY", None, "T000461"),
+    ]  # fmt: skip
+
+
+def test_each_part_has_a_table_of_its_lines(lake: Execute) -> None:
+    assert built(
+        "select income_type, e.amount_low, e.amount_high, asset_name, received_asset_name, part, "
+        "liability_type, rate_percent, term, l.is_flagged, source_name, source_location, duties "
+        "from earned_income as e join annual_transactions using (report_id) "
+        "join liabilities as l using (report_id) join compensation using (report_id) "
+        "where e.is_superseded is not true"
+    ) == [
+        ("Other (Advance)", 9_500.5, 9_500.5, "Time Warner", "AT&T Inc.", "4a", "Mortgage", 3.5,
+         "30 years", True, "Blue Yonder", "Dallas, Texas", "Software"),
+    ]  # fmt: skip
+
+
+def test_every_annual_report_says_whether_its_parts_were_read(lake: Execute) -> None:
+    lake(
+        f"update {RAW}.report_pages set html = case report_id "  # noqa: S608
+        f"when '{ORIGINAL}' then replace(html, '<td>1.1</td>', '<td>1.2</td>') "
+        f"when '{AMENDED}' then replace(html, '$250,001 - $500,000', 'Unknown') "
+        "else html end"
+    )
+    assert built(
+        "select r.report_id, r.parse_status, r.line_count, p.part, p.answer, p.line_count, "
+        "p.parse_status, p.parse_error from annual_reports as r left join annual_report_parts as p "
+        "on r.report_id = p.report_id and p.parse_status != 'parsed' order by r.report_id"
+    ) == [
+        (ORIGINAL, "inconsistent", 12, "3", "Yes", 3, "inconsistent", "1.2 follows 1"),
+        (AMENDED, "partial", 11, "7", None, None, "failed", "line 1: no band: 'Unknown'"),
+        (GONE, "not_opened", None, None, None, None, None, None),
     ]
 
 

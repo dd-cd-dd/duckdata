@@ -109,7 +109,7 @@ class Trade(NamedTuple):
     crypto_platform: str | None
 
 
-def _day(typed: str | None) -> date | None:
+def typed_day(typed: str | None) -> date | None:
     """A day a filer typed, ``9/29/2017`` or ``12/01/29``, or None if it is none.
 
     Bonds and options traded since 2012 end in this century, so two digits of a year are 20xx.
@@ -120,6 +120,100 @@ def _day(typed: str | None) -> date | None:
         return date(int(m[3]) + (2000 if len(m[3]) == 2 else 0), int(m[1]), int(m[2]))
     except ValueError:
         return None
+
+
+def read_trade(
+    line_no: int,
+    *,
+    number: str,
+    day: str,
+    owner: str,
+    tickers: str,
+    asset: str,
+    asset_type: str,
+    kind: str,
+    amount: str,
+    comment: str,
+) -> Trade:
+    """A line of a PTR, or of Part 4a or 4b of an annual report, which write a trade alike.
+
+    ``tickers`` and ``asset`` are the cells as served, the others their words. A ``ValueError`` if
+    anything in them is not as known.
+    """
+    name, *grey = re.split(r'<div class="(?:text-)?muted">', asset)
+    # a label ends in a colon, within its <em> or after it; Option Type has no <em>
+    details: dict[str, str] = {}
+    for block in grey:
+        before, *labelled = re.split(
+            r"(?:<em>([^<:]+):?</em>:?|(Option Type):)", block.partition("</div>")[0]
+        )
+        if words(before) or words(block.partition("</div>")[2]):
+            raise ValueError(f"line {line_no}: words without a label: {words(block)!r}")
+        for em, plain, said in zip(*[iter(labelled)] * 3, strict=True):
+            details[em or plain] = said
+    names, symbols = (
+        [words(part) for part in re.split(r"<br\s*/?>", cell)] for cell in (name, tickers)
+    )
+    given, received = names[0], names[1] if len(names) == 2 else None
+    if received is not None:
+        got = re.fullmatch(r"(.+) (?:\(Received\)|Received)", received)  # bare in Part 4a
+        if not given.endswith(" (Exchanged)") or not got:
+            raise ValueError(f"line {line_no}: two assets, but no exchange: {names}")
+        given, received = given.removesuffix(" (Exchanged)"), got[1]
+    band = BAND.fullmatch(amount)
+    labels: frozenset[str] = frozenset(details)
+    strike = re.fullmatch(r"\$([\d,]*\.?\d+)", words(details.get("Strike price", "$0")))
+    place = re.fullmatch(
+        r"(.*?)\s*\xa0\s*\((.*)\)", html.unescape(details.get("Company", "")).strip(), re.DOTALL
+    )
+    if (
+        not band
+        or not strike
+        or not given
+        or owner not in OWNERS
+        or kind not in TYPES
+        or len(names) > 2
+        or len(symbols) > len(names)
+        or (received is not None and kind != "Exchange")
+        or not labels <= DETAILS.get(min(labels, default=""), labels)
+    ):
+        line: tuple[str, ...] = (number, day, owner, words(tickers), words(asset), asset_type, kind)
+        raise ValueError(f"line {line_no}: {'|'.join((*line, amount, comment))}")
+    said: dict[str, str] = {
+        label: text
+        for label, markup in details.items()
+        if (text := words(markup)) not in {"", "--"}
+    }
+    rate = re.fullmatch(r"(\d*\.?\d+) ?%", said.get("Rate/Coupon", ""))
+    ticker, received_ticker, *_ = (None if s in {"", "--"} else s for s in (*symbols, ""))
+    return Trade(
+        line_no=line_no,
+        transaction_no=int(number),
+        transaction_date=date.strptime(day, "%m/%d/%Y"),
+        owner=owner,
+        transaction_type=kind,
+        ticker=ticker,
+        asset_name=given,
+        asset_type=asset_type or None,
+        amount=amount,
+        amount_low=int((band[1] or band[3]).replace(",", "")),
+        amount_high=int(band[2].replace(",", "")) if band[2] else None,
+        comment=None if comment in {"", "--"} else comment,
+        received_ticker=received_ticker,
+        received_asset_name=received,
+        bond_coupon=said.get("Rate/Coupon"),
+        bond_coupon_percent=float(rate[1]) if rate else None,
+        bond_maturity=said.get("Matures"),
+        bond_maturity_date=typed_day(said.get("Matures")),
+        option_type=said.get("Option Type"),
+        option_strike_price=float(strike[1].replace(",", "")) if "Strike price" in said else None,
+        option_expiry=said.get("Expires"),
+        option_expiry_date=typed_day(said.get("Expires")),
+        company=words(place[1]) if place else said.get("Company"),
+        company_location=words(place[2]) if place else None,
+        asset_description=said.get("Description"),
+        crypto_platform=said.get("Exchange/Platform"),
+    )
 
 
 def read_trades(page: str) -> tuple[Totals, list[Trade]]:
@@ -139,81 +233,18 @@ def read_trades(page: str) -> tuple[Totals, list[Trade]]:
         if len(cells) != len(HEADER):
             raise ValueError(f"line {line_no} has {len(cells)} cells")
         number, day, owner, _, _, asset_type, kind, amount, comment = map(words, cells)
-        name, *grey = re.split(r'<div class="text-muted">', cells[4])
-        # a label ends in a colon, within its <em> or after it; Option Type has no <em>
-        details: dict[str, str] = {}
-        for block in grey:
-            before, *labelled = re.split(
-                r"(?:<em>([^<:]+):?</em>:?|(Option Type):)", block.partition("</div>")[0]
-            )
-            if words(before) or words(block.partition("</div>")[2]):
-                raise ValueError(f"line {line_no}: words without a label: {words(block)!r}")
-            for em, plain, said in zip(*[iter(labelled)] * 3, strict=True):
-                details[em or plain] = said
-        names, tickers = (
-            [words(part) for part in re.split(r"<br\s*/?>", cell)] for cell in (name, cells[3])
-        )
-        given, received = names[0], names[1] if len(names) == 2 else None
-        if received is not None:
-            if not given.endswith(" (Exchanged)") or not received.endswith(" (Received)"):
-                raise ValueError(f"line {line_no}: two assets, but no exchange: {names}")
-            given = given.removesuffix(" (Exchanged)")
-            received = received.removesuffix(" (Received)")
-        band = BAND.fullmatch(amount)
-        labels: frozenset[str] = frozenset(details)
-        strike = re.fullmatch(r"\$([\d,]*\.?\d+)", words(details.get("Strike price", "$0")))
-        place = re.fullmatch(
-            r"(.*?)\s*\xa0\s*\((.*)\)", html.unescape(details.get("Company", "")).strip(), re.DOTALL
-        )
-        if (
-            not band
-            or not strike
-            or not given
-            or owner not in OWNERS
-            or kind not in TYPES
-            or len(names) > 2
-            or len(tickers) > len(names)
-            or (received is not None and kind != "Exchange")
-            or not labels <= DETAILS.get(min(labels, default=""), labels)
-        ):
-            raise ValueError(f"line {line_no}: {'|'.join(map(words, cells))}")
-        said: dict[str, str] = {
-            label: text
-            for label, markup in details.items()
-            if (text := words(markup)) not in {"", "--"}
-        }
-        rate = re.fullmatch(r"(\d*\.?\d+) ?%", said.get("Rate/Coupon", ""))
-        symbols = [None if ticker in {"", "--"} else ticker for ticker in (*tickers, "")]
         trades.append(
-            Trade(
-                line_no=line_no,
-                transaction_no=int(number),
-                transaction_date=date.strptime(day, "%m/%d/%Y"),
+            read_trade(
+                line_no,
+                number=number,
+                day=day,
                 owner=owner,
-                transaction_type=kind,
-                ticker=symbols[0],
-                asset_name=given,
-                asset_type=asset_type or None,
+                tickers=cells[3],
+                asset=cells[4],
+                asset_type=asset_type,
+                kind=kind,
                 amount=amount,
-                amount_low=int((band[1] or band[3]).replace(",", "")),
-                amount_high=int(band[2].replace(",", "")) if band[2] else None,
-                comment=None if comment in {"", "--"} else comment,
-                received_ticker=symbols[1],
-                received_asset_name=received,
-                bond_coupon=said.get("Rate/Coupon"),
-                bond_coupon_percent=float(rate[1]) if rate else None,
-                bond_maturity=said.get("Matures"),
-                bond_maturity_date=_day(said.get("Matures")),
-                option_type=said.get("Option Type"),
-                option_strike_price=float(strike[1].replace(",", ""))
-                if "Strike price" in said
-                else None,
-                option_expiry=said.get("Expires"),
-                option_expiry_date=_day(said.get("Expires")),
-                company=words(place[1]) if place else said.get("Company"),
-                company_location=words(place[2]) if place else None,
-                asset_description=said.get("Description"),
-                crypto_platform=said.get("Exchange/Platform"),
+                comment=comment,
             )
         )
     return Totals(*map(int, stated.groups())), trades
