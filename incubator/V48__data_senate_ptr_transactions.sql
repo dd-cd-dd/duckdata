@@ -132,7 +132,7 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.report
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.line_no is
 'Place on the page, from 1 at the top; key with report_id';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.transaction_no is
-'# on the page, mostly highest first; one report has a number twice';
+'# on the page, mostly highest first; no key: a few reports repeat one';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.transaction_date is
 'Day of the trade as the filer gives it, slips of the pen included';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.owner is

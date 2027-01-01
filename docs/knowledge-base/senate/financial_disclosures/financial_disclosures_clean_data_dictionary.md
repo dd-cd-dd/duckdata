@@ -8,7 +8,7 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 |---|---|---:|---|
 | [`duckdata.data.senate.financial_disclosures.reports`](#duckdatadatasenatefinancial_disclosuresreports) | One row per report that any landing of the list names: `report_id`. | 5,745 | `reports`, `searches`, `report_pages`, `reports_not_opened` |
 | [`duckdata.data.senate.financial_disclosures.ptr_reports`](#duckdatadatasenatefinancial_disclosuresptr_reports) | One row per periodic transaction report (PTR) of `reports`, read or not: `report_id`. | 2,448 | `reports`, `report_pages` |
-| [`duckdata.data.senate.financial_disclosures.ptr_transactions`](#duckdatadatasenatefinancial_disclosuresptr_transactions) | One row per trade on a PTR filed online whose page is held: (`report_id`, `line_no`). | 7,577 from the first 583 of 1,843 PTRs online | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.ptr_transactions`](#duckdatadatasenatefinancial_disclosuresptr_transactions) | One row per trade on a PTR filed online whose page is held: (`report_id`, `line_no`). | 9,698 from the first 890 of 1,843 PTRs online | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.extension_notices`](#duckdatadatasenatefinancial_disclosuresextension_notices) | One row per notice made online whose page is held: `report_id`. | 752 when all are held | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.report_files`](#duckdatadatasenatefinancial_disclosuresreport_files) | One row per file that a page held shows: `document_id`. | One per image or attachment | `report_pages`, `documents` |
 | [`duckdata.data.senate.financial_disclosures.report_texts`](#duckdatadatasenatefinancial_disclosuresreport_texts) | One row per report filed online whose page is held: `report_id`. | 4,630 less those that do not open | `report_pages` |
@@ -104,27 +104,27 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 
 ## `duckdata.data.senate.financial_disclosures.ptr_transactions`
 
-Counts are of the 7,577 rows from pages landed by 2027-01-01 01:06 UTC. What the page shows: [periodic_transactions.md](periodic_transactions.md#how-the-page-shows-a-trade).
+Counts are of the 9,698 rows from pages landed by 2027-01-01 02:07 UTC: all PTRs filed online up to 2016 that open, and a part of those since. What the page shows: [periodic_transactions.md](periodic_transactions.md#how-the-page-shows-a-trade).
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `report_id` | varchar | Always. | The report whose page has the line. Joins `ptr_reports` and `reports`. Key with `line_no`. |
 | `line_no` | bigint | Always. | Place on the page, from 1 at the top. |
-| `transaction_no` | bigint | Always. | `#` on the page, mostly from the highest down. Not a key: one report has a number twice. |
-| `transaction_date` | date | Always. | Day of the trade as the filer gives it. 5 are after the day of filing: slips of the filer, kept. |
-| `owner` | varchar | Always. | `Joint` 4,279, `Spouse` 2,789, `Self` 485, `Child` 24. |
-| `transaction_type` | varchar | Always. | `Purchase` 3,782, `Sale (Partial)` 2,044, `Sale (Full)` 1,709, `Exchange` 42. |
-| `ticker` | varchar | 5,860. | Symbol as on the page, of its day. Of an exchange that of the asset given. |
+| `transaction_no` | bigint | Always. | `#` on the page, mostly from the highest down. Not a key: a few reports have a number twice. |
+| `transaction_date` | date | Always. | Day of the trade as the filer gives it. 12 are after the day of filing: slips of the filer, kept. |
+| `owner` | varchar | Always. | `Joint` 4,774, `Spouse` 3,648, `Self` 1,116, `Child` 160. |
+| `transaction_type` | varchar | Always. | `Purchase` 4,894, `Sale (Full)` 2,427, `Sale (Partial)` 2,311, `Exchange` 66. |
+| `ticker` | varchar | 7,675. | Symbol as on the page, of its day. Of an exchange that of the asset given. |
 | `asset_name` | varchar | Always. | As the filer has it. Of an exchange the asset given. |
-| `asset_type` | varchar | All but 188, filed in 2014 and 2015. | `Stock` 6,019, `Other` 782, `Corporate Bond` 243, `Municipal Security` 182, `Stock Option` 122, `Non-Public Stock` 37, `Cryptocurrency` 4. |
+| `asset_type` | varchar | All but 917, filed in 2014 and 2015. | `Stock` 7,238, `Other` 798, `Municipal Security` 289, `Corporate Bond` 284, `Stock Option` 122, `Non-Public Stock` 46, `Cryptocurrency` 4. |
 | `amount` | varchar | Always. | [Band](what_a_report_contains.md#bands) as written: `$1,001 - $15,000`. |
 | `amount_low` | bigint | Always. | Lower bound in dollars, 1,001. 50,000,000 for `Over $50,000,000`, which the amount is above. |
 | `amount_high` | bigint | All but those of an open band, 1. | Upper bound in dollars, 15,000. |
-| `comment` | varchar | 878. | The filer's words: an account, a correction, an explanation. |
+| `comment` | varchar | 977. | The filer's words: an account, a correction, an explanation. |
 | `received_ticker` | varchar | Some exchanges. | Symbol of the asset received. |
-| `received_asset_name` | varchar | 33 of 42 exchanges. | The asset received. |
+| `received_asset_name` | varchar | 33 of 66 exchanges. | The asset received. |
 | `bond_coupon` | varchar | Corporate bonds and municipal securities. | `Rate/Coupon` as typed: `5.0%`, `3.25`. |
-| `bond_coupon_percent` | double | 399 of 425 bonds. | The rate in percent. Null if it was typed without the sign. |
+| `bond_coupon_percent` | double | 520 of 573 bonds. | The rate in percent. Null if it was typed without the sign. |
 | `bond_maturity` | varchar | Corporate bonds and municipal securities. | `Matures` as typed: `12/01/2029`, `08/15/31`. |
 | `bond_maturity_date` | date | All but 1 bond, typed with a year of three digits. | That day; two digits of a year are 20xx. |
 | `option_type` | varchar | Stock options. | `Put` 115, `Neither` 7; no `Call` yet. Not whether the option was bought or written. |
@@ -132,7 +132,7 @@ Counts are of the 7,577 rows from pages landed by 2027-01-01 01:06 UTC. What the
 | `option_expiry` | varchar | Stock options. | `Expires` as typed. |
 | `option_expiry_date` | date | Stock options. | That day, read as `bond_maturity_date` is. |
 | `company` | varchar | Non-public stock, and some of type `Other`. | `Company`. |
-| `company_location` | varchar | Where given: 57 of 61. | The place in parentheses after it: `Philadelphia, PA`, `Bengaluru, India`. |
+| `company_location` | varchar | Where given: 70 of 74. | The place in parentheses after it: `Philadelphia, PA`, `Bengaluru, India`. |
 | `asset_description` | varchar | Non-public stock, and some of type `Other`. | `Description`. |
 | `crypto_platform` | varchar | Cryptocurrency. | `Exchange/Platform`: `OTC`. |
 | `filer_name`, `bioguide_id`, `state_code`, `date_filed`, `url` | as in `reports` | As in `reports`. | Of the report. |
