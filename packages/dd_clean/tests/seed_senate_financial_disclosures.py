@@ -109,7 +109,7 @@ def _ptr(amendment: str, filed: str, comment: str) -> str:
 
 
 _PAGES: Final[Mapping[str, str]] = {
-    f"ptr/{TRADES}": _ptr("", "02/10/2015 @ 5:36 PM", "--"),
+    f"ptr/{TRADES}": _ptr("", "02/10/2015 @ 9:36 PM", "--"),
     f"ptr/{RETRADED}": _ptr("(Amendment 1)", "03/02/2015 @ 1 PM", "My son&#x27;s"),
     f"annual/{ORIGINAL}": _annual(
         "", "05/16/2016 @ 9 AM", "<em>No attachments added.</em>", "<em>No comments added.</em>"
@@ -180,7 +180,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
                     **dict.fromkeys(("filer_type_code", "report_type_code", "state_code"), _TEXT),
                 }
             ),
-            _listed(f"ptr/{TRADES}", "Periodic Transaction Report for 02/10/2015",
+            _listed(f"ptr/{TRADES}", "Periodic Transaction Report for 02/11/2015",
                     ("Patrick J", "Toomey"), date(2015, 2, 10), "5 11 PA"),
             _listed(f"ptr/{RETRADED}", "Periodic Transaction Report for 02/10/2015 (Amendment 1)",
                     ("Patrick J", "Toomey"), date(2015, 3, 2), "5 11 PA"),

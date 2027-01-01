@@ -12,6 +12,7 @@ create table lake.data.senate.financial_disclosures.ptr_reports (
     stated_spouse_count bigint,
     stated_child_count bigint,
     title varchar not null,
+    report_date date not null,
     date_filed date not null,
     filer_name varchar not null,
     bioguide_id varchar,
@@ -51,7 +52,9 @@ comment on column lake.data.senate.financial_disclosures.ptr_reports.stated_spou
 comment on column lake.data.senate.financial_disclosures.ptr_reports.stated_child_count is
 'Of them a dependent child''s, as the page says';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.title is
-'As in reports; its day is that of the first filing, not of a trade';
+'As in reports; its day is of the first filing, not of a trade: report_date';
+comment on column lake.data.senate.financial_disclosures.ptr_reports.report_date is
+'Day of its first filing, also of an amendment; on paper date_filed';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.date_filed is
 'Day it was filed online, or received on paper';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.filer_name is
@@ -110,6 +113,7 @@ create table lake.data.senate.financial_disclosures.ptr_transactions (
     filer_name varchar not null,
     bioguide_id varchar,
     state_code varchar,
+    report_date date not null,
     date_filed date not null,
     is_amendment boolean not null,
     amendment_no bigint,
@@ -187,8 +191,10 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.biogui
 'As in reports';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.state_code is
 'As in reports';
+comment on column lake.data.senate.financial_disclosures.ptr_transactions.report_date is
+'Day of the first filing, also on an amendment: for the days to report';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.date_filed is
-'Day the report was filed, of an amendment its own';
+'Day this version was filed: of an amendment often a year later';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.is_amendment is
 'The report is an amendment, which repeats the trades it does not change';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.amendment_no is

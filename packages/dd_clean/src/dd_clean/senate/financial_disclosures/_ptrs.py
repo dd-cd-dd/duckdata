@@ -263,6 +263,7 @@ class PtrReports(TypedDict, closed=True):
     stated_spouse_count: nw.Int64
     stated_child_count: nw.Int64
     title: nw.String
+    report_date: nw.Date
     date_filed: nw.Date
     filer_name: nw.String
     bioguide_id: nw.String
@@ -311,6 +312,7 @@ class PtrTransactions(TypedDict, closed=True):
     filer_name: nw.String
     bioguide_id: nw.String
     state_code: nw.String
+    report_date: nw.Date
     date_filed: nw.Date
     is_amendment: nw.Boolean
     amendment_no: nw.Int64

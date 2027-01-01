@@ -395,11 +395,13 @@ def _versions(reports: pl.LazyFrame) -> pl.LazyFrame:
     The list numbers the amendments of a report filed online but does not say which report that is:
     it is one of the same filer, kind and period. Where they are as many as leave no doubt, the two
     are joined; else the ids are null, and so is ``is_superseded`` unless it holds of all or of
-    none of them. An amendment on paper has no number, and its title no period.
+    none of them. The period of a PTR is its ``report_date``, not the day in the list's title, which
+    is in UTC on some reports and not on others. An amendment on paper has no number, and its title
+    no period.
     """
     period: pl.Expr = (
         pl.when(pl.col("report_kind") == "ptr")
-        .then(pl.col("title").str.extract(r"(\d\d/\d\d/\d{4})"))
+        .then(pl.col("report_date").cast(pl.String))
         .otherwise(pl.col("report_year").cast(pl.String))
     )
     online: pl.LazyFrame = (
@@ -515,6 +517,9 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
     def tidy(text: str) -> str:
         return " ".join(html.unescape(text).split())
 
+    def day(text: str) -> pl.Expr:
+        return pl.col(text).str.extract(r" for (\d\d/\d\d/\d{4})\b").str.to_date("%m/%d/%Y")
+
     base: pl.Expr = pl.col("title").str.replace(AMENDMENT, "")
     kind: pl.Expr = pl.coalesce(
         pl.when(base.str.contains(pattern)).then(pl.lit(name))
@@ -586,15 +591,29 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
             .when(pl.col("not_opened_answer").is_not_null())
             .then(pl.lit("not_opened"))
             .otherwise(pl.lit("not_fetched")),
-            report_date=pl.coalesce(
-                pl.col(c).str.extract(r" for (\d\d/\d\d/\d{4})\b") for c in ("heading", "title")
-            ).str.to_date("%m/%d/%Y"),
+            page_day=day("heading"),
+            title_day=day("title"),
+            is_first_ptr=(pl.col("report_kind") == "ptr")
+            & ~pl.col("is_paper")
+            & ~pl.col("is_amendment"),
             **{
                 c: pl.max_horizontal(c, f"{c}_page", f"{c}_refused")
                 for c in (AS_AT_DATE, SOURCED_AT)
             },
         )
-        .with_columns(report_year=pl.coalesce("title_year", "page_year"))
+        .with_columns(
+            report_year=pl.coalesce("title_year", "page_year"),
+            # a PTR's first filing, in Washington; of an amendment whose page is not held the day
+            # its title shares with the report it amends may be in UTC
+            report_date=pl.coalesce(
+                "page_day",
+                pl.when("is_first_ptr").then("date_filed"),
+                pl.when((pl.col("report_kind") == "ptr") & ~pl.col("is_paper")).then(
+                    pl.col("date_filed").filter("is_first_ptr").min().over("filer", "title_day")
+                ),
+                "title_day",
+            ),
+        )
         .collect()
     )
     of: pl.LazyFrame = reports.lazy()
@@ -633,7 +652,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
         .unique()
         .sort("listed_name"),
     )
-    # the list's number of an amendment stands: on one report of 2016 the page has another
+    # the list's number of an amendment stands: on a few pages it is one higher
     number: pl.Expr = pl.col("heading").str.extract(AMENDMENT).str.strip_chars().cast(pl.Int64)
     for row in of.filter(number != pl.col("amendment_no")).collect().iter_rows(named=True):
         logger.warning(f"{row['report_id']}: {row['title']!r} in the list, {row['heading']!r} read")

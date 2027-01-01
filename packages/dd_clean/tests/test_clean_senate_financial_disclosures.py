@@ -97,14 +97,14 @@ def test_a_line_of_a_ptr_is_a_transaction_of_its_filer(lake: Execute) -> None:
     assert built(
         "select line_no, transaction_no, transaction_date, owner, transaction_type, ticker, "
         "asset_name, received_ticker, received_asset_name, asset_type, amount_low, amount_high, "
-        "bond_coupon_percent, bond_maturity, bond_maturity_date, comment, bioguide_id, date_filed "
+        "bond_coupon_percent, bond_maturity, bond_maturity_date, comment, report_date, date_filed "
         "from ptr_transactions where is_superseded is not true order by line_no"
     ) == [
         (1, 2, date(2015, 1, 15), "Self", "Exchange", None, "Time Warner", "T", "AT&T Inc.",
-         "Stock", 50_000_000, None, None, None, None, None, "T000461", date(2015, 3, 2)),
+         "Stock", 50_000_000, None, None, None, None, None, date(2015, 2, 10), date(2015, 3, 2)),
         (2, 1, date(2015, 1, 14), "Child", "Purchase", None, "Penn Turnpike", None, None,
-         None, 1_001, 15_000, 5.0, "12/01/29", date(2029, 12, 1), "My son's", "T000461",
-         date(2015, 3, 2)),
+         None, 1_001, 15_000, 5.0, "12/01/29", date(2029, 12, 1), "My son's",
+         date(2015, 2, 10), date(2015, 3, 2)),
     ]  # fmt: skip
 
 

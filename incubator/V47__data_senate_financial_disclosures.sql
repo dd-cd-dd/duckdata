@@ -72,11 +72,11 @@ comment on column lake.data.senate.financial_disclosures.reports.amends_report_i
 comment on column lake.data.senate.financial_disclosures.reports.amended_by_report_id is
 'The version after it; null if there is none or it is unclear which';
 comment on column lake.data.senate.financial_disclosures.reports.is_superseded is
-'A later version is listed; null where it may be another report''s';
+'A later version is listed; null if unclear. Later fixes on paper do not count';
 comment on column lake.data.senate.financial_disclosures.reports.report_year is
 'Calendar year covered, or the eFD''s for the report; null for PTRs and paper';
 comment on column lake.data.senate.financial_disclosures.reports.report_date is
-'Day in the title: a PTR''s first filing, or when a term began or ended';
+'Of a PTR the day of its first filing; else when a term began or ended';
 comment on column lake.data.senate.financial_disclosures.reports.date_filed is
 'Day it was filed online, or received on paper';
 comment on column lake.data.senate.financial_disclosures.reports.filed_at is
