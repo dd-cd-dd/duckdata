@@ -10,26 +10,24 @@ from typing import Final
 
 from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task
 from dd_scrape.senate.lobbying_disclosures._lake import FIRST_YEAR, Part, constants, scrape
+from dd_scrape.senate.lobbying_disclosures._source import Endpoint
 
 __all__ = ["DATASET"]
 
 
 def parts() -> dict[str, Part]:
     """Every part but the constants, in the order to read them: the ids, then the newest reports."""
-    years = range(datetime.now(UTC).year, min(FIRST_YEAR.values()) - 1, -1)
+    lists: tuple[Endpoint, ...] = ("registrants", "clients", "lobbyists")
     return {
         part.name: part
         for part in (
-            Part("registrants", "registrants"),
+            *(Part(endpoint, endpoint) for endpoint in lists),
             *(
                 Part(f"{endpoint}_{year}", endpoint, year)
-                for year in years
                 for endpoint, first in FIRST_YEAR.items()
-                if year >= first
+                for year in range(datetime.now(UTC).year, first - 1, -1)
             ),
-            Part("clients", "clients"),
-            Part("lobbyists", "lobbyists"),
-            Part("filings_early", "filings"),
+            *(Part(f"{endpoint}_named", endpoint, named=True) for endpoint in lists),
         )
     }
 
@@ -56,12 +54,13 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 
 DATASET: Final = Dataset(
-    "US federal lobbying registrations, reports and contributions (from scratch about 110,000 "
-    "requests, 5 days, or 16 hours with an LDA_API_KEY; if changed about 100 and what is new)",
+    "US federal lobbying registrations, reports and contributions (from scratch about 118,000 "
+    "requests, 6 days without an LDA_API_KEY; if changed about 100 and what is new)",
     tasks,
     Subset(
-        "constants, registrants, clients, lobbyists, filings_early (posted before 2007), "
-        "filings_YYYY (from 1999), contributions_YYYY (from 2008)",
+        "constants, registrants, clients, lobbyists, filings_YYYY (from 1999), "
+        "contributions_YYYY (from 2008), registrants_named, clients_named, lobbyists_named (the "
+        "ids other records name and the list lacks: last)",
         named,
     ),
     clean=False,

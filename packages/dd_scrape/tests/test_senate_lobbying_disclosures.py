@@ -39,8 +39,6 @@ type Lake = Callable[[str], pl.DataFrame]
 SERVED: Final = datetime(2026, 12, 31, 20, 0, 0, tzinfo=UTC)
 RUNS: Final = [SERVED + timedelta(days=n) for n in range(4)]
 YEAR: Final = _lake.Part("filings_2016", "filings", 2016)
-STATES: Final[dict[int, Json]] = {1: "CA", 2: "CA", 3: "NY", 4: "ON"}
-"""Of the clients: the others have none, and ON is not one the API can be asked for."""
 RAW: Final = "lake.raw.senate.lobbying_disclosures"
 
 
@@ -58,7 +56,7 @@ def blank(endpoint: Endpoint, **values: Json) -> dict[str, Json]:
 def filing(
     n: int, posted: str, *, income: str = "10000.00", name: str = "FIRM", client_id: int = 9
 ) -> dict[str, Json]:
-    """The ``n``-th filing of 2016, of the registrant 7 as ``name`` for one of its clients."""
+    """The ``n``-th filing of 2016, of the registrant 7 as ``name`` for a client."""
     firm = blank("registrants", id=7, name=name)
     client: dict[str, Json] = dict.fromkeys(SHAPES["clients"].keys() - {"registrant"}, None)
     return blank(
@@ -68,7 +66,7 @@ def filing(
         dt_posted=posted,
         income=income,
         registrant=firm,
-        client={**client, "id": client_id, "state": STATES.get(client_id)},
+        client={**client, "id": client_id},
     )
 
 
@@ -89,7 +87,6 @@ class Api:
         self.asked.append(url)
         asks = dict(parse_qsl(urlsplit(url).query))
         endpoint = urlsplit(url).path.split("/")[-2]
-        assert asks.get("client_state") != "ON"
         found = {"registrants": self.registrants, "clients": self.clients}.get(
             endpoint, self.filings
         )
@@ -97,16 +94,13 @@ class Api:
             r
             for r in self.random.sample(found, len(found))
             if asks.get("filing_year", "") in ("", str(r.get("filing_year")))
-            and all(
-                isinstance(client := r.get("client"), dict) and str(client[key]) == asks[ask]
-                for ask, key in (("client_state", "state"), ("client_id", "id"))
-                if ask in asks
-            )
+            and asks.get("id", "") in ("", str(r.get("id")))
             and asks.get("filing_dt_posted_after", "") <= str(r.get("dt_posted", ""))
             and str(r.get("dt_posted", "")) <= asks.get("filing_dt_posted_before", "9")
         ]
-        order = asks.get("ordering", "dt_posted").removeprefix("-")
-        found.sort(key=lambda r: f"{r.get(order, '')!s:>40}")
+        ordering = asks.get("ordering", "dt_posted")
+        order = ordering.removeprefix("-")
+        found.sort(key=lambda r: f"{r.get(order, '')!s:>40}", reverse=ordering != order)
         size, page = int(asks.get("page_size", 25)), int(asks.get("page", 1))
         body: Json = {
             "count": len(found),
@@ -116,9 +110,6 @@ class Api:
         }
         if page > 1 and size * (page - 1) >= len(found):
             body = {"detail": "Invalid page."}
-        if "/constants/" in url:
-            code = "id" if "governmententities" in url else "value"
-            body = [{code: "CA", "name": "California"}, {code: "NY", "name": "New York"}]
         held = dest.with_name(f"{dest.name}_{SERVED:{RUN_STAMP}}.gz")
         held.write_bytes(gzip.compress(json.dumps(body).encode()))
         return held
@@ -131,17 +122,22 @@ def api(monkeypatch: pytest.MonkeyPatch) -> Api:
     return fake
 
 
+def client(n: int) -> dict[str, Json]:
+    """The client ``n`` of the registrant 7."""
+    typed = dict.fromkeys(("client_id", "client_government_entity", "client_self_select"))
+    return blank("clients", id=n, registrant=blank("registrants", id=7)) | typed
+
+
 def listing(year: int = 2016) -> Listing:
     query = f"filings/?filing_year={year}&ordering=dt_posted"
     return Listing("filings", "all", query, date(2016, 1, 1), date(2016, 12, 31))
 
 
 def test_the_windows_of_a_year_hold_every_day_once() -> None:
-    days = _lake.windows(2016, date(2007, 1, 1), date(2026, 12, 30))
-    assert (days[0][0], days[-1][1]) == (date(2007, 1, 1), date(2026, 12, 30))
+    days = _lake.windows(2016, date(1900, 1, 1), date(2026, 12, 30))
+    assert (days[0][0], days[-1][1]) == (date(1900, 1, 1), date(2026, 12, 30))
     assert all(end + timedelta(days=1) == start for (_, end), (start, _) in pairwise(days))
     assert (date(2016, 7, 1), date(2016, 7, 31)) in days
-    assert _lake.windows(1999, date(2007, 1, 1), date(2007, 1, 1)) == [(date(2007, 1, 1),) * 2]
     assert _lake.windows(2016, date(2026, 12, 31), date(2026, 12, 30)) == []
 
 
@@ -155,6 +151,16 @@ def test_records_that_share_an_instant_in_no_fixed_order_are_all_read(
     got = read(listing(), Cache.of(tmp_path))
     assert (len(got.records), got.count) == (200, 200)
     assert got.requests > 8  # some page was asked again
+
+
+def test_a_month_whose_order_will_not_settle_is_read_by_its_days(
+    api: Api, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_lake, "ROUNDS", 0)
+    api.filings = [filing(n, f"2016-07-{n % 2 + 1:02d}T00:00:00-04:00") for n in range(100)]
+    got = [*_lake.settled("filings", 2016, date(2016, 7, 1), date(2016, 7, 2), Cache.of(tmp_path))]
+    assert [len(read_as.records) for _, read_as in got] == [50, 50]
+    assert [one.first.day for one, _ in got] == [1, 2]
 
 
 def test_a_listing_that_changes_while_it_is_read_is_read_again(api: Api, tmp_path: Path) -> None:
@@ -180,6 +186,16 @@ def test_a_list_of_ids_that_shrinks_while_it_is_read_skips_none(api: Api, tmp_pa
     api.before = remove
     read_ids = {k for page in by_id("registrants", Cache.of(tmp_path)) for k in page.records}
     assert read_ids == {str(n) for n in range(1, 101)}
+
+
+def test_a_list_of_ids_cut_short_goes_on_from_the_page_before(api: Api, tmp_path: Path) -> None:
+    api.registrants = [blank("registrants", id=n, dt_updated="") for n in range(1, 101)]
+    reading = by_id("registrants", Cache.of(tmp_path))
+    next(reading), next(reading)
+    # meanwhile one is removed and one added: the count stands, and all others move up a place
+    api.registrants = [blank("registrants", id=n, dt_updated="") for n in range(2, 102)]
+    read_ids = {k for page in by_id("registrants", Cache.of(tmp_path)) for k in page.records}
+    assert read_ids == {str(n) for n in range(1, 102)}
 
 
 def test_a_page_that_is_not_json_is_asked_for_again_and_never_held(
@@ -251,20 +267,37 @@ def test_a_run_lands_only_what_is_new_or_changed(
     assert lake(total).rows() == [(100, 100), (101, 101), (100, 100)]
 
 
-def test_a_firm_with_many_filings_on_one_day_is_read_by_client(
+def test_a_later_run_reads_the_ids_that_one_cut_short_did_not(
     api: Api, lake: Lake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    firm = blank("registrants", id=7, dt_updated="2020-01-01T00:00:00-05:00")
-    api.registrants = [firm]
-    client: dict[str, Json] = dict.fromkeys(SHAPES["clients"], "")
-    client |= {"client_id": None, "client_government_entity": None, "client_self_select": None}
-    api.clients = [
-        client | {"id": n, "state": STATES.get(n), "registrant": firm} for n in range(1, 21)
-    ]
-    api.filings = [filing(n, "1999-08-16T00:00:00-04:00", client_id=n % 20 + 1) for n in range(300)]
+    monkeypatch.setattr(_lake, "BATCH_REQUESTS", 2)
+    clients = parts()["clients"]
+    api.clients = [client(n) for n in range(1, 101)]
+    _lake.scrape(clients, Run(RUNS[0], Path(".cache")), "from-scratch")
+    api.clients = [client(n) for n in range(1, 301)]
+
+    def cut(request: int) -> None:
+        if request > 10:
+            raise ConnectionError
+
+    api.before = cut
+    with pytest.raises(ConnectionError):
+        _lake.scrape(clients, Run(RUNS[1], Path(".cache")), "if-changed")
+    api.before = lambda _: None
+    _lake.scrape(clients, Run(RUNS[2], Path(".cache")), "if-changed")
+    _lake.scrape(clients, Run(RUNS[1], Path(".cache")), "if-changed")  # overtaken, and resumed
+    sql = f"select count(*), count(distinct id) from {RAW}.clients"  # noqa: S608
+    assert lake(sql).rows() == [(300, 300)]
+
+
+def test_an_id_that_a_filing_names_and_its_list_missed_is_asked_for(api: Api, lake: Lake) -> None:
     run = Run(RUNS[0], Path(".cache"))
-    _lake.constants(run)
-    for part in ("registrants", "clients", "filings_early"):
-        _lake.scrape(parts()[part], run, "from-scratch")
-    sql = f"select count, records from {RAW}.listings where part = 'filings_early'"  # noqa: S608
-    assert lake(f"{sql} order by kind").rows() == [(300, 300), (300, 300)]
+    api.clients = [client(n) for n in (1, 2, 9)]
+    _lake.scrape(parts()["clients"], run, "from-scratch")
+    api.clients = [client(n) for n in (1, 2, 5, 9, 12)]
+    api.filings = [filing(n, "2016-07-01T00:00:00-04:00", client_id=n) for n in (2, 4, 5, 12)]
+    _lake.scrape(YEAR, run, "from-scratch")
+    _lake.scrape(parts()["clients_named"], run, "from-scratch")
+    assert lake(f"select id from {RAW}.clients order by id").rows() == [(1,), (2,), (5,), (9,)]  # noqa: S608
+    sql = f"select listing, count from {RAW}.listings where part = 'clients_named' and count < 2"  # noqa: S608
+    assert lake(f"{sql} order by all").rows() == [("clients/?id=4", 0), ("clients/?id=5", 1)]

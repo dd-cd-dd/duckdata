@@ -4,9 +4,11 @@ The API serves 25 records a page. ``count``, on every page, is how many a listin
 a reading is checked against. Two things shape how one is read:
 
 - Filings and contribution reports can be ordered only by ``dt_posted``, and records that share one
-  come in an order that differs from request to request: one page of a firm's filings, asked 7
-  times, was 7 different sets of 25. Pages alone then lose some and repeat others. So a reading
-  counts distinct records, and settles the ones that share an instant across two pages (``read``).
+  may come in an order that differs from request to request: one page of a firm's filings, asked 7
+  times, was 7 different sets of 25. Pages alone then lose some and repeat others. The order has
+  held still where ``filing_year`` and a month of posting are asked for together, even for the
+  thousands of filings of one day before 2007, which bear no time. Nothing promises that, so a
+  reading counts distinct records, and settles those that share an instant across pages (``read``).
 - New records arrive all day. So a listing by date ends the day before the run began: it is closed,
   and one whose count moves while it is read is read again from its start.
 
@@ -258,11 +260,15 @@ SCHEMAS: Final[Mapping[Endpoint, pl.Schema]] = {
     )
     for endpoint, shape in SHAPES.items()
 }
-"""The columns of ``Record.row``: an object or a list is its JSON text."""
+"""The columns of ``Record.row``: an object or a list is its JSON text, a null of either a null."""
 
 
 class MovedError(ValueError):
     """The source changed a listing while it was read."""
+
+
+class UnsettledError(ValueError):
+    """Records of a listing that share an instant did not all turn up, however often asked for."""
 
 
 class Page(NamedTuple):
@@ -293,9 +299,6 @@ class Listing(NamedTuple):
     query: str
     first: date
     last: date
-
-
-EMPTY: Final[dict[str, Record]] = {}
 
 
 class Read(NamedTuple):
@@ -461,7 +464,7 @@ def records(endpoint: Endpoint, page: Page) -> list[Record]:
                 (
                     *(
                         value
-                        if of is None
+                        if of is None or value is None
                         else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
                         for value, of in ((record[key], shape[key]) for key in shape)
                     ),
@@ -473,9 +476,9 @@ def records(endpoint: Endpoint, page: Page) -> list[Record]:
     return found
 
 
-def _read(listing: Listing, cache: Cache, known: dict[str, Record]) -> Read:
+def _read(listing: Listing, cache: Cache, rounds: int) -> Read:
     """``read``, once: ``MovedError`` where the listing changed meanwhile."""
-    found: dict[str, Record] = known.copy()
+    found: dict[str, Record] = {}
     instants: list[datetime] = []
     counts: set[int] = set()
     asked: int = 0
@@ -498,8 +501,6 @@ def _read(listing: Listing, cache: Cache, known: dict[str, Record]) -> Read:
     instants += (record.instant for record in ask(1))
     count: int = max(counts)
     for number in range(2, -(-count // PAGE) + 1):
-        if len(found) == count:
-            return Read(found, asked, count, 0, as_at, whole=True)
         instants += (record.instant for record in ask(number))
     if instants != sorted(instants):
         raise MovedError(f"{listing.query}: its records are not in the order asked for")
@@ -512,7 +513,7 @@ def _read(listing: Listing, cache: Cache, known: dict[str, Record]) -> Read:
         for at in range(PAGE, count, PAGE)
         if instants[at - 1] == instants[at]
     }
-    for _ in range(60):
+    for _ in range(rounds):
         for instant, (start, end) in shared.items():
             whole: list[int] = [
                 size
@@ -527,24 +528,24 @@ def _read(listing: Listing, cache: Cache, known: dict[str, Record]) -> Read:
                     break
                 ask(number, size)
     if len(found) != count:
-        raise MovedError(
+        raise UnsettledError(
             f"{listing.query}: {len(found):,} distinct records where it states {count:,}"
         )
     return Read(found, asked, count, 0, as_at, whole=True)
 
 
-def read(listing: Listing, cache: Cache, known: dict[str, Record] = EMPTY) -> Read:
+def read(listing: Listing, cache: Cache, rounds: int = 60) -> Read:
     """All of a listing by date: as many distinct records as every one of its pages states.
 
-    Records that share an instant come in no fixed order, but always between the same places. So
+    Records that share an instant come in no promised order, but always between the same places. So
     where two pages part such a group, and some of it is missing, it is asked for again: on one page
-    of a size that holds it whole, or, where it is too long, page by page until none is missing.
-    ``known`` are records of it read elsewhere. A listing that moved is forgotten and read again,
-    three times at most.
+    of a size that holds it whole, or, where it is too long, page by page until none is missing, in
+    ``rounds`` at most, or it is an ``UnsettledError``. A listing that moved is forgotten and read
+    again, three times at most.
     """
     for restarts in range(3):
         try:
-            return _read(listing, cache, known)._replace(restarts=restarts)
+            return _read(listing, cache, rounds)._replace(restarts=restarts)
         except MovedError as e:
             logger.warning(f"{e}: the listing is read again from its start")
             cache.forget(listing.name)
@@ -556,31 +557,38 @@ def by_id(
 ) -> Iterator[Read]:
     """A listing in the order of ``id``, page by page, open at its end: new records get higher ids.
 
-    With a record removed, the later ones move up a place: a count that falls sends the reading back
-    until a page starts at or before the last id read, so that none is skipped. ``newest``: from the
-    highest id down to ``until``, where new ones only push the others back.
+    With a record removed, the later ones move up a place, and the next page would skip one. So
+    where the count has fallen, and where a reading goes on that was cut short, which may have been
+    hours ago, the page before is asked for again, back to one that starts no later than the last id
+    read. A removal made up for by a new record within seconds stays unseen: ``named`` in ``_lake``
+    asks for the ids that other records name. ``newest``: from the highest id down to ``until``.
     """
     query: str = f"{endpoint}/?ordering={'-' if newest else ''}id"
-    count, last, number, asked, fell = 0, 0, 1, 0, False
+    held: dict[int, int] = {  # the page that each request of a reading cut short asked for
+        int(name.split(".")[1]): int(name.split(".")[2].partition("x")[0])
+        for name in cache.held
+        if name.startswith("by_id.")
+    }
+    count, last, number, asked, done = 0, 0, 1, 0, 0
     while True:
         asked += 1
+        number = held.get(asked, max(1, number - (asked == len(held) + 1)))
         try:
             page: Page = cache.page(f"by_id.{asked:05d}", query, number)
         except MovedError:
-            fell, number = True, number - 1
+            number -= 1
             continue
-        fell = fell or page.count < count
+        unsure: bool = number > 1 and (page.count < count or number <= done)
         count = page.count
         found: list[Record] = records(endpoint, page)
         ids: list[int] = [int(record.key) for record in found]
         if ids != sorted(ids, reverse=newest):
             raise ValueError(f"{query}: page {number} is not in the order asked for")
-        if fell and not newest and number > 1 and ids[0] > last:
+        if unsure and (ids[0] < last if newest else ids[0] > last):
             number -= 1
             continue
-        fell = False
         ends: bool = number * PAGE >= count or (newest and ids[-1] <= until)
         yield Read({r.key: r for r in found}, 1, count, 0, page.as_at, whole=ends)
         if ends:
             return
-        last, number = ids[-1], number + 1
+        last, done, number = ids[-1], number, number + 1

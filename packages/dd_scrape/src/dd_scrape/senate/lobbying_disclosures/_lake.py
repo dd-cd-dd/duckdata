@@ -1,8 +1,7 @@
 """The parts of the LDA.gov API, each read listing by listing and landed as it goes.
 
-A part is a subset token: a list of ids, or one filing year of reports, read by the day they were
-posted. The filings posted before 2007 bear only their day, thousands to a day, which no reading by
-date can settle: they are a part of their own, read registrant by registrant.
+A part is a subset token: a list of ids, one filing year of reports, read by the day they were
+posted, or the ids that other records name and the list they should be in lacks.
 
 A record lands where the lake lacks it or holds another version, in transactions of some
 ``BATCH_REQUESTS`` responses, each with the ``listings`` it completes. A part's last says what the
@@ -33,6 +32,7 @@ from dd_scrape.senate.lobbying_disclosures._source import (
     Page,
     Read,
     Record,
+    UnsettledError,
     by_id,
     read,
 )
@@ -46,16 +46,32 @@ EASTERN: Final = ZoneInfo("America/New_York")
 """The API's days, whatever offset a time has."""
 FIRST_YEAR: Final[dict[Reports, int]] = {"filings": 1999, "contributions": 2008}
 """The API refuses an earlier ``filing_year``."""
-SINCE: Final[dict[Reports, date]] = {
-    "filings": date(2007, 1, 1),
-    "contributions": date(1900, 1, 1),
-}
-"""The first day posted of the reports read by year: earlier filings are ``filings_early``."""
+FIRST_DAY: Final = date(1900, 1, 1)
+"""Before any filing's: one of 1999 is dated 1905."""
 DAY: Final = timedelta(days=1)
 BATCH_REQUESTS: Final = 500
 """Half an hour's: what a transaction holds, and a listing's end may add to."""
-SPLIT: Final = 200
-"""The early filings a registrant, or its clients in a state, may have to be read in one listing."""
+ROUNDS: Final = 8
+"""How often to ask for records that share an instant before their days are read apart."""
+NAMED: Final[dict[Endpoint, tuple[str, ...]]] = {
+    "registrants": tuple(
+        f"select (registrant->>'$.id')::bigint from {table('raw', DATASET, t)}"  # noqa: S608
+        for t in ("filings", "contributions", "clients", "lobbyists")
+    ),
+    "clients": (f"select (client->>'$.id')::bigint from {table('raw', DATASET, 'filings')}",),  # noqa: S608
+    "lobbyists": (
+        (
+            "select unnest(from_json(lobbying_activities->'$[*].lobbyists[*].lobbyist.id', "  # noqa: S608
+            f"'[\"BIGINT\"]')) from {table('raw', DATASET, 'filings')}"
+        ),
+        (
+            "select unnest(from_json(conviction_disclosures->'$[*].lobbyist.id', "  # noqa: S608
+            f"'[\"BIGINT\"]')) from {table('raw', DATASET, 'filings')}"
+        ),
+        f"select (lobbyist->>'$.id')::bigint from {table('raw', DATASET, 'contributions')}",  # noqa: S608
+    ),
+}
+"""The ids of each list that other records hold, as queries: what the list must have."""
 LISTS: Final = (
     "filing/filingtypes",
     "filing/lobbyingactivityissues",
@@ -89,7 +105,9 @@ class Part(NamedTuple):
     name: str
     endpoint: Endpoint
     year: int = 0
-    """Of the reports; 0 for those posted before ``SINCE``, and for a list of ids."""
+    """Of the reports; 0 for a list of ids."""
+    named: bool = False
+    """Of a list, only the ids that ``NAMED`` finds and the lake lacks."""
 
 
 class Plan(NamedTuple):
@@ -119,9 +137,31 @@ def windows(year: int, first: date, last: date) -> list[tuple[date, date]]:
     return [(a, b - DAY) for a, b in pairwise(cuts)] if first <= last else []
 
 
-def posted(first: date, last: date) -> str:
-    """The API's filter for the days ``first`` to ``last``; a day alone would stop at midnight."""
-    return f"filing_dt_posted_after={first}&filing_dt_posted_before={last}T23:59:59.999999"
+def posted(endpoint: Reports, year: int, first: date, last: date) -> Listing:
+    """The reports of ``year`` posted on the days ``first`` to ``last``, in that order."""
+    days: str = (  # a day alone would stop at its midnight
+        f"filing_dt_posted_after={first}&filing_dt_posted_before={last}T23:59:59.999999"
+    )
+    query: str = f"{endpoint}/?filing_year={year}&{days}&ordering=dt_posted"
+    return Listing(endpoint, f"{first}_{last}", query, first, last)
+
+
+def settled(
+    endpoint: Reports, year: int, first: date, last: date, cache: Cache
+) -> Iterator[tuple[Listing, Read]]:
+    """What ``posted`` lists, read whole: by halves of its days where its order will not settle."""
+    listing: Listing = posted(endpoint, year, first, last)
+    try:
+        got: Read = read(listing, cache, ROUNDS) if first < last else read(listing, cache)
+    except UnsettledError as e:
+        if first == last:
+            raise
+        logger.warning(f"{e}: its days are read apart")
+        half: date = first + (last - first) // 2
+        yield from settled(endpoint, year, first, half, cache)
+        yield from settled(endpoint, year, half + DAY, last, cache)
+    else:
+        yield listing, got
 
 
 def held(
@@ -156,111 +196,51 @@ def covered(part: Part, run: Run) -> tuple[date | None, bool]:
     A year's listings land in the order of their days, so the last stands for all before it. The
     reading of a list of ids stands for the day before its run.
     """
-    whole: str = "kind = 'total'" if part.name == "filings_early" else "true"
     with open_lake() as con:
         lakes.require(con, f"lake.raw.{DATASET}")
         found: list[tuple[date | None, bool]] = con.execute(
             f"select max(coalesce(posted_to, ({SOURCED_AT} at time zone '{EASTERN.key}')::date - 1)"  # noqa: S608
-            f") filter ({whole}), count(*) filter (kind = 'total' and {SOURCED_AT} = ?) > 0 "
+            f"), count(*) filter (kind = 'total' and {SOURCED_AT} = ?) > 0 "
             f"from {table('raw', DATASET, 'listings')} where part = ?",
             [run.sourced_at, part.name],
         ).fetchall()
     return found[0]
 
 
-def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
-    """The filings posted before 2007, by registrant, until they are as many as ``total`` states.
-
-    In the order of the ids: the registrants of those years have the low ones, so that the rest of
-    the list is not asked for. A firm files for all its clients on one day, in no fixed order, so
-    the filings of one with many are read first by the state of the client, and by client where
-    that has many too, or is none the API lists, as only those can be asked for: few enough of a
-    client's share a day to be found.
-    """
-    with open_lake() as con:
-        ids: list[tuple[str]] = con.sql(
-            f"select id::varchar from {held('registrants')} order by h.id"  # noqa: S608
-        ).fetchall()
-        clients: list[tuple[str, str, str]] = con.sql(
-            "select distinct registrant->>'$.id', coalesce(s.value, ''), id::varchar "  # noqa: S608
-            f"from (select h.* from {held('clients')}) as c left join "
-            f"(select distinct value from {table('raw', DATASET, 'constants')} "
-            "where list = 'general/states') as s on s.value = c.state order by all"
-        ).fetchall()
-    if not ids or not clients:
-        raise ValueError(
-            "filings_early is read by registrant and client: scrape those and the constants first"
-        )
-    of_firm: dict[str, dict[str, list[str]]] = {}
-    for registrant, state, client in clients:
-        of_firm.setdefault(registrant, {}).setdefault(state, []).append(client)
-    first, last = date(1900, 1, 1), SINCE["filings"] - DAY
-    count: int = cache.page("total", total, size=1).count
-    seen: int = 0
-    for (registrant,) in ids:
-        if seen >= count:
-            return
-        query: str = f"filings/?registrant_id={registrant}&{posted(first, last)}&ordering=dt_posted"
-        listing = Listing("filings", f"registrant_{registrant}", query, first, last)
-        known: dict[str, Record] = {}
-        asked: int = 0
-        of: int = cache.page(f"{listing.name}.00001", query).count
-        for state, members in of_firm.get(registrant, {}).items() if of > SPLIT else []:
-            if len(known) == of:
-                break
-            parts: dict[str, str] = {state: f"client_state={state}"}
-            if (
-                not state
-                or cache.page(f"{listing.name}_{state}.00001", f"{query}&{parts[state]}").count
-                > SPLIT
-            ):
-                asked += bool(state)
-                parts = {client: f"client_id={client}" for client in members}
-            for name, asks in parts.items():
-                part: Read = read(
-                    listing._replace(name=f"{listing.name}_{name}", query=f"{query}&{asks}"), cache
-                )
-                known |= part.records
-                asked += part.requests
-        got: Read = read(listing, cache, known)
-        seen += got.count
-        yield listing, got._replace(requests=got.requests + asked)
-
-
 def plan(part: Part, cache: Cache, last: date, since: date | None) -> Plan:
     """What to read of ``part`` up to the day ``last``: all, or what came after ``since``."""
-    _name, endpoint, year = part
-    before: date = SINCE["filings"] - DAY
-    midnight: str = f"timestamptz '{SINCE['filings']} 00:00:00 {EASTERN.key}'"
+    endpoint: Endpoint = part.endpoint
+    year: int = part.year
+    reads: Iterator[tuple[Listing, Read]]
     match endpoint:
-        case "filings" if not year:
-            total: str = f"filings/?{posted(date(1900, 1, 1), before)}"
-            reads = early(cache, total) if since is None else iter(())
-            return Plan(
-                total, f"dt_posted::timestamptz < {midnight}", (date(1900, 1, 1), before), reads
-            )
         case "filings" | "contributions":
-            listings: list[Listing] = [
-                Listing(
-                    endpoint,
-                    f"{a}_{b}",
-                    f"{endpoint}/?filing_year={year}&{posted(a, b)}&ordering=dt_posted",
-                    a,
-                    b,
-                )
-                for a, b in windows(year, since + DAY if since else SINCE[endpoint], last)
-            ]
-            late: str = (
-                f" and dt_posted::timestamptz >= {midnight}" if endpoint == "filings" else ""
+            reads = (
+                one
+                for first, end in windows(year, since + DAY if since else FIRST_DAY, last)
+                for one in settled(endpoint, year, first, end, cache)
+            )
+            total: str = posted(endpoint, year, FIRST_DAY, last).query
+            return Plan(total, f"filing_year = {year}", (FIRST_DAY, last), reads)
+        case _ if part.named:
+            # an id above the highest read is newer than the list: the next run reads it there
+            with open_lake() as con:
+                con.execute("set memory_limit = '2GB'")
+                missing: list[tuple[int]] = con.sql(
+                    f"select distinct id from ({' union all '.join(NAMED[endpoint])}) as n(id) "  # noqa: S608
+                    f"where id < (select max(id) from {held(endpoint)}) "
+                    f"and id not in (select id from {held(endpoint)}) and not exists ("
+                    f"from {table('raw', DATASET, 'listings')} as l where l.count = 0 "
+                    f"and l.listing = '{endpoint}/?id=' || n.id) order by id"
+                ).fetchall()
+            logger.info(f"{part.name}: {len(missing):,} ids named elsewhere and not held")
+            ones = (
+                Listing(endpoint, f"id_{n}", f"{endpoint}/?id={n}", last, last) for (n,) in missing
             )
             return Plan(
-                f"{endpoint}/?filing_year={year}&{posted(SINCE[endpoint], last)}",
-                f"filing_year = {year}{late}",
-                (SINCE[endpoint], last),
-                ((listing, read(listing, cache)) for listing in listings),
+                f"{endpoint}/", "true", (None, None), ((one, read(one, cache)) for one in ones)
             )
         case "registrants" if since is not None:
-            first: date = since + DAY
+            first = since + DAY
             updated = Listing(
                 endpoint,
                 f"{first}_{last}",
@@ -273,10 +253,13 @@ def plan(part: Part, cache: Cache, last: date, since: date | None) -> Plan:
             return Plan(f"{endpoint}/", "true", (None, None), reads)
         case _:
             until: int = 0
-            if since is not None:
+            if since is not None:  # the highest id of the last reading that ended, not of a cut one
                 with open_lake() as con:
-                    top: list[tuple[int]] = con.sql(
-                        f"select max(id) from {held(endpoint)}"  # noqa: S608
+                    top: list[tuple[int]] = con.execute(
+                        f"select coalesce(max(id), 0) from {table('raw', DATASET, endpoint)} "  # noqa: S608
+                        f"where {SOURCED_AT} <= (select max({SOURCED_AT}) "
+                        f"from {table('raw', DATASET, 'listings')} where part = ?)",
+                        [part.name],
                     ).fetchall()
                 until = top[0][0]
             order: str = "id" if since is None else "-id"
@@ -334,16 +317,19 @@ def land(
             have: pl.DataFrame = pl.DataFrame(
                 con.sql(f"from {held(part.endpoint, keys=tuple(batch))}")
             )
-            ours: list[object] = have.filter(pl.col(SOURCED_AT) == run.sourced_at)[key].to_list()
+            ours: list[tuple[str | int]] = con.execute(  # a later run may have landed over them
+                f"select {key} from {target} "  # noqa: S608
+                f"where {SOURCED_AT} = ? and {key} in (select unnest(?))",
+                [run.sourced_at, sent[key].to_list()],
+            ).fetchall()
+            mine: pl.Expr = pl.col(key).is_in([landed_id for (landed_id,) in ours])
             same: pl.DataFrame = have.select(pl.col(c).cast(schema[c]) for c in columns)
             fresh: pl.DataFrame = sent.with_columns(by_reference).join(
                 same.with_columns(by_reference), on=columns, how="anti", nulls_equal=True
             )
-            if twice := fresh.filter(pl.col(key).is_in(ours))[key].to_list():
+            if twice := fresh.filter(mine)[key].to_list():
                 logger.warning(f"{target}: changed since this run landed them: {twice}")
-            new: pl.DataFrame = sent.join(fresh, on=key, how="semi").filter(
-                ~pl.col(key).is_in(ours)
-            )
+            new: pl.DataFrame = sent.join(fresh, on=key, how="semi").filter(~mine)
             if new.height:
                 units: tuple[str, ...] = tuple(new[key].cast(pl.String()))
                 if key == "id":
@@ -371,7 +357,7 @@ def scrape(part: Part, run: Run, mode: Mode) -> list[Landed]:
     is nothing: an older report that the source edited is not found, one it removed shows in the
     count that is checked at the end.
     """
-    name, endpoint, year = part
+    name, endpoint, year, named = part
     last: date = through(run)
     if year > last.year:
         return []  # nothing can have been posted of it, and the API may refuse the year
@@ -379,6 +365,7 @@ def scrape(part: Part, run: Run, mode: Mode) -> list[Landed]:
     if ended:
         return []  # a resumed run
     whole: bool = mode == "from-scratch" or since is None
+    always: bool = whole or named
     cache: Cache = Cache.of(run.dir(DATASET) / name)
     total, where, days, reads = plan(part, cache, last, None if whole else since)
 
@@ -392,22 +379,23 @@ def scrape(part: Part, run: Run, mode: Mode) -> list[Landed]:
         keys |= got.records.keys()
         waiting += got.requests
         asked += got.requests
-        if got.whole and listing.name == "by_id":
-            of = (None, None, got.count, len(keys), asked, 0, got.as_at)
-            listed.append((name, "listing", listing.query, *of))
-        elif got.whole:
-            read_as = (got.count, len(got.records), got.requests, got.restarts, got.as_at)
-            listed.append((name, "listing", listing.query, listing.first, listing.last, *read_as))
+        if got.whole:
+            span = (listing.first, listing.last) if "_after=" in listing.query else (None, None)
+            paged: bool = listing.name == "by_id"
+            of = (len(keys), asked) if paged else (len(got.records), got.requests)
+            row = (name, "listing", listing.query, *span, got.count, *of, got.restarts, got.as_at)
+            listed.append(row)
+            logger.info(f"{name}: {listing.name} read, {len(keys):,} records so far")
         if waiting >= BATCH_REQUESTS:
             landed = land(
-                run, part, batch, pl.DataFrame(listed, _LISTED, orient="row"), always=whole
+                run, part, batch, pl.DataFrame(listed, _LISTED, orient="row"), always=always
             )
             done += landed
             batch.clear()
             waiting = 0
-            if landed or whole:  # else they wait: a year's days are covered without a gap
+            if landed or always:  # else they wait: a year's days are covered without a gap
                 listed.clear()
-    done += land(run, part, batch, pl.DataFrame(listed, _LISTED, orient="row"), always=whole)
+    done += land(run, part, batch, pl.DataFrame(listed, _LISTED, orient="row"), always=always)
 
     stated: Page = cache.page("total", total, size=1)
     with open_lake("write") as con, transaction(con):
@@ -437,8 +425,8 @@ def scrape(part: Part, run: Run, mode: Mode) -> list[Landed]:
             done += add(con, run, "listings", pl.DataFrame([row], _LISTED, orient="row"), "listing")
     if holds != stated.count:
         logger.warning(
-            f"{name}: the API counts {stated.count:,}, the lake holds {holds:,}: records came or "
-            f"went that this run did not read; scrape {name} --from-scratch to find them"
+            f"{name}: the API counts {stated.count:,}, the lake holds {holds:,}: records came "
+            f"or went unread; --from-scratch {endpoint if named else name} finds them"
         )
     return [
         Landed(target, sum(x.rows for x in done if x.table == target))
