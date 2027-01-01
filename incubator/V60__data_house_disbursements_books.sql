@@ -76,7 +76,7 @@ comment on column lake.data.house.disbursements.transactions.coded_district is
 'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';
 comment on column lake.data.house.disbursements.transactions.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.transactions.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES';
 comment on column lake.data.house.disbursements.transactions.program_code is
@@ -179,7 +179,7 @@ comment on column lake.data.house.disbursements.totals.total_of is
 'What it adds up: object_class (within a program, detail only), program or office';
 comment on column lake.data.house.disbursements.totals.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.totals.program is
 'Program added up, single-spaced; null for an office';
 comment on column lake.data.house.disbursements.totals.object_class is
@@ -250,7 +250,7 @@ comment on column lake.data.house.disbursements.summary.member_name is
 'DISTRICT OF TEXAS) included';
 comment on column lake.data.house.disbursements.summary.appropriation is
 'Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. '
-'Null on the few rows from 2016Q1 not found in the book';
+'Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book';
 comment on column lake.data.house.disbursements.summary.program is
 'Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. Null on 10 rows until 2010Q3, '
 'where the book prints none';

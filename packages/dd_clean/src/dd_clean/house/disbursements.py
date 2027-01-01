@@ -304,6 +304,13 @@ NO_PERSON: Final = r"\b(?:DIST(?:RICT)? OF|CAUCUS|COALITION|STUDY COMMITTEE|ACTI
 """What follows ``HON.`` where the office is a vacant seat or, in 2022 Q4, a caucus."""
 MERCHANT: Final = r"^(?:CITI PCARD|CITIBANK) ?-\s*(\S.*)$"
 """The shop, in the payee of a card purchase."""
+OFFICIAL_EXPENSES: Final = ("OFFICIAL EXPENSES OF MEMBERS", "ECMO TRANSPORTATION")
+"""The programs of a Member's allowance."""
+CAO_OFFICES: Final = (
+    "PORTFOLIO|CHIEF ADMINISTRATIVE|CAO |HOUSE INFORMATION|HUMAN RESOURCES|COMMUNICATIONS"
+    "|OFFICE OF FINANCE"
+)
+"""The offices the 2009 Q3 book prints under ``HOUSE LEADERSHIP`` and that are not of it."""
 FOUND_IN_BOOK: Final = ("appropriation", "page_no", "payee_printed")
 """What no CSV has and its line in the book does."""
 IN_BOOK: Final = {
@@ -634,6 +641,36 @@ def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFra
     )
 
 
+def _fund(quarter: str) -> pl.Expr:
+    """The appropriation of an entry of a book, where the one in its heading, ``fund``, is wrong.
+
+    The books print an appropriation above its first office only, and in six quarters leave one out:
+    what follows stands under the one before. The balances at the front of those books agree with
+    this to within what they differ by in other quarters.
+    """
+    spent: pl.Expr = (
+        pl.when(pl.col("total_of") == "office")  # of the program whose total is above
+        .then(pl.col("program").replace("", None).forward_fill())
+        .otherwise("program")
+    )
+    return (
+        pl.when((pl.col("fund") == "INTERN ALLOWANCES") & spent.is_in(OFFICIAL_EXPENSES))
+        .then(pl.lit("MEMBERS REPRESENTATIONAL ALLOW"))  # 2019 Q3, 2019 Q4, 2020 Q2, 2020 Q3
+        .when(
+            (pl.col("fund") == "MEMBERS REPRESENTATIONAL ALLOW")
+            & spent.is_in(["GENERAL EXPENDITURES", "OFFICIAL MAIL"])
+        )
+        .then(pl.lit("SPECIAL & SELECT COMMITTEES"))  # 2021 Q1
+        .when(
+            pl.lit(quarter == "2009Q3")
+            & (pl.col("fund") == "HOUSE LEADERSHIP")
+            & pl.col("organization").str.contains(CAO_OFFICES)
+        )
+        .then(pl.lit("SALARIES OFFICERS & EMPLOYEES"))
+        .otherwise(_text("fund"))
+    )
+
+
 def build_book(
     book: Book, quarter: str, document_id: str, file_name: str, landed_as: pl.DataFrame
 ) -> Built:
@@ -658,7 +695,7 @@ def build_book(
             run=pl.struct("kind", "organization", "program", "object_class").rle_id(),
         )
         .with_columns(
-            appropriation=_text("fund"),
+            appropriation=_fund(quarter),
             page_no="page",
             budget_year_type=_year_type(pl.lit(None, _TEXT)),
             program=_label("program"),
