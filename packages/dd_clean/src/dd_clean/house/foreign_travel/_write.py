@@ -334,7 +334,11 @@ def _scanned(pages: pl.DataFrame) -> list[Cells]:
     rows: list[Cells] = []
     for document_id, page_no, text, *lineage in pages.iter_rows():
         for n, found in enumerate(_SCANNED.finditer(text), 1):
-            words: str = re.sub(r"(?<=\b19) (?=\d\d\b)| (?=,)", "", " ".join(found[0].split()))
+            words: str = re.sub(
+                r"(?<=\b19) (?=\d\d\b)| (?=,)|(?<=\bFO) (?=R\b)|(?<=BETWEEN )\. ?",
+                *("", " ".join(re.sub(r"(?<=BETWEEN)\.", " ", found[0]).split())),
+                flags=re.IGNORECASE,
+            )
             of: Heading = read_heading(words.upper(), lineage[0])
             start, end = of.period or (None, None)
             rows.append(
@@ -403,7 +407,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         "stays_in_order",
         "99 in 100 departures are not before the arrival.",
         lines.select(right=(pl.col("departure_date") >= pl.col("arrival_date")).mean()).filter(
-            pl.col("right") < 0.9
+            pl.col("right") < 0.99
         ),
     )
     refuse(

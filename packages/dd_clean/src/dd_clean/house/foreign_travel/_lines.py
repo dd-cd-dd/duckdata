@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from datetime import date, timedelta
 from typing import Final, Literal, NamedTuple
 
-from dd_clean.house.foreign_travel._texts import MONTHS, TOTAL, Money, Period, Row
+from dd_clean.house.foreign_travel._texts import MONTHS, TOTAL, Period, Row
 
 type LineKind = Literal["visit", "cost"]
 type BodyKind = Literal["committee", "delegation", "other"]
@@ -249,18 +249,13 @@ def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[
     return lines, totals
 
 
-def added(moneys: Sequence[Money]) -> float:
-    """The sum of the amounts among ``moneys``, to the cent."""
-    return round(sum(m.amount for m in moneys if m.amount is not None), 2)
-
-
 _COMMITTEES: Final[tuple[tuple[str, str], ...]] = (
     ("EC00", r"JOINT ECONOMIC"),
     ("IT00", r"TAXATION"),
     ("JP00", r"PRINTING"),
     ("JL00", r"LIBRARY"),
     ("ZS00", r"STRATEGIC COMPETITION"),
-    ("IG00", r"INTEL+IGENCE"),
+    ("IG00", r"INTEL+IGENC ?E"),
     ("HA00", r"HOUSE ADMINISTRATION|HOUSE OVERSIGHT"),
     ("GO00", r"GOVERNMENT REFORM|GOVERNMENT OPERATIONS|OVERSIGHT AND"),
     ("AG00", r"AGRICULTURE"),

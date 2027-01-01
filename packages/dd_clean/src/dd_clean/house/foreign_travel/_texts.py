@@ -119,7 +119,12 @@ def _marks(text: str, mark: re.Pattern[str] = _MARK) -> tuple[str, tuple[str, ..
 def money(cell: str) -> Money:
     r"""A money cell, its lines joined: ``\4\ 4,303.85``, ``FF4,733.91``, ``(424.60)``."""
     text, marks = _marks(cell, _MONEY_MARK)
-    text = re.sub(r"(?<=\d) (?=[.,\d]*\d)", "", text.strip(" ./-+"))
+    # a mark without its backslashes
+    if bare := re.fullmatch(r"(\d) (\d{1,3},\d{3}\b.*|\d\d?\.\d\d)", text):
+        text, marks = bare[2], (*marks, bare[1])
+    if re.fullmatch(r"\d \d{3}\.\d\d", text):  # a mark, or thousands without their comma
+        return Money(None, "", marks, text)
+    text = re.sub(r"(?<=\d) (?=[.,\d]*\d)|(?<=\d\.) (?=\d\d$)", "", text.strip(" ./-+"))
     text = re.sub(r"\b(\d{1,3})\.(?=\d{3}\.\d)", r"\1,", text)  # a full stop for a comma
     if not (number := re.search(r"\d[\d,]*(?:\.\d*)?|\.\d+", text)):
         return Money(None, text, marks, "")
