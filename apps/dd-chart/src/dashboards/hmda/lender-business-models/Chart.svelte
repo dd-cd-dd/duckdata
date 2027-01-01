@@ -113,7 +113,11 @@
   }
 </script>
 
-<div class="font-chart relative" bind:clientWidth={width}>
+<!-- The slider is out of sight, so its focus ring is drawn round the chart. -->
+<div
+  class="font-chart relative outline-offset-2 has-focus-visible:outline-2 has-focus-visible:outline-ink"
+  bind:clientWidth={width}
+>
   <input
     class="sr-only"
     type="range"
