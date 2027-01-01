@@ -4,7 +4,7 @@ DuckDB does all of it, in temporary tables that spill to disk: as polars frames 
 ``dd_clean._polars.replace_together`` the nine take 12 GB before any check.
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from typing import Final
 
 import duckdb
@@ -67,8 +67,19 @@ def write(con: duckdb.DuckDBPyConnection) -> Mapping[GoldenCopyTable, int]:
     return built
 
 
-def stage(con: duckdb.DuckDBPyConnection, target: Table, select: str) -> int:
-    """Build ``target`` by ``select`` into a temp table of its last name, and check it; its rows."""
+def stage(
+    con: duckdb.DuckDBPyConnection,
+    target: Table,
+    select: str,
+    *,
+    sparse: Collection[str] = (),
+    rowless: bool = False,
+) -> int:
+    """Build ``target`` by ``select`` into a temp table of its last name, and check it; its rows.
+
+    So few rows fill a ``sparse`` column that all may lose it; none at all is refused but where
+    ``rowless`` says that the source can hold none.
+    """
     verified(con, target)
     name: str = target.name.rpartition(".")[2]
     names: str = ", ".join(target.schema.names())
@@ -84,7 +95,7 @@ def stage(con: duckdb.DuckDBPyConnection, target: Table, select: str) -> int:
         ),
     )
     match con.sql(f"select count(*) from {name}").fetchall():  # noqa: S608
-        case [(int() as count,)] if count:
+        case [(int() as count,)] if count or rowless:
             pass
         case _:
             raise ValueError(f"{target.name}: nothing to write")
@@ -98,7 +109,8 @@ def stage(con: duckdb.DuckDBPyConnection, target: Table, select: str) -> int:
             f"from (unpivot (select {filled} from {name}) on columns(*) "  # noqa: S608
             f"into name emptied value filled) join (unpivot (select {filled} from "
             f"{target.name}) on columns(*) into name emptied value filled_before) "
-            "using (emptied) where filled = 0 and filled_before > 0",
+            "using (emptied) where filled = 0 and filled_before > 0 "
+            f"and not list_contains({[*sparse]}::varchar[], emptied)",
         ),
     )
     return count
