@@ -11,11 +11,6 @@
 
   /** The first year whose files keep withheld cells as rows, so the first with a share of cells. */
   const FLAGGED = 2001;
-  /** What changed in the publishing itself, for the tooltip. */
-  const CHANGED: Readonly<Record<number, string>> = {
-    2022: "From 2022 BLS publishes most state and local government detail.",
-    2025: "In 2025 BLS withheld more cells than in 2024.",
-  };
   const [left, right, top, bottom] = [42, 44, 14, 24];
   const height = 234;
   let width = $state(0);
@@ -124,7 +119,9 @@
       ]}
       note={year < FLAGGED
         ? `Before ${String(FLAGGED)} withheld cells are left out of the files.`
-        : CHANGED[year]}
+        : year === 2022
+          ? "In 2022 BLS began publishing more state and local government detail."
+          : undefined}
       left={x(year) > width / 2 ? x(year) - 268 : x(year) + 12}
       top={32}
     />
