@@ -119,6 +119,7 @@
     pointer = undefined;
   }
   const shown = $derived(episodes.find((e) => e.key === active));
+  const latest = $derived(episodes.at(-1)?.key ?? "");
   const at = $derived(pointer?.e === shown ? pointer : undefined);
   // The earliest first, then the recent ones, then the coloured, and the highlighted one on top.
   const rank = (e: Episode): number =>
@@ -276,7 +277,14 @@
           ? `${shown.label}: ${formatChange(shown.depth)} at the trough, ${shown.regained ? `back to its peak after ${String(shown.months)} months` : "not yet back to its peak"}`
           : "no downturn"}
         oninput={(ev) => (active = episodes[ev.currentTarget.valueAsNumber]?.key ?? "")}
-        onfocus={() => (active ||= episodes.at(-1)?.key ?? "")}
+        onfocus={() => (active ||= latest)}
+        onkeydown={(ev) => {
+          if (ev.key === "Escape") active = "";
+          // With none shown, an arrow brings the latest back; Home and End go where they always do.
+          if (active !== "" || !/^(Arrow|Home$|End$)/.test(ev.key)) return;
+          ev.preventDefault();
+          active = ev.key === "Home" ? (episodes[0]?.key ?? "") : latest;
+        }}
         onblur={() => (active = "")}
       />
       {#if shown}
