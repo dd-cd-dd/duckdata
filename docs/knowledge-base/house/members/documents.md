@@ -1,6 +1,6 @@
 # Documents
 
-`duckdata.raw.house.members.documents` has 264 files as their publishers serve them, in parts. They hold what the tables lack: names before the IDs, committees of the past, terms of service. Read on 2027-01-01.
+`duckdata.raw.house.members.documents` has 264 files as their publishers serve them, in parts. They hold what the raw tables lack: names before the IDs, committees of the past, terms of service. In clean their text is in `pages` and `passages`, and the Biographical Directory and the terms of service are tables. Read on 2027-01-01.
 
 | `document_id` starts | Files | Size | What |
 |---|---:|---:|---|
@@ -24,8 +24,7 @@
 | Biographies, from page 535 | Everyone who served to the start of 2005 |
 
 - **The same work as the online directory, before the ID.** Its foreword sends readers to bioguide.congress.gov, which carries the texts on. No ID is printed.
-- **To find an ID:** match name, State and dates of service to a [table with IDs](bioguide_ids.md#coverage-by-period). Who left before 1955 will have none.
-- **Party** is in the biographies, in the words of the time.
+- **It is a table too.** The clean `biographies` has an entry a row, with birth, death and, where it is known, the Bioguide ID; `biography_service` the days of each service, with the party. [How](clean_tables.md#biographies).
 - The PDF has a text layer in two columns; extract by column, not by line.
 
 ## The Clerk's lists

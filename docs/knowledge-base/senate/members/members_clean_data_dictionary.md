@@ -134,7 +134,7 @@ Every Senator of each State since 1789 by class of seat, from the Senate's page 
 | `last_congress` | smallint | Can be null; never is so far. | Congress of the last day, counted from it or else as printed; null while serving. |
 | `comments` | varchar | Null on 1,196. | How the Senator came and left: Appointed, then elected; Died; Resigned; Expelled; null for nothing. |
 | `footnotes` | varchar | Null on 1,953. | The page's notes to the row, such as a vacancy before it; null for none. |
-| `congresses_as_printed` | varchar | Always. | The Congresses on the page, which the days contradict in 106 rows. |
+| `congresses_as_printed` | varchar | Always. | The Congresses on the page, which the days contradict in more than a hundred rows. |
 | `start_as_printed` | varchar | Always. | First day in the page's words. |
 | `end_as_printed` | varchar | Always. | Last day in the page's words, or Present. |
 | `document_id` | varchar | Always. | The file it was read from; joins documents and passages. |

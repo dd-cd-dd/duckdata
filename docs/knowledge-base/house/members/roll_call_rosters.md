@@ -50,36 +50,18 @@ Every Member then in office and able to vote, present or not: 427 to 435 from th
 
 - No roll call has the same name twice for one state.
 - **A name is as short as the House of that day allows.** `Smith (NJ)` among several, `Hoyer` alone. 168 of the 1,258 people since 2003 have more than one spelling, as namesakes come and go. So never group by `name`.
-- **The Congressional Record has the same spelling with an ID.** Matched within Congress and state, 50,572 of 51,102 entries of 1993 to 2002 find exactly one person and none finds two. Where both an ID and a match exist, in the 108th Congress, all 10,353 agree. Nothing of the 101st and 102nd can be matched this way; the landed Record starts in 1994.
+- **The clean [`roll_call_votes`](clean_tables.md) has the ID,** `bioguide_id_from` `name`: surname, State and day, and the first name where the roll gives it, lead to one person for 65,796 of the 65,808 votes. Twelve stay null: the two Smiths of Oregon in the 101st Congress, and Julian Dixon, on the roll in December 2000 a week after his death.
+- **The Record agrees.** It has the same spelling with GPO's ID for 50,572 of 51,102 votes of 1993 to 2002.
+
+Who was on a roll call, with IDs, whatever its year:
 
 ```sql
-with record as (
-    select distinct m.bioguide_id, m.congress, m.state, m.name_parsed
-    from duckdata.raw.house.members.gpo_record_members as m
-    join (
-        select package_id, max(dd_sourced_at) as dd_sourced_at
-        from duckdata.raw.house.members.gpo_records
-        where collection = 'CREC'
-        group by package_id
-    ) using (package_id, dd_sourced_at)
-    where m.chamber = 'H' and m.bioguide_id is not null and m.role <> 'SPEAKING'
-), roll as (
-    select filename, congress, dd_sourced_at
-    from duckdata.raw.house.members.roll_calls
-    where filename = 'evs/1999/roll001.xml'
-    qualify dd_sourced_at = max(dd_sourced_at) over (partition by filename)
-)
-select v.name, v.state, v.party, any_value(r.bioguide_id) as bioguide_id
-from duckdata.raw.house.members.roll_call_members as v
-join roll using (filename, dd_sourced_at)
-left join record as r
-    on r.congress = roll.congress and r.state = v.state and r.name_parsed = v.name
-group by all
-having count(distinct r.bioguide_id) <= 1
+select v.bioguide_id, v.name, p.name as full_name, v.state, v.party, v.vote
+from duckdata.data.house.members.roll_call_votes as v
+left join duckdata.data.house.members.persons as p using (bioguide_id)
+where v.roll_call_id = 'evs/1999/roll001.xml'
 order by v.state, v.name;
 ```
-
-Names it misses are of Members who cast no vote on the landed days of the Record, or whom GPO did not match, such as `Schaffer, Bob`.
 
 ## Party
 

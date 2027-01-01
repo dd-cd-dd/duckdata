@@ -1,6 +1,6 @@
 # Members of Congress by Bioguide ID: raw tables data dictionary (`duckdata.raw.house.members.*`)
 
-Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each table is fetched and landed: [sourcing](../../../sourcing/house/MEM_member_lists.md#raw-tables). Counts are of the landing of 2026-12-31, read on 2027-01-01; those of `gpo_records` and its Members grow while hearings are collected. Raw keeps every landing: read details at the landing of their [head](README.md#reading-the-current-landing); the keys below hold within one. Every value is the source's text, dates and numbers too. `''` is an element sent empty, null one not sent.
+Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each table is fetched and landed: [sourcing](../../../sourcing/house/MEM_member_lists.md#raw-tables). Counts are of the landing of 2026-12-31, read on 2027-01-01, with 8,551 of 11,057 hearings landed. Raw keeps every landing: read details at the landing of their [head](README.md#reading-the-current-landing); the keys below hold within one. Every value is the source's text, dates and numbers too. `''` is an element sent empty, null one not sent.
 
 ## Tables
 
@@ -17,8 +17,8 @@ Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each tab
 | [`duckdata.raw.house.members.directory_members`](#duckdatarawhousemembersdirectory_members) | Member in an edition | `granule_id` | 11,646 |
 | [`duckdata.raw.house.members.roll_calls`](#duckdatarawhousemembersroll_calls) | Roll call | `filename` | 438 |
 | [`duckdata.raw.house.members.roll_call_members`](#duckdatarawhousemembersroll_call_members) | Member in a roll call | `filename`, `row_no` | 189,332 |
-| [`duckdata.raw.house.members.gpo_records`](#duckdatarawhousemembersgpo_records) | Hearing, or day's Record | `package_id` | 2,000 |
-| [`duckdata.raw.house.members.gpo_record_members`](#duckdatarawhousemembersgpo_record_members) | Distinct entry of a Member in one | `package_id`, `row_no` | 270,131 |
+| [`duckdata.raw.house.members.gpo_records`](#duckdatarawhousemembersgpo_records) | Hearing, day's Record, or year's History of Bills | `package_id` | 9,000 |
+| [`duckdata.raw.house.members.gpo_record_members`](#duckdatarawhousemembersgpo_record_members) | Distinct entry of a Member in one | `package_id`, `row_no` | 485,371 |
 | [`duckdata.raw.house.members.documents`](#duckdatarawhousemembersdocuments) | Part of a file | `document_id`, `part_no` | 264 files |
 
 ## Lineage columns (last three of every table; model: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage))
@@ -292,16 +292,16 @@ Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each tab
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `package_id` | varchar | Always. | [GPO's ID](hearings_and_record.md#identifiers-of-a-record). |
-| `collection` | varchar | Always. | `CHRG` hearings, `CREC` Congressional Record (405). |
-| `title` | varchar | Always. | Title of the hearing; `Congressional Record`. |
+| `collection` | varchar | Always. | `CHRG` hearings, `CREC` Congressional Record (405), `HOB` History of Bills (44). |
+| `title` | varchar | Always. | Title of the hearing; `Congressional Record`; `History of Bills, Volume 172 (2026)`. |
 | `part_number` | varchar | `CREC` only. | `Vol. 140, no. 114`. |
-| `date_issued` | varchar | Always. | Day of the issue; first day of the hearing, or [31 December](hearings_and_record.md#dates). |
-| `doc_class` | varchar | Always. | `HHRG`, `SHRG`, `JHRG`, `CREC`. |
-| `chamber` | varchar | `CHRG` only. | `HOUSE`, `SENATE`, `JOINT`. |
+| `date_issued` | varchar | Always. | Day of the issue; first day of the hearing, or [31 December](hearings_and_record.md#dates); of `HOB` the last day it covers. |
+| `doc_class` | varchar | Always. | `HHRG`, `SHRG`, `JHRG`, `CREC`, `HOB`. |
+| `chamber` | varchar | Null on `CREC`. | `HOUSE`, `SENATE`, `JOINT`; `JOINT` on `HOB`. |
 | `congress` | varchar | Always here. | Congress. |
 | `session` | varchar | Always here. | `1` or `2`. |
-| `pages` | varchar | Always here. | `64 p.`. |
-| `pdf_url` | varchar | Null on 11 issues of `CREC` and 1 hearing. | The document. |
+| `pages` | varchar | Null on `HOB`. | `64 p.`. |
+| `pdf_url` | varchar | Null on `HOB`, 12 issues of `CREC` and a few hearings. | The document. |
 | `extension` | varchar | Always. | JSON array of [all else in the record](hearings_and_record.md#what-else-a-hearings-record-has). |
 | `sitemap_lastmod` | varchar | Always. | Change date in GPO's sitemap. |
 
@@ -311,17 +311,17 @@ Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each tab
 |---|---|---|---|
 | `package_id` | varchar | Always. | The record. |
 | `row_no` | bigint | Always. | Place among its distinct entries, from 1. |
-| `bioguide_id` | varchar | Null on 861 of `CREC`, 40 of `CHRG`. | Bioguide ID. |
+| `bioguide_id` | varchar | Null on 861 of `CREC`, 1,361 of `HOB`, 40 of `CHRG`. | Bioguide ID. |
 | `chamber` | varchar | Always here. | `H` or `S`; of a hearing it can be the person's [later](hearings_and_record.md#hearings-say-who-a-person-became) one. |
 | `congress` | varchar | Always here. | The record's, with few exceptions. |
-| `party` | varchar | Null on 923. | `R`, `D`, `I`, `ID`, `L`; of a hearing it can be a later one. |
-| `state` | varchar | Null on 785. | Postal code, `AS` for American Samoa. |
-| `role` | varchar | Null on 2. | [Six values](hearings_and_record.md#what-a-role-says). |
-| `name_parsed` | varchar | `CREC`, and entries of `CHRG` without an ID. | Name as printed. |
+| `party` | varchar | Null where there is no ID, and on some of `CHRG`. | `R`, `D`, `I`, `ID`, `L`; of a hearing it can be a later one. |
+| `state` | varchar | Null on most entries without an ID, and on some of `CHRG`. | Postal code, `AS` for American Samoa. |
+| `role` | varchar | Null on 2. | [Eight values](hearings_and_record.md#what-a-role-says). |
+| `name_parsed` | varchar | `CREC`, `HOB`, and entries of `CHRG` without an ID. | Name as printed. |
 | `name_first_last` | varchar | Where there is an ID. | `Steny H. Hoyer`. |
 | `name_last_first` | varchar | As above. | `Hoyer, Steny H.`. |
 | `names_other` | varchar | Always; often `[]`. | JSON array of other forms. |
-| `ids_other` | varchar | Always; `{}` for nearly all of `CREC`. | JSON object of `authorityId`, `gpoId`, `houseRefId`, `chamberIdCode`. |
+| `ids_other` | varchar | Always; `{}` for all of `HOB` and most others. | JSON object of `authorityId`, `gpoId`, `houseRefId`, `chamberIdCode`. |
 | `mentions` | bigint | Always. | Times the record has the entry. 1 for nearly all hearings. |
 
 ## `duckdata.raw.house.members.documents`

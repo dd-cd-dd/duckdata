@@ -3,8 +3,9 @@
 Found on the Clerk's [Members page](https://clerk.house.gov/Members) and
 [roll call votes](https://clerk.house.gov/Votes), and in govinfo's
 [Congressional Directory](https://www.govinfo.gov/app/collection/cdir),
-[hearings](https://www.govinfo.gov/app/collection/chrg) and
-[Congressional Record](https://www.govinfo.gov/app/collection/crec).
+[hearings](https://www.govinfo.gov/app/collection/chrg),
+[Congressional Record](https://www.govinfo.gov/app/collection/crec) and
+[History of Bills](https://www.govinfo.gov/app/collection/hob).
 
 Raw lake tables: 14 in `duckdata.raw.house.members`, each ending with the three [lineage columns](#lineage-columns)
 ([Raw tables](#raw-tables), [V70](../../../incubator/V70__raw_house_members.sql)). What they mean: the
@@ -64,16 +65,18 @@ by period:
 
 | Period | Chambers | Source of the ID |
 |---|---|---|
-| 1955 to 1981 | both | the committee named in the record of a hearing |
-| 1982 to 1993 | both | almost none: the next row has those who still served in 1994 |
+| since 1789 | Senate | [the Senate's page of each State](../senate/MEM_member_lists.md#documents) |
+| 1961 to 1981 | both | the committee named in the record of a hearing |
+| since 1983 | both | the History of Bills, by year: who sponsored or cosponsored one |
 | since 1994 | both | the Congressional Record, one issue a month |
 | 1997 to 2022 | both | 22 editions of the Congressional Directory |
 | since 2003 | House | roll call rosters |
 | today | House | the Clerk's XML; Senators are in [the Senate's lists](../senate/MEM_member_lists.md) |
 
-All but the hearings hold 1,904 IDs (2027-01-01); with the hearings landed by then, 1,595 of 11,057, it
-is 2,277. A Member who left before 1955, or who served only
-between 1982 and 1993, has no ID here but is named in the texts of `documents`.
+That is every Senator but one, every Representative since 1983 but one and nearly all since 1973: 4,273
+IDs on 2027-01-01, with 8,551 of the 11,057 hearings landed. Who left the House before 1973 mostly has no
+ID here, but a name, State and days in the
+[Biographical Directory](#the-biographical-directory). [Shares by Congress](../../knowledge-base/house/members/bioguide_ids.md#coverage-by-period).
 
 ## The Biographical Directory
 
@@ -89,7 +92,7 @@ between 1982 and 1993, has no ID here but is named in the texts of `documents`.
   Members of each Congress. It has no Bioguide IDs: match by name, state and dates.
 - The Library of Congress serves the fuller list, with every term and party of each Member, at
   [api.congress.gov](https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/MemberEndpoint.md):
-  2,697 Members on 2027-01-01, some of whom left in the 1970s. It needs a
+  2,697 Members on 2027-01-01, some of whom left in the 1970s, so few that this dataset lacks. It needs a
   [free key](https://api.congress.gov/sign-up/), which this project does not have, so it is not
   collected.
 
@@ -153,11 +156,12 @@ between 1982 and 1993, has no ID here but is named in the texts of `documents`.
   December 2007 are missing.
 - The first roll call of a Congress may name Members-elect who had not yet been sworn in.
 
-## Hearings and the Congressional Record
+## Hearings, the Congressional Record and the History of Bills
 
 - `https://www.govinfo.gov/metadata/pkg/{package_id}/mods.xml` has GPO's record of each. The sitemaps
-  of [hearings](https://www.govinfo.gov/sitemap/CHRG_sitemap_index.xml) and of
-  [the Record](https://www.govinfo.gov/sitemap/CREC_sitemap_index.xml) list them by year.
+  of [hearings](https://www.govinfo.gov/sitemap/CHRG_sitemap_index.xml), of
+  [the Record](https://www.govinfo.gov/sitemap/CREC_sitemap_index.xml) and of the
+  [History of Bills](https://www.govinfo.gov/sitemap/HOB_sitemap_index.xml) list them by year.
 - **Hearings** (`collection` `CHRG`): all 11,057 that the sitemaps date to 1994 or before, nearly all
   of 1961 to 1981. A record names the members of the committee or subcommittee, with `role`
   `COMMMEMBER`, chamber, party and state. Of 87 sampled from the 84th to the 97th Congress
@@ -166,8 +170,10 @@ between 1982 and 1993, has no ID here but is named in the texts of `documents`.
 - **The Record** (`CREC`, from 1994-01-25): the middle issue of each month and the opening day of each
   Congress, 405 of 6,066 issues. A record names whoever spoke or voted that day, in either chamber,
   with `role` `SPEAKING`, `VOTED YES`, `VOTED NO`, `VOTED PRESENT` or `NOT VOTING - NV`. They name
-  1,782 people, 184 of them in no list above. 25 other issues, picked at random, named 1,588 and not
-  one new.
+  1,782 people. 25 other issues, picked at random, named 1,588 and not one new.
+- **The History of Bills** (`HOB`): all 44 years from 1983 on, each record 50 MB or so, 1 to 7 compressed. A record has a year's bills
+  with their sponsors and cosponsors; only who they are is landed, with `role` `SPONSOR` or `COSPONSOR`: 2,126
+  people of both chambers, in each Congress nearly the whole House.
 - A day of two issues has two IDs, told apart by number or volume: `CREC-2023-01-03-v168` closes the
   117th Congress and `CREC-2023-01-03-v169` opens the 118th.
 - `gpo_record_members` has a row per distinct entry of a record, `mentions` the number of times it is
@@ -209,7 +215,7 @@ robots.txt, and that of www.govinfo.gov allows these paths.
 **Keys and accounts:** none, and no proxy.
 
 **Rate:** neither site states a limit; the scraper sends at most one request a second. A full run is
-about 13,200 requests and four to five hours, three quarters of it hearings.
+about 13,300 requests and four to five hours, three quarters of it hearings.
 
 ### Not collected
 
@@ -218,6 +224,9 @@ about 13,200 requests and four to five hours, three quarters of it hearings.
 | bioguide.congress.gov, history.house.gov | Their robots.txt refuses ([above](#the-biographical-directory)) |
 | api.congress.gov | Needs a key |
 | Hearings after 1994 | Other sources have those IDs |
+| [Congressional Record Index](https://www.govinfo.gov/app/collection/cri), [House Journal](https://www.govinfo.gov/app/collection/hjournal) | They name the Members of the years that the History of Bills covers; the index of 1985 has 496 IDs, one of them new (Catherine Long, `L000411`), the journal of 1992 none |
+| Bound [Congressional Record](https://www.govinfo.gov/app/collection/crecb) | Its records name Members since 1999 only, whom the daily edition has |
+| The titles and steps of bills in the History of Bills | Another dataset; the sitemap above leads to them |
 | The other 5,661 issues of the Record | 25 tried at random named nobody new |
 | The other House roll calls | Rosters change little within a month |
 | PDFs of the scanned Directories | 99 to 196 MB each; their text is kept |
@@ -234,7 +243,7 @@ the scraper does not know stops it.
 
 ## Lineage columns
 
-| Column | Clerk's XML | Committee sheet | Directory, hearings, Record | Roll calls | Documents |
+| Column | Clerk's XML | Committee sheet | Directory, hearings, Record, History of Bills | Roll calls | Documents |
 |---|---|---|---|---|---|
 | `dd_effective_date` | its `publish-date` | the day it was served | the date of issue, of a hearing its first day | the day of the vote | the edition's date, else `Last-Modified`, else the day of the run |
 | `dd_as_at_date` | `Last-Modified` | `Date` | `Last-Modified` | `Date` | `Last-Modified`, else `Date` |

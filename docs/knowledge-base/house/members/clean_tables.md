@@ -1,25 +1,26 @@
 # Members of Congress: how the clean tables are derived
 
-Why `duckdata.data.house.members` has its 25 tables, how to find a person by name in them, the rules that make them from raw, what a build checks and what is left out. Every column is in the [clean data dictionary](members_clean_data_dictionary.md). The DDL and comments are [V72](../../../../incubator/V72__data_house_members.sql), the build is [`dd_clean/house/members.py`](../../../../packages/dd_clean/src/dd_clean/house/members.py), the raw tables are in the [sourcing file](../../../sourcing/house/MEM_member_lists.md). The Senate's own lists are in [`senate/members`](../../senate/members/clean_tables.md). Counts are of the build of 2027-01-01, made while GPO's records of hearings were still being fetched: those marked with * grow. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
+Why `duckdata.data.house.members` has its 27 tables, how to find a person by name in them, the rules that make them from raw, what a build checks and what is left out. Every column is in the [clean data dictionary](members_clean_data_dictionary.md). The DDL and comments are [V72](../../../../incubator/V72__data_house_members.sql), the build is [`dd_clean/house/members.py`](../../../../packages/dd_clean/src/dd_clean/house/members.py), the raw tables are in the [sourcing file](../../../sourcing/house/MEM_member_lists.md). The Senate's own lists are in [`senate/members`](../../senate/members/clean_tables.md). Counts are of the build of 2027-01-01, with 8,551 of GPO's 11,057 records of hearings. On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `lake.`.
 
 ## Which table
 
 | Question | Table | Rows |
 |---|---|---:|
-| **Who is this name, in this State, on this day?** | `name_keys` | 18,580* |
-| Who is this Bioguide ID? | `persons` | 2,755* |
-| Who sat in which Congress and chamber, and when? | `terms` | 18,580* |
+| **Who is this name, in this State, on this day?** | `name_keys` | 26,143 |
+| Who is this Bioguide ID? | `persons` | 4,163 |
+| Who sat in which Congress and chamber, and when? | `terms` | 26,143 |
 | Who holds which seat today? Which are vacant? | `current_members` | 441 |
 | Who sits on which House committee today? | `committee_assignments`, `committees` | 2,506 and 136 |
 | Who was elected to the 119th and 120th Congress? | `members_elect`, `member_lists` | 882 and 3 |
 | How long has a Member of today served? | `service_tenures` | 437 |
-| Who was a person of 1774 to 2005, ID or not? | `biographies`, `biography_service` | 12,184 and 13,862 |
+| Who was a person of 1774 to 2005, ID or not? | `biographies`, `biography_service` | 12,184 and 13,945 |
 | What did the Congressional Directory print of a Member? | `directory_members` | 11,646 |
 | Which editions and sections has it? | `directory_editions`, `directory_sections` | 239 and 15,024 |
 | Who voted how in the roll calls read? | `roll_calls`, `roll_call_votes` | 438 and 189,332 |
 | Whom does an issue of the Congressional Record name? | `record_issues`, `record_members` | 405 and 234,331 |
-| Who was on the committee of a hearing, and what was it on? | `hearings` | 4,595* |
-| | `hearing_members`, `hearing_committees`, `hearing_references` | 112,515*, 4,708*, 6,882* |
+| Who sponsored or cosponsored a bill in a year? | `bill_histories`, `bill_history_members` | 44 and 49,858 |
+| Who was on the committee of a hearing, and what was it on? | `hearings` | 8,551 |
+| | `hearing_members`, `hearing_committees`, `hearing_references` | 201,182, 8,745, 14,441 |
 | What does a file say? | `documents`, `pages`, `passages` | 264, 30,943, 121,661 |
 
 Each thing a source publishes has a table of its own, so no table blends two accounts. Three are made of all of them: `persons`, `terms` and `name_keys`. They cover **both chambers**, as one identifier does.
@@ -71,32 +72,32 @@ The fourth has no row: two Donald Paynes of New Jersey, father and son, fit that
 
 | Rule | One person, the right one | Wrong | Several | None |
 |---|---:|---:|---:|---:|
-| Surname, State, day | 120,730 | 0 | 2,778 | 5 |
-| The same and first initial | 122,839 | 0 | 669 | 5 |
-| All three steps | **123,460** | **0** | 48 | 5 |
+| Surname, State, day | 120,748 | 0 | 2,757 | 8 |
+| The same and first initial | 122,857 | 0 | 648 | 8 |
+| All three steps | **123,478** | **0** | 27 | 8 |
 
-In the Congressional Record, 1994 to 2026, surname, State, chamber and day alone find 229,170 of 233,470 names, three of them wrong: the Record of a day goes on naming who has died, and by then the successor of the same name sits.
+In the Congressional Record, 1994 to 2026, surname, State, chamber and day alone find 229,290 of 233,470 names, four of them wrong: the Record of a day goes on naming who has died, and by then the successor of the same name sits.
 
-**How often a name is not enough.** Of the 9,348 combinations of Congress, State and surname since 1993, in either chamber:
+**How often a name is not enough.** Of the 9,315 combinations of Congress, State and surname since 1993, in either chamber:
 
 | Two people at the same time for one | Combinations | Pairs of people |
 |---|---:|---|
-| Congress, State, surname, chamber | 72 | 19, all in the House |
+| Congress, State, surname, chamber | 70 | 17, all in the House |
 | and first initial | 16 | 3: George and Gary Miller, Loretta and Linda Sánchez (CA), Donald Payne father and son (NJ) |
 | and first name | 1 | The Paynes, in the 112th Congress |
-| Congress, State, surname, no chamber | 97 | Brothers, fathers and sons, and the merely alike |
+| Congress, State, surname, no chamber | 95 | Brothers, fathers and sons, and the merely alike |
 | and first name, no chamber | 2 | Also Robert Menendez, father and son (NJ), in the 118th |
 
-Without the State, 466 of 8,782 surnames in a chamber and Congress are of several people. `same_name_in_state` tells on each row whether the surname alone is enough: where it is 0, it is.
+Without the State, 464 of 8,711 surnames in a chamber and Congress are of several people. `same_name_in_state` tells on each row whether the surname alone is enough: where it is 0, it is.
 
 **What to watch**
 
 - **Use the day of the filing's period, not of its receipt.** A report for 2025 filed in May 2026 can be of someone who left.
 - **Extend `valid_to` for reports filed after leaving.** A departing Member files a last report; try the day first, then the year before.
 - **Titles and States in the name come off first:** `Mr. TOM DAVIS of Virginia` is surname `Davis`, first name `Tom`.
-- **Before 1993 a missing match proves nothing.** [Coverage](#coverage-of-terms).
+- **Before 1973 a missing match in the House proves nothing.** [Coverage](#coverage-of-terms). Look in `biography_service` then.
 - **Staff, candidates and officers are not Members.** A name that matches nobody may be right.
-- `is_stated` is false where no source states the days and those of the Congress stand in: 35 in 100 rows since 1993, nearly all of the House since 2005. Two Members of one seat in one Congress can then both fit.
+- `is_stated` is false where no source states the days and those of the Congress stand in: 35 in 100 rows since 1993, nearly all of the House since 2005. Two Members of one seat in one Congress can then both fit. Who went on to the Senate within a Congress is matched to the House up to the first day there.
 
 ## Querying safely
 
@@ -137,7 +138,10 @@ where b.last_name = 'RAYBURN';
 | Counting `current_members` as Representatives | Six are Delegates or the Resident Commissioner, four seats are vacant | `where district_name not in ('Delegate', 'Resident Commissioner') and not is_vacant` |
 | Counting a majority by `party` | An independent sits with a side | `caucus` |
 | `members_elect` as a list of who sat | It lists who won an election | `terms` |
-| `terms` before 1993 as the whole House | Only people with an ID are in it | `biography_service`, by `first_congress` and `last_congress` |
+| `terms` before 1973 as the whole House | Only people with an ID are in it | `biography_service`, by `first_congress` and `last_congress` |
+| `party` in `hearing_members` | GPO gives that of a later career | `party` in `terms` |
+| `party = 'D'` before 1830 | Parties had other names: DR, J, AJ | `party_name` |
+| `issued_date` of a hearing as its day | December 31 and January 1 stand for a year | `where is_day_known` |
 | `last_seen_date` as the end of a service | The Record names the departed, a sample of days misses the last | `end_date`, null where nobody states it |
 | `died_date is null` as alive | Deaths after 2005 are told of Senators and today's vacancies only | |
 | Counting `roll_call_votes` as a voting record | One roll call a month is here | It tells who sat |
@@ -148,19 +152,19 @@ where b.last_name = 'RAYBURN';
 ## The rules
 
 - **Current landings only.** A file, edition, roll call or GPO record is read at its last landing, and its detail rows at that of their head, from one lake snapshot. What changed before is in the raw landings.
-- **Today and elect.** `MemberData.xml` is today's House; every other file of Members goes to `members_elect`. When the file of a new Congress replaces it, the seats of the last one leave `current_members` and stay in `terms`, as far as the Directory, roll calls and the Record name them.
+- **Today and elect.** `MemberData.xml` is today's House; every other file of Members goes to `members_elect`. When the file of a new Congress replaces it, the seats of the last one leave `current_members` and stay in `terms`, by the roll calls and GPO's records.
 - **A vacancy is a row** with `is_vacant`, without a Member, with the predecessor. Nobody is filled in.
-- **Committees** merge the Clerk's list with the Clerk's sheet, both by code; the build refuses if they name another committee.
+- **Committees** merge the Clerk's list with the Clerk's sheet, both by code; `in_list` and `in_sheet` tell which has it. In the first weeks of a Congress the list has none. The build refuses if the two name a committee differently.
 - **Names** are split as the source splits them. `nickname` and `suffix` are taken out of first and middle names where they are in quotation marks or brackets.
-- **A vote before 2003** gets its ID by the steps above within its Congress: `bioguide_id_from` is `name`. 63,736* of 65,808 do; 2,072* stay null, of which 2,023* are of the 101st and 102nd Congress, whose Members are not all known by ID.
+- **A vote before 2003** gets its ID by the steps above within its Congress: `bioguide_id_from` is `name`. 65,796 of 65,808 do. Twelve stay null: two Smiths of Oregon sat in the 101st Congress, and Julian Dixon was on the roll a week after his death.
 
 ### Biographies
 
-The [Biographical Directory of 2005](documents.md) is the one list of everybody since 1774 with dates, and it has no Bioguide IDs. The build cuts its 2,225 pages at each heading in capitals that is followed by an office, and reads birth, death and every span of service with its days.
+The [Biographical Directory of 2005](documents.md) is the one list of everybody since 1774 with dates, and it has no Bioguide IDs. The build cuts its 2,225 pages at each heading in capitals that is followed by an office, and reads birth, death, every span of service with its days, and each party with the Congress it was of. Judges, governors and the like have spans too, which are left out.
 
-An ID is then tied to a biography if **one** person known by ID served for that State in a Congress the biography covers, under that surname: first those whose first names agree, then, among people nobody else claims, by surname alone. 1,854* of 12,184 biographies get one. Nobody gets one by likeness alone, so no ID is a guess across States or times.
+An ID is then tied to a biography if **one** person known by ID served for that State in a Congress the biography covers, under that surname: first those whose first names agree and who sat in more of those Congresses, then, among people nobody else claims, by surname alone. 3,265 of 12,184 biographies get one. Nobody gets one by likeness alone, so no ID is a guess across States or times.
 
-Known slips: a birth with a year alone has no `born_date` (the words are in `born`); ten spans have a misprinted first day; a span that ends with a change of party ends the span, not the service. Where the book and the later Congressional Directory give another birthday, 12 of 713, `persons` has the book's.
+Known slips: a birth with a year alone has no `born_date` (the words are in `born`); 29 spans have no first day, misprinted or not given; a span that ends with a change of party ends the span, not the service. Of the 12,171 whole biographies some 380 have no span: Delegates to the Continental Congress, for whom the book gives years alone, and Senators of 2005, whose service it leaves open. Thirteen entries only refer to another: `see_also`. Where the book and the later Congressional Directory give another birthday, 12 of 713, `persons` has the book's.
 
 ### Terms
 
@@ -169,32 +173,65 @@ Known slips: a birth with a year alone has no `born_date` (the words are in `bor
 | `told_by` | Source | States days |
 |---|---|---|
 | `senate chronology` | The Historical Office's list of Senators | Yes, first choice |
+| `senate by state` | The Senate's page of each State | Yes |
 | `terms of service` | The Clerk's PDF, Members of today | The first, first choice |
 | `clerk` | Today's list, with who left | Yes |
 | `biographical directory` | The book of 2005 | Yes |
 | `directory` | Congressional Directory, 1997 to 2022 | No, a day seen |
-| `roll call` | House roll calls since 2003 | No, a day seen |
+| `roll call` | House roll calls since 1990, until 2002 by name | No, a day seen |
 | `record` | Congressional Record, one day a month since 1994 | No, a day seen |
+| `history of bills` | Bills of a year, since 1983 | No |
 | `hearing` | Committee rosters to 1994 | No |
-| `senate` | Today's list of Senators | No, a day seen |
+| `senate`, `senate party changes` | Today's list of Senators; the page of those who changed party | No |
 
 `start_date` and `end_date` come from the best source that states them and are null where none does: the House from the 109th Congress on, for who has left. They are never filled with the days of the Congress; those are in `congress_start_date` and `congress_end_date`.
 
-GPO's hearings name some people wrongly: a later Member of the same name, or a later Senator as one while still in the House. So a hearing counts only if the person was 24 at the start of that Congress and no stated service says otherwise. So does the Record, unless it names the person on two days or more.
+GPO's hearings name some people wrongly: a later Member of the same name, or a later Senator as one while still in the House. So a hearing counts only if the person was 24 at the start of that Congress and no stated service says otherwise. So does the Record, unless it names the person on two days or more. Who is on the opening roll call of a Congress and nowhere else never sat: Luke Letlow and Donald McEachin had died, Matt Gaetz declined his seat.
 
-`party` is that of the last day a source tells one. Of two for the same day it is the Biographical Directory's: the Senate's chronology prints W. Warren Barbour (1931) and Samuel Nicholson as Democrats, who were elected as Republicans. Where only hearings tell one and they contradict each other, `party` is null and `parties` has both: Strom Thurmond in the 94th to 97th Congress, Arlen Specter in the 97th. **Before 1993, do not trust a party that only `hearing` tells** of somebody who changed: GPO has Thurmond as a Democrat in the 102nd.
+### Party
+
+`party` is that of the last day of the Congress a source tells one, in the Senate's codes; `party_name` has it in words, also for a party without a code. Who changed within a Congress has both in `parties`. The sources go in this order, as GPO's can be of another year:
+
+1. Roll calls and the Clerk's list, for the House; the Senate's [page on changes of party](../../senate/members/historical_lists.md#changes-of-party), for 22 Senators.
+2. The Directory, the Record and today's list of Senators: the latest day.
+3. The Biographical Directory, which says as what a person was elected.
+4. The History of Bills.
+5. The Senate's chronological list and the pages of the States.
+6. Hearings, then the Clerk's terms of service.
+
+Where two of one rank contradict each other `party` is null and `parties` has both: 475 terms are without a party, nearly all before 1850, when the book names few. The Senate's list prints W. Warren Barbour (1931) and Samuel Nicholson as Democrats, who were elected as Republicans; `party` follows the book.
+
+| Code | Party | Code | Party |
+|---|---|---|---|
+| `D` | Democratic | `W` | Whig |
+| `R` | Republican | `AJ` | Anti-Jackson |
+| `I` | Independent | `J` | Jacksonian |
+| `ID` | Independent Democrat | `JR` | Jackson Republican |
+| `IR` | Independent Republican | `NR` | National Republican |
+| `DR` | Democratic Republican, before 1830 | `CRR` | Crawford Republican |
+| `F` | Federalist | `Adams`, `Adams-Clay F`, `Adams-Clay R` | Adams, Adams-Clay Federalist and Republican |
+| `Pro-Admin`, `Anti-Admin` | For and against Washington's administration | `N` | Nullifier |
+| `FS` | Free Soil | `L` | Liberty |
+| `Am` | American (Know-Nothing) | `LO` | Law & Order |
+| `OP` | Opposition | `U`, `UU` | Unionist, Unconditional Unionist |
+| `C` | Conservative | `LR` | Liberal Republican |
+| `RA` | Readjuster | `PO` | Populist |
+| `FA` | Farmer Alliance Party | `FL` | Farmer-Labor |
+| `S`, `SR` | Silver, Silver Republican | `PR` | Progressive |
+
+The codes are the legend of the Senate's [chronological list](../../senate/members/historical_lists.md#chronlistpdf). `L` of Justin Amash in 2020 is Libertarian, which the legend lacks. What the book calls otherwise is folded in where it is the same party: Federal, Jackson Democrat, Free Soiler, Democrat-Liberal of New York. Others, such as Anti-Monopolist, have a name and no code.
 
 ### Coverage of `terms`
 
 | Congresses | Years | House | Senate |
 |---|---|---|---|
-| 1st to 83rd | 1789 to 1954 | Who also served later, or has a page at the Senate | The same |
-| 84th to 93rd | 1955 to 1974 | Growing from 59 to 345* | 46 to 101* |
-| 94th to 97th | 1975 to 1982 | 444 to 397*, nearly all | All |
-| 98th to 102nd | 1983 to 1992 | 365 to 391* of about 440 | All |
-| 103rd to 119th | 1993 to 2026 | All, delegates included | All |
+| 1st to 83rd | 1789 to 1954 | 9 to 80: who also served later, or became a Senator | All |
+| 84th to 88th | 1955 to 1964 | 88 to 198 | All |
+| 89th to 92nd | 1965 to 1972 | 235 to 372 | All |
+| 93rd to 97th | 1973 to 1982 | 431 to 448, nearly all | All |
+| 98th to 119th | 1983 to 2026 | 442 to 456, all, delegates included | All |
 
-The reason is that [no first-party list of every ID is open to us](bioguide_ids.md#coverage-by-period). Who lacks one is in `biographies`, with name, State and days.
+How many of a Congress's Members that is, and why: [coverage by period](bioguide_ids.md#coverage-by-period). Who lacks an ID is in `biographies`, with name, State and days.
 
 ## What a build checks
 
@@ -204,15 +241,16 @@ The documents are brought up to date first. Then every other table is made aside
 |---|---|---|
 | `rows_kept` | Every raw row has one in the clean table made of it | A key has become ambiguous: look at the rows it names |
 | `seats_tied` | A place on a committee is of a listed committee and seat | The Clerk's file contradicts itself: scrape again |
-| `sheet_tied` | The Clerk's sheet has the committees of the list | A committee was made or renamed, and one of the two files is older. Scrape again the next day |
+| `sheet_tied` | The Clerk's sheet and list have one name for a committee | One was renamed, and one of the two files is older. Scrape again the next day |
 | `left_out_is_empty` | What is [left out](#what-is-left-out) says nothing more | The source began to use a field: give it a column |
 | `votes_add_up` | Votes are as many as the totals | A landing is broken: scrape the roll call again |
 | `book_read` | One biography an ID, no death before a birth | The reading of the book is wrong |
+| `one_chamber` | Nobody sits in both chambers for more than 90 days | The reading of the book, or a wrong ID: look at the two sources of the row |
 | `terms_in_congress` | A term lies in its Congress | Two sources contradict, or one has a misprint |
-| `today_serves` | Who sits today has a current term, and nobody else | The House's and the Senate's lists are of two Congresses: scrape both |
+| `today_serves` | Who sits today has a current term, and nobody else | A list changed while the other did not: scrape both |
 | `everybody_named` | Every ID is in `persons` | A source has an ID without a name |
 
-It reads raw tables of `senate.members` too, so that dataset must have landed. Build that one as well when GPO's records have grown: it finds IDs of former Senators in them. `just build house members` takes half a minute, and the first time two minutes more to read the PDFs.
+It reads raw tables of `senate.members` too, so that dataset must have landed. `just build house members` takes half a minute, and the first time two and a half minutes more to read the PDFs.
 
 ## Where every raw table goes
 
@@ -226,8 +264,8 @@ It reads raw tables of `senate.members` too, so that dataset must have landed. B
 | `directory_granules` | `directory_sections` | 15,024 to 15,024 |
 | `directory_members` | `directory_members` | 11,646 to 11,646 |
 | `roll_calls`, `roll_call_members` | `roll_calls`, `roll_call_votes` | 438 and 189,332, each to the same |
-| `gpo_records` | `hearings`, `record_issues`, and by `extension` `hearing_committees`, `hearing_references` | 5,000* to 4,595* and 405 |
-| `gpo_record_members` | `hearing_members`, `record_members` | 346,846* to 112,515* and 234,331 |
+| `gpo_records` | `hearings`, `record_issues`, `bill_histories`, and by `extension` `hearing_committees`, `hearing_references` | 9,000 to 8,551, 405 and 44 |
+| `gpo_record_members` | `hearing_members`, `record_members`, `bill_history_members` | 485,371 to 201,182, 234,331 and 49,858 |
 | `documents` | `documents`, `pages`, `passages`; read into `biographies`, `biography_service`, `service_tenures` | 264 files |
 
 An edition of the Directory, a biography and a tenure each have the `document_id` of their file. A file's text is in `pages` if `text_status` is `text` or `partial`, and in `passages`, 50 lines a row, if it is `not_pdf`.
@@ -260,7 +298,8 @@ The pages of vacancies and of Members' oaths, and the Clerk's PDFs of committees
 | Senators with a current term | 100 | 100 |
 | Votes of 438 roll calls | The Clerk's totals | Equal in every one |
 | Votes with an ID since 2003 | 123,524 | 123,524 |
-| People of 2005's book | Not stated | 12,184, with 13,862 spans |
+| People of 2005's book | Nearly 12,000, by its introduction | 12,184, with 13,945 spans |
 | Sides in the House | | 221 R, 216 D by `caucus` |
-| Terms, 118th and 119th Congress | | House 452 and 453, Senate 105 and 106 |
+| Terms, 118th and 119th Congress | | House 451 and 452, Senate 105 and 106 |
+| Senators since 1789 | 2,021 by the chronological list | 2,020 with an ID, and William Vare |
 | People on two seats of one roll call | 0 | 0 |

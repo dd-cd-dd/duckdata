@@ -11,14 +11,14 @@ Types from [V71](../../../../incubator/V71__raw_senate_members.sql). How each ta
 | [`duckdata.raw.senate.members.senators_lis_committees`](#duckdatarawsenatememberssenators_lis_committees) | Senator's place on a full committee | `bioguide_id`, `code` | 445 |
 | [`duckdata.raw.senate.members.committees`](#duckdatarawsenatememberscommittees) | Committee or subcommittee | `committee_code`, `subcommittee_code` | 97 |
 | [`duckdata.raw.senate.members.committee_members`](#duckdatarawsenatememberscommittee_members) | Senator's place on one | `row_no` | 1,380 |
-| [`duckdata.raw.senate.members.documents`](#duckdatarawsenatemembersdocuments) | Part of a file | `document_id`, `part_no` | 29 files |
+| [`duckdata.raw.senate.members.documents`](#duckdatarawsenatemembersdocuments) | Part of a file | `document_id`, `part_no` | 79 files |
 
 ## Lineage columns (last three of every table; model: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage))
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `dd_effective_date` | date | Always. | `senators`: the date of `last_updated`. `senators_lis` and its committees: that of `last_update_date`. `committees`, `committee_members`: the day of `Last-Modified`, `2026-09-03` for `JSIK00`. `documents`: the day of `Last-Modified`, else of the run. |
-| `dd_as_at_date` | timestamptz | Always. | `Last-Modified`; for the five pages, when they were served. |
+| `dd_as_at_date` | timestamptz | Always. | `Last-Modified`; for the web pages, when they were served. |
 | `dd_sourced_at` | timestamptz | Always. | Start of the run, one value for all its rows. |
 
 ## `duckdata.raw.senate.members.senators`
@@ -101,7 +101,7 @@ Types from [V71](../../../../incubator/V71__raw_senate_members.sql). How each ta
 |---|---|---|---|
 | `document_id` | varchar | Always. | Path on senate.gov, or `committee_assignments/` and GPO's ID. [What each is](historical_lists.md). |
 | `url` | varchar | Always. | Where it was fetched. |
-| `media_type` | varchar | Always. | `application/pdf` 24, `text/html` 5. |
+| `media_type` | varchar | Always. | `application/pdf` 24, `text/html` 55. |
 | `bytes` | bigint | Always. | Size of the whole file. |
 | `sha256` | varchar | Always. | Hash of the whole file. |
 | `part_no` | integer | Always. | Part, from 1. |

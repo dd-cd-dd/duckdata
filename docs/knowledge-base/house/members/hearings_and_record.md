@@ -1,66 +1,82 @@
-# Hearings and the Congressional Record
+# Hearings, the Congressional Record and the History of Bills
 
-`gpo_records` and `gpo_record_members` hold what GPO's catalogue says of committee hearings to 1994 (`collection` `CHRG`) and of a day a month of the Congressional Record since 1994 (`CREC`), and the Members each names. They are the only source here of IDs of people who left before 1997. Read on 2027-01-01, with 1,595 of 11,057 hearings landed, mostly of the 96th Congress.
+GPO's catalogue names the Members in three collections, with their Bioguide IDs: committee hearings to 1994 (`CHRG`), a day a month of the Congressional Record since 1994 (`CREC`), and the History of Bills of every year since 1983 (`HOB`). In raw they are `gpo_records` and `gpo_record_members`; in clean each has tables of its own, such as `hearings` and `hearing_members`. Counts are of 2027-01-01, with 8,551 of 11,057 hearings landed.
 
 ## What a role says
 
 | `role` | In | Entries | Is |
 |---|---|---:|---|
-| `COMMMEMBER` | Hearings | 35,800 | On the committee or subcommittee that held it. **Not that they came** |
+| `COMMMEMBER` | Hearings | 201,182 | On the committee or subcommittee that held it. **Not that they came** |
+| `SPONSOR` | History of Bills | 24,076 | Introduced a bill or resolution that year |
+| `COSPONSOR` | History of Bills | 25,782 | Signed one of another Member's |
 | `SPEAKING` | Record | 38,667 | Spoke, or had words printed, that day |
 | `VOTED YES`, `VOTED NO` | Record | 180,882 | Voted so in a roll call that day |
 | `NOT VOTING - NV` | Record | 9,540 | Listed as not voting |
 | `VOTED PRESENT` | Record | 5,240 | Voted present |
 | null | Record | 2 | GPO gives none |
 
-The count of hearings is of the 1,595 landed; that of the Record is complete.
-
-- **A row is a distinct entry of a day,** `mentions` how often GPO repeats it: a Member who voted yes in five roll calls that day has one row with 5. Which votes they were is not kept.
+- **A row is a distinct entry of a record,** `mentions` how often GPO repeats it: a Member who voted yes in five roll calls that day has one row with 5, and who sponsored 20 bills in a year one with 20. Which votes or bills they were is not kept.
 - **The Record prints what was not said.** Members may revise and extend remarks; the daily edition may differ from the bound one ([44 U.S.C. 903](https://www.govinfo.gov/link/uscode/44/903) provides for both). These are of the [daily edition](https://www.govinfo.gov/help/crec).
 - **A Member silent and absent from votes is not named.** 405 issues name 1,782 people; 12 of those issues, such as `CREC-2019-03-15`, name nobody.
+
+## The History of Bills
+
+GPO's [History of Bills](https://www.govinfo.gov/help/hob) is the index of bills in the Congressional Record: of each bill its sponsor, cosponsors and steps. `bill_histories` has a row for each year, `bill_history_members` who is named in it.
+
+- **It names nearly everybody who sat,** 2,126 people since 1983, as hardly a Member lets a year pass without a bill of their own or another's. It is the one source with IDs for both chambers of 1983 to 1993.
+- **The party can lag.** Mike Parker of Mississippi, a Republican since November 1995, is `D` in 1996. `terms` takes a party from roll calls first.
+- A year has one row with the bills of all months, so it does not date who came or left.
+- 1,361 entries were not matched by GPO and have `name_parsed` only.
 
 ## Hearings say who a person became
 
 GPO matched the names of old hearings to people long after. So `chamber`, `party` and `state` of a `COMMMEMBER` can be those of a later career:
 
-- **Chamber.** 264 of the 527 landed House hearings that name somebody have as `S` one or more of 18 people who then sat in the House and became Senators later, among them Albert Gore, Barbara Mikulski, Edward Markey and Tom Harkin. Markey became one in 2013, in hearings of 1979.
-- **Party.** Phil Gramm and Richard Shelby are `R` in some hearings of the 96th Congress and `D` in others; both were Democrats then. Strom Thurmond, a Republican since 1964, is `D` in some. (Shelby and Thurmond: [the Senate's page on changes of party](https://www.senate.gov/senators/SenatorsWhoChangedPartiesDuringSenateService.htm).) 11 people have two parties in the landed hearings.
-- **State** is safe: no ID here has two.
+- **Chamber.** 1,419 of the 3,662 landed House hearings that name somebody have as `S` one or more of 105 people who then sat in the House and became Senators later, among them Albert Gore, Barbara Mikulski, Edward Markey and Tom Harkin. Markey became one in 2013, in hearings of 1979.
+- **Party.** Phil Gramm and Richard Shelby are `R` in some hearings of the 96th Congress and `D` in others; both were Democrats then. Strom Thurmond, a Republican since 1964, is `D` in some. (Shelby and Thurmond: [the Senate's page on changes of party](https://www.senate.gov/senators/SenatorsWhoChangedPartiesDuringSenateService.htm).) 45 times a person has two parties within one Congress.
+- **State** is safe: no ID here has two in hearings.
 - **The record's own chamber can be wrong too.** `CHRG-96hhrg54947Op2` is filed as a House hearing and its title says Senate.
 
-Take the chamber from the record, `gpo_records.chamber`, but for a `JOINT` one. Take a party of before 1994 from the [Biographical Directory](documents.md#the-biographical-directory) or the [Directory of the time](congressional_directory.md#the-volumes). Both follow from comparing the rows; GPO documents neither.
+**Take chamber and party from [`terms`](clean_tables.md#terms),** by `bioguide_id` and `congress`: it weighs all sources, and a hearing counts there only where nothing better speaks.
 
 ## Coverage
 
 | Congress | Hearings landed | That name Members | People |
 |---|---:|---:|---:|
-| 96th (1979-1980) | 1,252 | 1,165 | 514 |
-| 97th (1981-1982) | 142 | 132 | 169 |
-| 103rd (1993-1994) | 188 | 0 | 0 |
-| Others | 13 | 7 | |
+| 90th (1967 to 1968) | 421 | 393 | 206 |
+| 91st (1969 to 1970) | 873 | 831 | 384 |
+| 92nd (1971 to 1972) | 1,051 | 1,005 | 428 |
+| 93rd (1973 to 1974) | 1,281 | 1,133 | 502 |
+| 94th (1975 to 1976) | 1,454 | 1,329 | 541 |
+| 95th (1977 to 1978) | 1,575 | 1,406 | 530 |
+| 96th (1979 to 1980) | 1,554 | 1,406 | 522 |
+| 97th (1981 to 1982) | 142 | 132 | 169 |
+| 103rd (1993 to 1994) | 188 | 0 | 0 |
+| Others | 12 | 7 | |
 
 - GPO publishes [only the hearings that committees send it](https://www.govinfo.gov/help/chrg), and is adding older ones. Those of 1961 to 1981 are scans it described in detail; the electronic ones from 1993 on name no Member.
-- 17 members is the middle number for a hearing, 5 the least and 110 the most.
+- 19 members is the middle number for a hearing, 2 the least and 110 the most.
 - The list of a hearing is of the committee when it was printed. Somebody who left or joined in the middle may be missing (inference).
 
 ## Dates
 
-- **31 December can mean "some time that year".** 161 of the 1,595 hearings have it, 64 of them 1981-12-31. The days in `extension` under `heldDate` are better.
-- **A few dates are those of the subject.** `CHRG-109shrg26254` is dated 1936, after the Act it was to repeal; `CHRG-106shrg59371` 1950 and `CHRG-104hhrg24568` 1966. Two of the 96th Congress are dated 1970. Check `date_issued` against `congress`.
+- **31 December and 1 January mean "some time that year".** 875 hearings have the one and 81 the other. `heldDate` in `extension` does not help: it repeats the made-up day in every one of them.
+- **A few dates are those of the subject.** `CHRG-109shrg26254` is dated 1936, after the Act it was to repeal; `CHRG-106shrg59371` 1950 and `CHRG-104hhrg24568` 1966. 39 hearings have a day outside their Congress.
+- **`is_day_known` of `hearings` is false for all of these,** 995 so far. Use the Congress of those, not the day.
 - **A wrong date leads to the wrong Congress of the Members too.** In the first two the Members' `congress` is 74 and 81, and most have no ID.
 - `congress` of a Member also differs on six entries of the Record: those of the last day of one Congress printed with the first of the next.
 - `session` and `part_number` are as GPO has them; `part_number` of the Record is volume and number, `Vol. 140, no. 114`.
 
 ## Names
 
-| Column | Hearings | Record |
+| Column | Hearings | Record and History of Bills |
 |---|---|---|
 | `name_first_last`, `name_last_first` | GPO's form for the person | The same |
 | `names_other` | Mostly `[]` | Other forms, `["Steny Hoyer"]` |
 | `name_parsed` | null, but where there is no ID | As printed that day: `Young (AK)`, `Mr. HOYER` |
-| `ids_other` | `authorityId`, and `gpoId` for some | Mostly `{}` |
+| `ids_other` | `authorityId` for a third, `gpoId` for few | Mostly `{}` |
 
-861 of the 234,331 entries of the Record have no ID, with few people behind them: Cathy McMorris Rodgers (156 as `McMorris Rodgers`), Mary Bono, Sheila Jackson-Lee, Scott Franklin, Bob Schaffer. A name alone in its Congress and state can be matched by hand. Of hearings, 40 of 35,800 entries have none, all in the two misdated ones: names such as `KEN SALAZAR of Colorado` that GPO looked up in the wrong Congress.
+861 of the 234,331 entries of the Record have no ID, with few people behind them: Cathy McMorris Rodgers (156 as `McMorris Rodgers`), Mary Bono, Sheila Jackson-Lee, Scott Franklin, Bob Schaffer. Of hearings 40 entries have none, all in two misdated ones: names such as `KEN SALAZAR of Colorado` that GPO looked up in the wrong Congress.
 
 GPO's form of a name varies a little over time, `Sanford D. Bishop Jr.` and `Sanford D. Bishop, Jr.`, so group by ID.
 
@@ -79,40 +95,30 @@ GPO's form of a name varies a little over time, `Sanford D. Bishop Jr.` and `San
 | `jacketId`, `congSerial` | GPO's printing job; the committee's serial number |
 | `witness` | On 12 records only |
 
-Hearings of a committee and when they sat:
+The clean tables have these as columns: `hearings`, `hearing_committees`, and `hearing_references` for what a hearing was on.
+
+Hearings of a committee, with the days they sat:
 
 ```sql
-with record as (
-    select package_id, title, date_issued, extension, dd_sourced_at
-    from duckdata.raw.house.members.gpo_records
-    where collection = 'CHRG' and congress = '96'
-    qualify dd_sourced_at = max(dd_sourced_at) over (partition by package_id)
-), element as (
-    select package_id, title, unnest(from_json(extension, '["json"]')) as part
-    from record
-)
-select package_id, title, list(part ->> 'text' order by part ->> 'text') as held_on
-from element
-where part ->> 'tag' = 'heldDate'
-group by package_id, title
-order by held_on[1]
+select h.package_id, h.title, h.held_dates, c.subcommittees
+from duckdata.data.house.members.hearings as h
+join duckdata.data.house.members.hearing_committees as c using (package_id)
+where c.committee_name ilike '%armed services%' and h.congress = 96 and h.is_day_known
+order by h.issued_date
 limit 20;
 ```
 
-Members of committees in a Congress, by the hearings that name them:
+Members of House committees in a Congress, by the hearings that name them, with the party they then had:
 
 ```sql
-with record as (
-    select package_id, chamber, congress, dd_sourced_at
-    from duckdata.raw.house.members.gpo_records
-    where collection = 'CHRG' and congress = '96' and chamber = 'HOUSE'
-    qualify dd_sourced_at = max(dd_sourced_at) over (partition by package_id)
-)
-select m.bioguide_id, any_value(m.name_first_last) as name, any_value(m.state) as state, count(distinct m.package_id) as hearings
-from duckdata.raw.house.members.gpo_record_members as m
-join record using (package_id, dd_sourced_at)
-where m.bioguide_id is not null
-group by m.bioguide_id
+select m.bioguide_id, p.name, t.state, t.party, count(distinct m.package_id) as hearings
+from duckdata.data.house.members.hearing_members as m
+join duckdata.data.house.members.hearings as h using (package_id)
+join duckdata.data.house.members.persons as p using (bioguide_id)
+join duckdata.data.house.members.terms as t
+    on t.bioguide_id = m.bioguide_id and t.congress = h.congress and t.chamber = h.chamber
+where h.chamber = 'house' and h.congress = 96
+group by all
 order by hearings desc;
 ```
 
@@ -121,3 +127,4 @@ order by hearings desc;
 - `package_id` is `CHRG-`, the Congress, `hhrg` House, `shrg` Senate or `jhrg` joint, and the jacket number; a suffix `O`, `Op1` or `p1` tells parts of one hearing apart. The Congress in it is not always that of the hearing: `CHRG-99shrg24235p6` is of the 91st.
 - `https://www.govinfo.gov/app/details/<package_id>` shows it, and `pdf_url` is the document.
 - `CREC-2023-01-03-v168` and `-v169` are two issues of one day, the last of the 117th Congress and the first of the 118th.
+- `HOB-1995` is the History of Bills of 1995.

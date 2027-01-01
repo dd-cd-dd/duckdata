@@ -12,7 +12,7 @@ Each State has two Senators for six years. A third of the Senate is elected ever
 | [`Class II`](https://www.senate.gov/senators/Class_II.htm) | 33 | 13 | 20 | 0 | 2027-01-03 | 2020, next 2026 |
 | [`Class III`](https://www.senate.gov/senators/Class_III.htm) | 34 | 16 | 18 | 0 | 2029-01-03 | 2022 |
 
-- **State and class are the seat.** It outlasts the person, and is the key for "who held this seat".
+- **State and class are the seat.** It outlasts the person, and is the key for "who held this seat": `state_senators` has everybody since 1789 by both.
 - **The class does not tell when a person was elected.** Who was appointed, or won a special election, serves out the term of the seat.
 - **On 3 January 2027** the terms of class II end, two days after this snapshot. Kevin Hern has been elected to the term that follows; Darline Graham was defeated.
 - The term begins on 3 January ([2 U.S.C. 1](https://www.govinfo.gov/link/uscode/2/1) and the Twentieth Amendment).
@@ -22,7 +22,7 @@ Each State has two Senators for six years. A third of the Senate is elected ever
 The Seventeenth Amendment lets a State empower its governor to appoint a Senator until an election. Some States want a special election at once; a few want the appointee to be of the predecessor's party ([the Senate's list of appointed Senators](https://www.senate.gov/senators/AppointedSenators.htm)). In the House every vacancy is filled by [election](../../house/members/seats_vacancies_and_parties.md#vacancies).
 
 - **Appointed is not sworn.** Service counts from the appointment: [`chronlist.pdf`](historical_lists.md#chronlistpdf) gives Darline Graham 2026-07-13, and a note says that she took the oath on 07-14.
-- **No table has the date of either.** The documents do.
+- **`appointments` has both days,** `appointed_date` and `sworn_date`.
 - **A Senator can be elected to one term and sworn in early for the end of another,** as Hern was on 2026-11-30 under the law of Oklahoma (note 47 of `chronlist.pdf`).
 
 ## Who came and went in 2025 and 2026

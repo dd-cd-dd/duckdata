@@ -12,7 +12,7 @@ Who the Clerk's lists of Members hold, how a seat changes hands, and what the na
 
 - **The six non-voting seats count in no majority.** Leave them out by `district not in ('Delegate', 'Resident Commissioner')`. They sit and vote in committees, and [at times in the Committee of the Whole](roll_call_rosters.md#who-is-on-the-roll).
 - **`statedistrict` is state and two digits;** `00` is at large, a Delegate or the Resident Commissioner. The Clerk's codes are postal but for American Samoa, `AQ`.
-- **A term** is two years from 3 January of an odd year ([2 U.S.C. 7](https://www.govinfo.gov/link/uscode/2/7)).
+- **A term** is two years from 3 January of an odd year ([2 U.S.C. 7](https://www.govinfo.gov/link/uscode/2/7)); before 1935 it began on 4 March. [Congresses and terms](congresses_and_terms.md).
 
 ## Three files
 
@@ -36,7 +36,7 @@ Who the Clerk's lists of Members hold, how a seat changes hands, and what the na
 
 - **`party` is what the Member is; `caucus` is whose side they sit on,** and it decides committee seats. The [guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) allows `R`, `D` and `I` for the one, `R` and `D` for the other. Only Kevin Kiley of California differs: `I`, caucus `R`. He is `R` in the list of the 119th's Members-elect, and `I` in the landed roll calls from 2026-04-14 on.
 - **Rules tie committees to the caucus.** A Member who leaves the caucus that nominated them loses its committee seats ([Rule X, clause 5](https://rules.house.gov/sites/evo-subsites/rules.house.gov/files/documents/houserules119thupdated.pdf)).
-- **No list dates a change of party.** The sequence of Directory editions or roll calls brackets it. 10 Members changed between editions: Rodney Alexander, Justin Amash, Michael P. Forbes, Virgil Goode, Ralph Hall, James Jeffords, Joseph Lieberman, Matthew Martinez, Paul Mitchell and Arlen Specter. Senators' changes since 1890 are in [a page of the Senate](../../senate/members/historical_lists.md).
+- **The Clerk's list does not date a change of party.** `terms` has the party of each Congress, and both in `parties` if it changed within one; roll calls narrow it to a month. Senators' changes since 1890 are in [a page of the Senate](../../senate/members/historical_lists.md).
 
 ## Vacancies
 
@@ -71,23 +71,11 @@ Sixteen seats fell vacant in the 119th Congress; twelve were filled. The columns
 Vacancies and how they were filled:
 
 ```sql
-with head as (
-    select filename, max(dd_sourced_at) as dd_sourced_at
-    from duckdata.raw.house.members.member_files
-    where filename = 'MemberData.xml'
-    group by filename
-)
-select
-    statedistrict,
-    predecessor_official_name,
-    predecessor_memindex,
-    strptime(predecessor_vacate_date, '%Y%m%d')::date as vacated,
-    nullif(official_name, '') as holder,
-    try_strptime(sworn_date, '%Y%m%d')::date as sworn
-from duckdata.raw.house.members.members
-join head using (filename, dd_sourced_at)
-where predecessor_memindex is not null
-order by vacated;
+select seat, predecessor_official_name, predecessor_bioguide_id, predecessor_cause, predecessor_vacate_date,
+    official_name as holder, sworn_date
+from duckdata.data.house.members.current_members
+where predecessor_bioguide_id is not null
+order by predecessor_vacate_date;
 ```
 
 ## Dates in a Member's row
@@ -96,11 +84,11 @@ order by vacated;
 |---|---|---|
 | `elected_date` | The election to this term | The run-off where there was one: the [guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf). LA05 and LA06 of the 120th have 2026-12-12 |
 | `sworn_date` | The oath in this Congress | 2025-01-03 for the 425 sworn on opening day |
-| `prior_congress` | The last Congress before this one in which the person sat | `0` never; 77 of the 437. Three returned after a gap: Cleo Fields (104th), Marlin Stutzman (114th), Gilbert Cisneros (116th) |
+| `prior_congress` | The last Congress before this one in which the person sat | `0` never: 73 of the 437, and the four vacant seats. Three returned after a gap: Cleo Fields (104th), Marlin Stutzman (114th), Gilbert Cisneros (116th) |
 
 - **Elected, sworn and paid are different things.** Adelita Grijalva was elected on 2025-09-23 and sworn in on 2025-11-12. The Speaker administers the oath, and the signed copies are [conclusive proof](https://www.govinfo.gov/link/uscode/2/25) of it.
 - The Clerk's [oaths page](https://clerk.house.gov/Members/ViewMemberOaths) gives 2025-01-31 for the oath of the Members "en masse", where the XML has 2025-01-03. Why is not stated.
-- The date a person first entered the House is in none of the tables. The Clerk's [terms of service](documents.md#the-clerks-lists) has the beginning of the present service.
+- The date a person first entered the House is the first `start_date` in `terms`, where the [Biographical Directory](documents.md#the-biographical-directory) has the person. `service_tenures`, the Clerk's [terms of service](documents.md#the-clerks-lists), has the beginning of the present service.
 
 ## Names
 

@@ -39,9 +39,8 @@ order by s.row_no;
 
 ## Coverage
 
-Today's 100 Senators with their Bioguide IDs, the LIS IDs that Senate roll call votes use, and the
-members of the 27 committees that have a file. The IDs of past
-Senators are in [`house.members`](../house/MEM_member_lists.md), from GPO's records of both chambers.
+Every Senator since 1789 with the Bioguide ID, in the pages of `documents`; today's 100 in tables, with
+the LIS IDs that Senate roll call votes use, and the members of the 27 committees that have a file.
 
 ## Files
 
@@ -68,9 +67,10 @@ Senators are in [`house.members`](../house/MEM_member_lists.md), from GPO's reco
 
 | Files | Hold |
 |---|---|
-| [`chronlist.pdf`](https://www.senate.gov/artandhistory/history/resources/pdf/chronlist.pdf) | every Senator since 1789, 2,021 by its own count, with dates, party and state but no ID |
+| [`chronlist.pdf`](https://www.senate.gov/artandhistory/history/resources/pdf/chronlist.pdf) | every Senator since 1789, 2,021 by its own count, with dates, party and state but no ID; its key explains the parties' codes |
 | [`senators_phone_list.pdf`](https://www.senate.gov/general/resources/pdf/senators_phone_list.pdf) | today's Senators |
 | 22 PDFs from the [committee assignments page](https://www.senate.gov/committees/committee_assignments.htm), 20 of them on govinfo.gov | booklets of committee assignments of past Congresses |
+| [`states/{code}/senators.htm`](https://www.senate.gov/states/OH/senators.htm), 50 pages | every Senator of the State since 1789 by class of seat, with dates, party, how each left, and a link with the **Bioguide ID** |
 | Five pages under `/senators/` | Senators appointed, dead in office, or who changed party; former Senators; their deaths |
 
 The pages send no `Last-Modified`, so every scrape reads them and lands one only when its bytes
@@ -90,15 +90,14 @@ has no robots.txt: the request is redirected to a not-found page.
 **Keys and accounts:** none. Apart from `senators_cfm.xml` the site refuses connections from outside the
 United States, so requests go through the [US proxy](../../../infra/README.md).
 
-**Rate:** none stated; the scraper sends at most one request a second. A full run is about 120 requests
-and four minutes. A missing file answers with a redirect, which the scraper refuses.
+**Rate:** none stated; the scraper sends at most one request a second. A full run is about 220 requests
+and six minutes. A missing file answers with a redirect, which the scraper refuses.
 
 ### Not collected
 
 | What | Why |
 |---|---|
 | Roll call votes | Another dataset; `senators_lis` has the ID that joins them |
-| IDs of past Senators | No such list on the site; [`house.members`](../house/MEM_member_lists.md) has those of GPO's records |
 | House members of joint committees | The Senate's files leave them out; the House's has them |
 | Hearings, schedules and nominations of the XML page | Not about who the Senators are |
 

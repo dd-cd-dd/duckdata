@@ -14,11 +14,11 @@ How a Senator is identified in each source and how to join them. Counts are of t
 
 Each of the 100 has one of both, and both lists agree on the 100. `S153` to `S442` are in use; numbers rise with the time of first service, and a Senator who returns keeps the old one (Sherrod Brown, `S307`). That is read off today's values; no definition was found.
 
-The [chronological list](historical_lists.md#chronlistpdf) has neither. For the Bioguide ID of a past Senator use the Directory and the Record in [`house.members`](../../house/members/bioguide_ids.md#coverage-by-period). Nothing here has the `lis_member_id` of Senators who left before the first landing.
+For past Senators the [page of each State](historical_lists.md#the-page-of-each-state) has the Bioguide ID, in clean `state_senators` and `service_periods`. Nothing here has the `lis_member_id` of Senators who left before the first landing.
 
 ## Joining committee places
 
-`committee_members` has a first name, surname, State and party. Surname and State are unique among the 100:
+The clean `committee_assignments` has the ID. In raw, `committee_members` has a first name, surname, State and party. Surname and State are unique among the 100:
 
 ```sql
 with snapshot as (
@@ -54,7 +54,7 @@ A surname is not unique in the Senate: Rick Scott of Florida and Tim Scott of So
 
 | Dataset | Key it has | Join |
 |---|---|---|
-| [`house.members`](../../house/members/README.md) | `bioguide_id` | 99 of today's 100 are in it; Darline Graham is not, since none of the landed records names her |
+| [`house.members`](../../house/members/README.md) | `bioguide_id` | Everybody: `persons` and `terms` have all Senators since 1789 |
 | Senate roll calls, [as XML](https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00001.xml), not collected | `lis_member_id` | `senators_lis` |
 | Senate financial disclosures | `bioguide_id` in the clean tables | Directly |
 | Senate gift travel | `senator_bioguide_id` in the clean tables | Directly. The source names the Senator for whom a traveller works |
