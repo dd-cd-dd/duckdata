@@ -9,7 +9,7 @@
   import { formatChange, formatCompact, formatCount, formatDollars, formatHours } from "../format";
   import { swarm } from "../stats";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import { ROWS, regionName, type Metro, type PayVsSize, type View } from "./model";
 
   let { data, view, picked }: { data: PayVsSize; view: View; picked: string } = $props();
@@ -191,10 +191,11 @@
         active = steps[e.currentTarget.valueAsNumber]?.metro;
       }}
       onfocus={() => (active = steps[0]?.metro)}
-      onkeydown={(e) => {
-        if (e.key === "Escape") active = undefined;
-      }}
-      onblur={() => (active = undefined)}
+      {...stepping(
+        () => hovered,
+        (x, y) => along(steps, hovered, x || -y),
+        (to) => (active = to?.metro),
+      )}
     />
     <svg
       {width}
