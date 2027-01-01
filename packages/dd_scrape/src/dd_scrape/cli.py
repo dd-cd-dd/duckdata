@@ -24,6 +24,7 @@ from dd_scrape.fanniemae import sflp
 from dd_scrape.ffiec import hmda
 from dd_scrape.fred import catalog, series
 from dd_scrape.gleif import code_lists, golden_copy
+from dd_scrape.house import disbursement_scans as house_disbursement_scans
 from dd_scrape.house import disbursements as house_disbursements
 from dd_scrape.house import financial_disclosures as house_financial_disclosures
 from dd_scrape.house import foreign_travel as house_foreign_travel
@@ -31,7 +32,6 @@ from dd_scrape.house import gift_travel as house_gift_travel
 from dd_scrape.house import lobbying_disclosures as house_lobbying_disclosures
 from dd_scrape.house import members as house_members
 from dd_scrape.house import post_employment as house_post_employment
-from dd_scrape.house import disbursement_scans as house_disbursement_scans
 from dd_scrape.house import printed_financial_disclosures as house_printed_financial_disclosures
 from dd_scrape.orcl import rcl
 from dd_scrape.senate import financial_disclosures as senate_financial_disclosures
