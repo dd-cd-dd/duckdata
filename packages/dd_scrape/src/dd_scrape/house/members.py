@@ -338,8 +338,6 @@ RECORD: Final[Mapping[str, str]] = {
 """By its path, ``:`` for the namespace; whatever more a record has, its ``extension`` keeps."""
 MENTION: Final[Mapping[str, str]] = {
     "@bioGuideId": "bioguide_id",
-    "@authorityId": "authority_id",
-    "@gpoId": "gpo_id",
     "@chamber": "chamber",
     "@congress": "congress",
     "@party": "party",
@@ -760,12 +758,14 @@ def mentions(package: str, page: Page, lastmod: str) -> tuple[pl.DataFrame, pl.D
         others = member.findall(f"{mods}name[@type='authority-other']")
         for name in others:
             member.remove(name)
-        sent = {path: value for path, value in flat(member, by={"name": "type"}).items() if path}
+        sent = flat(member, by={"name": "type"})
+        ids = {path.lstrip("@"): sent.pop(path) for path in sorted(sent.keys() - MENTION.keys())}
         named.append(
             row(sent, MENTION, optional=MENTION_OPTIONAL)
             | {"names_other": json.dumps([name.text or "" for name in others], ensure_ascii=False)}
+            | {"ids_other": json.dumps({k: v for k, v in ids.items() if k}, ensure_ascii=False)}
         )
-    columns = (*MENTION.values(), "names_other")
+    columns = (*MENTION.values(), "names_other", "ids_other")
     return (
         frame([head], head, page, issued).drop("row_no"),
         frame(named, columns, page, issued, package_id=package)

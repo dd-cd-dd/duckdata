@@ -312,14 +312,13 @@ create table lake.raw.house.members.gpo_records (
 );
 
 -- A Member it names: `role` COMMMEMBER on the committee of a hearing; SPEAKING or how they voted in the Record. Rows are
--- distinct within a record, `mentions` the times it says the same. `names_other` is a JSON array of texts. Who GPO did
--- not match has a parsed name and no Bioguide ID.
+-- distinct within a record, `mentions` the times it says the same. `names_other` is a JSON array of texts,
+-- `ids_other` an object of whatever else tells the Member: GPO's IDs, the House's. Who GPO did not match has a parsed
+-- name and no Bioguide ID.
 create table lake.raw.house.members.gpo_record_members (
     package_id varchar not null,
     row_no bigint not null,
     bioguide_id varchar,
-    authority_id varchar,
-    gpo_id varchar,
     chamber varchar,
     congress varchar not null,
     party varchar,
@@ -329,6 +328,7 @@ create table lake.raw.house.members.gpo_record_members (
     name_first_last varchar,
     name_last_first varchar,
     names_other varchar not null,
+    ids_other varchar not null,
     mentions bigint not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
