@@ -1,0 +1,269 @@
+# House Foreign Travel Reports: clean tables data dictionary (`duckdata.data.house.foreign_travel.*`)
+
+Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a report means: [what_a_report_says.md](what_a_report_says.md). Types from [V77](../../../../incubator/V77__data_house_foreign_travel.sql), comments from it and the migrations after it. Counts are of the build of 2027-01-01, while scans and the Clerk's PDFs were still being fetched.
+
+## Tables
+
+| Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.house.foreign_travel`) |
+|---|---|---:|---|
+| [`duckdata.data.house.foreign_travel.reports`](#duckdatadatahouseforeign_travelreports) | Report printed: `report_id` | 4,048 | `report_texts`, `documents` |
+| [`duckdata.data.house.foreign_travel.travel_lines`](#duckdatadatahouseforeign_traveltravel_lines) | Line of a report: (`report_id`, `line_no`) | 82,172 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.report_totals`](#duckdatadatahouseforeign_travelreport_totals) | Printed total: (`report_id`, `total_no`) | 3,331 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.report_notes`](#duckdatadatahouseforeign_travelreport_notes) | Footnote: (`report_id`, `note_no`) | 10,107 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.printings`](#duckdatadatahouseforeign_travelprintings) | Report in a file: (`text_filename`, `printing_no`) | 8,031 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.text_files`](#duckdatadatahouseforeign_traveltext_files) | Text file: `text_filename` | 972 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.text_lines`](#duckdatadatahouseforeign_traveltext_lines) | Line of a file: (`text_filename`, `line_no`) | 366,317 | `report_texts` |
+| [`duckdata.data.house.foreign_travel.scanned_reports`](#duckdatadatahouseforeign_travelscanned_reports) | Heading on a page: (`document_id`, `page_no`, `heading_no`) | 0 | `documents`, `record_sections` |
+| [`duckdata.data.house.foreign_travel.documents`](#duckdatadatahouseforeign_traveldocuments) | PDF: `document_id` | 489 | `documents` |
+| [`duckdata.data.house.foreign_travel.pages`](#duckdatadatahouseforeign_travelpages) | Page of a PDF: (`document_id`, `page_no`) | 1,998 | `documents` |
+| [`duckdata.data.house.foreign_travel.record_sections`](#duckdatadatahouseforeign_travelrecord_sections) | Section found: `section_id` | 1,655 | `record_sections` |
+| [`duckdata.data.house.foreign_travel.clerk_listings`](#duckdatadatahouseforeign_travelclerk_listings) | Day listed: (`year`, `quarter`, `row_no`) | 473 | `search_results` |
+| [`duckdata.data.house.foreign_travel.quarters`](#duckdatadatahouseforeign_travelquarters) | Year and quarter of printing: (`year`, `quarter`) | 132 | `searches` |
+
+| All tables | |
+|---|---|
+| Rebuilt | All but `documents` and `pages` whole, in one transaction; those two grow by the PDFs that have landed since. |
+| Presence | "Always" is a not-null constraint. Counts are of the rows that have a value. |
+| Lists | Empty, never null. |
+| Row order | Not guaranteed: use `order by`. |
+| Money | `_usd` columns are US dollars, `_foreign` columns units of `foreign_currency`; neither is adjusted for inflation. |
+| Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table, as in raw: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). `dd_effective_date` is the day of the Record. |
+
+## `duckdata.data.house.foreign_travel.reports`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | `printed_date` and `report_no`: 2022-01-12-01; joins every other table. |
+| `printed_date` | date | Always. | Day of the Congressional Record, months after the travel. |
+| `report_no` | integer | Always. | Place among the reports of the day, from 1. |
+| `heading` | varchar | Always. | The heading in full, as printed, its lines joined. |
+| `body` | varchar | All, so far. | Whose travel: the committee, delegation or person the heading names. |
+| `body_kind` | varchar | Always. | committee, delegation, or other: mostly one person. `committee` 2,807, `delegation` 808, `other` 433. |
+| `committee_code` | varchar | 2,636. Null: delegations, persons, and committees without a successor. | Clerk's code of the committee of today: FA00 for International Relations too. |
+| `period_printed` | varchar | All, so far. | The period in the heading's words. |
+| `period_start` | date | 4,046. Null: where the heading has no whole dates. | First day of it, as printed even where a misprint; a committee's is a quarter. |
+| `period_end` | date | 4,046. Null: where the heading has no whole dates. | Last day of it; June 31 is read as June 30. |
+| `is_amended` | boolean | Always. | Whether the heading says amended, corrected or addendum. True on 220. |
+| `earlier_report_id` | varchar | 314. Null: where none was found. | The report before it that it replaces or adds to. |
+| `earlier_relation` | varchar | 314. Null: where none was found. | replaces: has half of that one's visits or more; adds to: same body and period, fewer. `replaces` 170, `adds to` 144. |
+| `is_current` | boolean | Always. | false where a later report replaces this one. True on 3,878. |
+| `signer_name` | varchar | 3,971. Null: unsigned. | Who signed, as printed: the chair, mostly. |
+| `signer_title` | varchar | 2,268. Null: from 2019 most give none. | Chairman and the like. |
+| `signed_date` | date | 3,801. Null: where none is printed. | Day beside the signature. |
+| `signature` | varchar | 3,972. Null: unsigned. | The signature as printed, its lines joined. |
+| `parse_status` | varchar | Always. | read; nothing spent: the form's box for no expenditures; no lines: an empty table. `read` 3,219, `nothing spent` 828, `no lines` 1. |
+| `totals_status` | varchar | Always. | Of its `report_totals`: agrees, grand total agrees, differs, or none printed. `agrees` 2,376, `none printed` 952, `grand total agrees` 370, `differs` 350. |
+| `line_count` | integer | Always. | Rows of `travel_lines`. |
+| `traveler_count` | integer | Always. | Different names among them. |
+| `per_diem_usd` | double | Always. | US dollars of per diem, lodging and meals, in its lines as printed, misprints with them. |
+| `transportation_usd` | double | Always. | US dollars of transportation, likewise; military flights have no price. |
+| `other_purposes_usd` | double | Always. | US dollars of other purposes, likewise. |
+| `spent_usd` | double | Always. | US dollars in all: the sum of `travel_lines.spent_usd`. |
+| `printed_total_usd` | double | 3,052. Null: where none is printed for all of it. | The total the report prints for itself, in US dollars: its last, with those of its other tables. |
+| `text_filename` | varchar | Always. | The file it is read from; joins `text_files` and `text_lines`. |
+| `first_line` | integer | Always. | Its heading there. |
+| `last_line` | integer | Always. | The end of its notes and signature there. |
+| `text_url` | varchar | Always. | Address of that file. |
+| `document_id` | varchar | 3,919. Null: where the PDF has not landed. | The PDF of the same pages; joins `documents` and `pages`. |
+| `pdf_url` | varchar | 3,919. Null: where the PDF has not landed. | Address of the PDF. |
+
+## `duckdata.data.house.foreign_travel.travel_lines`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | Joins `reports`. |
+| `line_no` | integer | Always. | Place among the lines of the report, from 1. |
+| `kind` | varchar | Always. | visit: a traveler in a country; cost: a line that names a cost or no country. `visit` 72,609, `cost` 9,563. |
+| `printed_date` | date | Always. | As in reports. |
+| `body` | varchar | All, so far. | As in reports: the committee, delegation or person. |
+| `committee_code` | varchar | 62,734. Null: where reports has none. | As in reports. |
+| `visit` | varchar | 10,408. Null: most reports have none. | The heading over the line: Visit to ..., CODEL ..., a staff. |
+| `traveler` | varchar | 81,736. Null: a cost of no one person. | The name as printed, with title and remarks. |
+| `traveler_name` | varchar | 81,736. Null: a cost of no one person. | The name without title, office and remarks; spelling varies between reports. |
+| `is_honorable` | boolean | Always. | Whether the name has Hon.: Members, mostly. True on 34,938. |
+| `cost_item` | varchar | 7,756. Null: visits. | What the cost is, as printed: Commercial airfare. |
+| `arrival_printed` | varchar | 73,393. Null: where nothing is printed. | The arrival cell: month/day, or words such as Canceled. |
+| `departure_printed` | varchar | 73,657. Null: where nothing is printed. | The departure cell. |
+| `arrival_date` | date | 73,289. Null: where there is no day. | The day of arrival; the year is not printed but the nearest to the period. |
+| `departure_date` | date | 73,545. Null: where there is no day. | The day of departure, in the year nearest to the arrival; misprints stay. |
+| `country` | varchar | 73,385. Null: most costs; visits left out. | The country as printed: also cities, regions and lists; spelling varies. |
+| `per_diem_foreign` | double | 1,481. Null: most lines: dollars alone are printed. | Per diem in `foreign_currency`. |
+| `per_diem_usd` | double | 67,820. Null: where nothing is printed. | Per diem, lodging and meals, in US dollars; refunds negative where so printed. |
+| `transportation_foreign` | double | 132. Null: most lines. | Transportation in `foreign_currency`. |
+| `transportation_usd` | double | 20,537. Null: where nothing is printed, as of a military flight. | Transportation in US dollars. |
+| `other_purposes_foreign` | double | 160. Null: most lines. | Other purposes in `foreign_currency`. |
+| `other_purposes_usd` | double | 9,127. Null: where nothing is printed. | Other purposes in US dollars. |
+| `total_foreign` | double | 789. Null: most lines. | The line's total in `foreign_currency`. |
+| `total_usd` | double | 69,701. Null: where nothing is printed. | The line's total in US dollars as printed; at times of the whole trip. |
+| `spent_usd` | double | 77,683. Null: without an amount. | US dollars of the line: its three costs added up; or `total_usd`, where no cost is printed, or where it shows a cost with a digit too many or its point lost: 1,600,000 for 1,600.00. |
+| `foreign_currency` | varchar | 1,018. Null: seldom printed beside an amount. | The currency in the words of the cells: Euro, FF, Zloty. |
+| `remark` | varchar | 292. Null: most lines. | Other words in the money cells or under the line: (Lodging), N/A. |
+| `unread_amounts` | varchar | 30. Null: nearly all lines. | Column and text of cells with figures that are no one amount: 1,484/00. |
+| `is_military_transport` | boolean | Always. | Whether a footnote, cell or cost says that the military flew them. True on 22,852. |
+| `note_marks` | varchar[] | Always. | Marks of the footnotes that qualify the line, in order; [] without. |
+| `notes` | varchar[] | Always. | Their words, in the same order; `''` for a mark without a footnote. |
+| `is_current` | boolean | Always. | false where a later report prints the line again or replaces its report. True on 76,674. |
+| `also_in_report_id` | varchar | 773. Null: visits reported once, and costs. | Another current report with the same visit: count one of the two. |
+| `first_line` | integer | Always. | The line it begins on; joins `text_lines` on reports.text_filename. |
+| `last_line` | integer | Always. | The line it ends on. |
+
+## `duckdata.data.house.foreign_travel.report_totals`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | Joins `reports`. |
+| `total_no` | integer | Always. | Place among the totals of the report, from 1. |
+| `label` | varchar | Always. | As printed: Committee total; `''` for a row that adds up the lines above it without saying so. |
+| `covers` | varchar | Always. | report: all lines above it; section: some of them, or the total of one of two tables. `report` 3,164, `section` 167. |
+| `first_travel_line` | integer | 3,329. Null: above all lines. | First `travel_lines.line_no` it is compared with. |
+| `last_travel_line` | integer | 3,329. Null: above all lines. | Last of them. |
+| `status` | varchar | Always. | agrees: every printed dollar figure, to a dollar; grand total agrees: that one alone; differs; blank. `agrees` 2,424, `grand total agrees` 450, `differs` 360, `blank` 97. |
+| `printed_per_diem_foreign` | double | 44. Null: where nothing is printed. | Per diem, in foreign currency; a few hold dollars set a column too far left. |
+| `printed_per_diem_usd` | double | 2,713. Null: where nothing is printed. | Per diem, in US dollars, as printed. |
+| `printed_transportation_foreign` | double | 20. Null: where nothing is printed. | Transportation, in foreign currency; a few hold dollars set a column too far left. |
+| `printed_transportation_usd` | double | 2,150. Null: where nothing is printed. | Transportation, in US dollars, as printed. |
+| `printed_other_purposes_foreign` | double | 25. Null: where nothing is printed. | Other purposes, in foreign currency; a few hold dollars set a column too far left. |
+| `printed_other_purposes_usd` | double | 1,002. Null: where nothing is printed. | Other purposes, in US dollars, as printed. |
+| `printed_total_foreign` | double | 41. Null: where nothing is printed. | Total, in foreign currency; a few hold dollars set a column too far left. |
+| `printed_total_usd` | double | 3,192. Null: where nothing is printed. | Total, in US dollars, as printed. |
+| `summed_per_diem_usd` | double | Always. | Sum of `per_diem_usd` of the lines it covers. |
+| `summed_transportation_usd` | double | Always. | Sum of `transportation_usd`. |
+| `summed_other_purposes_usd` | double | Always. | Sum of `other_purposes_usd`. |
+| `summed_total_usd` | double | Always. | Sum of `total_usd`, as printed line by line. |
+| `unread_amounts` | varchar | 1. Null: nearly all. | Column and text of cells with figures that are no one amount. |
+| `source_line` | integer | Always. | The line it is on; joins `text_lines` on reports.text_filename. |
+
+## `duckdata.data.house.foreign_travel.report_notes`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | Joins `reports`. |
+| `note_no` | integer | Always. | Place under the table, from 1. |
+| `mark` | varchar | 10,011. Null: a remark on the whole report. | The mark it explains: 3, or an abbreviation in the table. |
+| `note_text` | varchar | Always. | Its words, lines joined. |
+| `travel_lines_marked` | integer | Always. | Lines of the report that have the mark. |
+
+## `duckdata.data.house.foreign_travel.printings`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `text_filename` | varchar | Always. | Joins `text_files`. |
+| `printing_no` | integer | Always. | Place among the reports of the file, from 1. |
+| `first_line` | integer | Always. | Its heading; joins `text_lines.line_no`. |
+| `last_line` | integer | Always. | The end of its notes and signature. |
+| `heading` | varchar | Always. | Its heading in this file. |
+| `report_id` | varchar | Always. | Joins `reports`. |
+| `agreement` | varchar | Always. | kept; same as it; heading differs, or is cut off, with the same rows; rows differ, with the same heading. `kept` 4,048, `same` 3,925, `heading differs` 58. |
+
+## `duckdata.data.house.foreign_travel.text_files`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `text_filename` | varchar | Always. | CREC-... is the Record's own, 2022q1jan12.txt the Clerk's copy. |
+| `publisher` | varchar | Always. | record or clerk. `record` 499, `clerk` 473. |
+| `printed_date` | date | Always. | Day the file's publisher gives it; three of the Clerk's hold the section of another day, which reports.printed_date has. |
+| `url` | varchar | Always. | Address it was fetched from. |
+| `media_type` | varchar | Always. | text/html, the Record's, or text/plain. `text/html` 499, `text/plain` 473. |
+| `encoding` | varchar | Always. | Encoding of the bytes: utf-8, or cp1252 for Windows-1252. `utf-8` 971, `cp1252` 1. |
+| `bytes` | bigint | Always. | Size of the file. |
+| `sha256` | varchar | Always. | Of the file's bytes, in hexadecimal. |
+| `record_issue` | varchar | 942. Null: where the text has no such line. | Volume, number and day of the Record, from the top of the text. |
+| `record_pages` | varchar | 947. Null: where the text has no such line. | Its pages, such as H6043-H6045. |
+| `line_ending` | varchar | Always. | crlf, the Clerk's, or lf. `lf` 518, `crlf` 454. |
+| `line_count` | integer | Always. | Rows of `text_lines`. |
+| `report_count` | integer | Always. | Rows of `printings`: reports found in it. |
+| `unread_headings` | integer | Always. | Lines that head a report but no table that was found. |
+
+## `duckdata.data.house.foreign_travel.text_lines`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `text_filename` | varchar | Always. | Joins `text_files`. |
+| `line_no` | integer | Always. | From 1. |
+| `kind` | varchar | Always. | heading, column names, row, rule, note, signature, or other for all else. `row` 182,487, `other` 65,126, `column names` 64,447, `note` 19,832, `rule` 14,477, `signature` 11,705, `heading` 8,243. |
+| `report_id` | varchar | 308,376. Null: lines outside reports. | The report this is a printing of, kept or a copy; see `printings`. |
+| `line_text` | varchar | Always. | The line without its end, blanks and marks included. |
+
+## `duckdata.data.house.foreign_travel.scanned_reports`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The day of the House; joins `documents` and `pages`. |
+| `page_no` | integer | Always. | Page of that PDF the heading is on. |
+| `heading_no` | integer | Always. | Place among the headings of the page, from 1. |
+| `printed_date` | date | Always. | Day of the Record. |
+| `heading` | varchar | Always. | As the scan's text has it, its lines joined; ends in Continued where the table goes on from the page before. |
+| `body` | varchar | Null: where no words were read for it. | Whose travel, as far as it was read. |
+| `body_kind` | varchar | Always. | committee, delegation or other, as in reports. |
+| `committee_code` | varchar | Null: where the committee has none today, or was misread. | Clerk's code of the committee of today, as in reports. |
+| `period_printed` | varchar | Null: where none was read. | The period in the heading's words. |
+| `period_start` | date | Null: where the dates were not read. | First day of it. |
+| `period_end` | date | Null: where the dates were not read. | Last day of it. |
+
+## `duckdata.data.house.foreign_travel.documents`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | File name at the publisher; joins `reports`, `scanned_reports`, `clerk_listings` and `record_sections`. |
+| `url` | varchar | Always. | Address it was fetched from. |
+| `media_type` | varchar | Always. | application/pdf. `application/pdf` 489. |
+| `bytes` | bigint | Always. | Size of the file. |
+| `sha256` | varchar | Always. | Of its bytes, in hexadecimal; the same for the same file. |
+| `page_count` | integer | All, so far. | Pages; null where the file could not be read. |
+| `text_page_count` | integer | All, so far. | Pages that have text; null likewise. |
+| `text_status` | varchar | Always. | text: every page has some; partial; none; unreadable; not_pdf. `text` 489. |
+
+## `duckdata.data.house.foreign_travel.pages`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | Joins `documents`. |
+| `page_no` | integer | Always. | From 1, in the file: not the page of the Record. |
+| `page_text` | varchar | Always. | Its text; `''` where it has none. |
+
+## `duckdata.data.house.foreign_travel.record_sections`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `section_id` | varchar | Always. | `granule_id`, or `package_id` where a whole volume was found. |
+| `edition` | varchar | Always. | daily, from 1994, or bound, 1959 to 1995. `bound` 1,156, `daily` 499. |
+| `year` | integer | Always. | Year searched. |
+| `title` | varchar | Always. | Title of the section, as sent. |
+| `proceedings_date` | date | 1,323. Null: a bound section whose title has no day. | Day the House sat, as title or issue has it. |
+| `issue_date` | date | Always. | Day of the issue; of a bound volume the last day in it. |
+| `package_id` | varchar | Always. | GPO's id of the issue or volume. |
+| `granule_id` | varchar | 1,333. Null: whole volumes: 322 of the bound edition. | GPO's id of the section in it. |
+| `collection_code` | varchar | Always. | GPO's collection: CREC, or GPO;CRECB for the bound edition. `GPO;CRECB` 1,156, `CREC` 499. |
+| `citation` | varchar | Always. | Citation and title, as sent: 161 Cong. Rec. H4342 - . |
+| `issue` | varchar | Always. | Name of the issue, as sent, with its day and for some a speaker. |
+| `url` | varchar | Always. | Address of the section at www.govinfo.gov. |
+| `pdf_file` | varchar | 1,645. Null: where there is none. | Path of the PDF in the package, as sent. |
+| `pdf_size` | varchar | All, so far. | Its size in words, such as 225.5 KB, as sent. |
+| `html_file` | varchar | 499. Null: the bound edition has none. | Path of the text in the package, as sent. |
+| `html_size` | varchar | 499. Null: the bound edition has none. | Its size in words. |
+| `document_id` | varchar | 1,645. Null: where there is none. | The PDF; joins `documents` and `pages` where it was fetched. |
+| `text_filename` | varchar | 499. Null: the bound edition has none. | The text; joins `text_files`. |
+
+## `duckdata.data.house.foreign_travel.clerk_listings`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `year` | integer | Always. | Year searched; joins `quarters`. |
+| `quarter` | integer | Always. | Quarter searched; joins `quarters`. |
+| `row_no` | integer | Always. | Place in the list, from 1. |
+| `printed_date` | date | Always. | `report_date` as a day of year. |
+| `report_date` | varchar | Always. | The day as the page prints it, such as February 10. |
+| `pdf_href` | varchar | 468. Null: where the page says Not available. | Link to the PDF as sent, relative to https://disclosures-clerk.house.gov/; `''` leads nowhere. |
+| `txt_href` | varchar | All, so far. | Link to the text as sent, likewise. |
+| `document_id` | varchar | 466. Null: without a link. | The PDF; joins `documents` and `pages` once it has landed. |
+| `text_filename` | varchar | All, so far. | The text; joins `text_files` and `printings` once it has landed. |
+
+## `duckdata.data.house.foreign_travel.quarters`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `year` | integer | Always. | Year the reports were printed in. |
+| `quarter` | integer | Always. | 1 to 4, of that year. |
+| `quarter_name` | varchar | Always. | The quarter as the form names it. |
+| `days_listed` | integer | Always. | Rows of `clerk_listings` for it: days, not reports. |
+| `message` | varchar | 5. Null: where days were listed. | What the page says in place of a list. |
