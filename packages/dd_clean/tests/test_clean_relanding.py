@@ -38,6 +38,8 @@ def _names(layer: LayerName, dataset: KnownDatasetName) -> list[str]:
         "senate.post_employment",
         "house.foreign_travel",
         "senate.lobbying_disclosures",
+        "house.disbursement_scans",
+        "house.printed_financial_disclosures",
         "orcl.rcl",
     ],
 )
