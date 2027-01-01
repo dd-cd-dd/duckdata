@@ -52,7 +52,7 @@ Sum of `DETAIL` is over all lines, [shifted rows](../../../sourcing/house/SOD_st
 | 2026Q2 | 123,701 | 457,449,563.64 | 6.0% | 449,333,548.30 | 8,116,015.34 | 2026-08-28 |
 | 2026Q3 | 118,534 | 493,976,895.02 | 4.8% | 483,868,499.87 | 10,108,395.15 | 2026-11-23 |
 
-No quarter is missing. Quarters 2009 Q3 to 2015 Q4 exist as books only.
+No quarter is missing. Quarters 2009 Q3 to 2015 Q4 exist as books only; the clean tables have [their lines](clean_tables.md#books-read-for-their-lines).
 
 ## Which rows to add
 
@@ -115,7 +115,7 @@ The correction can fall in a later quarter than the error and under another cate
 
 ## Repeated lines
 
-No key exists. 1,603 groups of lines are alike in every column, 1,891 lines too many if they were copies: 6 to 79 a quarter. Most are small and plausible as two purchases, so they are kept. Only `row_no` with `quarter` is unique.
+No key exists. In the books, 11 to 39 lines a quarter repeat another from 2010 Q4 on (5 in 2011 Q1), and 2,489 to 2,965 before: mostly a line for each of many computers bought at once, or for water. In the CSVs, 1,603 groups of lines are alike in every column, 1,891 lines too many if they were copies: 6 to 79 a quarter. Most are small and plausible as two purchases, so they are kept. Only `row_no` with `quarter` is unique.
 
 ## Breaks over time
 

@@ -82,6 +82,75 @@ def test_an_office_goes_on_to_the_page_after_its_heading(lake: Execute) -> None:
     ]
 
 
+def test_a_quarter_without_csvs_has_the_lines_of_its_book(lake: Execute) -> None:
+    assert built(
+        "select page_no, appropriation, member_name, object_class, transaction_date, "
+        "transaction_code_name, payee_name, service_end_date, description, amount_usd "
+        "from transactions where quarter = '2010Q3' order by line_no"
+    ) == [
+        (
+            page_no,
+            "MEMBERS REPRESENTATION ALLOW",
+            "JANE Q. ROE JR.",
+            object_class,
+            *cells,
+        )
+        for page_no, object_class, *cells in (
+            (
+                2,
+                "PERSONNEL COMPENSATION",
+                None,
+                None,
+                "DOE, JOHN",
+                date(2010, 9, 30),
+                "DISTRICT OFFICE MANAGER..",
+                Decimal("12000.00"),
+            ),
+            (
+                2,
+                "RENT COMMUNICATION UTILITIES",
+                date(2010, 8, 2),
+                "Accounts Payable",
+                "ACME, INC",
+                date(2010, 7, 31),
+                "TOLLS",
+                Decimal("90.00"),
+            ),
+            (
+                3,
+                "RENT COMMUNICATION UTILITIES",
+                date(2010, 8, 9),
+                "Accounts Payable",
+                "ACME, INC",
+                date(2010, 8, 31),
+                "TOLLS",
+                Decimal("-15.50"),
+            ),
+            (
+                3,
+                "RENT COMMUNICATION UTILITIES",
+                None,
+                "General Ledger",
+                None,
+                date(2010, 8, 31),
+                "TOLLS",
+                Decimal("1.00"),
+            ),
+        )
+    ]
+
+
+def test_a_book_says_how_it_was_read(lake: Execute) -> None:
+    assert built(
+        "select document_id, parse_status, first_page, last_page, office_count, "
+        "offices_reconciled, unread_lines from parses order by 1"
+    ) == [
+        ("2010Q3/single_volume", "complete", 2, 3, 1, 1, []),
+        ("2022Q3/single_volume", "in_csvs", None, None, None, None, []),
+        ("2024Q4/single_volume", "in_csvs", None, None, None, None, []),
+    ]
+
+
 def test_rows_that_miss_their_printed_total_keep_the_quarter_as_it_was(
     lake: Execute, logs: list[str]
 ) -> None:

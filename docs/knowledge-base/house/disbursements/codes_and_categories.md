@@ -36,6 +36,8 @@ Books before 2010 Q4 print two-character codes in the same place. The House [map
 | `SF` | `GL` | Credit for a flag purchase |
 | `S1`, `S3`, `S4`, `S5`, `S8` | `GL` | Charges of the supply store; photography and graphics; recording studio; telecommunications; equipment plan |
 | `CO`, `HR` | `AR` | Cash received by House accounts: from a federal body; by check or transfer |
+| `P3` | not stated | *Read*: telephone companies' bills, all with vouchers `TEL`. 744 lines, $24.8 million |
+| `IV`, `VS`, `JV` | not stated | *Read*: bills of the House's own shops and Clerk; one furniture contract; unemployment compensation entered and reversed. 165, 118 and 4 lines |
 
 The old codes told more: after 2010 a purchase order, a mass mailing and a reimbursement are all `AP`.
 

@@ -1,6 +1,6 @@
 # House disbursements: how the clean tables are derived
 
-Why `duckdata.data.house.disbursements` has its shape, the rules that turn raw into it, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](disbursements_clean_data_dictionary.md). The DDL and comments are [V59](../../../../incubator/V59__data_house_disbursements.sql), the build is [`disbursements.py`](../../../../packages/dd_clean/src/dd_clean/house/disbursements.py), the raw tables are in the [sourcing file](../../../sourcing/house/SOD_statement_of_disbursements.md#raw-tables). Counts are of the files as landed 2026-12-31, 2016 Q1 to 2026 Q3. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.house.disbursements` has its shape, the rules that turn raw into it, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](disbursements_clean_data_dictionary.md). The DDL and comments are [V59](../../../../incubator/V59__data_house_disbursements.sql) and [V60](../../../../incubator/V60__data_house_disbursements_books.sql), the build is [`disbursements.py`](../../../../packages/dd_clean/src/dd_clean/house/disbursements.py) with [`_disbursement_books.py`](../../../../packages/dd_clean/src/dd_clean/house/_disbursement_books.py) for the books, the raw tables are in the [sourcing file](../../../sourcing/house/SOD_statement_of_disbursements.md#raw-tables). Counts are of the files as landed 2026-12-31, 2009 Q3 to 2026 Q3. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 ## Shape
 
@@ -8,35 +8,37 @@ One table per question, each row as wide as the source allows.
 
 | Table | Question | Made from | Rows |
 |---|---|---|---:|
-| **`transactions`** | **What was paid, to whom, by which office? Start here** | detail CSVs, `DETAIL` rows | 4,661,539 |
-| `offices` | What did an office spend in a quarter? | `transactions` and `summary` | 45,624 |
-| `summary` | What has an office spent in its budget year so far? | summary CSVs, lines | 189,044 |
-| `totals` | What totals did the House print? | both CSVs, total rows | 455,857 |
-| `office_pages` | On which pages of the book is an office? | `pages` and `offices` | 175,743 |
+| **`transactions`** | **What was paid, to whom, by which office? Start here** | detail CSVs, `DETAIL` rows; books to 2015 Q4 | 7,412,465 |
+| `offices` | What did an office spend in a quarter? | `transactions` and `summary` | 71,512 |
+| `summary` | What has an office spent in its budget year so far? | summary CSVs, lines; books to 2015 Q4 | 295,407 |
+| `totals` | What totals did the House print? | both CSVs, total rows; books to 2015 Q4 | 683,213 |
+| `office_pages` | On which pages of the book is an office? | `pages` and `offices` | 272,645 |
+| `parses` | Was a book read whole, and does it add up? | `pages` | 73 |
 | `files` | Which files does the House offer now? | the two House pages | 159 |
 | `documents` | Which books are there, and have they text? | the PDFs | 73 |
 | `pages` | What does a page say? | the PDFs | 210,969 |
 
-Before 2016 there are no CSVs: for 2009 Q3 to 2015 Q4 the lake has the text of `pages` only.
+Before 2016 there are no CSVs: the rows of 2009 Q3 to 2015 Q4, 2,750,926 of `transactions`, are read from the text of [the books](#books-read-for-their-lines).
 
 ## Rules
 
 | Rule | Why |
 |---|---|
-| One shape for both layouts: what the files lack before 2022 Q4 is null | Those six columns cannot be told from the older rows |
+| One shape for both layouts: what the files lack before 2022 Q4 is null | Those six columns cannot be told from the older rows, nor from the books |
+| `appropriation` and `page_no` are filled until 2015 Q4 only | The book prints both; no CSV has them |
 | Totals have a table of their own | Left among the rows they triple every sum |
 | `organization` is as sent; `office_name` and `budget_year` are its two halves | The source puts the budget year in the name: `2026 HON. ADAM SMITH`, `FISCAL YEAR 2026 CLERK OF THE HOUSE` |
 | `budget_year_type` is the source's code from 2022 Q4. Before, `FISCAL YEAR` means fiscal and `HON.` legislative; the rest is null | Committees and leadership have no prefix, but so have 20 offices that turn out to be on the fiscal year |
 | `member_name` is what follows `HON.`, unless it is a vacant seat (`18TH DISTRICT OF TEXAS`) or, in 2022 Q4, a caucus | Filter `member_name is not null` for the offices of Members |
 | `coded_district` is the first four characters of a Member's `organization_code` | `LA04JOM` is Louisiana 4. It is the code's district and [often a former one until 2025 Q2](offices_and_members.md#the-district-in-a-code-can-be-out-of-date), hence the name |
-| `program`, `object_class` and `office_name` have single spaces | The CSVs put a space for a comma: `RENT  COMMUNICATION  UTILITIES`. Other text keeps them |
+| `program`, `object_class` and `office_name` have single spaces | The CSVs put a space for a comma: `RENT  COMMUNICATION  UTILITIES`, and the books' commas become one here. So these names compare over 2016; `organization` and `payee_name` keep the commas of the book |
 | Padding goes, and a blank cell is null | The source fills blanks with spaces in some columns and files only |
-| `card_merchant` is what follows `CITI PCARD-` or `CITIBANK -` in `payee_name` | 524,686 of the 1,026,216 rows paid by card name the merchant |
+| `card_merchant` is what follows `CITI PCARD-` or `CITIBANK -` in `payee_name` | From 2016 Q1, 524,686 of the 1,026,216 rows paid by card name the merchant; before, 37,877 rows do |
 | An office's pages are found by its heading | See [Pages](#pages) |
 
 ### Repairs
 
-All are made in the build; raw keeps what was sent. The 12 rows with a `repair` are printed in the book as mended, each checked by voucher and amount.
+All are made in the build, in rows of the CSVs; raw keeps what was sent. The 12 rows with a `repair` are printed in the book as mended, each checked by voucher and amount.
 
 | Repair | Rows | `repair` |
 |---|---:|---|
@@ -46,6 +48,43 @@ All are made in the build; raw keeps what was sent. The 12 rows with a `repair` 
 | 2019 Q1 writes `28-MAR-2019`, the others `1-Jul-26`: both are dates | 108,131 | |
 
 Nothing else is corrected: misspelt names, 175 services that end before they start, one that starts in 2048, and rows repeated in full are as the House sent them.
+
+### Books read for their lines
+
+`pages` has each printed line of a book as a line, in reading order, with the leader dots that fill a column. That keeps the columns apart: the lines of the 2016 Q1, 2016 Q2 and 2017 Q1 books, read the same way, match the CSVs in number (305,472), in order and, commas and the zeros before a voucher number aside, in every date, code, voucher, category and amount. They differ in 89 cells, all printed so: 55 `HEALTH INSURANCE` without the plan's letter and 34 payees worded otherwise.
+
+| Rule | Why |
+|---|---|
+| The offices are on the pages from the first with the column headings to the last with the printer's `VerDate` mark | The mail and allowance tables after them have none. `parses` has both pages |
+| A heading is known by its place: appropriation, office, program, object class. A total closes it | The House's own names change and repeat: an office, its program and its class can share one |
+| The appropriation and office a page repeats with `—Con.` must be those being read | Else the line is unread |
+| `DO` is the payee of the line above, 220,000 times until 2010 Q3 | 10 begin an object class or follow a line without payee: they keep `DO` |
+| The year of an entry date is the quarter's. On 17 rows the month is not of the quarter: `transaction_date` is null | The book prints `07–23` |
+| A service year of 70 to 99 is 19xx, all others 20xx | Two digits are printed. Misprints stay: 12 rows have a year from 2025 on, up to 2061 |
+| A transaction code of before 2010 Q4 stays; `transaction_code_name` is that of [what replaced it](codes_and_categories.md#transaction-code-data_source) | `P3`, `IV`, `VS` and `JV`, 1,031 rows, have none: the House does not say |
+| Curly quotes and long dashes become plain ones | As in the CSVs; until 2010 Q3 a minus is a dash |
+| Where a summary prints no program, `program` is null | 10 rows of 2009 Q3 to 2010 Q3, one office |
+
+Every line between those pages was read in all 26 books. Each office's rows were added up against every total printed for it, its programs and its object classes:
+
+| Year | Books | Rows | Offices | Add up to the cent | Books where all sums do |
+|---|---:|---:|---:|---:|---:|
+| 2009, from Q3 | 2 | 250,004 | 1,970 | 1,970 | 2 |
+| 2010 | 4 | 500,855 | 4,154 | 4,154 | 4 |
+| 2011 | 4 | 441,661 | 4,158 | 4,158 | 4 |
+| 2012 | 4 | 405,401 | 4,059 | 4,059 | 4 |
+| 2013 | 4 | 388,956 | 3,873 | 3,872 | 3 |
+| 2014 | 4 | 378,213 | 3,809 | 3,809 | 3 |
+| 2015 | 4 | 385,836 | 3,804 | 3,804 | 2 |
+| All | 26 | 2,750,926 | 25,827 | 25,826 | 22 |
+
+With the summaries that is 255,321 sums, of which 11 are off. All are [errors of the House](printed_book.md#errors-in-the-books), and `parses.unreconciled` has each:
+
+```sql
+select document_id, parse_status, unnest(unreconciled) as sum_off
+from duckdata.data.house.disbursements.parses
+where parse_status = 'totals_differ';
+```
 
 ### Where each raw column went
 
@@ -63,11 +102,11 @@ Nothing else is corrected: misspelt names, 175 services that end before they sta
 | `summary` | `organization`, `program`, `description`, `ytd_amount`, `qtd_amount` | `summary` or `totals`: `object_class` or `total_of`, `ytd_amount_usd`, `amount_usd` |
 | `detail`, `summary` | `quarter`, `row_no`, `url` | `quarter` and `quarter_start`, `line_no`, `file_name` (`files.url` has the address) |
 | `files` | all ten | `files`: `page` is `listed_on`, `row_no` is `listing_no`, `title` and `note` are `link_text` and `link_note`, `last_modified` is `last_modified_at` |
-| `documents` | all but the parts | `documents`; the text of `content` is in `pages` |
+| `documents` | all but the parts | `documents`; the text of `content` is in `pages`, and to 2015 Q4 its lines are in `transactions`, `summary` and `totals` |
 
 ## Querying the tables
 
-- **Sum `transactions`**, not `summary`, for what the House spent: `summary` has only the offices of the budget year running in the quarter, $14.7 of $16.6 billion.
+- **Sum `transactions`**, not `summary`, for what the House spent: `summary` has only the offices of the budget year running in the quarter, $22.1 of $24.7 billion.
 - **Group by `office_name`, filter by `budget_year`.** In one quarter an office pays bills of several budget years, each a row of `offices`.
 - **A quarter is when it was paid.** For when the service was, use `service_start_date`.
 - **Never add up `totals`** across `total_of`, nor both files.
@@ -97,7 +136,7 @@ limit 10;
 
 ### Pages
 
-`document_id` is the book that prints a transaction, and `office_pages` the pages with its office. A voucher number narrows it to the page; the book pads a number with zeros to 8 digits. Here, a payment of Speaker Johnson's office for advertisements:
+`document_id` is the book that prints a transaction. To 2015 Q4 `page_no` is its page; after, `office_pages` has the pages with its office, and a voucher number narrows it to the page; the book pads a number with zeros to 8 digits. Here, a payment of Speaker Johnson's office for advertisements:
 
 ```sql
 select p.page_no, p.page_text
@@ -107,9 +146,9 @@ inner join duckdata.data.house.disbursements.pages as p using (document_id, page
 where t.quarter = '2026Q3' and t.line_no = 60023 and contains(p.page_text, lpad(t.voucher_no, 8, '0'));
 ```
 
-An office's heading is at the top of every left-hand page, with `—Con.` after it, and where the office begins. A right-hand page without one goes on with the last office of the page before. Of 2,232,368 pairs of an office and a voucher, all but 163 are on a page of that office; the rest are nearly all payroll and benefits entries. A page can also hold only an office's heading or totals.
+An office's heading is at the top of every left-hand page, with `—Con.` after it, and where the office begins. A right-hand page without one goes on with the last office of the page before. Of 2,232,368 pairs of an office and a voucher since 2016, all but 163 are on a page of that office; the rest are nearly all payroll and benefits entries. A page can also hold only an office's heading or totals.
 
-The book words some offices otherwise: caucuses gain or lose `HON.`, and five names in `IN_BOOK` are matched by hand, such as the Democratic Whip, printed as `OFFICE OF THE MINORITY WHIP`. Every office in the CSVs has its pages.
+The book words some offices otherwise: caucuses gain or lose `HON.`, and five names in `IN_BOOK` are matched by hand, such as the Democratic Whip, printed as `OFFICE OF THE MINORITY WHIP`. Every office has its pages, and to 2015 Q4 every page a row is read from is among them.
 
 The PDF's pages are counted from 1: page 20 of the file is printed 12. Volumes repeat the pages of their quarter's whole book, so search `pages` with `document_id like '%/single_volume'`. The one exception is `2017Q4/volume_1`, pages 6 to 8: that quarter's own Statement of Accountability, in whose place the whole book reprints that of 2017 Q3. The bytes of a PDF are in [`duckdata.raw.house.disbursements.documents`](../../../sourcing/house/SOD_statement_of_disbursements.md#raw-tables).
 
@@ -123,7 +162,7 @@ The PDF's pages are counted from 1: page 20 of the file is printed 12. Volumes r
 
 ## How it is written
 
-`just build house disbursements` reads the books not read yet, then pins one lake snapshot and builds the quarters one by one from the current landing of each CSV. On 2027-01-01 the 73 books took 42 minutes on a busy machine, and a build with none to read took one to one and a half minutes. The five tables of a quarter are replaced in one transaction. So a quarter that lands or is revised needs the same command again, and a build that is killed goes on with the books it had not read. A quarter whose book has not landed yet has no `office_pages`; the log says so.
+`just build house disbursements` reads the books not read yet, then pins one lake snapshot and builds the quarters one by one from the current landing of each CSV, or from the book of a quarter that has none. On 2027-01-01 the 73 books took 42 minutes on a busy machine, and a build with none to read took three. The six tables of a quarter are replaced in one transaction. So a quarter that lands or is revised needs the same command again, and a build that is killed goes on with the books it had not read. A quarter whose book has not landed yet has no `office_pages`; the log says so.
 
 ## What a person does when a check refuses
 
@@ -134,21 +173,24 @@ The command stops at the quarter it names and exits 1. Quarters before it are re
 | `files_listed` | A CSV in raw that the last listing does not have | The scrape stopped between the two: finish it with `--resume` |
 | `rows_reconcile` | A raw row that is in neither `transactions`, `summary` nor `totals`, or in two | Look for a new `SORT SEQUENCE` or a description with `TOTALS:` |
 | `total_known` | A total that is of no object class, program or office of its row | Read the row in raw; the House may print a new kind |
-| `totals_reconcile` | Rows that do not add up to the total printed for their object class, program or office. Has never happened | A cell misread, or an error of the House's: compare the book. If it is the House's, name the office in the check |
+| `totals_reconcile` | In the CSVs, rows that do not add up to the total printed for their object class, program or office. Has never happened | A cell misread, or an error of the House's: compare the book. If it is the House's, name the office in the check |
+| `book_adds_up` | A book with more than one office in 20 that misses a printed total, more unread lines than offices, or none | The layout or the text of `pages` has changed: read the lines the message quotes in the book. Fewer are logged and in `parses` |
 | `budget_year_agrees` | A budget year code of another year than the office's name | Decide which of the two is right, or give the code's year a column |
 | `offices_unique` | An office under two budget year types or two districts | Read its codes in raw |
 | `members_have_districts` | From 2022 Q4, a name after `HON.` without a district, or the reverse | A caucus or the like: add it to `NO_PERSON` |
-| `files_agree` | More than one office in 20 whose sums differ between the two CSVs | One of them may be of another version or quarter. Fewer are logged: see below |
+| `files_agree` | More than one office in 20 whose sums differ between the two CSVs, or a book's lines and summary | One of them may be of another version or quarter. Fewer are logged: see below |
 | `offices_in_book` | More than one office in 20 without a heading in the book. Fewer are logged | The book is another quarter's, or its headings have changed. One office alone: find its voucher in `pages` and add the heading to `IN_BOOK` |
 | A conversion error | An amount or a date in a new form | Read the cell in raw |
 | A not-null constraint | A blank where there never was one | If the file is right, allow it in a new migration |
 
-### Offices that differ between the two CSVs
+### Offices that differ between lines and summary
 
-15 in 43 quarters, logged by each build. In `offices`, `amount_usd` is the detail file's and `summary_amount_usd` the summary's. The detail file's equals its own printed total each time.
+17 in 69 quarters, logged by each build. In `offices`, `amount_usd` is that of the lines and `summary_amount_usd` the summary's. That of the lines equals its own printed total but in 2013 Q2.
 
-| Quarter | Office | Detail | Summary |
+| Quarter | Office | Lines | Summary |
 |---|---|---:|---:|
+| 2013 Q2 | 2013 HON. SANFORD D. BISHOP, JR. | 304,449.06 | 304,098.06 |
+| 2014 Q2 | FISCAL YEAR 2014 OEM | 548,413.42 | 509,679.42 |
 | 2017 Q1 | FISCAL YEAR 2017 STATIONERY | 849,847.66 | 857,855.16 |
 | 2019 Q1 | FISCAL YEAR 2019 HOUSE CHILD CARE CENTER | 544,539.10 | 544,319.42 |
 | 2019 Q2 | FISCAL YEAR 2019 HOUSE CHILD CARE CENTER | 626,495.01 | 626,714.69 |
@@ -172,9 +214,9 @@ In 2021 Q2 and Q3 the summary has the difference under `FISCAL YEAR 2021 COMM ON
 - **Codes, program and object class on a total that is not of them.** There the source repeats the row above: in all 380,100 total rows of the detail files.
 - **Spaces** around cells, and double ones in `program`, `object_class` and `office_name`.
 - **Object class codes before 2022 Q4.** The names map one to one, but for `FRANKED MAIL` and `RENT COMMUNICATION UTILITIES`, both 23; the files did not state them.
-- **A check of `ytd_amount_usd`.** The lines of 25 offices do not add up to the total printed; those of the quarter all do.
-- **Which appropriation a row is of.** An office or program can have several totals, each of another appropriation by the look of it, and two can follow each other with no row between: the source does not say which rows belong to which.
-- **What only the books have:** line items before 2016, allowances, balances, mail tables and the index of employees. Their text is in `pages`.
+- **A check of `ytd_amount_usd` in the CSVs.** The lines of 25 offices do not add up to the total printed; those of the quarter all do. The books are checked.
+- **Which appropriation a row is of, from 2016.** An office or program can have several totals, each of another appropriation by the look of it, and two can follow each other with no row between: the source does not say which rows belong to which.
+- **What only the books have:** allowances, balances, mail tables and the index of employees. Their text is in `pages`.
 - **Superseded files.** Raw keeps every version landed; query it by `dd_sourced_at`.
 
 ## Reference figures
@@ -183,11 +225,12 @@ A later quarter adds to them; no check holds them.
 
 | Figure | Value |
 |---|---|
-| `transactions`, all quarters | 4,661,539 rows, $16,613,066,250.99 |
+| `transactions`, all quarters | 7,412,465 rows, $24,703,752,405.42 |
+| `transactions`, from books and from CSVs | 2,750,926 rows, $8,090,686,154.43; 4,661,539 rows, $16,613,066,250.99 |
 | `transactions`, 2016 Q1 and 2026 Q3 | $300,739,507.71 and $493,976,895.02 |
-| By `transaction_code`: `AP`, `GL`, `AR`, null | 3,390,771; 838,395; 12,246; 420,127 |
-| `totals` of an office, a program, an object class | 95,223; 103,201; 257,433 |
-| `offices` in `transactions` only, in `summary` only | 22,525; 198 |
-| Members named in `transactions` | 981 spellings |
-| `summary.amount_usd` | $14,681,948,169.35 |
+| From CSVs, by `transaction_code`: `AP`, `GL`, `AR`, null | 3,390,771; 838,395; 12,246; 420,127 |
+| `totals` of an office, a program, an object class | 135,313; 146,879; 401,021 |
+| `offices` in `transactions` only, in `summary` only | 34,678; 259 |
+| Members named in `transactions` | 1,294 spellings |
+| `summary.amount_usd` | $22,139,832,679.70 |
 | `documents` by `text_status` | `text` 73: 210,969 pages, each with text; the 69 whole books have 206,769 |

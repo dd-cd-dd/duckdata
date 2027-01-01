@@ -7,8 +7,8 @@ What the US House of Representatives spends on itself, line by line: staff pay b
 | Unit | A line: one payment, payroll entry, internal charge or adjustment of one office in one quarter |
 | Producer | The [Chief Administrative Officer of the House](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements) (CAO), under [2 U.S.C. 5535](https://uscode.house.gov/us/usc/t2/s5535/) and the direction of the Committee on House Administration |
 | Tables | Clean, in `duckdata.data.house.disbursements`: see [clean_tables.md](clean_tables.md). Raw, in `duckdata.raw.house.disbursements`: `files`, `detail`, `summary`, `documents` |
-| Time span | Lines (CSV): 2016 Q1 to 2026 Q3, 43 quarters. Books (PDF): 2009 Q3 to 2026 Q3, 69 quarters |
-| Size | 4,661,539 lines worth $16.6 billion net, 94,000 to 138,000 a quarter since 2023; books of 2,400 to 3,900 pages |
+| Time span | 2009 Q3 to 2026 Q3, 69 quarters, each with its book (PDF). Lines of 2016 Q1 on are from CSVs, earlier ones [read from the books](clean_tables.md#books-read-for-their-lines) |
+| Size | 7,412,465 lines worth $24.7 billion net, 4,661,539 of them from CSVs, 94,000 to 138,000 a quarter since 2023; books of 2,400 to 3,900 pages |
 | Frequency and lag | Quarterly, within 60 days of the quarter's end ([details](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)) |
 | Revised | Errors are corrected by new lines in a later quarter; a few files were replaced in place |
 | Not in it | Members' own salaries; who was behind a card payment; what was bought beyond a coded label; the Senate, which reports [separately](offices_and_members.md#the-senate) |
@@ -17,12 +17,18 @@ Spending by calendar year, all offices:
 
 | Year | Lines | $ million | Year | Lines | $ million |
 |---|---:|---:|---|---:|---:|
+| 2009, from Q3 | 250,004 | 680.6 | 2013 | 388,956 | 1,162.0 |
+| 2010 | 500,855 | 1,371.8 | 2014 | 378,213 | 1,159.2 |
+| 2011 | 441,661 | 1,300.0 | 2015 | 385,836 | 1,163.4 |
+| 2012 | 405,401 | 1,253.6 | | | |
 | 2016 | 385,613 | 1,191.8 | 2022 | 447,874 | 1,685.9 |
 | 2017 | 393,578 | 1,207.5 | 2023 | 492,229 | 1,794.6 |
 | 2018 | 395,184 | 1,276.8 | 2024 | 503,012 | 1,919.7 |
 | 2019 | 445,253 | 1,317.8 | 2025 | 472,546 | 1,878.7 |
 | 2020 | 361,604 | 1,432.3 | 2026, to Q3 | 376,739 | 1,458.6 |
 | 2021 | 387,907 | 1,449.4 | | | |
+
+Until 2010 Q3 each computer bought has a line of its own, so lines fall after. Counts and shares below and in the other files are of the CSVs, 2016 on, unless they name an earlier quarter.
 
 ## Quirks
 

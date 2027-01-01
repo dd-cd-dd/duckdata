@@ -18,7 +18,7 @@ Pages of the 2026 Q3 book. Its printed page numbers are 8 behind the PDF's at th
 | [Members' allowances](#members-allowances): the formula, then a table | 3242 to 3255 | No |
 | Alphabetical index of officers and employees | 3256 to 3320 | Names, without pages |
 
-The body repeats the CSV: all 1,507 office totals of 2026 Q3 are printed in it. It differs in form: commas kept (`RENT, COMMUNICATION, UTILITIES`), entry dates without the year, leading zeros on voucher numbers, `DO` for a payee repeated from the line above, and no codes. Up to 2015 Q4 it is the only source of the lines.
+The body repeats the CSV: all 1,507 office totals of 2026 Q3 are printed in it. It differs in form: commas kept (`RENT, COMMUNICATION, UTILITIES`), entry dates without the year, leading zeros on voucher numbers, `DO` for a payee repeated from the line above, and no codes. Up to 2015 Q4 it is the only source of the lines, and the clean tables [read them from it](clean_tables.md#books-read-for-their-lines).
 
 ## What only the book has
 
@@ -96,6 +96,9 @@ Most books reprint mail or message tables of earlier quarters for the Members wh
 | 2016 Q4 | The mass **mailing** table, headed October 1, 2016 to January 2, 2017, is that of 2016 Q3 again: all 424 rows read are identical, 16,392,733 pieces | The 2017 Q3 book, which prints the whole table as "Amended": 4,609,823 pieces, $1,935,452.80 |
 | 2017 Q4 | The Statement of Accountability and transactions are those of 2017 Q3 | [Volume 1](../../../sourcing/house/SOD_statement_of_disbursements.md#difficulties), landed as `2017Q4/volume_1`, pages 6 to 8 |
 | 2010 Q4 | Statement of Accountability later corrected | The 2011 Q1 book, which has both quarters |
+| 2013 Q2 | The lines of 2013 HON. SANFORD D. BISHOP, JR. for supplies add up to $8,734.04, $351.00 more than the total under them; his program and office totals are as much too low | The lines or the totals: which is right is not stated |
+| 2014 Q2 | The summary of FISCAL YEAR 2014 OEM has -$28,100.25 for equipment, the lines $10,633.75 | Which is right is not stated |
+| 2014 Q3, 2015 Q2, 2015 Q3 | Government contributions have, 200 pages after the first, a second summary of totals without a line: $200,000.00 of the year to date; $719,855.00; -$719,855.00 | The lines, which agree with the first; the amounts are in `totals` |
 
 ## The 69 books
 

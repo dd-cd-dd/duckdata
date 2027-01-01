@@ -125,7 +125,7 @@ None for house.gov or for govinfo files, metadata, sitemaps and RSS. The govinfo
 - **Payroll rows:** nearly all lack `DOCUMENT` and `TRANSACTION DATE`; `DATA SOURCE` is blank before 2022 Q4 and `GL` after.
 - **`VENDOR ID`** is zero-padded to 10 digits in 2024 Q4 only, and blank on 46% of 2026 Q3 `DETAIL` rows.
 - **No row key:** each file has 6 to 79 fully repeated `DETAIL` rows.
-- **PDF only, 2009 Q3 to 2015 Q4:** 26 files, 225 MB. All books have a text layer, so no OCR; dot leaders, "Con." headings and printer marks in the margin need parsing.
+- **PDF only, 2009 Q3 to 2015 Q4:** 26 files, 225 MB. All books have a text layer, so no OCR; the clean build [reads their lines](../../knowledge-base/house/disbursements/clean_tables.md#books-read-for-their-lines) from the text pypdf gives in its plain mode.
 
 ### Not collected
 

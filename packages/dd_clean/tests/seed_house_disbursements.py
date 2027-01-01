@@ -1,4 +1,5 @@
-"""Two quarters of ``lake.raw.house.disbursements``, one of each layout of the detail CSV.
+"""Three quarters of ``lake.raw.house.disbursements``: one of each layout of the detail CSV, and one
+that has only its book.
 
 The CSVs are cut from the House's, the employee apart, and read by the scraper's own ``read``.
 """
@@ -60,6 +61,37 @@ BOOKS: Final[Mapping[str, bytes]] = {
         ["FISCAL YEAR 2022 SUPPLIES AND MATERIALS—Con.", "OFFICE TOTALS: 10.50"],
     ),
     "2024Q4": pdf(["2024 HON. MIKE JOHNSON", "OFFICE TOTALS: 120.45"]),
+    "2010Q3": pdf(
+        ["Table of Contents"],
+        [
+            "DATE VOUCHER NO. PAYEE SERVICE DATES DESCRIPTION YTD AMOUNT QUARTERLY AMOUNT",
+            "MEMBERS REPRESENTATION ALLOW",
+            "2010 HON. JANE Q. ROE, JR.",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "PERSONNEL COMPENSATION ........ 36,000.00 12,000.00",
+            "RENT, COMMUNICATION, UTILITIES ........ 300.00 75.50",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 36,300.00 12,075.50",
+            "OFFICE TOTALS: 36,300.00 12,075.50",
+            "OFFICIAL EXPENSES OF MEMBERS",
+            "PERSONNEL COMPENSATION",
+            "DOE, JOHN ........ 07/01/10 09/30/10 DISTRICT OFFICE MANAGER.. ........ 12,000.00",
+            "PERSONNEL COMPENSATION TOTALS: 12,000.00",
+            "RENT, COMMUNICATION, UTILITIES",
+            "08\N{EN DASH}02 P1 10M00100 ACME, INC ........ 07/01/10 07/31/10 TOLLS ........ 90.00",
+            "VerDate Nov 24 2008 10:00",
+        ],
+        [
+            "MEMBERS REPRESENTATION ALLOW—Con.",
+            "2010 HON. JANE Q. ROE, JR.—Con.",
+            "08\N{EN DASH}09 P1 10M00101 DO ........ 08/01/10 08/31/10 TOLLS .... \N{EN DASH}15.50",
+            "01\N{EN DASH}05 S5 DY1008 ........ 08/01/10 08/31/10 TOLLS ........ 1.00",
+            "RENT, COMMUNICATION, UTILITIES TOTALS: 75.50",
+            "OFFICIAL EXPENSES OF MEMBERS TOTALS: 12,075.50",
+            "OFFICE TOTALS: 12,075.50",
+            "VerDate Nov 24 2008 10:00",
+        ],
+        ["DOE, JOHN ........ 2"],
+    ),
 }
 """A page that goes on with an office says so only on the left-hand side."""
 

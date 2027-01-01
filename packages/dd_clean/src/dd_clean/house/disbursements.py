@@ -1,10 +1,11 @@
 """``lake.data.house.disbursements``: what the House spends, by payment, by office and by page.
 
 ``build`` reads the books first (``documents`` and ``pages``, only those not read yet), then, at one
-lake snapshot, each quarter's two CSVs. A quarter's ``transactions``, ``totals``, ``summary``,
-``offices`` and ``office_pages`` are checked against the totals the House prints among the rows and
-replaced together, so a quarter that is refused keeps what it had. The columns:
-``incubator/V59__data_house_disbursements.sql``; the rules:
+lake snapshot, each quarter: its two CSVs, or up to 2015 Q4, which has none, the text of its book.
+A quarter's ``transactions``, ``totals``, ``summary``, ``offices``, ``office_pages`` and ``parses``
+are checked against the totals the House prints among the rows and replaced together, so a quarter
+that is refused keeps what it had. The columns: ``incubator/V59__data_house_disbursements.sql`` and
+``V60``; the rules:
 ``docs/knowledge-base/house/disbursements/clean_tables.md``.
 """
 
@@ -17,7 +18,7 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
-from dd_clean._documents import pages_table, write_documents
+from dd_clean._documents import documents_table, pages_table, write_documents
 from dd_clean._lake import Declared, LakeFrame, Table, columns, landed
 from dd_clean._polars import (
     CheckError,
@@ -28,6 +29,7 @@ from dd_clean._polars import (
     snapshot,
     unique_key,
 )
+from dd_clean.house._disbursement_books import Book, Entry, read_book
 from dd_scrape.house.disbursements import ADDED, COLUMNS
 from duckdata import LINEAGE
 from duckdata.registry import table
@@ -46,6 +48,7 @@ class Transactions(TypedDict, closed=True):
     organization_code: nw.String
     member_name: nw.String
     coded_district: nw.String
+    appropriation: nw.String
     program: nw.String
     program_code: nw.String
     object_class: nw.String
@@ -65,6 +68,7 @@ class Transactions(TypedDict, closed=True):
     repair: nw.String
     file_name: nw.String
     document_id: nw.String
+    page_no: nw.Int32
     dd_effective_date: nw.Date
     dd_as_at_date: nw.Datetime
     dd_sourced_at: nw.Datetime
@@ -80,11 +84,14 @@ class Totals(TypedDict, closed=True):
     organization: nw.String
     office_name: nw.String
     total_of: nw.String
+    appropriation: nw.String
     program: nw.String
     object_class: nw.String
     amount_usd: nw.Decimal
     ytd_amount_usd: nw.Decimal
     file_name: nw.String
+    document_id: nw.String
+    page_no: nw.Int32
     dd_effective_date: nw.Date
     dd_as_at_date: nw.Datetime
     dd_sourced_at: nw.Datetime
@@ -101,11 +108,14 @@ class Summary(TypedDict, closed=True):
     budget_year: nw.Int32
     budget_year_type: nw.String
     member_name: nw.String
+    appropriation: nw.String
     program: nw.String
     object_class: nw.String
     amount_usd: nw.Decimal
     ytd_amount_usd: nw.Decimal
     file_name: nw.String
+    document_id: nw.String
+    page_no: nw.Int32
     dd_effective_date: nw.Date
     dd_as_at_date: nw.Datetime
     dd_sourced_at: nw.Datetime
@@ -144,6 +154,28 @@ class OfficePages(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
+class Parses(TypedDict, closed=True):
+    """The columns of ``lake.data.house.disbursements.parses``."""
+
+    document_id: nw.String
+    quarter: nw.String
+    parse_status: nw.String
+    first_page: nw.Int32
+    last_page: nw.Int32
+    transaction_count: nw.Int32
+    summary_count: nw.Int32
+    total_count: nw.Int32
+    office_count: nw.Int32
+    offices_reconciled: nw.Int32
+    sums_checked: nw.Int32
+    sums_reconciled: nw.Int32
+    unreconciled: nw.List
+    unread_lines: nw.List
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
 class Files(TypedDict, closed=True):
     """The columns of ``lake.data.house.disbursements.files``."""
 
@@ -170,6 +202,7 @@ type TotalsRows = Annotated[pl.DataFrame, Totals]
 type SummaryRows = Annotated[pl.DataFrame, Summary]
 type OfficesRows = Annotated[pl.DataFrame, Offices]
 type OfficePagesRows = Annotated[pl.DataFrame, OfficePages]
+type ParsesRows = Annotated[pl.DataFrame, Parses]
 type FilesRows = Annotated[pl.DataFrame, Files]
 
 _USD: Final = nw.Decimal(18, 2)
@@ -200,6 +233,11 @@ OFFICE_PAGES: Final = Table[LakeFrame, OfficePagesRows](
     columns(OfficePages),
     ("document_id", "page_no", "organization"),
 )
+PARSES: Final = Table[LakeFrame, ParsesRows](
+    table("data", "house.disbursements", "parses"),
+    columns(Parses, unreconciled=nw.List(nw.String()), unread_lines=nw.List(nw.String())),
+    ("document_id",),
+)
 FILES: Final = Table[LakeFrame, FilesRows](
     table("data", "house.disbursements", "files"),
     columns(Files, last_modified_at=nw.Datetime("us", "UTC")),
@@ -208,7 +246,7 @@ FILES: Final = Table[LakeFrame, FilesRows](
 
 
 class Built(NamedTuple):
-    """The rows of one quarter's two CSVs."""
+    """The rows of one quarter's two CSVs, or of its book."""
 
     transactions: pl.DataFrame
     totals: pl.DataFrame
@@ -245,9 +283,21 @@ TRANSACTION_CODES: Final = {
     "AR": "Accounts Receivable",
     "GL": "General Ledger",
 }
+OLD_CODES: Final = {
+    **dict.fromkeys(
+        ["CB", "C1", "C2", "C3", "F1", "F2", "P1", "P2", "P5", "P6", "P7", "P9", "OP", "O4"],
+        "AP",
+    ),
+    **dict.fromkeys(["O5", "S6", "S7"], "AP"),
+    **dict.fromkeys(("HV", "PR", "SF", "S1", "S3", "S4", "S5", "S8"), "GL"),
+    **dict.fromkeys(("CO", "HR"), "AR"),
+}
+"""What the House says replaced each code of up to 2010 Q3, on the same page. It leaves out four."""
 """The House's: https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/transaction-codes."""
 NO_PERSON: Final = r"\b(?:DIST(?:RICT)? OF|CAUCUS|COALITION|STUDY COMMITTEE|ACTIONS TEAM|ENERGY &)"
 """What follows ``HON.`` where the office is a vacant seat or, in 2022 Q4, a caucus."""
+MERCHANT: Final = r"^(?:CITI PCARD|CITIBANK) ?-\s*(\S.*)$"
+"""The shop, in the payee of a card purchase."""
 IN_BOOK: Final = {
     "2019 OFFICE OF THE DEMOCRATIC WHIP": "2019 OFFICE OF THE MINORITY WHIP",
     "2020 OFFICE OF THE DEMOCRATIC WHIP": "2020 OFFICE OF THE MINORITY WHIP",
@@ -267,8 +317,8 @@ def _text(column: str) -> pl.Expr:
 
 
 def _label(column: str) -> pl.Expr:
-    """``_text`` with single spaces: the source has one for each comma it drops."""
-    return _text(column).str.replace_all(r"\s+", " ")
+    """``_text`` with single spaces: a CSV has one for each comma of the book."""
+    return _text(column).str.replace_all(r"[\s,]+", " ")
 
 
 def _usd(column: str) -> pl.Expr:
@@ -292,6 +342,8 @@ def _office(document_id: str, file_name: str) -> list[pl.Expr]:
         .alias("member_name"),
         pl.lit(file_name).alias("file_name"),
         pl.lit(document_id).alias("document_id"),
+        pl.lit(None, pl.String()).alias("appropriation"),
+        pl.lit(None, pl.Int32()).alias("page_no"),
     ]
 
 
@@ -373,7 +425,7 @@ def build_transactions(detail: pl.DataFrame, document_id: str, file_name: str) -
             transaction_code_name=_text("data_source").replace_strict(TRANSACTION_CODES),
             voucher_no=_text("document"),
             payee_name=payee,
-            card_merchant=payee.str.extract(r"^(?:CITI PCARD|CITIBANK) ?-\s*(\S.*)$"),
+            card_merchant=payee.str.extract(MERCHANT),
             vendor_id=_text("vendor_id").str.replace(r"^0+(\d+)$", "$1"),
             service_start_date=day("perform_start_dt"),
             service_end_date=day("perform_end_dt"),
@@ -389,7 +441,9 @@ def build_transactions(detail: pl.DataFrame, document_id: str, file_name: str) -
     )
 
 
-def build_summary(summary: pl.DataFrame, offices: pl.DataFrame, file_name: str) -> pl.DataFrame:
+def build_summary(
+    summary: pl.DataFrame, offices: pl.DataFrame, document_id: str, file_name: str
+) -> pl.DataFrame:
     """A row per line of ``summary``, a quarter's file, that is no total.
 
     The file has no budget year code: ``offices``, the quarter's ``transactions``, tell the type of
@@ -400,7 +454,7 @@ def build_summary(summary: pl.DataFrame, offices: pl.DataFrame, file_name: str) 
         summary.lazy()
         .filter(~pl.col("description").str.contains("TOTALS:", literal=True))
         .with_columns(
-            *_office("", file_name),
+            *_office(document_id, file_name),
             program=_label("program"),
             object_class=_label("description"),
             amount_usd=_usd("qtd_amount"),
@@ -415,7 +469,7 @@ def build_summary(summary: pl.DataFrame, offices: pl.DataFrame, file_name: str) 
 
 
 def build_totals(
-    detail: pl.DataFrame, summary: pl.DataFrame, file_names: tuple[str, str]
+    detail: pl.DataFrame, summary: pl.DataFrame, document_id: str, file_names: tuple[str, str]
 ) -> pl.DataFrame:
     """A row per total printed in a quarter's two files, in the order of ``file_names``.
 
@@ -456,7 +510,7 @@ def build_totals(
     )
     return (
         printed.sort("file_kind", "row_no")
-        .with_columns(*_office("", ""))
+        .with_columns(*_office(document_id, ""))
         .with_columns(
             file_name=pl.col("file"),
             total_of=pl.when(of == "OFFICE")
@@ -537,7 +591,7 @@ def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFra
         .drop("page_text")
         .explode("line")
         .with_columns(
-            heading=pl.when(line.str.contains(r"^(?:FISCAL YEAR )?\d{4} [A-Z]")).then(
+            heading=pl.when(line.str.contains(r"^(?:FISCAL YEAR )?\d{4} [A-Z\d]")).then(
                 plain(line.str.replace(r"\s*\p{Pd}+\s*Con\.?$", ""))
             )
         )
@@ -566,6 +620,170 @@ def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFra
     )
 
 
+def build_book(
+    book: Book, quarter: str, document_id: str, file_name: str, landed_as: pl.DataFrame
+) -> Built:
+    """The rows of a quarter that only its ``book`` has, in the columns of the CSVs.
+
+    ``landed_as`` is the one row of lineage of the book. Names lose their commas where a CSV has
+    none. An entry has its month and day: the year is that of the quarter, and a date outside the
+    quarter stays null. ``DO`` is the payee of the line above, and stays where that line is of
+    another object class or has none. A service date of 70 to 99 is of the last century.
+    """
+    entries: pl.LazyFrame = (
+        pl.LazyFrame(
+            book.entries,
+            {name: pl.Int32() if name.endswith("_no") else _TEXT for name in Entry._fields},
+            orient="row",
+        )
+        .rename({"line_no": "row_no", "page_no": "page", "appropriation": "fund"})
+        .join(landed_as.lazy(), how="cross")
+        .with_columns(quarter=pl.lit(quarter))
+        .with_columns(
+            *_office(document_id, file_name),
+            run=pl.struct("kind", "organization", "program", "object_class").rle_id(),
+        )
+        .with_columns(
+            appropriation=_text("fund"),
+            page_no="page",
+            budget_year_type=_year_type(pl.lit(None, _TEXT)),
+            program=_label("program"),
+            object_class=_label("object_class"),
+            total_of=_text("total_of"),
+            payee=_text("payee"),
+            amount_usd=pl.col("amount").str.replace_all(",", "").cast(pl.Decimal(18, 2)),
+            ytd_amount_usd=_text("year_to_date").str.replace_all(",", "").cast(pl.Decimal(18, 2)),
+            file_kind=pl.when(pl.col("year_to_date") == "")
+            .then(pl.lit("detail"))
+            .otherwise(pl.lit("summary")),
+        )
+    )
+    above: pl.Expr = (
+        pl.when(pl.col("payee").ne_missing("DO"))
+        .then(pl.col("payee").fill_null(""))
+        .forward_fill()
+        .over("run")
+        .replace("", None)
+    )
+    day: pl.Expr = pl.concat_str(pl.lit(quarter[:4]), "day", separator="-")
+    of_quarter: pl.Expr = (pl.col("day").str.slice(0, 2).cast(pl.Int32, strict=False) + 2) // 3
+    transactions: pl.DataFrame = (
+        entries.filter(pl.col("kind") == "transaction")
+        .with_columns(payee_name=pl.coalesce(above, "payee"))
+        .with_columns(
+            *(
+                pl.lit(None, _TEXT).alias(c)
+                for c in (
+                    "organization_code",
+                    "coded_district",
+                    "program_code",
+                    "object_class_code",
+                    "object_code",
+                    "vendor_id",
+                    "repair",
+                )
+            ),
+            description=_text("description"),
+            transaction_date=pl.when(of_quarter == int(quarter[-1])).then(day).str.to_date(),
+            transaction_code=_text("code"),
+            transaction_code_name=_text("code")
+            .replace(OLD_CODES)
+            .replace_strict(TRANSACTION_CODES, default=None),
+            voucher_no=_text("voucher"),
+            card_merchant=pl.col("payee_name").str.extract(MERCHANT),
+            service_start_date=_text("start").str.to_date("%m/%d/%y"),
+            service_end_date=_text("end").str.to_date("%m/%d/%y"),
+        )
+        .select(TRANSACTIONS.schema.names())
+        .collect()
+    )
+    totals: pl.DataFrame = (
+        entries.filter(pl.col("kind") == "total").select(TOTALS.schema.names()).collect()
+    )
+    summary: pl.DataFrame = (
+        entries.filter(pl.col("kind") == "summary").select(SUMMARY.schema.names()).collect()
+    )
+    return Built(transactions, totals, summary, build_offices(transactions, summary))
+
+
+def sums(built: Built) -> pl.DataFrame:
+    """What the rows of each office, program and object class add up to, and its printed totals.
+
+    An office or program can have several totals, one per appropriation: they are ``printed`` as
+    one. The lines of a summary are its object classes, which have no total; a few name no program.
+    """
+    keys: list[str] = ["organization", "program", "object_class"]
+    return pl.concat(
+        rows.lazy()
+        .filter(pl.col(keys[depth]).is_not_null())
+        .group_by(keys[: depth + 1])
+        .agg(added=pl.col(amount).sum())
+        .join(
+            built.totals.lazy()
+            .filter((pl.col("file_kind") == kind) & (pl.col("total_of") == total_of))
+            .group_by(keys[: depth + 1])
+            .agg(printed=pl.col(amount).sum()),
+            on=keys[: depth + 1],
+            how="full",
+            coalesce=True,
+        )
+        .select(
+            pl.lit(kind).alias("file_kind"),
+            pl.lit(amount).alias("amount"),
+            pl.lit(total_of).alias("total_of"),
+            *keys[: depth + 1],
+            *(pl.lit(None, _TEXT).alias(c) for c in keys[depth + 1 :]),
+            "added",
+            "printed",
+        )
+        for kind, amount, rows, depths in (
+            ("detail", "amount_usd", built.transactions, 3),
+            ("summary", "amount_usd", built.summary, 2),
+            ("summary", "ytd_amount_usd", built.summary, 2),
+        )
+        for depth, total_of in enumerate(("office", "program", "object_class")[:depths])
+    ).collect()
+
+
+def build_parse(
+    document_id: str, book: Book, built: Built, landed_as: pl.DataFrame
+) -> pl.DataFrame:
+    """The row of ``parses`` of a ``book`` that was read: how much of it, and whether it adds up."""
+    totals: pl.DataFrame = sums(built)
+    off: pl.DataFrame = totals.filter(pl.col("added").ne_missing(pl.col("printed"))).sort(
+        "file_kind", "amount", "organization", "program", "object_class"
+    )
+    offices: pl.Series = built.transactions["organization"].unique()
+    missed: pl.Series = off.filter(pl.col("file_kind") == "detail")["organization"].unique()
+    status: str = "lines_unread" if book.unread else "totals_differ" if len(off) else "complete"
+    return landed_as.select(
+        document_id=pl.lit(document_id),
+        quarter=pl.lit(document_id[:6]),
+        parse_status=pl.lit(status if book.entries else "no_lines"),
+        first_page=pl.lit(book.first_page or None, pl.Int32()),
+        last_page=pl.lit(book.last_page or None, pl.Int32()),
+        transaction_count=pl.lit(built.transactions.height, pl.Int32()),
+        summary_count=pl.lit(built.summary.height, pl.Int32()),
+        total_count=pl.lit(built.totals.height, pl.Int32()),
+        office_count=pl.lit(len(offices), pl.Int32()),
+        offices_reconciled=pl.lit(
+            len(offices.filter(~offices.is_in(missed.implode()))), pl.Int32()
+        ),
+        sums_checked=pl.lit(totals.height, pl.Int32()),
+        sums_reconciled=pl.lit(totals.height - off.height, pl.Int32()),
+        unreconciled=pl.lit(
+            [
+                f"{kind} {amount}, {of}: {' / '.join(filter(None, names))}: {printed} printed, "
+                f"{added} added up"
+                for kind, amount, of, *names, added, printed in off.iter_rows()
+            ],
+            pl.List(_TEXT),
+        ),
+        unread_lines=pl.lit(book.unread, pl.List(_TEXT)),
+        **{c: pl.col(c) for c in LINEAGE},
+    ).select(PARSES.schema.names())
+
+
 def build_files(files: pl.DataFrame) -> pl.DataFrame:
     """A row per file of the last listing."""
     year: pl.Expr = pl.col("quarter").str.slice(0, 4).cast(pl.Int32)
@@ -588,51 +806,40 @@ def build_files(files: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def check(quarter: str, built: Built, raw_rows: tuple[int, int]) -> None:
-    """``CheckError`` naming the first broken invariant of a quarter.
-
-    ``raw_rows`` are those of its detail and summary files. The House's own sums differ between the
-    two for a few offices: those are logged.
-    """
-    transactions, totals, summary, offices = built
+def check_csvs(quarter: str, built: Built, raw_rows: tuple[int, int]) -> None:
+    """``CheckError`` if not every row of a quarter's two files is built and adds up."""
+    transactions, totals, summary, _ = built
     rows_built: tuple[int, int] = (
         transactions.height + totals.filter(pl.col("file_kind") == "detail").height,
         summary.height + totals.filter(pl.col("file_kind") == "summary").height,
     )
     if rows_built != raw_rows:
         raise CheckError("rows_reconcile", f"{quarter}: {raw_rows} rows in raw, {rows_built} built")
-    for target, rows in ((TRANSACTIONS, transactions), (TOTALS, totals), (SUMMARY, summary)):
-        unique_key(target.name, target.key, rows.lazy())
     refuse(
         TOTALS.name,
         "total_known",
         f"{quarter}: a total is of the object class or program of its row, or of the office.",
         totals.lazy().filter(pl.col("total_of").str.starts_with("? ")),
     )
-    for kind, rows in (("detail", transactions), ("summary", summary)):
-        for total_of, by in (
-            ("office", ["organization"]),
-            ("program", ["organization", "program"]),
-            ("object_class", ["organization", "program", "object_class"]),
-        ):
-            if (kind, total_of) == ("summary", "object_class"):  # its lines are those
-                continue
-            printed: pl.LazyFrame = (
-                totals.lazy()
-                .filter((pl.col("file_kind") == kind) & (pl.col("total_of") == total_of))
-                .group_by(by)
-                .agg(printed=pl.col("amount_usd").sum())
-            )
-            refuse(
-                TOTALS.name,
-                "totals_reconcile",
-                f"{quarter}: the rows of the {kind} file add up to each {total_of} total in it.",
-                rows.lazy()
-                .group_by(by)
-                .agg(added=pl.col("amount_usd").sum())
-                .join(printed, on=by, how="full", coalesce=True)
-                .filter(pl.col("added").ne_missing(pl.col("printed"))),
-            )
+    refuse(
+        TOTALS.name,
+        "totals_reconcile",
+        f"{quarter}: the rows add up to each total of the quarter printed among them.",
+        sums(built)
+        .lazy()
+        .filter((pl.col("amount") == "amount_usd") & pl.col("added").ne_missing(pl.col("printed"))),
+    )
+
+
+def check(quarter: str, built: Built) -> None:
+    """``CheckError`` naming the first broken invariant of a quarter.
+
+    The House's own sums differ between the lines and the summary for a few offices: those are
+    logged.
+    """
+    transactions, totals, summary, offices = built
+    for target, rows in ((TRANSACTIONS, transactions), (TOTALS, totals), (SUMMARY, summary)):
+        unique_key(target.name, target.key, rows.lazy())
     refuse(
         OFFICES.name,
         "offices_unique",
@@ -670,7 +877,43 @@ def check(quarter: str, built: Built, raw_rows: tuple[int, int]) -> None:
     for name, amount, summed in unlike.select(
         "organization", "amount_usd", "summary_amount_usd"
     ).iter_rows():
-        logger.warning(f"{quarter} {name}: {amount} in the detail file, {summed} in the summary")
+        logger.warning(f"{quarter} {name}: {amount} in the lines, {summed} in the summary")
+
+
+def from_csvs(
+    con: duckdb.DuckDBPyConnection,
+    quarter: str,
+    document_id: str,
+    file_names: tuple[str, str],
+    version: int,
+) -> Built:
+    """The rows of a quarter from its detail and summary CSVs, called ``file_names``, checked."""
+    detail, summary = (
+        read(
+            con, raw, columns=raw.schema.names(), version=version, files={"quarter": quarter}
+        ).collect()
+        for raw in (RAW_DETAIL, RAW_SUMMARY)
+    )
+    code: pl.Expr = _text("fiscal_year_or_legislative_year")
+    refuse(
+        TRANSACTIONS.name,
+        "budget_year_agrees",
+        f"{quarter}: the budget year code, as LY2026, has the year organization starts with.",
+        detail.lazy()
+        .filter(~pl.col("organization").str.contains(code.str.slice(2)))
+        .select("organization", "fiscal_year_or_legislative_year")
+        .unique(),
+    )
+    transactions: pl.DataFrame = build_transactions(mended(detail), document_id, file_names[0])
+    lines: pl.DataFrame = build_summary(summary, transactions, document_id, file_names[1])
+    built = Built(
+        transactions,
+        build_totals(detail, summary, document_id, file_names),
+        lines,
+        build_offices(transactions, lines),
+    )
+    check_csvs(quarter, built, (detail.height, summary.height))
+    return built
 
 
 def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
@@ -682,6 +925,10 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     )
     unique_key(FILES.name, FILES.key, listed.lazy())
     names: dict[str, str] = dict(listed.select("url", "file_name").iter_rows())
+    texts = documents_table("house.disbursements")
+    documents: pl.DataFrame = read(
+        con, texts, columns=["document_id", "url", *LINEAGE], version=version
+    ).collect()
     files: dict[tuple[str, str], str] = {}
     pages = pages_table("house.disbursements")
     for kind, raw in (("detail", RAW_DETAIL), ("summary", RAW_SUMMARY)):
@@ -694,44 +941,82 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
             "finish it with --resume",
         )
     written[FILES.name] = replace(con, FILES, listed)
-    for quarter in sorted({quarter for quarter, _ in files}):
-        detail, summary = (
-            read(
-                con, raw, columns=raw.schema.names(), version=version, files={"quarter": quarter}
-            ).collect()
-            for raw in (RAW_DETAIL, RAW_SUMMARY)
-        )
-        code: pl.Expr = _text("fiscal_year_or_legislative_year")
-        refuse(
-            TRANSACTIONS.name,
-            "budget_year_agrees",
-            f"{quarter}: the budget year code, as LY2026, has the year organization starts with.",
-            detail.lazy()
-            .filter(~pl.col("organization").str.contains(code.str.slice(2)))
-            .select("organization", "fiscal_year_or_legislative_year")
-            .unique(),
-        )
-        file_names = (names[files[quarter, "detail"]], names[files[quarter, "summary"]])
+    of: pl.Expr = pl.col("document_id").str.slice(0, 6)
+    for quarter in sorted({q for q, _ in files} | set(documents.select(of).to_series())):
         document_id: str = f"{quarter}/single_volume"
-        transactions: pl.DataFrame = build_transactions(mended(detail), document_id, file_names[0])
-        lines: pl.DataFrame = build_summary(summary, transactions, file_names[1])
-        offices: pl.DataFrame = build_offices(transactions, lines)
-        built = Built(transactions, build_totals(detail, summary, file_names), lines, offices)
-        check(quarter, built, (detail.height, summary.height))
-        book: pl.DataFrame = read(
-            con,
-            pages,
-            columns=pages.schema.names(),
-            where=f"document_id = '{document_id}'",
-            version=version,
-        ).collect()
-        found: pl.DataFrame = build_office_pages(book, offices)
+        landed_as: pl.DataFrame = documents.filter(pl.col("document_id") == document_id)
+        book: pl.DataFrame = (
+            read(
+                con,
+                pages,
+                columns=pages.schema.names(),
+                where=f"document_id = '{document_id}'",
+                version=version,
+            )
+            .sort("page_no")
+            .collect()
+        )
+        parses: pl.DataFrame = (
+            documents.filter(of == quarter)
+            .with_columns(
+                quarter=of,
+                parse_status=pl.when(pl.col("document_id") == document_id)
+                .then(pl.lit("in_csvs"))
+                .otherwise(pl.lit("part_of_book")),
+                unreconciled=pl.lit([], pl.List(_TEXT)),
+                unread_lines=pl.lit([], pl.List(_TEXT)),
+            )
+            .select(
+                pl.col(c)
+                if c in ("quarter", "parse_status", "unreconciled", "unread_lines")
+                or c in documents.columns
+                else pl.lit(None, pl.Int32()).alias(c)
+                for c in PARSES.schema.names()
+            )
+        )
+        if (quarter, "detail") in files:
+            built = from_csvs(
+                con,
+                quarter,
+                document_id,
+                (names[files[quarter, "detail"]], names[files[quarter, "summary"]]),
+                version,
+            )
+        elif book.is_empty():
+            logger.warning(f"{quarter}: neither its CSVs nor its book has landed")
+            continue
+        else:
+            printed: Book = read_book(book.select("page_no", "page_text").iter_rows())
+            built = build_book(
+                printed,
+                quarter,
+                document_id,
+                names[landed_as["url"].item()],
+                landed_as.select(LINEAGE),
+            )
+            parse: pl.DataFrame = build_parse(document_id, printed, built, landed_as)
+            parses = pl.concat([parses.filter(pl.col("document_id") != document_id), parse])
+            for status, count, reconciled, unlike, unread in parse.select(
+                "parse_status", "office_count", "offices_reconciled", "unreconciled", "unread_lines"
+            ).iter_rows():
+                if (count - reconciled) * TOLERATED > count or len(unread) > count or not count:
+                    raise CheckError(
+                        "book_adds_up",
+                        f"{document_id}: {status}, {reconciled} of {count} offices add up to their "
+                        f"totals, {len(unread)} lines unread: {[*unread, *unlike][:5]}",
+                    )
+                for line in [*unread, *unlike]:
+                    logger.warning(f"{document_id}: {line}")
+        check(quarter, built)
+        offices: pl.DataFrame = built.offices
         staged: list[tuple[Declared, pl.DataFrame]] = [
-            *zip((TRANSACTIONS, TOTALS, SUMMARY, OFFICES), built, strict=True)
+            *zip((TRANSACTIONS, TOTALS, SUMMARY, OFFICES), built, strict=True),
+            (PARSES, parses),
         ]
         if book.is_empty():
             logger.warning(f"{quarter}: its book has not landed, so its offices have no pages")
         else:
+            found: pl.DataFrame = build_office_pages(book, offices)
             staged.append((OFFICE_PAGES, found))
             missing = offices.join(found, on="organization", how="anti")["organization"].to_list()
             if len(missing) * TOLERATED > offices.height:
@@ -745,5 +1030,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         replace_together(con, staged, where=f"quarter = '{quarter}'")
         for target, rows in staged:
             written[target.name] = written.get(target.name, 0) + rows.height
-        logger.info(f"{quarter}: {transactions.height:,} transactions, {offices.height:,} offices")
+        logger.info(
+            f"{quarter}: {built.transactions.height:,} transactions, {offices.height:,} offices"
+        )
     return written
