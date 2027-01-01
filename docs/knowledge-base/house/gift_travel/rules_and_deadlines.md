@@ -33,7 +33,15 @@ One relative may come at the sponsor's expense: a spouse, parent, child, grandch
 
 A non-profit has no privilege: it meets the same conditions as a company (203). Since 2021 whoever gives money, services or goods for the trip knowing that House people may take part is an "additional sponsor" and files a form (104(a), 104(h)).
 
-A sponsor's statements are its own. The Committee found false or incomplete ones about the source of the money in three sets of trips it had approved: to the Caribbean in [2007 and 2008](https://ethics.house.gov/committee-reports/matter-investigation-officially-connected-travel-house-members-attend-carib-news/), to Turkey in [2008](https://ethics.house.gov/committee-reports/matter-allegations-relating-staff-travel-provided-turkish-coalition-america-august/), and to Azerbaijan in [2013](https://ethics.house.gov/committee-reports/matter-allegations-related-officially-connected-travel-azerbaijan-2013/).
+No lobbyist or foreign agent may come along on any part of a trip, whoever pays, but for a university's (204.2, 204.3).
+
+A sponsor's statements are its own, and false ones to the Committee are [a crime](https://uscode.house.gov/us/usc/t18/s1001/) (206). What the Committee found about trips it had approved:
+
+| Trips | Finding |
+|---|---|
+| Carib News conferences in the Caribbean, [2007 and 2008](https://ethics.house.gov/committee-reports/matter-investigation-officially-connected-travel-house-members-attend-carib-news/) | Many sponsors were not named, and people tied to the sponsor made false statements, for which one was convicted. The travellers had to refund the trips ([summary, page 5](https://www.govinfo.gov/content/pkg/CRPT-113hrpt176/pdf/CRPT-113hrpt176.pdf)) |
+| Turkey, [August 2008](https://www.govinfo.gov/content/pkg/CRPT-113hrpt176/pdf/CRPT-113hrpt176.pdf) | One of two sponsors, the Turkish Coalition of America, retained a lobbyist, so the trip was too long for it. The one form filed, by the other sponsor, did not show it. The Committee found no false statement by the Coalition, and took no further action |
+| Azerbaijan, [2013](https://www.govinfo.gov/content/pkg/CRPT-114hrpt239/pdf/CRPT-114hrpt239.pdf) | The sponsors made false statements about the source of the money, the travellers did not know. Who paid in the end was not established |
 
 ## How long a trip may be
 
@@ -45,16 +53,18 @@ A sponsor's statements are its own. The Committee found false or incomplete ones
 
 - **A one-day event can span three dates,** with two nights. It is then `return_date` minus `departure_date` = 2, the most frequent length: 4,355 of 10,007 dated filings in the index.
 - **A lawful trip abroad can span nine dates or more,** as travel days do not count.
-- **The traveller may stay on at his own expense,** up to as many days as the sponsor's programme and at most 7 abroad or 96 hours at home (312). Those days are on the forms, not in the index: departure and return are [the sponsor's days](#what-the-dates-and-places-mean).
+- **The traveller may stay on at his own expense,** up to as many days as the sponsor's programme and at most 7 abroad or 96 hours at home (312(a), (d)). Whoever pays for half of the transport may stay longer (312(f)). Those days are on the forms, not in the index: departure and return are [the sponsor's days](#what-the-dates-and-places-mean).
 
 ## What the sponsor may pay for
 
 Transport in coach or business class; first class or a charter only with a stated reason, such as a journey of over 14 hours (305). Lodging and meals, at cost and never as a daily allowance. Other expenses that the trip needs, such as visas, interpreters, security and insurance, but no entertainment (310).
 
+What the sponsor does not cover, a Member may pay from personal or principal campaign funds, for staff too; staff may not pay it themselves, and House funds may not be used (314). A trip can also have a second purpose that somebody else pays for (313.2). So the sponsor's costs are not always the whole cost of a trip.
+
 ## What the dates and places mean
 
 - **Departure** is "the day the Trip Sponsor begins paying", **return** the day it "stops paying" (104(e), (f)).
-- **Destination** is where official activity takes place, as city and state, or city and country. A stopover is not one (104(i)). In practice many filings name the country alone.
+- **Destination** is where official activity takes place, as city and state, or city and country. A stopover is not one (104(i)). It must be over 35 miles from the Capitol, and as a rule 35 miles or more from the nearest district office if it is in the Member's own district (302). In practice many filings name the country alone.
 
 ## Deadlines
 
@@ -67,9 +77,9 @@ Transport in coach or business class; first class or a charter only with a state
 | The next business day | If the 15th day is a weekend or a federal holiday | 601.1 |
 | As soon as practicable | An amendment, where the first filing gave estimates | 603(b) |
 
-[Day 1 is the day after the return](https://ethics.house.gov/travel-calculator/). `dd_effective_date` is the 15th day, without the move for weekends and holidays. So a filing one to four days after it is not proof of lateness, and no column says when it was filed.
+[Day 1 is the day after the return](https://ethics.house.gov/travel-calculator/). `dd_effective_date` is the 15th day, without the move for weekends and holidays. So a filing one to four days after it is not proof of lateness. When it was filed is not in the lists; [some PDFs show it](coverage_and_comparability.md#how-late-filings-are).
 
-Who travels without approval must repay the sponsor, and the Committee gives none afterwards but in exceptional circumstances (505).
+Who travels without approval must repay the sponsor, and the Committee gives none afterwards but in exceptional circumstances (505). It may refuse further trips of a sponsor after a breach, such as a post-travel disclosure not filed (506), and a traveller's false statements are a crime as a sponsor's are (404.1).
 
 ## How long they stay public
 

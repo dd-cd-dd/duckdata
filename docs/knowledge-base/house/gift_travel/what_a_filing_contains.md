@@ -1,6 +1,6 @@
 # House gift travel: what a filing contains
 
-The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`, its forms in columns from [`trip_documents`](clean_tables.md#what-the-forms-give) on, where they are not scans. Figures on PDFs are of those landed by 2027-01-01 00:00 UTC, all of 2020 and most of 2021, unless they name a sample of later years.
+The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`, its forms in columns from [`trip_documents`](clean_tables.md#what-the-forms-give) on, where they are not scans. Figures on PDFs are of the 2,858 landed by 2027-01-01 01:21 UTC, all of 2020 to 2022 and part of 2023, unless they name others.
 
 ## The forms
 
@@ -66,23 +66,24 @@ So the sponsor's relation to lobbyists, which decides [how long the trip may be]
 - **Days at personal expense are not costed.**
 - **No total is published** by the Clerk or the Committee.
 
-An example, [`500022694`](https://disclosures-clerk.house.gov/gtimages/MT/2020/500022694.pdf), 23 pages, a Member's trip to the United Kingdom in December 2019: transport $3,667.06, lodging $1,392.22, meals $692.41, other $84.99 and $20, and the same transport again for the spouse. The request said 12 to 17 December, the disclosure 12 to 16.
+An example, [`500022694`](https://disclosures-clerk.house.gov/gtimages/MT/2020/500022694.pdf), 23 pages, a Member's trip to the United Kingdom in December 2019: transport $3,667.08, lodging $1,392.22, meals $692.41, other $84.99 and $20. For the spouse the sponsor paid $3,667.08, $648.51 for meals, and $84.99 and $20 again, and no lodging, as they shared a room. The request said 12 to 17 December, the disclosure 12 to 16.
 
 ## Reading the PDFs
 
 - **Order:** usually the traveller's form, the sponsor's costs, page 2 of the Traveler Form, the sponsor's form, the approval letter, then lists and agendas. Do not rely on a page number.
-- **Length:** median 23 pages, mean 26, from 1 to 131 (973 PDFs).
-- **Scans:** all 362 PDFs of 2020 are scans without text, most from the same kind of scanner, so probably the Clerk's. The present forms are to be [sent by email](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Employee-Post-Travel-2023-new-logo.pdf), and from 2021 many PDFs have text on some pages.
+- **Length:** median 24 pages, mean 27, from 1 to 158.
+- **Scans:** all 362 PDFs of 2020 are scans without text. The form of 12/2018 had to be handed in at the Clerk's office, which [stamped it](coverage_and_comparability.md#how-late-filings-are). Those since are to be [sent by email](https://ethics.house.gov/wp-content/uploads/2023/12/Travel-Employee-Post-Travel-2023-new-logo.pdf), and from 2021 many PDFs have text on some pages.
 
 | Filing year | PDFs read | No text at all | Text on some pages | Text on every page |
 |---|---:|---:|---:|---:|
 | 2020 | 362 | 362 | 0 | 0 |
-| 2021, part | 611 | 350 | 229 | 32 |
-| 2022 to 2026, 37 chosen for other tests, not at random | 37 | 8 | 25 | 4 |
+| 2021 | 772 | 416 | 312 | 44 |
+| 2022 | 1,590 | 588 | 912 | 90 |
+| 2023, part | 134 | 49 | 78 | 7 |
 
-- **Text may be the printed form without the answers.** They can be in form fields or notes, which the text of a page leaves out: of the 783 post-travel forms with text of their own among the PDFs up to August 2022, 410 are filled in by field. Those answers are in `form_entries`. Or they are handwriting or a picture, and nowhere.
-- **Text may be out of date.** In [`500028218`](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2, the amended form, shows $7,539.78 for transport and has only the printed form as text; page 3, the original, yields $7,171.58. Look at every sponsor form in a bundle and read its box. How common this is was not measured.
-- **Portfolios:** [`500023302`](https://disclosures-clerk.house.gov/gtimages/MT/2021/500023302.pdf) is a container of 7 files. Its one page says to open it in Acrobat, and that sentence is all its text. The forms are the files attached inside: take them out with `pdfdetach -saveall`. It is the only one among 1,061 PDFs checked, up to November 2021.
+- **Text may be the printed form without the answers.** They can be in form fields or notes, which the text of a page leaves out: of the 1,166 post-travel forms with text of their own, 681 are filled in by field. Those answers are in `form_entries`. Or they are handwriting or a picture, and nowhere.
+- **Text may be out of date.** In [`500028218`](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2, the amended form, shows $7,539.78 for transport and has only the printed form as text; page 3, the original, yields $7,171.58. Look at every sponsor form in a bundle and read its box. Of the 49 filings listed as amendments whose sponsor's form could be read, 37 have one ticked `Original`, 8 one without a readable tick, and 4 one ticked `Amendment`. So the costs the clean tables have for an amendment may be the old ones: [how to tell](clean_tables.md#querying-safely).
+- **Portfolios:** [`500023302`](https://disclosures-clerk.house.gov/gtimages/MT/2021/500023302.pdf) is a container of 7 files. Its one page says to open it in Acrobat, and that sentence is all its text. The forms are the files attached inside: take them out with `pdfdetach -saveall`. It is the only one among 2,911 PDFs checked, all of 2020 to 2022 and some since. One other, `500025878`, holds a file beside its own pages, an Additional Sponsor Form.
 - **The footer dates the form:** `Version date 12/2018`, `05/2019` and `3/2021` before `last updated 7/2023`. Old versions go on being used: a bundle of 2023 can hold forms of both 2021 and 2023.
 - **Forms before April 2021** tell "grantmaking" from "non-grantmaking" sponsors. Since then there is one Additional Sponsor Form.
 - **Personal details:** page 1 of the Traveler Form, with office telephone and address, should be left out and sometimes is not.

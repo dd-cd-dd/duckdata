@@ -9,7 +9,7 @@ Trips that private sponsors paid for, taken by Members of the US House, its offi
 | Tables | Clean: `duckdata.data.house.gift_travel`; start with `filings`. Raw: three in `duckdata.raw.house.gift_travel` |
 | Time span | Filing years 2020 to 2026, a rolling window of six years at the source |
 | Size | 10,004 filings online, 387 of them amendments; 1,841 in the Members' folder, 8,163 in the staff's |
-| Frequency and lag | Due 15 days after the trip. The PDF is posted a median of 14 to 17 days after it (2020 and 2021) |
+| Frequency and lag | Due 15 days after the trip. The PDF is posted a median of 14 to 17 days after it (2020 to 2022) |
 | Revised | By a further filing, marked as an amendment. The index is also edited in place |
 | Only in the PDFs | Costs, relatives, approval and agenda; the clean tables have them for forms that are not scans: [coverage](clean_tables.md#what-the-forms-give) |
 | Not in it | trips paid for by governments, campaigns or friends |
@@ -17,7 +17,7 @@ Trips that private sponsors paid for, taken by Members of the US House, its offi
 ## Quirks
 
 1. **No amount is in the lists.** Transport, lodging, meals and other costs are in the PDFs alone, most of which are scans: a sum over `trip_expenses` is never that of all trips. [Costs](what_a_filing_contains.md#costs).
-2. **An amendment counts as a filing** and names no original. 320 of 387 match one by traveller and dates. Another 84 trips were filed twice as originals. [Amendments and repeats](coverage_and_comparability.md#amendments-and-repeats).
+2. **An amendment counts as a filing** and names no original. 318 of 387 match one by traveller and dates. It can be the corrected page alone. Another 84 trips were filed twice as originals. [Amendments and repeats](coverage_and_comparability.md#amendments-and-repeats).
 3. **A filing is a person, not a trip of a group.** One sponsor's event of February 2024 is 224 filings. [Events](coverage_and_comparability.md#one-event-many-filings).
 4. **`member_name` is often not the traveller.** On a staff filing it is the Member the person works for. Leaders and chairs collect the staff of their offices and committees: Steve Scalise has 152 filings, one his own. [Members](names_and_identifiers.md#member_name).
 5. **`MT` is not quite "Member".** At least 25 filings of that folder are by staff, and a few dozen Members' own trips are under `ST`. [Folders](names_and_identifiers.md#the-folders-st-and-mt).

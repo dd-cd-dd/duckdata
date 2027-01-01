@@ -23,12 +23,13 @@ All join on `document_id`, the Clerk's `DocID`.
 | A filing has one row, whatever lists it: the yearly files, the search, or both | Neither has everything. State and district are in the files only, the PDF's address and folder in the search only |
 | `filings` is built from every landing, not the current one | The Clerk removes a filing after six years. What was last said of it stays, and `in_index` and `in_search` say whether it is still listed |
 | A value comes from the search, else from the yearly file of the latest year that has one | The search is live, the files are made the night before. The two say the same of all 10,004 filings they share |
-| Filings withdrawn (31) keep their row, marked `is_withdrawn` | The files blank all but the Member. That they were withdrawn is inferred. For 15, the 2018 or 2019 file still has the trip, and `filings` takes it, the year and the type from there |
+| Filings withdrawn (31) keep their row, marked `is_withdrawn` | The files blank all but the Member. That they were withdrawn is inferred. For 15, the 2018 or 2019 file still has the trip, and `filings` takes it, the year and the type from there. For the other 16 `filing_year` is null, as the year of a blank row is not that of filing |
 | Ten filings take state and district from the 2019 file | The 2020 file leaves them blank for former Members |
 | `trip_filing_no` numbers the filings of one filer with the same two dates, originals before amendments | The Clerk links an amendment to nothing. The match is ours: see below |
 | `destinations` takes the list of the search; for a filing never in it, the rows of the 2018 and 2019 files, else the text of the file as one place | The files join places with the commas that are also inside them |
 | `country` and `us_state_code` are read from the words of the destination, by [`_places.py`](../../../../packages/dd_clean/src/dd_clean/house/_places.py) | `Cambridge, MD`, `Cambridge. MD`, `Austin, Texas` and `Isreal` are all in the list. A city alone (`Tel Aviv`) has no country here, as its words name none |
 | `sponsor` is one line, `sponsor_lines` the lines as typed | In 517 filings the text has several. A break parts two sponsors in some and one long name in others, so the build does not split them |
+| A field gives what the page shows: what it is drawn with, else the value of the field | A widget can hold another value, left from an earlier use of the blank, and where PDFs were joined, fields of one name share one value. Both gave wrong dates and signers |
 | The forms are read by where an answer stands, by [`_trip_forms.py`](../../../../packages/dd_clean/src/dd_clean/house/_trip_forms.py) | The Committee's forms do not move, and an answer is a field, a note or typed text. `page_text` has only the last |
 | Text loses spaces at its ends and repeated ones; a destination also a comma at its end | `Fargo, ND,` is `Fargo, ND`. Spelling is never changed. `index_entries` has the text as sent |
 
@@ -36,13 +37,14 @@ All join on `document_id`, the Clerk's `DocID`.
 
 - **Count trips with `trip_filing_no = 1`.** Of 10,007 filings not withdrawn, 9,603 are the first of their trip. 387 are amendments, and 84 more are second originals.
 - **The match can miss.** 67 amendments are the first of their trip here: the original is older than the window, or gives other dates or another spelling of the name. Five trips have filings under two Members: a correction, or two people of one name.
-- **For the latest word on a trip** take `trip_filing_no = trip_filing_count`.
+- **For the latest word on a trip** take `trip_filing_no = trip_filing_count`, but not for its cost: an amendment can be [the corrected page alone](coverage_and_comparability.md#amendments-and-repeats). Of 62 trips with several PDFs held and a cost in any, 9 have it only in an earlier one.
+- **The cost of an amended trip may be the old one.** Of 49 amendments with a sponsor's form that could be read, 37 have it ticked `Original` and 4 `Amendment`. `may_be_superseded` in the query below marks them; the PDF decides.
 - **Count filings, not rows, of `destinations`:** `count(distinct document_id)`. 970 filings in the search name several places.
 - **Match sponsors by pattern:** `sponsor ilike '%aspen institute%'`. There are 848 spellings, and no id.
 - **`filer_role` is the folder of the PDF.** About 1 filing in 150 is in the wrong one.
 - **`district` is the Member's latest one, on filings of any year.** This is inferred: no Member has two in the files of 2020 to 2026, though most states drew new districts for 2023. To find a Member's id, join `member_last_name` and `state_district` to a list of Members of today, not of the year of the trip.
 - **Dates are as typed.** Four trips have over 20 days between them, two of them 305 and 366: wrong years or months.
-- **There is no date of filing.** `documents.dd_as_at_date`, when the PDF was last changed, is the nearest. `dd_effective_date` is the day the filing was due.
+- **There is no column with the date of filing.** `documents.dd_as_at_date`, when the PDF was last changed, is the nearest; PDFs of 2020 show a [stamp](coverage_and_comparability.md#how-late-filings-are). `dd_effective_date` is the day the filing was due.
 
 Where does the Aspen Institute take people? The United States (105 trips), Italy (58) and Kenya (29) lead.
 
@@ -67,20 +69,30 @@ where f.document_id = '500023604'
 order by p.page_no;
 ```
 
-What did each trip cost? Take the page `trip_documents` names, and look at `is_incomplete`.
+What did each trip cost? Take the last filing of the trip that states an amount, and of it the page `trip_documents` names. Look at `is_incomplete` and `may_be_superseded`.
 
 ```sql
-select f.document_id, f.filer_name, f.sponsor,
-    sum(e.amount_usd) filter (where e.person = 'traveler') as traveler_usd,
-    sum(e.amount_usd) filter (where e.person = 'relative') as relative_usd,
-    bool_or(e.amount_status = 'unread') as is_incomplete
-from duckdata.data.house.gift_travel.filings as f
-inner join duckdata.data.house.gift_travel.trip_documents as d on f.document_id = d.document_id
-inner join duckdata.data.house.gift_travel.trip_expenses as e
-    on d.document_id = e.document_id and d.sponsor_form_page_no = e.page_no
-where f.trip_filing_no = f.trip_filing_count
-group by all
-order by traveler_usd desc
+with costs as (
+    select f.document_id, f.filer_name, f.sponsor, f.departure_date, f.return_date, f.trip_filing_no,
+        sum(e.amount_usd) filter (where e.person = 'traveler') as traveler_usd,
+        sum(e.amount_usd) filter (where e.person = 'relative') as relative_usd,
+        bool_or(e.amount_status = 'unread') as is_incomplete,
+        f.trip_filing_no < f.trip_filing_count
+            or (f.is_amendment and s.is_amendment is not true) as may_be_superseded
+    from duckdata.data.house.gift_travel.filings as f
+    inner join duckdata.data.house.gift_travel.trip_documents as d on f.document_id = d.document_id
+    inner join duckdata.data.house.gift_travel.sponsor_forms as s
+        on d.document_id = s.document_id and d.sponsor_form_page_no = s.page_no
+    inner join duckdata.data.house.gift_travel.trip_expenses as e
+        on s.document_id = e.document_id and s.page_no = e.page_no
+    group by all
+    having count(e.amount_usd) > 0
+)
+from costs
+qualify row_number() over (
+    partition by lower(filer_name), departure_date, return_date order by trip_filing_no desc
+) = 1
+order by traveler_usd desc nulls last
 limit 3;
 ```
 
@@ -96,33 +108,37 @@ Only forms with text of their own are read. A scan is not, even where a scanner 
 | `unparsed_form` | The form is laid out like none known | No form is read, for that reason |
 | `unparsed_blank` | The form's own words are text, the answers are not | No form is read, for that reason |
 | `no_form` | | Every page has text, and none is a form. One: a portfolio, its forms in files inside it |
-| `unreadable` | | pypdf cannot open the file, or it is no PDF. None so far |
+| `unreadable` | | pypdf cannot open the file, or it is no PDF. None so far. A page it cannot read is named in the log, and the others are read |
 
 The answers asked for are name, dates, destination and sponsors of a traveler's form; sponsors, destination, dates, travelers and expenses of a sponsor's; date, destination, dates and sponsors of a letter. A `signed_date` is mostly typed but can be written by hand, so its absence alone leaves a form `parsed`.
 
-Coverage of the 2,208 PDFs landed by 2027-01-01 00:50 UTC: all of 2020 and 2021, and 1,074 of 2022. "In the text" counts PDFs in which the form or letter was recognised at all.
+Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, and 134 of 2023. "In the text" counts PDFs in which the form or letter was recognised at all.
 
 | Filing year, folder | PDFs | With any text | Pages with text | `parsed` | `partial` | Neither |
 |---|---:|---:|---:|---:|---:|---:|
 | 2020, `MT` | 61 | 0% | 0% | 0 | 0 | 61 |
 | 2020, `ST` | 301 | 0% | 0% | 0 | 0 | 301 |
-| 2021, `MT` | 133 | 41% | 25% | 9 | 29 | 95 |
+| 2021, `MT` | 133 | 41% | 25% | 8 | 30 | 95 |
 | 2021, `ST` | 639 | 47% | 24% | 34 | 117 | 488 |
-| 2022, `MT`, part | 248 | 53% | 48% | 29 | 79 | 140 |
-| 2022, `ST`, part | 826 | 59% | 36% | 52 | 258 | 516 |
+| 2022, `MT` | 327 | 55% | 42% | 31 | 99 | 197 |
+| 2022, `ST` | 1,263 | 65% | 45% | 85 | 446 | 732 |
+| 2023, `MT`, part | 45 | 53% | 44% | 2 | 12 | 31 |
+| 2023, `ST`, part | 89 | 69% | 55% | 9 | 38 | 42 |
 
 | Filing year | PDFs | Traveler's form: in the text, `parsed`, `partial` | Sponsor's form | Approval letter |
 |---|---:|---:|---:|---:|
 | 2020 | 362 | 0 | 0 | 0 |
-| 2021 | 772 | 96, 60, 15 | 189, 164, 7 | 318, 300, 1 |
-| 2022, part | 1,074 | 193, 131, 18 | 387, 339, 38 | 559, 529, 3 |
+| 2021 | 772 | 96, 59, 16 | 189, 164, 7 | 318, 300, 1 |
+| 2022 | 1,590 | 271, 190, 24 | 640, 529, 70 | 905, 872, 3 |
+| 2023, part | 134 | 23, 20, 0 | 56, 45, 9 | 76, 75, 0 |
 
-- **Why a PDF is `partial`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 332 of 483 have the sponsor's form in full and no traveler's form in their text.
+- **Why a PDF is `partial`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 511 of 742 have the sponsor's form in full and no traveler's form in their text.
 - **Why a form is:** dates without a year (`October 13`), or "See Attached" for the other expenses. Neither is filled in from elsewhere.
-- **Checked against the Clerk's list:** both dates agree on 192 of 200 traveler's forms, 520 of 553 sponsor's forms and 774 of 840 letters. In the three opened beside their PDF, the paper itself says something else than the list: a wrong month, or a trip approved for other days than it took.
+- **Why a form is `unparsed_form`:** somebody has made the form anew instead of filling in the Committee's. Eight of the nine sponsor's forms of this kind are of one event, the Partnership for a Secure America's of September 2022.
+- **Checked against the Clerk's list:** both dates agree on 268 of 282 traveler's forms, 774 of 820 sponsor's forms and 1,177 of 1,260 letters. In the five forms opened beside their PDF, the paper itself says something else than the list, mostly by a slip: a wrong month, a day for a year. A letter can be for other days than the trip took.
 - **Totals in a cell** (`$641.85 (airfare) + $217 (coach bus) = $858.85`) are left out when the other amounts add up to them. When they do not, the cell is `unread`. The forms have no total of their own.
 - **A rate** (`$735 ($245/night)`) is part of the description, never an amount.
-- **`official_purpose`** is from question 8 of the Traveler Form and only where that is filled in as fields: 72 PDFs. The post-travel forms do not ask for a purpose; `meetings_attended` is the nearest.
+- **`official_purpose`** is from question 8 of the Traveler Form and only where that is filled in as fields: 122 PDFs. The post-travel forms do not ask for a purpose; `meetings_attended` is the nearest.
 
 ## How it is written
 
@@ -132,7 +148,7 @@ just build house gift_travel
 
 The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It reads the forms in them the same way, about 2,200 PDFs in 2 minutes; those without any text are not opened. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. The first 873 PDFs (3.8 GB, 21,268 pages) took 4 minutes.
 
-After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_form`: if there are many, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
+After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_form`: if there are many, of several sponsors, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
 
 It can run beside a scrape. `pdf_held` is false for a PDF that has not landed, and the next build finds it.
 
@@ -187,9 +203,9 @@ Of the lists landed on 2026-12-31. A later landing moves them; no check holds th
 | `filer_role` | `employee` 8,163, `member` 1,841, null 34 |
 | Amendments | 389, two of them withdrawn; the search marks 387 |
 | Filings with `trip_filing_no = 1` | 9,603 |
-| Filings by `filing_year`, 2018 to 2026 | 2, 13, 362, 772, 1,592, 1,416, 2,114, 1,710, 2,057 |
+| Filings by `filing_year`, 2018 to 2026, and null | 2, 13, 362, 772, 1,590, 1,403, 2,114, 1,709, 2,057, 16 |
 | `destinations` from the search, from the files | 11,274, 42 |
-| `destinations` without a `country` | 62 rows, 29 texts |
+| `destinations` without a `country` | 63 rows, 30 texts |
 | Filings that name a place in the United States, Israel, the United Kingdom | 7,307, 667, 253 |
 | Filings without a state | 47 |
 | Most frequent `sponsor`, first filings | `Congressional Institute` 1,952, `Center Forward` 598 |

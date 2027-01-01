@@ -11,14 +11,14 @@ Derivation, safe queries and checks: [clean_tables.md](clean_tables.md). Types f
 | [`duckdata.data.house.gift_travel.index_entries`](#duckdatadatahousegift_travelindex_entries) | One row per yearly file and filing in it: (`index_file`, `document_id`). | 10,133 | `yearly_index` |
 | [`duckdata.data.house.gift_travel.documents`](#duckdatadatahousegift_traveldocuments) | One row per PDF held: `document_id`. | up to 10,004 | `documents` |
 | [`duckdata.data.house.gift_travel.pages`](#duckdatadatahousegift_travelpages) | One row per page of a PDF held: (`document_id`, `page_no`). | about 25 a PDF | `documents` |
-| [`duckdata.data.house.gift_travel.trip_documents`](#duckdatadatahousegift_traveltrip_documents) | One row per PDF held: `document_id`. | as `documents` | `documents` |
-| [`duckdata.data.house.gift_travel.traveler_forms`](#duckdatadatahousegift_traveltraveler_forms) | One row per traveler's post-travel form: (`document_id`, `page_no`). | 292 | `documents` |
-| [`duckdata.data.house.gift_travel.sponsor_forms`](#duckdatadatahousegift_travelsponsor_forms) | One row per sponsor's post-travel form: (`document_id`, `page_no`). | 583 | `documents` |
-| [`duckdata.data.house.gift_travel.trip_expenses`](#duckdatadatahousegift_traveltrip_expenses) | One row per amount in a sponsor's form: (`document_id`, `page_no`, `person`, `expense_type`, `item_no`). | 3,589 | `documents` |
-| [`duckdata.data.house.gift_travel.trip_approvals`](#duckdatadatahousegift_traveltrip_approvals) | One row per letter of approval: (`document_id`, `page_no`). | 886 | `documents` |
-| [`duckdata.data.house.gift_travel.form_entries`](#duckdatadatahousegift_travelform_entries) | One row per thing filled in on a page: (`document_id`, `page_no`, `entry_no`). | 29,136 | `documents` |
+| [`duckdata.data.house.gift_travel.trip_documents`](#duckdatadatahousegift_traveltrip_documents) | One row per PDF held: `document_id`. | 2,858 | `documents` |
+| [`duckdata.data.house.gift_travel.traveler_forms`](#duckdatadatahousegift_traveltraveler_forms) | One row per traveler's post-travel form: (`document_id`, `page_no`). | 395 | `documents` |
+| [`duckdata.data.house.gift_travel.sponsor_forms`](#duckdatadatahousegift_travelsponsor_forms) | One row per sponsor's post-travel form: (`document_id`, `page_no`). | 897 | `documents` |
+| [`duckdata.data.house.gift_travel.trip_expenses`](#duckdatadatahousegift_traveltrip_expenses) | One row per amount in a sponsor's form: (`document_id`, `page_no`, `person`, `expense_type`, `item_no`). | 5,366 | `documents` |
+| [`duckdata.data.house.gift_travel.trip_approvals`](#duckdatadatahousegift_traveltrip_approvals) | One row per letter of approval: (`document_id`, `page_no`). | 1,310 | `documents` |
+| [`duckdata.data.house.gift_travel.form_entries`](#duckdatadatahousegift_travelform_entries) | One row per thing filled in on a page: (`document_id`, `page_no`, `entry_no`). | 46,352 | `documents` |
 
-The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC.
+The counts of the last six, and of the filled rows in their columns below, are of the PDFs landed by 2027-01-01 01:21 UTC. An answer is null where the form leaves it empty or it cannot be read; on a scan (`unparsed_scan`) all are.
 
 | All tables | |
 |---|---|
@@ -34,7 +34,7 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | The Clerk's `DocID`, nine digits. |
-| `filing_year` | bigint | Always. | Year the Clerk filed it under, and the folder of its PDF: 2018 to 2026. Not always the year of the trip. |
+| `filing_year` | bigint | 10,022. Null on the 16 withdrawn filings without details: the year of a blank row is not that of filing. | Year of filing, and the folder of its PDF: 2018 to 2026. Not always the year of the trip. |
 | `is_amendment` | boolean | Always. | Listed as an amendment: 389. The Clerk does not say of which filing. |
 | `filer_name` | varchar | 10,022. Null on 16 withdrawn filings. | Who travelled, first name first. Free text: one person can have several spellings. |
 | `filer_role_code` | varchar | 10,004. Null if the search never listed the filing. | Folder of the PDF: `MT` or `ST`. |
@@ -130,14 +130,14 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 |---|---|---|---|
 | `document_id` | varchar | Always. | Key: the filing; joins filings, documents and pages. |
 | `parse_status` | varchar | Always. | parsed (both forms in full), partial, or why neither was: see [what the forms give](clean_tables.md#what-the-forms-give). |
-| `traveler_form_status` | varchar | Nullable. | Of the traveler's form, as in traveler_forms; null: none seen in the text. |
-| `traveler_form_page_no` | integer | Nullable. | The page to use in traveler_forms: the amended one if there is one. |
-| `sponsor_form_status` | varchar | Nullable. | Of the sponsor's form, as in sponsor_forms; null: none seen in the text. |
-| `sponsor_form_page_no` | integer | Nullable. | The page to use in sponsor_forms and trip_expenses, likewise. |
-| `approval_status` | varchar | Nullable. | Of the Committee's letter, as in trip_approvals; null: none seen. |
-| `approval_page_no` | integer | Nullable. | The page to use in trip_approvals. |
-| `official_purpose` | varchar | Nullable. | Why the trip is official business, from the request; null if not in fields. |
-| `official_purpose_page_no` | integer | Nullable. | The page official_purpose is on: question 8 of the Traveler Form. |
+| `traveler_form_status` | varchar | 390. | Of the traveler's form, as in traveler_forms; null: none seen in the text. |
+| `traveler_form_page_no` | integer | 390. | The page to use in traveler_forms: the amended one if there is one. |
+| `sponsor_form_status` | varchar | 885. | Of the sponsor's form, as in sponsor_forms; null: none seen in the text. |
+| `sponsor_form_page_no` | integer | 885. | The page to use in sponsor_forms and trip_expenses, likewise. Of most amended filings only a form ticked Original can be read: see [querying safely](clean_tables.md#querying-safely). |
+| `approval_status` | varchar | 1,299. | Of the Committee's letter, as in trip_approvals; null: none seen. |
+| `approval_page_no` | integer | 1,299. | The page to use in trip_approvals. |
+| `official_purpose` | varchar | 122. | Why the trip is official business, from the request; null if not in fields. |
+| `official_purpose_page_no` | integer | 122. | The page official_purpose is on: question 8 of the Traveler Form. |
 | `sha256` | varchar | Always. | Of the PDF that was read, as in documents. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |
 | `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
@@ -150,27 +150,27 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 | `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
 | `page_no` | integer | Always. | Page of the PDF; key with document_id. |
 | `form` | varchar | Always. | employee, or member: the form of Members and officers. |
-| `form_version` | varchar | Nullable. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
+| `form_version` | varchar | 316. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
 | `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
 | `unread_answers` | varchar[] | Always. | Of name, dates, destination, sponsors, signed_date, those that are null. |
-| `is_amendment` | boolean | Nullable. | Box ticked: Amendment or Original; null if neither or both. |
-| `traveler_name` | varchar | Nullable. | Question 1, as typed. |
-| `has_relative` | boolean | Nullable. | Whether one came along: named, or a box ticked; null if nothing is said. |
-| `relative_name` | varchar | Nullable. | Question 2a; None and N/A are null. |
-| `relative_relation` | varchar | Nullable. | spouse, child, or as typed; other if only that box is ticked. |
-| `departure_date` | date | Nullable. | Question 3a; null where it gives no year. |
-| `return_date` | date | Nullable. | Question 3a, likewise. |
-| `personal_dates` | varchar | Nullable. | Question 3b: days the traveler paid for, as typed. |
-| `departure_city` | varchar | Nullable. | Question 4, as typed. |
-| `destination` | varchar | Nullable. | Question 4, as typed. |
-| `return_city` | varchar | Nullable. | Question 4, as typed. |
-| `sponsors` | varchar | Nullable. | Question 5: who paid, as typed. |
-| `meetings_attended` | varchar | Nullable. | Question 6: what was done there; often see attached. |
-| `attended_all` | boolean | Nullable. | Box ticked: took part in every activity of the agenda. |
-| `not_attended_reason` | varchar | Nullable. | If not, why. |
-| `signed_date` | date | Nullable. | As typed beside the signature; null where written by hand. |
-| `supervisor_name` | varchar | Nullable. | Member who authorised it; not asked on a Member's form. |
-| `supervisor_signed_date` | date | Nullable. | As typed beside that signature. |
+| `is_amendment` | boolean | 193. | Box ticked: Amendment or Original; null if neither or both. |
+| `traveler_name` | varchar | 311. | Question 1, as typed. |
+| `has_relative` | boolean | 286. | Whether one came along: named, or a box ticked; null if nothing is said. |
+| `relative_name` | varchar | 69. | Question 2a; None and N/A are null. |
+| `relative_relation` | varchar | 55. | spouse, child, or as typed; other if only that box is ticked. |
+| `departure_date` | date | 283. | Question 3a; null where it gives no year. |
+| `return_date` | date | 285. | Question 3a, likewise. |
+| `personal_dates` | varchar | 13. | Question 3b: days the traveler paid for, as typed. |
+| `departure_city` | varchar | 312. | Question 4, as typed. |
+| `destination` | varchar | 309. | Question 4, as typed. |
+| `return_city` | varchar | 310. | Question 4, as typed. |
+| `sponsors` | varchar | 308. | Question 5: who paid, as typed. |
+| `meetings_attended` | varchar | 310. | Question 6: what was done there; often see attached. |
+| `attended_all` | boolean | 314. | Box ticked: took part in every activity of the agenda. |
+| `not_attended_reason` | varchar | 14. | If not, why. |
+| `signed_date` | date | 280. | As typed beside the signature; null where written by hand. |
+| `supervisor_name` | varchar | 203. | Member who authorised it; not asked on a Member's form. |
+| `supervisor_signed_date` | date | 202. | As typed beside that signature. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |
 | `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
@@ -181,20 +181,20 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 |---|---|---|---|
 | `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
 | `page_no` | integer | Always. | Page of the PDF; key with document_id; joins trip_expenses. |
-| `form_version` | varchar | Nullable. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
+| `form_version` | varchar | 835. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
 | `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
 | `unread_answers` | varchar[] | Always. | Of the answers asked for, expenses among them, those not read. |
-| `is_amendment` | boolean | Nullable. | Box ticked: Amendment or Original; null if neither or both. |
-| `sponsors` | varchar | Nullable. | Question 1, as typed. |
-| `destination` | varchar | Nullable. | Question 2, as typed. |
-| `departure_date` | date | Nullable. | Question 3; null where it gives no year. |
-| `return_date` | date | Nullable. | Question 3, likewise. |
-| `travelers` | varchar | Nullable. | Question 4: one name, several, or see attached list. |
-| `is_actual_cost` | boolean | Nullable. | Question 6, box ticked: costs incurred, not a per diem or lump sum. |
-| `signer_name` | varchar | Nullable. | Who signed for the sponsor. |
-| `signer_title` | varchar | Nullable. | Their post. |
-| `signer_organization` | varchar | Nullable. | Their organisation: one sponsor signs for all. |
-| `signed_date` | date | Nullable. | As typed beside the signature; null where written by hand. |
+| `is_amendment` | boolean | 701. | Box ticked: Amendment or Original; null if neither or both. |
+| `sponsors` | varchar | 834. | Question 1, as typed. |
+| `destination` | varchar | 834. | Question 2, as typed. |
+| `departure_date` | date | 821. | Question 3; null where it gives no year. |
+| `return_date` | date | 820. | Question 3, likewise. |
+| `travelers` | varchar | 829. | Question 4: one name, several, or see attached list. |
+| `is_actual_cost` | boolean | 834. | Question 6, box ticked: costs incurred, not a per diem or lump sum. |
+| `signer_name` | varchar | 834. | Who signed for the sponsor. |
+| `signer_title` | varchar | 832. | Their post. |
+| `signer_organization` | varchar | 834. | Their organisation: one sponsor signs for all. |
+| `signed_date` | date | 814. | As typed beside the signature; null where written by hand. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |
 | `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
@@ -209,8 +209,8 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 | `expense_type` | varchar | Always. | transportation, lodging, meals or other. |
 | `item_no` | integer | Always. | From 1, where a cell lists several amounts; key with the four before. |
 | `amount_status` | varchar | Always. | stated; none: N/A or the like; unread: words or a sum that does not add up. |
-| `amount_usd` | double | Nullable. | Dollars; null unless stated. |
-| `description` | varchar | Nullable. | What the cell says it was for, if anything. |
+| `amount_usd` | double | 3,733. | Dollars; null unless stated. |
+| `description` | varchar | 1,249. | What the cell says it was for, if anything. |
 | `cell_text` | varchar | Always. | The whole cell as typed, on each of its rows. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |
 | `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
@@ -224,17 +224,17 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 | `page_no` | integer | Always. | Page of the PDF; key with document_id. |
 | `parse_status` | varchar | Always. | parsed, partial or unparsed_scan: its text is a scanner's. |
 | `unread_answers` | varchar[] | Always. | Of letter_date, destination, dates and sponsors, those not read. |
-| `letter_date` | date | Nullable. | Day of the approval. |
-| `addressee` | varchar | Nullable. | Who may travel, with Mr., Ms. or The Honorable. |
-| `is_relative_approved` | boolean | Nullable. | Whether a relative may come along. |
-| `relative_relation` | varchar | Nullable. | spouse, child, mother ...; null if none. |
-| `destination` | varchar | Nullable. | As the letter names it: Cambridge, Maryland. |
-| `departure_date` | date | Nullable. | First day approved. |
-| `return_date` | date | Nullable. | Last day approved. |
-| `sponsors` | varchar | Nullable. | Who pays, by the letter. |
-| `is_late_request` | boolean | Nullable. | The letter says the request missed the deadline. |
-| `is_retroactive` | boolean | Nullable. | Approved after the trip. |
-| `conditions` | varchar | Nullable. | What the letter notes, such as a day at the traveler's own expense. |
+| `letter_date` | date | 1,258. | Day of the approval. |
+| `addressee` | varchar | 1,256. | Who may travel, with Mr., Ms. or The Honorable. |
+| `is_relative_approved` | boolean | 1,260. | Whether a relative may come along. |
+| `relative_relation` | varchar | 179. | spouse, child, mother ...; null if none. |
+| `destination` | varchar | 1,260. | As the letter names it: Cambridge, Maryland. |
+| `departure_date` | date | 1,260. | First day approved. |
+| `return_date` | date | 1,260. | Last day approved. |
+| `sponsors` | varchar | 1,260. | Who pays, by the letter. |
+| `is_late_request` | boolean | 1,260. | The letter says the request missed the deadline. |
+| `is_retroactive` | boolean | 1,260. | Approved after the trip. |
+| `conditions` | varchar | 113. | What the letter notes, such as a day at the traveler's own expense. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |
 | `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
@@ -247,9 +247,9 @@ The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC
 | `page_no` | integer | Always. | Page of the PDF. |
 | `entry_no` | integer | Always. | From 1 on each page; key with document_id and page_no. |
 | `entry_kind` | varchar | Always. | field, checkbox (ticked), signature, note, or typed: among the page's text. |
-| `field_name` | varchar | Nullable. | The field's name in the PDF; null for a note or typed text. |
-| `question` | varchar | Nullable. | Column or box of the form it answers; null on any other page. |
-| `entry_text` | varchar | Always. | As filled in; for a box the name of its ticked state. |
+| `field_name` | varchar | 36,242. | The field's name in the PDF; null for a note or typed text. |
+| `question` | varchar | 23,036. | Column or box of the form it answers; null on any other page. |
+| `entry_text` | varchar | Always. | As the page shows it; for a box the name of its ticked state. |
 | `left_pt` | double | Always. | Points from the left of the page. |
 | `bottom_pt` | double | Always. | Points from its foot. |
 | `dd_effective_date` | date | Always. | Day the filing was due. |

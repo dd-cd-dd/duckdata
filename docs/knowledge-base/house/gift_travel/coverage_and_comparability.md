@@ -50,7 +50,7 @@ Each link covers the year before it too. From 2021 on the lists have 71 to 82 tr
 
 ## Gaps in time
 
-- **The pandemic:** 236 trips that ended in February 2020, 10 in March, 8 in the rest of the year.
+- **The pandemic:** 236 trips that ended in February 2020, 10 in March, 8 in the rest of the year, one of them [misdated](#dates-that-cannot-be-right).
 - **Autumn 2025:** one trip ended in October and one in November, against 230 and 90 in 2026. Appropriations had [lapsed on 1 October](https://www.congress.gov/crs-product/R48765), until the [act of 12 November](https://www.govinfo.gov/content/pkg/PLAW-119publ37/html/PLAW-119publ37.htm), and the Committee's [standing guidance](https://ethics.house.gov/wp-content/uploads/2023/09/FINAL-2023-Lapse-in-Appropriations.pdf) is that an approved traveller "may not travel if a lapse in appropriations is in place". That this is the cause is inferred.
 - **Season:** August is the peak, the recess: 581 trips ended in August 2025, 552 in August 2026. February has the large retreats in some years. Compare a month with the same month.
 - **The last weeks are short.** A trip of December is due in January.
@@ -61,12 +61,22 @@ Each link covers the year before it too. From 2021 on the lists have 71 to 82 tr
 
 ## How late filings are
 
-There is no date of receipt. A PDF's `Last-Modified` is the nearest: it is always a weekday of the filing year, mostly in office hours, so it is when the Clerk's office scanned or posted it (inferred).
+The lists give no date of receipt. What comes near it:
+
+| Where | What | How good |
+|---|---|---|
+| A stamp on page 1 of filings handed in on paper, `LEGISLATIVE RESOURCE CENTER 2020 JAN -7 PM 3:05` on [`500022698`](https://disclosures-clerk.house.gov/gtimages/ST/2020/500022698.pdf) | The day and minute of receipt | The true date, but only as an image: no table has it. Seen on all 5 PDFs of 2020 opened for it, on none of 18 of February 2021 to July 2022 |
+| `documents.dd_as_at_date`, the PDF's `Last-Modified` | When the Clerk's office scanned or posted it (inferred): on a weekday, mostly in office hours, and in the filing year but for three of late December 2022, filed under 2023 | Every filing. Not before receipt; two days after the stamp on `500022698` |
+| `traveler_forms.signed_date` | When the traveller signed | A lower bound, for forms read with a typed date. It can be long before: `500023060` is signed 3 March 2020 and stamped 17 December |
+
+The stamp ends because the channel changed: the form of 12/2018 is to be filed at the Clerk's office in the Cannon building, that of 3/2021 by email. By the date of the PDF, for those landed by 2027-01-01 01:21 UTC:
 
 | Filing year | PDFs | Days from return to PDF, median | Middle half | Later than the 15th day |
 |---|---:|---:|---|---:|
 | 2020 | 362 | 17 | 12 to 39 | 204 |
-| 2021, part | 611 | 14 | 11 to 18 | 271 |
+| 2021 | 772 | 15 | 11 to 19 | 364 |
+| 2022 | 1,590 | 14 | 11 to 18 | 625 |
+| 2023, part | 134 | 12 | 9 to 16 | 38 |
 
 The last column is an upper bound of late filings: posting comes after receipt, and a deadline on a weekend moves.
 
@@ -85,9 +95,9 @@ limit 10;
 
 ## Amendments and repeats
 
-An amendment is a complete new filing with its own `DocID`. Nothing names the original.
+An amendment is a filing of its own, with its own `DocID` and PDF. Nothing names the original, and the PDF need not be complete: it can be the corrected form alone, such as the one page of [`500022698`](https://disclosures-clerk.house.gov/gtimages/ST/2020/500022698.pdf), with no costs, letter or agenda. Of the 174 amendments among the PDFs landed by 2027-01-01 01:21 UTC, 21 have at most two pages and 28 at most five; of the 2,684 originals, 8 and 11. Read an amendment together with the filing it amends.
 
-- **By traveller and departure,** ignoring case and spaces, 327 of 387 amendments match an original; 320 also agree on the return.
+- **By traveller and departure,** ignoring case and spaces, 327 of 387 amendments match an original; 318 also agree on the return. Two more, `500022722` and `500023917`, match another amendment only.
 - **What it changes:** of 330 pairs, the sponsor differs in 44, the destination in 24, the return date in 9. In the rest these are the same, so the change is in the PDF: probably the cost, or a missing part.
 - **The other 60** probably amend a filing older than the window, or give another date or spelling of the name.
 - **Repeated originals:** 84 trips have two filings marked original, one trip three (`600009187`, `600009439`, `600009765`).
@@ -123,13 +133,14 @@ Dates are typed from the forms. Most lengths are lawful: 7,083 of 10,004 filings
 
 | Filing | Listed | Likely fault |
 |---|---|---|
+| `500022784` | 2020-12-13 to 2020-12-15 | Year: the form gives none, and is signed and stamped 13 February 2020 |
 | `500023560` | 2021-01-14 to 2021-11-15 | Month |
 | `500024806` | 2021-05-04 to 2022-05-05 | Year |
 | `500026690` | 2023-06-29 to 2023-07-30 | Month |
 | `500033814` | 2026-03-06 to 2026-04-02 | Month |
 | `600010150`, `600010151` | 13 to 15 December 2026 | Month: the PDFs say November |
 
-The fault is inferred but for the last two, whose PDFs were read. A PDF posted before its listed departure is another sign. `dd_effective_date` is reckoned from the return date as listed, so it is wrong with it.
+The fault is inferred but for the first and the last two, whose PDFs were read. A PDF posted before its listed departure is a sure sign: of the 2,858 landed by 2027-01-01 01:21 UTC, only `500022784` was. One more, `500023560`, was posted before its listed return. `dd_effective_date` is reckoned from the return date as listed, so it is wrong with it.
 
 ## The index is rewritten
 

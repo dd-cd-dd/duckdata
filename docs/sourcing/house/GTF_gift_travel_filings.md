@@ -86,7 +86,7 @@ Each ZIP holds `{year}Travel.xml` and `{year}Travel.txt` (tab, header, CRLF, UTF
 - **Dates** are `M/D/YYYY` without zero padding in the files, `MM/DD/YYYY - MM/DD/YYYY` in the search.
 - **The search result's order** changes from one request to the next. Raw is sorted by `doc_id`.
 - **Relative links:** the search gives a PDF's path from the site's root, not from `/GiftTravelFilings/`.
-- **PDF sizes:** the mean is 3.8 MB for 2020 and 4.8 MB for the 611 of 2021 landed by 23:57 UTC. The largest seen, `600010195`, has 73,366,820 bytes for 19 pages.
+- **PDF sizes:** the mean is 3.8 MB for 2020, 4.6 MB for 2021 and 4.1 MB for 2022. The largest seen, `600010195`, has 73,366,820 bytes for 19 pages.
 
 ## Raw tables
 
@@ -138,7 +138,7 @@ limit 10;
 
 - **A nominal day:** it says when a filing was due, not when it came. On five rows of 2026-12-31 it was still ahead: trips that ended on 17 and 24 December.
 - **A wrong return date gives a wrong day.** The date is taken as typed ([wrong dates](../../knowledge-base/house/gift_travel/coverage_and_comparability.md#dates-that-cannot-be-right)).
-- **The PDF's `Last-Modified`** is the nearest thing to a date of filing. Every one of the first 973 is a weekday of the filing year.
+- **The PDF's `Last-Modified`** is the nearest thing to a date of filing that the source sends ([what else there is](../../knowledge-base/house/gift_travel/coverage_and_comparability.md#how-late-filings-are)). In 2020 to 2022 every one is a weekday of the filing year.
 - **The ZIPs are restamped every night,** changed or not. Their date says nothing of a row.
 
 ## Updates and revisions
@@ -146,7 +146,7 @@ limit 10;
 | Aspect | Detail |
 |---|---|
 | Update frequency | Nightly (inferred): the 2020 to 2026 ZIPs were stamped 08:19 GMT on both 2026-12-20 and 2026-12-31. Those of 2018 and 2019 have not changed since 2026-07-21 |
-| Publication lag | Median 17 days from the return date to the PDF's `Last-Modified` in 2020, 14 in 2021 (973 PDFs) |
+| Publication lag | Median 17 days from the return date to the PDF's `Last-Modified` in 2020, 15 in 2021, 14 in 2022 (2,724 PDFs) |
 | Amendments | A filing of its own, marked `Amendment`. No field names the filing it amends |
 | Revised in place | Yes, in the index. Of 258 filings in both an August 2020 copy and the 2020 file of 2026-12-20, 202 had a changed `District` (often `3` to `03`) and 134 a changed `MemberName`. Whether PDFs are replaced is unverified |
 | Removed | Yes, after six years. The 2019 file had 2,054 `DocID`s in August 2020 and has 90 now. The oldest PDF online is stamped 2020-01-06, so removal looks yearly (inferred) |
