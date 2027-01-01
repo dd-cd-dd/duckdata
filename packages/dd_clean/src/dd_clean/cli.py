@@ -27,6 +27,7 @@ from dd_clean.senate import gift_travel as senate_gift_travel
 from dd_clean.senate import lobbying_disclosures as senate_lobbying_disclosures
 from dd_clean.senate import members as senate_members
 from dd_clean.senate import post_employment as senate_post_employment
+from dd_clean.senate import disbursements as senate_disbursements
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
 from duckdata.registry import LAYERS, KnownDatasetName, SourceName
@@ -86,6 +87,7 @@ BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
     "senate.lobbying_disclosures": senate_lobbying_disclosures.build,
     "house.disbursement_scans": house_disbursement_scans.build,
     "house.printed_financial_disclosures": house_printed_financial_disclosures.build,
+    "senate.disbursements": senate_disbursements.build,
 }
 """The datasets of the sources that have no app above, each built whole, in this order."""
 

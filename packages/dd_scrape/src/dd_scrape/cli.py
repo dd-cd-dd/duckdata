@@ -39,6 +39,7 @@ from dd_scrape.senate import gift_travel as senate_gift_travel
 from dd_scrape.senate import lobbying_disclosures as senate_lobbying_disclosures
 from dd_scrape.senate import members as senate_members
 from dd_scrape.senate import post_employment as senate_post_employment
+from dd_scrape.senate import disbursements as senate_disbursements
 from dd_scrape.ukec import pef
 from duckdata import SOURCED_AT, open_lake, tables, unit_key
 from duckdata.registry import KnownDatasetName, SourceName, table
@@ -69,6 +70,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "senate.lobbying_disclosures": senate_lobbying_disclosures.DATASET,
     "house.disbursement_scans": house_disbursement_scans.DATASET,
     "house.printed_financial_disclosures": house_printed_financial_disclosures.DATASET,
+    "senate.disbursements": senate_disbursements.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }
