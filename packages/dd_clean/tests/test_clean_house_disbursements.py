@@ -151,6 +151,40 @@ def test_a_book_says_how_it_was_read(lake: Execute) -> None:
     ]
 
 
+def test_a_member_has_the_allowance_and_mail_only_the_book_gives(lake: Execute) -> None:
+    assert built(
+        "select organization, state, district, allowances.amount_usd, pieces, cost_usd, "
+        "offices.amount_usd from offices join lake.data.house.disbursements.allowances "
+        "using (quarter, organization) join lake.data.house.disbursements.mass_communications "
+        "using (quarter, state, district)"
+    ) == [
+        (
+            "2010 HON. JANE Q. ROE, JR.",
+            "AS",
+            "00",
+            Decimal("1400000.00"),
+            1000,
+            Decimal("500.00"),
+            Decimal("12075.50"),
+        )
+    ]
+
+
+def test_a_table_of_a_book_says_how_it_was_read_and_checked(lake: Execute) -> None:
+    assert built(
+        "select table_name, parse_status, first_page, row_count, checks_passed, failed_checks "
+        "from table_parses where quarter = '2010Q3' order by 1"
+    ) == [
+        ("accountability", "complete", 1, 1, 5, []),
+        ("allowances", "checks_failed", 5, 1, 0, ["1 of 441 seats"]),
+        ("appropriations", "complete", 1, 4, 8, []),
+        ("employee_index", "complete", 6, 1, 1, []),
+        ("excluded_payees", "not_printed", None, 0, 0, []),
+        ("general_fund_receipts", "complete", 1, 2, 2, []),
+        ("mass_communications", "complete", 4, 1, 1, []),
+    ]
+
+
 def test_rows_that_miss_their_printed_total_keep_the_quarter_as_it_was(
     lake: Execute, logs: list[str]
 ) -> None:

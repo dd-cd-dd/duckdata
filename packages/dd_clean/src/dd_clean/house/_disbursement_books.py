@@ -62,8 +62,9 @@ _PLAIN: Final = {
     ord("\N{EM DASH}"): "-",
 }
 """The typesetter's marks as the CSVs have them: a minus is an en dash up to 2010 Q3."""
-_HEAD: Final = "DATE VOUCHER NO. PAYEE SERVICE DATES DESCRIPTION YTD AMOUNT QUARTERLY AMOUNT"
-_FURNITURE: Final = re.compile(rf"VerDate .*|STATEMENT OF DISBURSEMENTS|{_HEAD}|\d+|\(1\)")
+HEAD: Final = "DATE VOUCHER NO. PAYEE SERVICE DATES DESCRIPTION YTD AMOUNT QUARTERLY AMOUNT"
+"""The column headings of each page of the body."""
+_FURNITURE: Final = re.compile(rf"VerDate .*|STATEMENT OF DISBURSEMENTS|{HEAD}|\d+|\(1\)")
 _LEADER: Final = re.compile(r"(?: ?\.{4,}| \.{2,3}(?= |$)| *\t)+ ?")
 """Dots that fill a column. A name can end in two: ``DISTRICT OFFICE MANAGER..``."""
 _USD: Final = r"-?(?:\d{1,3}(?:,\d{3})+|\d*)\.\d\d"
@@ -92,13 +93,13 @@ class _Body(NamedTuple):
 
 
 def _body(pages: Iterable[tuple[int, str]]) -> _Body:
-    """The run of pages with the printer's ``VerDate`` line, from the first with ``_HEAD`` on."""
+    """The run of pages with the printer's ``VerDate`` line, from the first with ``HEAD`` on."""
     printed: list[tuple[int, str]] = []
     repeated: dict[int, list[str]] = {}
     first = last = 0
     for page_no, text in pages:
         lines: list[str] = [line.strip() for line in text.split("\n")]
-        if not first and _HEAD not in lines:
+        if not first and HEAD not in lines:
             continue
         if not any(line.startswith("VerDate ") for line in lines):
             break

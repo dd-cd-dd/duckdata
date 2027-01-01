@@ -4,9 +4,9 @@
 lake snapshot, each quarter: its two CSVs, or up to 2015 Q4, which has none, the text of its book.
 A quarter's ``transactions``, ``totals``, ``summary``, ``offices``, ``office_pages`` and ``parses``
 are checked against the totals the House prints among the rows and replaced together, so a quarter
-that is refused keeps what it had. The columns: ``incubator/V59__data_house_disbursements.sql`` and
-``V60``; the rules:
-``docs/knowledge-base/house/disbursements/clean_tables.md``.
+that is refused keeps what it had. ``_disbursement_tables_build`` then replaces the tables only the
+books have. The columns: ``incubator/V59__data_house_disbursements.sql``, ``V60`` and ``V61``; the
+rules: ``docs/knowledge-base/house/disbursements/clean_tables.md``.
 """
 
 from itertools import pairwise
@@ -30,6 +30,7 @@ from dd_clean._polars import (
     unique_key,
 )
 from dd_clean.house._disbursement_books import Book, Entry, read_book
+from dd_clean.house._disbursement_tables_build import build_tables
 from dd_scrape.house.disbursements import ADDED, COLUMNS
 from duckdata import LINEAGE
 from duckdata.registry import table
@@ -1033,4 +1034,9 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         logger.info(
             f"{quarter}: {built.transactions.height:,} transactions, {offices.height:,} offices"
         )
-    return written
+    return written | build_tables(
+        con,
+        read(
+            con, OFFICES, columns=["quarter", "organization", "office_name", "budget_year"]
+        ).collect(),
+    )
