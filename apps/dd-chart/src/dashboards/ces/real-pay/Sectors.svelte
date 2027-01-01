@@ -55,7 +55,7 @@
             x={context.width / 2}
             y={context.height + 40}
             text-anchor="middle"
-            class="axis-title">Real weekly pay, 1982–84 dollars</text
+            class="axis-title">1982–84 dollars</text
           >
           {#each pay.moves as m, i (m.code)}
             {@const cy = i * ROW + (wide ? ROW / 2 : 33)}
