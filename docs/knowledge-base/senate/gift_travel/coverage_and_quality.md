@@ -1,6 +1,6 @@
 # Coverage and quality
 
-What is in the data, what is missing, and what to check before counting. Counts are of the index of 2026-12-31, 1,992 filings. Figures on first pages are from the 1,992 PDFs, all held on 2027-01-01, sorted by comparing images. Which of them are the amendment cover sheet was then checked by eye on every one, and is in the clean table; the rest is good for counts, not for a single filing.
+What is in the data, what is missing, and what to check before counting. Counts are of the index of 2026-12-31, 1,992 filings. Figures on first pages are from the 1,992 PDFs, all held on 2027-01-01, sorted by comparing images. Which of them are the amendment cover sheet was then checked on small images of all, and is in the clean table; the rest is good for counts, not for a single filing.
 
 ## The window
 
