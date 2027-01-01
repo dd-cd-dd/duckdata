@@ -12,6 +12,7 @@ from typing import Annotated, Final, Literal, NamedTuple, TypedDict
 import duckdb
 import narwhals as nw
 import polars as pl
+from loguru import logger
 
 from dd_clean._documents import documents_table
 from dd_clean._lake import LakeFrame, Table, columns, landed
@@ -632,22 +633,33 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
         .unique()
         .sort("listed_name"),
     )
+    # the list's number of an amendment stands: on one report of 2016 the page has another
+    number: pl.Expr = pl.col("heading").str.extract(AMENDMENT).str.strip_chars().cast(pl.Int64)
+    for row in of.filter(number != pl.col("amendment_no")).collect().iter_rows(named=True):
+        logger.warning(f"{row['report_id']}: {row['title']!r} in the list, {row['heading']!r} read")
     told: str = r" for(?: (?:CY|Calendar))?(?: \d\d/\d\d/\d{4}| \d{4})?( |$)"
+
+    def alike(heading: pl.Expr) -> pl.Expr:
+        """``heading`` without the period and the number of the amendment."""
+        unnumbered: pl.Expr = heading.str.replace(r"\(Amendment \d+\)$", "(Amendment)")
+        return unnumbered.str.replace(told, "$1").str.strip_chars()
+
     refuse(
         REPORTS.name,
         "pages_agree",
-        "the page of a report has the kind, amendment, year and day of filing that the list has.",
+        "the page of a report has the kind, year and day of filing that the list has, and is an "
+        "amendment if the list says so.",
         of.filter(
             pl.col("heading").is_not_null()
             & ~pl.col("is_paper")
             & (
                 (
-                    pl.col("heading").str.replace(told, "$1").str.strip_chars()
-                    != pl.when(pl.col("report_kind") == "extension")
-                    .then(base)
-                    .otherwise("title")
-                    .str.replace(told, "$1")
-                    .str.strip_chars()
+                    alike(pl.col("heading"))
+                    != alike(
+                        pl.when(pl.col("report_kind") == "extension")
+                        .then(base)
+                        .otherwise(pl.col("title"))
+                    )
                 )
                 | (pl.col("title_year") != pl.col("page_year"))
                 | (pl.col("filed_at").dt.date() != pl.col("date_filed"))

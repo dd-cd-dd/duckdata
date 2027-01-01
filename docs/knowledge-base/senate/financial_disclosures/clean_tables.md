@@ -52,16 +52,17 @@ The list numbers amendments but does not say of which report. The build looks fo
 | The report before is not listed | Null | False on the last |
 | On paper, where amendments have no number | Null | Null if the filer has an amendment of that kind, filed the same day or later; else false |
 
+- The number is the list's. On one report the page has another: Heinrich's of 2016-04-28 is `(Amendment 1)` in the list and `(Amendment 2)` on its page. A build logs such a case and goes on.
 - Null means unclear, so `is_superseded is not true` keeps a report rather than lose it.
 - All 386 annual amendments filed online are joined, and 176 of 191 of PTRs. Of candidate reports more are with each page that lands.
 
 ### Trades
 
-`ptr_transactions` has a row per line of a periodic transaction report (PTR) filed online. Its page is one table of nine columns, the same on all 603 pages read from 2014 to 2026.
+`ptr_transactions` has a row per line of a periodic transaction report (PTR) filed online. Its page is one table of nine columns, the same on all 890 pages read, which were filed from 2014 to 2026.
 
 | Rule | Why |
 |---|---|
-| The key is `report_id` and `line_no`, the place on the page | `transaction_no`, the `#` of the page, stands twice in one report |
+| The key is `report_id` and `line_no`, the place on the page | `transaction_no`, the `#` of the page, stands twice in a few reports |
 | `--` and an empty cell are null | The site writes `--` for nothing |
 | `amount` is the band as written; `amount_low` and `amount_high` are its bounds | `Over $50,000,000` has the low bound 50,000,000, which the trade is above, and no high one |
 | An exchange has the asset given in `ticker` and `asset_name`, the one received in `received_ticker` and `received_asset_name` | The page writes both into one cell, `(Exchanged)` and `(Received)`. Some exchanges name one asset only, and it is not said which: it is in `asset_name` |
@@ -216,7 +217,7 @@ The command logs the check with the first rows that fail it and exits 1. The sev
 | `titles_known` | A title of a new kind, or one that the site files under another type than before | Find out what it is, and add it to `KINDS` |
 | `labels_found` | A code in the list that the search form does not name | Compare `searches` and `reports` of that landing |
 | `senators_known` | A Senator or former Senator whose name has no Bioguide ID yet | Add the name to `MEMBERS`, with the id from the [Senate's list](https://www.senate.gov/general/contact_information/senators_cfm.xml) |
-| `pages_agree` | A page whose kind, amendment, year or day of filing is not the list's | Open the report. Either the page is of another one, or the site has changed |
+| `pages_agree` | A page whose kind, year or day of filing is not the list's, or only one of them is an amendment | Open the report. Either the page is of another one, or the site has changed |
 | `pages_listed` | A page of a report that no landing of the list names | The list and the pages in raw do not belong together |
 | `documents_shown` | A file that no page held shows | The file is of a page that has changed, or has not landed |
 | `counts_reconcile` | A filter under which not as many reports are listed as the site says | The list in raw is not whole: scrape `list` again |
@@ -249,5 +250,5 @@ Of the list as read on 2026-12-31. A later landing moves them; only the first tw
 | Annual reports joined to the one they amend; PTRs | 386; 176 |
 | Distinct `bioguide_id` | 151 |
 | `ptr_reports`; of them `unparsed_scan` | 2,448; 605 |
-| `ptr_transactions`, with 583 PTRs online held on 2027-01-01 at 01:06 UTC, all `parsed` | 7,577, of which 5,801 are `is_superseded is not true` |
+| `ptr_transactions`, with 890 of 1,843 PTRs online held on 2027-01-01 at 02:07 UTC, all `parsed` | 9,698, of which 7,504 are `is_superseded is not true` |
 | `search_filters` | 59 |
