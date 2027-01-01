@@ -618,12 +618,14 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 activity_date=as_day(said.get("Date", "")),
                 amount=said.get("Amount"),
                 amount_usd=amount,
-                charity_name=said.get("Charity Name"),
+                charity_name=said.get("Charity Name") or line.details.get("charity_name"),
                 comments=comments,
             )
             wrong = {
                 "source": read.source is None,
                 "activity": read.activity is None,
+                "charity name": line.details.pop("charity_name", read.charity_name)
+                != read.charity_name,
                 "date": read.activity_date is None,
                 "amount": read.amount is None or not known,
             }

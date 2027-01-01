@@ -42,7 +42,7 @@ from dd_clean.house.financial_disclosures._trades import OWNERS, TRANSACTION_TYP
 from duckdata import LINEAGE
 from duckdata.registry import table
 
-PARSER_VERSION: Final = 2
+PARSER_VERSION: Final = 3
 """Goes up with any change of ``_forms``, ``_trades`` or ``_schedules`` that reads a PDF
 otherwise."""
 TYPES: Final = ("O", "A", "T", "H", "C")

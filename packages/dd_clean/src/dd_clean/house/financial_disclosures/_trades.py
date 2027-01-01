@@ -29,7 +29,9 @@ type Column = Literal[
     "id", "owner", "asset", "transaction", "date", "notification", "amount", "cap."
 ]
 type Section = Literal["filer", "trades", "vehicles", "comments", "offerings", "signature"]
-type Detail = Literal["filing_status", "subholding_of", "description", "location", "comments"]
+type Detail = Literal[
+    "filing_status", "subholding_of", "description", "location", "comments", "charity_name"
+]
 
 
 COLUMNS: Final[tuple[Column, ...]] = (
@@ -53,8 +55,9 @@ DETAILS: Final[Mapping[tuple[str, ...], Detail]] = {
     heading_shape("Description"): "description",
     heading_shape("Location"): "location",
     heading_shape("Comments"): "comments",
+    heading_shape("Charity Name"): "charity_name",
 }
-"""What the lines below a trade begin with."""
+"""What the lines below a trade begin with; the last stands on schedule I only."""
 OWNERS: Final[Mapping[str, str]] = {"SP": "spouse", "DC": "dependent child", "JT": "joint"}
 TRANSACTION_TYPES: Final[Mapping[str, str]] = {
     "P": "purchase",
