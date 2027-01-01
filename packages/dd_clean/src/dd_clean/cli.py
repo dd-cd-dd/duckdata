@@ -22,9 +22,9 @@ from dd_clean.house import post_employment as house_post_employment
 from dd_clean.orcl import rcl
 from dd_clean.senate import financial_disclosures as senate_financial_disclosures
 from dd_clean.senate import gift_travel as senate_gift_travel
+from dd_clean.senate import lobbying_disclosures as senate_lobbying_disclosures
 from dd_clean.senate import members as senate_members
 from dd_clean.senate import post_employment as senate_post_employment
-from dd_clean.senate import lobbying_disclosures as senate_lobbying_disclosures
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
 from duckdata.registry import LAYERS, KnownDatasetName, SourceName
