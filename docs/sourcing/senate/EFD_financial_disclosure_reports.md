@@ -1,6 +1,6 @@
 # Financial disclosure reports (eFD)
 
-Found through the Senate's [electronic financial disclosures search](https://efdsearch.senate.gov/search/home/). Raw tables: `duckdata.raw.senate.financial_disclosures`. No clean tables yet.
+Found through the Senate's [electronic financial disclosures search](https://efdsearch.senate.gov/search/home/). Raw tables: `duckdata.raw.senate.financial_disclosures`; clean tables: `duckdata.data.senate.financial_disclosures`. What the reports say, whom they leave out and how to count them: [knowledge base](../../knowledge-base/senate/financial_disclosures/README.md).
 
 ```
 just scrape --from-scratch senate financial_disclosures                 # everything the lake lacks
@@ -16,7 +16,7 @@ One record is one report by a Senator, a former Senator or a Senate candidate: a
 - **Filed since 2012-01-01**: 5,745 reports on 2026-12-31, filed 2012-01-13 to 2026-12-30: 3,924 by Senators, 1,300 by former Senators, 521 by candidates. By report type: 2,476 annual, 2,448 PTR, 793 extensions, 23 blind trusts, 5 other.
 - **Online from 2014, on paper before**: all 478 reports of 2012 and 2013 are scans, and 637 since; the first filed online is of 2014-01-29. 1,115 reports are scans, 605 of them PTRs.
 - **Senators and candidates only.** A [2013 law](https://www.govinfo.gov/content/pkg/PLAW-113publ7/html/PLAW-113publ7.htm) dropped the web posting of staff reports. Those are seen at the [Office of Public Records](https://www.senate.gov/legislative/Public_Disclosure/financial-disclosure.htm), 144 Hart, (202) 224-0322, on a [written application](https://www.law.cornell.edu/uscode/text/5/13107).
-- **Reports expire**: a Senator's are available for six years after leaving the Senate, a candidate's for one year after the candidacy ends, says the [home page](https://efdsearch.senate.gov/search/home/). An expired report may stay in the list, but its address leads back to the search: 13 of 127 opened on 2026-12-31, all by candidates or by a Senator who left in 2019. What is not landed in time is lost.
+- **Reports expire**: a Senator's are available for six years after leaving the Senate, a candidate's for one year after the candidacy ends, says the [home page](https://efdsearch.senate.gov/search/home/). An expired report may stay in the list, but its address leads back to the search: 27 of the first 1,104 opened by 2027-01-01 00:29 UTC. What is not landed in time is lost, and the Senators who left in January 2021 are [next](../../knowledge-base/senate/financial_disclosures/coverage_and_comparability.md#senators-who-have-left).
 - **No bulk file and no documented API** were found. The search page's own JSON is what we read.
 
 ## Links
@@ -39,6 +39,10 @@ The site refuses networks outside the US with a 403, so its requests go through 
 
 No `robots.txt` on the site or the image host (404); the attachments' host answers 403 to anything without a signature. [5 U.S.C. 13107(c)](https://www.law.cornell.edu/uscode/text/5/13107): no commercial (news media excepted), credit-rating or fundraising use.
 
+### Keys and accounts
+
+No account and no key. An account at `efd.senate.gov` is for those who file.
+
 ### Agreement
 
 A session must tick "I understand the prohibitions on obtaining and use of financial disclosure reports" before any other address opens. It was agreed to for this project on 2026-12-31 (commit `3d93a4f`). The scraper compares the page's words with those agreed to and stops if they have changed.
@@ -56,18 +60,27 @@ A session must tick "I understand the prohibitions on obtaining and use of finan
 
 Filters: `filer_types` 1 Senator, 4 candidate, 5 former Senator; `report_types` 7 annual, 11 PTR, 10 extension, 14 blind trust, 15 other; `senator_state` and `candidate_state`, which find the same whatever the filer type (compared for all 50 states); names and dates. Filer and report types split the list without rest or overlap. A state lists 5,517 reports, each in one state; 228 are in none, all by Senators or former Senators. A row does not say its state, so the filter is the only place it is found.
 
+### Not collected
+
+| What | Why |
+|---|---|
+| Staff reports | Not online; a written application names the applicant |
+| Reports filed before 2012, and expired ones | Not in eFD |
+| `/search/print/paper/{id}/` | The same images as the viewer |
+| Text of scanned reports | An image holds none; it would need OCR |
+
 ### Difficulties
 
 - **Refusals that pass**: the gateway (Akamai) answers some requests with a 403, and does so for some seconds on end: 12 of some 390 requests a second apart, 13 of some 780 two seconds apart. No limit is published. The scraper waits two seconds between requests and 20 or more after a 403, which cured all but one of the 13 at once, and that one at the second try.
 - **A 200 that is not the report**: a session that has ended leads to `/search/home/`, a report that has expired to `/search/`. Only the final address tells.
 - **Paging skips rows** where the sort leaves ties: a pass by date alone returned 5,745 rows but 5,729 reports. Sorted by all five columns, one pass held all of them.
-- **The filer type is the filer's, not the report's**: reports Jeff Sessions filed as a Senator are under candidate, for his 2020 candidacy.
+- **The filer type is the filer's today, not the report's**: [filer type](../../knowledge-base/senate/financial_disclosures/coverage_and_comparability.md#filer-type-is-todays).
 - **Viewer pages differ**: one of a single page writes its `img` attributes in another order.
 - **A page changes under its address only by the signature** in an attachment's link; one without attachments was the same byte for byte when asked for twice.
 
 ## Format
 
-HTML, UTF-8. `Content-Type` is `text/html` with no `Last-Modified` or `ETag`. An annual report has Parts 1 to 10 as headed tables, then attachments and comments. A PTR is one table of trades: `Transaction Date`, `Owner`, `Ticker`, `Asset Name`, `Asset Type`, `Type`, `Amount`, `Comment`. Images are GIF89a, one per page, and need OCR; images and attachments have a `Last-Modified`.
+HTML, UTF-8. `Content-Type` is `text/html` with no `Last-Modified` or `ETag`. An annual report has Parts 1 to 10 as headed tables, then attachments and comments. In Part 10 the `Source` cell has no closing tag. A PTR is one table of trades. Columns and values: [what a report contains](../../knowledge-base/senate/financial_disclosures/what_a_report_contains.md), [PTRs](../../knowledge-base/senate/financial_disclosures/periodic_transactions.md). Images are GIF89a, one per page, and need OCR; images and attachments have a `Last-Modified`.
 
 ## Raw tables
 
@@ -79,7 +92,7 @@ HTML, UTF-8. `Content-Type` is `text/html` with no `Last-Modified` or `ETag`. An
 | `reports_not_opened` | One report listed whose address does not open, and the answer | Once per report, when first met |
 | `documents` | A part of a file a page shows: `paper/<report_id>/<page>` or `attachment/<report_id>/<file>` | Once per file |
 
-Join them on `report_id`; of a document it is `split_part(document_id, '/', 2)`. A signed link inside `html` has expired: use `documents`.
+Every column: [data dictionary](../../knowledge-base/senate/financial_disclosures/financial_disclosures_data_dictionary.md). Join them on `report_id`; of a document it is `split_part(document_id, '/', 2)`. A signed link inside `html` has expired: use `documents`.
 
 ```sql
 select r.last_name, r.title, r.date_filed, p.html
