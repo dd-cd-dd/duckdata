@@ -33,6 +33,8 @@
   }}
   onkeydown={(e) => {
     if (e.key === "Escape") pick(-1);
+    // A key that cannot move off the end fires no input, so after Escape it has to bring the pick back.
+    else if (/^(Arrow|Page|Home|End)/.test(e.key)) pick(value);
   }}
   onfocus={() => {
     pick(value);
