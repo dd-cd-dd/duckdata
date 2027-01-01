@@ -19,6 +19,7 @@ TITLE: Final = re.compile(
     | contingent[ ]fund[ ]of[ ]the[ ]house
     | house[ ]of[ ]representatives[ ]--[ ]contingent[ ]expenses
     | pay[ ]of[ ]house[ ]employes
+    | financial[ ]report[ ]of[ ](?:the[ ])?sergeant.at.arms
     |
       # not what was wanted or held, nor the other reports the Clerk had to make
       (?!.*(?:deficien|estimat|paymasters|inventory|property|contested|attorney.general

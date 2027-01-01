@@ -72,11 +72,12 @@ eight minutes."""
 TAIL: Final = 4 << 20
 """Bytes from the end of a zip that hold its directory, 134 to a file."""
 AHEAD: Final = 6
-"""Zips asked for at a time, as GPO needs 8 to 20 minutes and more to build one."""
+"""Zips asked for at a time, as GPO needs 8 minutes to an hour and a half to build one."""
 AGAIN: Final = 120.0
 """Seconds until a zip that is not ready is asked for again."""
 PATIENCE: Final = 2 * 3600.0
-"""Seconds to wait for a zip before its texts are asked for one by one, some 1,800 to a volume."""
+"""Seconds to ask for a zip before the next is, and before its texts are asked for one by one, some
+1,800 to a volume."""
 FEW: Final = 20
 """At most this many texts are asked for one by one at once."""
 MODS: Final = "{http://www.loc.gov/mods/v3}"
@@ -707,16 +708,17 @@ def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
         for package_id in [p for p in texts if p not in late][:AHEAD] + ([] if pdfs else late[:1]):
             first, last = asked.get(package_id, (now, -math.inf))
             todo: list[Scan] = [scan for scan in texts[package_id] if not scan.dest.exists()]
-            if len(todo) <= FEW or package_id in late:
-                logger.info(f"{package_id}: {len(todo):,} texts to take one by one")
-                for scan in todo:
-                    while not _taken(into, scan):
-                        pass
-            elif time.monotonic() - last < AGAIN:
-                continue
-            elif not _unzipped(into, package_id, todo):
+            if len(todo) > FEW:
+                if package_id not in late and now - last < AGAIN:
+                    continue
                 asked[package_id] = first, time.monotonic()
-                continue
+                if _unzipped(into, package_id, todo):
+                    todo.clear()
+                elif package_id not in late:
+                    continue
+            for scan in todo:
+                while not _taken(into, scan):
+                    pass
             land(texts.pop(package_id))
             logger.info(f"{package_id}: its texts are landed, those of {len(texts)} are left")
         if texts and not pdfs:
