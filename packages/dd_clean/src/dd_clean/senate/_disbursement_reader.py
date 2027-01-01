@@ -40,7 +40,8 @@ LINE: Final = 2.0
 """What stands nearer than this to each other, up and down, is on one line: they are 5 apart."""
 WORKED: Final = re.compile(
     r"\b(?:(?:FROM|TO) )?"
-    r"(?:(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]{0,6}\.? ?\d|\d\d?/\d)"
+    r"(?:(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]{0,6}\.* ?\d|\d\d?/\d)",
+    re.IGNORECASE,
 )
 """Where a position ends and the days begin that a part of the period was worked."""
 PAY: Final = re.compile(r"PERSONNEL|ANNUITANT|ACTUALLY EMPLOYED|^BENEFITS FOR|WITHHOLDINGS$")
