@@ -4,7 +4,9 @@
   // time. Pointing at either, or stepping with the arrow keys, picks out one month in both.
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import Field from "../Field.svelte";
   import { formatMonth, formatPercent, formatSigned } from "../format";
+  import { SWATCH } from "../neutral";
   import { pointing } from "../pointer";
   import StepSlider from "../StepSlider.svelte";
   import Tip from "../Tip.svelte";
@@ -14,11 +16,10 @@
 
   const first = $derived(months[0].month);
   const latest = $derived(months.at(-1) ?? months[0]);
-  // In the scatter, time is colour: the later the darker.
-  const RAMP = [0.25, 0.5, 0.75, 1, 1.25].map(palette.sequential.continuous);
-  const tint = $derived((m: Month) =>
-    palette.sequential.continuous(0.25 + (m.month - first) / (latest.month - first)),
-  );
+  // In the scatter, time is colour: the later the darker, from where the ramp has 2:1 on white.
+  const shade = (share: number) => palette.sequential.continuous(0.4 + 0.85 * share);
+  const RAMP = [0, 0.25, 0.5, 0.75, 1].map(shade);
+  const tint = $derived((m: Month) => shade((m.month - first) / (latest.month - first)));
   const INVERTED = palette.categorical[3];
   const LINES = [
     {
@@ -106,7 +107,7 @@
   <p class="mb-2 flex flex-wrap items-center gap-x-2 text-xs text-secondary">
     Dots, by month: {formatMonth(first)}
     <span
-      class="h-3 w-14 sm:w-40"
+      class="{SWATCH} h-3 w-14 sm:w-40"
       style:background="linear-gradient(to right, {RAMP.join(', ')})"
       aria-hidden="true"
     ></span>
@@ -140,38 +141,41 @@
           <text x={plot / 2} y={plot + 40} text-anchor="middle" class="axis-title"
             >Federal funds rate</text
           >
-          <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.25" />
-          <line y2={plot} stroke={ink.axis} />
           {#each ticks as v (v)}
-            <text x="-9" y={sy(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
-            <text x={sx(v)} y={plot + 17} text-anchor="middle" class="tick">{v}%</text>
-            <line x2={plot} y1={sy(v)} y2={sy(v)} stroke={v === 0 ? ink.axis : ink.hairline} />
+            <text x="-10" y={sy(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
+            <text x={sx(v)} y={plot + 19} text-anchor="middle" class="tick">{v}%</text>
           {/each}
-          <line y1={plot} x2={plot} stroke={ink.axis} />
-          <path
-            d="M{months.map((m) => at(sx(m.funds), sy(m.mortgage))).join('L')}"
-            fill="none"
-            stroke={ink.axis}
-            stroke-width="0.75"
-          />
-          {#each months as m (m.month)}
-            <circle
-              cx={sx(m.funds)}
-              cy={sy(m.mortgage)}
-              r="2.5"
-              fill={tint(m)}
-              stroke={ink.surface}
-              stroke-width="0.5"
+          <Field width={plot} height={plot}>
+            <path d="M0,{plot}L{plot},{plot}L{plot},0Z" fill={INVERTED} fill-opacity="0.25" />
+            <line y2={plot} stroke={ink.axis} />
+            {#each ticks as v (v)}
+              <line x2={plot} y1={sy(v)} y2={sy(v)} stroke={v === 0 ? ink.axis : ink.hairline} />
+            {/each}
+            <path
+              d="M{months.map((m) => at(sx(m.funds), sy(m.mortgage))).join('L')}"
+              fill="none"
+              stroke={ink.axis}
+              stroke-width="0.75"
             />
-          {/each}
-          <circle
-            cx={sx(ringed.funds)}
-            cy={sy(ringed.mortgage)}
-            r="5"
-            fill={tint(ringed)}
-            stroke={ink.primary}
-            stroke-width="1.5"
-          />
+            {#each months as m (m.month)}
+              <circle
+                cx={sx(m.funds)}
+                cy={sy(m.mortgage)}
+                r="2.5"
+                fill={tint(m)}
+                stroke={ink.surface}
+                stroke-width="0.5"
+              />
+            {/each}
+            <circle
+              cx={sx(ringed.funds)}
+              cy={sy(ringed.mortgage)}
+              r="5"
+              fill={tint(ringed)}
+              stroke={ink.primary}
+              stroke-width="1.5"
+            />
+          </Field>
         </g>
       </svg>
 
@@ -184,40 +188,46 @@
         <g transform="translate({pad.left},{pad.top})">
           <text x={-pad.left} y="-16" class="axis-title">Both rates</text>
           {#each ticks as v (v)}
-            <text x="-9" y={ty(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
-            <line x2={lineW} y1={ty(v)} y2={ty(v)} stroke={v === 0 ? ink.axis : ink.hairline} />
+            <text x="-10" y={ty(v)} dy="0.32em" text-anchor="end" class="tick">{v}%</text>
           {/each}
           {#each tx.ticks(Math.min(6, lineW / 45)) as t (t)}
-            <text x={tx(t)} y={lineH + 17} text-anchor="middle" class="tick">{t}</text>
+            <text x={tx(t)} y={lineH + 19} text-anchor="middle" class="tick">{t}</text>
           {/each}
-          <path d={band((m) => m.funds)} fill={ink.track} />
-          <path d={band((m) => Math.max(m.mortgage, m.funds))} fill={INVERTED} />
-          {#if shown}
-            {@const x = tx(shown.month / 12)}
-            <line x1={x} x2={x} y2={lineH} stroke={ink.primary} />
-          {/if}
-          {#each LINES as { name, value, stroke, weight, label } (name)}
-            <path
-              d="M{over(value)}"
-              fill="none"
-              {stroke}
-              stroke-width={weight}
-              stroke-linejoin="round"
-            />
-            <text x={lineW + 8} y={ty(value(latest))} dy="0.32em" class="mark-label" fill={label}
+          {#each LINES as { name, value, label } (name)}
+            <text x={lineW + 10} y={ty(value(latest))} dy="0.32em" class="mark-label" fill={label}
               >{name}</text
             >
-            {#if shown}
-              <circle
-                cx={tx(shown.month / 12)}
-                cy={ty(value(shown))}
-                r="4"
-                fill={stroke}
-                stroke={ink.surface}
-                stroke-width="2"
-              />
-            {/if}
           {/each}
+          <Field width={lineW} height={lineH}>
+            {#each ticks as v (v)}
+              <line x2={lineW} y1={ty(v)} y2={ty(v)} stroke={v === 0 ? ink.axis : ink.hairline} />
+            {/each}
+            <path d={band((m) => m.funds)} fill={ink.track} />
+            <path d={band((m) => Math.max(m.mortgage, m.funds))} fill={INVERTED} />
+            {#if shown}
+              {@const x = tx(shown.month / 12)}
+              <line x1={x} x2={x} y2={lineH} stroke={ink.primary} />
+            {/if}
+            {#each LINES as { name, value, stroke, weight } (name)}
+              <path
+                d="M{over(value)}"
+                fill="none"
+                {stroke}
+                stroke-width={weight}
+                stroke-linejoin="round"
+              />
+              {#if shown}
+                <circle
+                  cx={tx(shown.month / 12)}
+                  cy={ty(value(shown))}
+                  r="4"
+                  fill={stroke}
+                  stroke={ink.surface}
+                  stroke-width="2"
+                />
+              {/if}
+            {/each}
+          </Field>
         </g>
       </svg>
 

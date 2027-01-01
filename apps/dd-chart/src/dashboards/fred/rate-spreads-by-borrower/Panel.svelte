@@ -2,6 +2,7 @@
   import { scaleLinear } from "d3-scale";
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
+  import Field from "../Field.svelte";
   import { formatPercent, formatSigned } from "../format";
   import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
@@ -119,14 +120,31 @@
         <g transform="translate({M.left},{M.top})">
           <text x={-M.left} y="-14" class="axis-title">Basis points over the benchmark</text>
           {#each yTicks as t (t)}
-            <text x={-8} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
+            <text x={-10} y={ys(t)} dy="0.32em" text-anchor="end" class="tick"
               >{formatSigned(t)}</text
             >
+          {/each}
+          {#each xTicks as t (t.year)}
+            <text x={xs(t.i)} y={plotH + 20} text-anchor="middle" class="tick">{t.year}</text>
+          {/each}
+          {#each labels as l (l.line.id)}
+            <text x={plotW + 18} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
+              >{l.line.label}</text
+            >
+          {/each}
+          {#if panel.field}
+            <!-- Out to the names' dots, which are in the lines' colours. -->
+            <Field width={plotW} height={plotH} out={15}>{@render marks()}</Field>
+          {:else}
+            {@render marks()}
+          {/if}
+        </g>
+        {#snippet marks()}
+          {#each yTicks as t (t)}
             <line x2={plotW} y1={ys(t)} y2={ys(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
           {/each}
           {#each xTicks as t (t.year)}
-            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 6} stroke={ink.axis} />
-            <text x={xs(t.i)} y={plotH + 20} text-anchor="middle" class="tick">{t.year}</text>
+            <line x1={xs(t.i)} x2={xs(t.i)} y1={plotH} y2={plotH + 5} stroke={ink.axis} />
           {/each}
           {#if at !== undefined}
             <line
@@ -157,12 +175,9 @@
             {/each}
           {/if}
           {#each labels as l (l.line.id)}
-            <circle cx={plotW + 10} cy={l.y} r="3.5" fill={l.line.colour} />
-            <text x={plotW + 18} y={l.y} dy="0.32em" class="mark-label" fill={ink.primary}
-              >{l.line.label}</text
-            >
+            <circle cx={plotW + 9} cy={l.y} r="3.5" fill={l.line.colour} />
           {/each}
-        </g>
+        {/snippet}
       </svg>
       {#if at?.here}
         <Tip x={M.left + xs(at.i)} y={M.top + plotH / 2} {width} {height}>

@@ -2,7 +2,9 @@
   import { scaleLog, scaleSqrt, scaleSymlog } from "d3-scale";
   import { TEXT } from "../../../font";
   import { ink } from "../../../palette";
+  import Field from "../Field.svelte";
   import { formatCount, formatMonth, shortRelease, textWidth } from "../format";
+  import { SWATCH } from "../neutral";
   import { pointing } from "../pointer";
   import Tip from "../Tip.svelte";
   import { FREQUENCIES, type Group } from "./load";
@@ -153,7 +155,7 @@
   <li class="text-secondary">Stated frequency</li>
   {#each FREQUENCIES as f (f.id)}
     <li class="inline-flex items-center gap-1.5">
-      <span class="inline-block size-2.5 rounded-full" style:background-color={f.color}></span>
+      <span class="{SWATCH} size-2.5 rounded-full" style:background-color={f.color}></span>
       {f.label}
     </li>
   {/each}
@@ -179,7 +181,7 @@
   {#if width > 0}
     <svg {width} {height} class="block select-none" aria-hidden="true">
       {#each yTicks as [v, label] (v)}
-        <text x={M.left - 6} y={y(v)} dy="0.32em" text-anchor="end" class="tick">{label}</text>
+        <text x={M.left - 10} y={y(v)} dy="0.32em" text-anchor="end" class="tick">{label}</text>
       {/each}
       {#each xTicks as v (v)}
         <text x={x(v)} y={height - M.bottom + 18} text-anchor="middle" class="tick"
@@ -193,7 +195,12 @@
         text-anchor="middle"
         class="axis-title">Days from period end to first figure</text
       >
-      <g>
+      <Field
+        x={M.left}
+        y={M.top}
+        width={width - M.left - M.right}
+        height={height - M.top - M.bottom}
+      >
         {#each yTicks as [v] (v)}
           <line
             x1={M.left}
@@ -244,7 +251,7 @@
             stroke-width="1.5"
           />
         {/if}
-      </g>
+      </Field>
     </svg>
 
     {#if at !== undefined}

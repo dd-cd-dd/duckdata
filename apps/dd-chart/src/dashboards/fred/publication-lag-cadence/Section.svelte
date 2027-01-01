@@ -1,6 +1,7 @@
 <script lang="ts">
   import { formatCompact, formatCount, formatMonth } from "../format";
   import Frame from "../Frame.svelte";
+  import { SWATCH } from "../neutral";
   import Chart from "./Chart.svelte";
   import { loadGroups, type Group } from "./load";
 
@@ -37,7 +38,7 @@
           <td>{g.release}</td>
           <td class="text-left whitespace-nowrap">
             <span
-              class="mr-1.5 inline-block size-2.5 rounded-full align-[-1px]"
+              class="{SWATCH} mr-1 inline-block size-2.5 rounded-full align-[-4px]"
               style:background-color={g.frequency.color}
             ></span>{g.frequency.label}
           </td>

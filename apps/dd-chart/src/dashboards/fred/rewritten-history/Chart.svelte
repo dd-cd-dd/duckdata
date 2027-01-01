@@ -4,7 +4,9 @@
   // off zero. No axis shows the vintages' own order, so they take the sequential scale.
   import { scaleLinear, scaleUtc } from "d3-scale";
   import { ink, palette } from "../../../palette";
+  import Field from "../Field.svelte";
   import { formatCompact, formatCount, formatSigned } from "../format";
+  import { SWATCH } from "../neutral";
   import { pointing } from "../pointer";
   import StepSlider from "../StepSlider.svelte";
   import Tip from "../Tip.svelte";
@@ -15,7 +17,7 @@
   /** The two thick lines last, so they sit on top. */
   const drawn = $derived([...between, oldest, latest]);
 
-  // The thin lines start where the scale has 2:1 on the background; the oldest, thicker, is paler.
+  // The thin lines start where the scale has 2:1 on white; the oldest, thicker, is paler.
   const color = (rung: Rung): string =>
     palette.sequential.continuous(
       rung === latest
@@ -56,8 +58,15 @@
       .nice()
       .range([GAP_BOTTOM, GAP_TOP]),
   );
-  const line = (points: readonly Point[], scale: (v: number) => number): string =>
-    points.map((p) => `${x(p.t).toFixed(1)},${scale(p.value).toFixed(1)}`).join(" ");
+  const panels = $derived([
+    { top: 0, bottom: LEVEL_H, scale: y, points: (r: Rung): readonly Point[] => r.points },
+    {
+      top: GAP_TOP,
+      bottom: GAP_BOTTOM,
+      scale: gap,
+      points: (r: Rung): readonly Point[] => r.changes,
+    },
+  ]);
 
   let active = $state(-1);
   let tipY = $state(0);
@@ -77,18 +86,18 @@
 <div class="font-chart space-y-2">
   <ul class="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-secondary">
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-0.5 w-4" style:background-color={color(oldest)}></span>
+      <span class="{SWATCH} h-0.5 w-4" style:background-color={color(oldest)}></span>
       published at the end of {year(oldest.t)}
     </li>
     <li class="flex items-center gap-1.5">
       <span
-        class="inline-block h-1 w-10"
+        class="{SWATCH} h-1 w-10"
         style:background="linear-gradient(to right, {between.map(color).join(', ')})"
       ></span>
       each year-end since, the later the darker
     </li>
     <li class="flex items-center gap-1.5">
-      <span class="inline-block h-[3px] w-4" style:background-color={color(latest)}></span>
+      <span class="{SWATCH} h-[3px] w-4" style:background-color={color(latest)}></span>
       latest, published {formatDay(latest.t)}
     </li>
   </ul>
@@ -117,8 +126,7 @@
         <g transform="translate({pad.left},{pad.top})">
           <text x={-pad.left} y="-16" class="axis-title">{history.axis}</text>
           {#each y.ticks(4) as v (v)}
-            <line x2={inner} y1={y(v)} y2={y(v)} stroke={v === 0 ? ink.axis : ink.hairline} />
-            <text x="-6" y={y(v)} dy="0.32em" text-anchor="end" class="tick"
+            <text x="-10" y={y(v)} dy="0.32em" text-anchor="end" class="tick"
               >{v >= 100_000 ? formatCompact(v) : formatCount(v)}</text
             >
           {/each}
@@ -126,41 +134,50 @@
             >Difference from the latest value</text
           >
           {#each gap.ticks(4) as v (v)}
-            <line x2={inner} y1={gap(v)} y2={gap(v)} stroke={ink.hairline} />
-            <text x="-6" y={gap(v)} dy="0.32em" text-anchor="end" class="tick"
+            <text x="-10" y={gap(v)} dy="0.32em" text-anchor="end" class="tick"
               >{v === 0 ? "0" : `${formatSigned(v * 100)}%`}</text
             >
           {/each}
           {#each x.ticks(Math.max(3, Math.floor(inner / 140))) as t (t.getTime())}
-            <text x={x(t)} y={GAP_BOTTOM + 18} text-anchor="middle" class="tick"
+            <text x={x(t)} y={GAP_BOTTOM + 19} text-anchor="middle" class="tick"
               >{t.getUTCFullYear()}</text
             >
           {/each}
 
-          {#each drawn as rung (rung.t)}
-            <g
-              fill="none"
-              stroke={color(rung)}
-              stroke-width={rung === latest ? 2.5 : rung === oldest ? 2 : 1.25}
-              stroke-linejoin="round"
-            >
-              <polyline points={line(rung.points, y)} />
-              <polyline points={line(rung.changes, gap)} />
-            </g>
-          {/each}
-
-          {#if shown !== undefined}
-            <!-- No pointer events: a click that began on it would be lost when blur removes it. -->
-            <g transform="translate({x(shown)},0)" pointer-events="none">
-              <line y2={GAP_BOTTOM} stroke={ink.primary} />
-              {#each readout as { rung, value, change } (rung.t)}
-                <circle cy={y(value)} r="3" fill={color(rung)} />
-                {#if change !== undefined}
-                  <circle cy={gap(change)} r="3" fill={color(rung)} />
-                {/if}
+          {#each panels as { top, bottom, scale, points } (top)}
+            <Field y={top} width={inner} height={bottom - top}>
+              {#each scale.ticks(4) as v (v)}
+                <line
+                  x2={inner}
+                  y1={scale(v)}
+                  y2={scale(v)}
+                  stroke={v === 0 ? ink.axis : ink.hairline}
+                />
               {/each}
-            </g>
-          {/if}
+              {#each drawn as rung (rung.t)}
+                <polyline
+                  points={points(rung)
+                    .map((p) => `${x(p.t).toFixed(1)},${scale(p.value).toFixed(1)}`)
+                    .join(" ")}
+                  fill="none"
+                  stroke={color(rung)}
+                  stroke-width={rung === latest ? 2.5 : rung === oldest ? 2 : 1.25}
+                  stroke-linejoin="round"
+                />
+              {/each}
+              {#if shown !== undefined}
+                <!-- No pointer events: a click that began on it would be lost when blur removes it. -->
+                <g transform="translate({x(shown)},0)" pointer-events="none">
+                  <line y1={top} y2={bottom} stroke={ink.primary} />
+                  {#each readout as { rung } (rung.t)}
+                    {#each points(rung).filter((p) => p.t === shown) as p (p.t)}
+                      <circle cy={scale(p.value)} r="3" fill={color(rung)} />
+                    {/each}
+                  {/each}
+                </g>
+              {/if}
+            </Field>
+          {/each}
         </g>
       </svg>
 

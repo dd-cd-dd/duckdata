@@ -27,7 +27,7 @@
   deck="Monthly average 30-year fixed mortgage rate and federal funds rate, against each other and over time. Red is where a mortgage cost less than the Fed's rate."
   {load}
   what="the mortgage and federal funds rates"
-  height="607px"
+  height="609px"
   summary={(months: readonly Month[]) => `${String(years(months).length)} years`}
 >
   {#snippet children(months: readonly [Month, ...Month[]])}

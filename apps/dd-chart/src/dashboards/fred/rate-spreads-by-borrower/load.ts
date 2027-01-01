@@ -14,6 +14,8 @@ interface Line {
 
 export interface Panel {
   readonly title: string;
+  /** On the white field, for lines in the sequential ramp; the paler categorical colours do without. */
+  readonly field: boolean;
   readonly lines: readonly Line[];
 }
 
@@ -44,10 +46,11 @@ const byScore = (downPayment: "LE80" | "GT80"): Line[] =>
   }));
 
 export const PANELS: readonly Panel[] = [
-  { title: "By credit score, 20% or more down", lines: byScore("LE80") },
-  { title: "By credit score, less than 20% down", lines: byScore("GT80") },
+  { title: "By credit score, 20% or more down", field: true, lines: byScore("LE80") },
+  { title: "By credit score, less than 20% down", field: true, lines: byScore("GT80") },
   {
     title: "By loan type",
+    field: false,
     lines: [
       { id: "OBMMIC30YF", label: "All conforming", colour: ink.primary },
       { id: "OBMMIJUMBO30YF", label: "Jumbo", colour: palette.categorical[0] },
