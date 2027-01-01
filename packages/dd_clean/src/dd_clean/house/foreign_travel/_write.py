@@ -510,13 +510,14 @@ def _signer(signature: str) -> tuple[str | None, str | None, date | None]:
     return ", ".join(parts[:named]), ", ".join(parts[named:]) or None, signed
 
 
-def _scanned(pages: pl.DataFrame) -> list[Cells]:
+def scanned_headings(pages: pl.DataFrame) -> list[Cells]:
     """The headings of reports in the text of scanned pages, whose effective day is the Record's."""
     rows: list[Cells] = []
     for document_id, page_no, text, *lineage in pages.iter_rows():
         for n, found in enumerate(_SCANNED.finditer(text), 1):
             words: str = re.sub(r"[\xad·]\s+", "", found[0])  # a word broken at the line's end
             words = re.sub(r"(?<=BETWEEN)\s*\.\s*", " ", words)
+            words = re.sub(r"\bCOMM[IT]{2,4}EE\b", "COMMITTEE", words, flags=re.IGNORECASE)
             words = re.sub(
                 *(r"(?<=\b19) (?=\d\d\b)| (?=,)|(?<=\bFO) (?=R\b)", "", " ".join(words.split()))
             )
@@ -954,7 +955,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         *_texts(files, printings),
         (t.PRINTINGS, printings),
         *_reports(known, printings, urls, scanned_days),
-        (t.SCANNED_REPORTS, _scanned(scans.collect())),
+        (t.SCANNED_REPORTS, scanned_headings(scans.collect())),
     ]
     built: dict[str, tuple[Table, pl.DataFrame]] = {
         of.name.rpartition(".")[2]: (

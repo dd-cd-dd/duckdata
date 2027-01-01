@@ -1,6 +1,6 @@
 # House Foreign Travel Reports: how the clean tables are derived
 
-Why `duckdata.data.house.foreign_travel` is these tables, the rules that turn raw into them, how to query them safely, what a build checks and what a refusal means. Every column is in the [clean data dictionary](foreign_travel_clean_data_dictionary.md); what a report means is in [what_a_report_says.md](what_a_report_says.md). The DDL is [V77](../../../../incubator/V77__data_house_foreign_travel.sql), the build [`dd_clean/house/foreign_travel`](../../../../packages/dd_clean/src/dd_clean/house/foreign_travel/), the raw tables are in the [sourcing file](../../../sourcing/house/FTR_foreign_travel_reports.md). Counts are of the build of 2027-01-01, on all 972 text files and all 956 PDFs of 1994 to today; the scans of 1959 to 1995 were still being fetched. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.house.foreign_travel` is these tables, the rules that turn raw into them, how to query them safely, what a build checks and what a refusal means. Every column is in the [clean data dictionary](foreign_travel_clean_data_dictionary.md); what a report means is in [what_a_report_says.md](what_a_report_says.md). The DDL is [V77](../../../../incubator/V77__data_house_foreign_travel.sql), the build [`dd_clean/house/foreign_travel`](../../../../packages/dd_clean/src/dd_clean/house/foreign_travel/), the raw tables are in the [sourcing file](../../../sourcing/house/FTR_foreign_travel_reports.md). Counts are of the build of 2027-01-01, on all 972 text files and all 956 PDFs of 1994 to today and the first 14 of the 267 scans; the rest, of 1959 to 1995, was still being fetched. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 ## The tables
 
@@ -15,8 +15,8 @@ The reports are fixed-width tables in text files. The clean tables hold them thr
 | `printings` | In which files is a report printed? | 8,031 |
 | `text_files` | Which files are held? | 972 |
 | `text_lines` | What exactly does a file say? | 366,317 |
-| `documents`, `pages` | Which PDFs are held, and what is their text? | 956; 4,281 |
-| `scanned_reports` | On which page of a scan does a report of 1959 to 1995 begin? | 0 so far |
+| `documents`, `pages` | Which PDFs are held, and what is their text? | 970; 5,900, so far |
+| `scanned_reports` | On which page of a scan does a report of 1959 to 1995 begin? | 147 on 14 scans, so far |
 | `record_sections` | Which sections of the Record were found? | 1,655 |
 | `clerk_listings`, `quarters` | What does the Clerk's page list? | 473; 132 |
 
@@ -120,7 +120,7 @@ inner join duckdata.data.house.foreign_travel.documents as d on p.document_id = 
 where p.document_id like 'GPO-CRECB-%' and p.page_text ilike '%fountain pen%';
 ```
 
-`scanned_reports` lists the headings that could be read on those pages, by committee and period. One that ends in `Continued` repeats that of an earlier page.
+`scanned_reports` lists the headings that could be read on those pages, by committee and period. One that ends in `Continued` repeats that of an earlier page. On the 13 days of 1994 and 1995 read so far it has 147 headings, continued ones among them, where the texts of the same days have 132 reports; on 2 days it has fewer than the texts.
 
 ### Traps
 

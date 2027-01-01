@@ -1,8 +1,9 @@
 """What the clean tables say of the seeded reports (``seed_house_foreign_travel``)."""
 
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 
+import polars as pl
 import pytest
 from seed_house_foreign_travel import report
 
@@ -12,6 +13,7 @@ from dd_clean.house.foreign_travel import build
 from dd_clean.house.foreign_travel._dollars import spent_in, spent_on
 from dd_clean.house.foreign_travel._lines import read_heading, read_rows
 from dd_clean.house.foreign_travel._texts import read_text
+from dd_clean.house.foreign_travel._write import scanned_headings
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -167,3 +169,16 @@ def test_column_names_at_the_end_of_a_heading_begin_its_table() -> None:
     top: str = f"{lines[0]} {' '.join(lines[2].split())} {lines[3].strip()}"
     (only,) = read_text("\n".join([top, *lines[5:]])).reports
     assert [row.label for row in only.rows] == ["Misty Costa"]
+
+
+def test_a_scanned_heading_is_read_through_its_misreadings() -> None:
+    page: str = (
+        "REPORT OF EXPENDITURES FO R OFFICIAL FOREIGN TRAVEL, COMMITIEE ON ARMED SERVICES, "
+        "HOUSE OF REPRESENTATIVES, EXPENDED BETWEEN APR. 1 AND\nJUNE 30, 19 94 Name of Member"
+    )
+    at: datetime = datetime(2027, 1, 1, tzinfo=UTC)
+    (row,) = scanned_headings(
+        pl.DataFrame([("scan.pdf", 7, page, date(1994, 8, 8), at, at)], orient="row")
+    )
+    assert row[5:8] == ("COMMITTEE ON ARMED SERVICES", "committee", "AS00")
+    assert row[9:11] == (date(1994, 4, 1), date(1994, 6, 30))
