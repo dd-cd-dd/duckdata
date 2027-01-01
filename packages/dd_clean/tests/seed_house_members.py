@@ -143,6 +143,10 @@ _ISSUE: Final[list[Mapping[str, object]]] = [
     *_said(collectionCode="CREC", waisDatabaseName="2026_record", dateIngested="2026-11-17"),
     *_said(volume="172", issue="173", bookCount="1"),
 ]
+_BILLS: Final[list[Mapping[str, object]]] = [
+    *_said(collectionCode="HOB", waisDatabaseName="1993_hob", dateIngested="2011-09-01"),
+    *_said(volume="139"),
+]
 RAW: Final[Mapping[str, pl.DataFrame]] = landed(
     "house.members",
     {
@@ -256,8 +260,17 @@ RAW: Final[Mapping[str, pl.DataFrame]] = landed(
                 "congress": "119", "session": "2", "extension": json.dumps(_ISSUE),
                 "sitemap_lastmod": "2026-11-17T11:56:00.011Z",
             },
+            {
+                "package_id": "HOB-1993", "collection": "HOB", "title": "History of Bills",
+                "date_issued": "1993-12-31", "congress": "103", "session": "1",
+                "extension": json.dumps(_BILLS), "sitemap_lastmod": "2023-02-15T07:45:00.172Z",
+            },
         ],
         "gpo_record_members": [
+            {
+                **_NAMED, "package_id": "HOB-1993", "row_no": 1, "congress": "103",
+                "role": "SPONSOR", "name_parsed": "Mr. BISHOP", "ids_other": "{}", "mentions": 12,
+            },
             {
                 **_NAMED, "package_id": "CHRG-103hhrg78797", "row_no": 1, "congress": "103",
                 "role": "COMMMEMBER", "ids_other": '{"authorityId": "91"}', "mentions": 1,

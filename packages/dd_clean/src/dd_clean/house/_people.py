@@ -107,19 +107,20 @@ with clerk as (
 )
 select bioguide_id, congress, 'house' as chamber, state_postal_code as state,
     statedistrict[3:]::smallint as district, party, day as seen_date,
-    strptime(sworn_date, '%Y%m%d')::date as start_date, null::date as end_date, 'clerk' as told_by,
-    2 as rank,
+    strptime(nullif(sworn_date, ''), '%Y%m%d')::date as start_date, null::date as end_date,
+    'clerk' as told_by, 2 as rank,
     concat_ws(', ', lastname, tidy(concat_ws(' ', firstname, middlename)), nullif(suffix, ''))
         as name, {CARRIED}
 from clerk where bioguide_id <> ''
 union all by name
 select predecessor_memindex as bioguide_id, congress, 'house' as chamber,
     state_postal_code as state, statedistrict[3:]::smallint as district, predecessor_party as party,
-    strptime(predecessor_vacate_date, '%Y%m%d')::date as end_date, 'clerk' as told_by, 2 as rank,
+    strptime(nullif(predecessor_vacate_date, ''), '%Y%m%d')::date as end_date, 'clerk' as told_by,
+    2 as rank,
     concat_ws(', ', predecessor_lastname, tidy(concat_ws(' ', predecessor_firstname,
         predecessor_middlename))) as name, {CARRIED}
-from clerk where predecessor_memindex <> '' and strptime(predecessor_vacate_date,
-    '%Y%m%d') > congress_start(congress)
+from clerk where predecessor_memindex <> '' and strptime(nullif(predecessor_vacate_date,
+    ''), '%Y%m%d') > congress_start(congress)
 union all by name
 select bioguide_id, congress, 'house' as chamber, state, party[1] as party,
     case when congress = congress_of(since_date) then since_date
@@ -225,12 +226,15 @@ select b.biography_no, k.bioguide_id, max(
         4 * (len(list_filter(k.words, lambda w: len(list_filter(b.words, lambda v:
             starts_with(w, v[:3]) or starts_with(v, w[:3]))) > 0)) > 0)::int
         + 2 * (s.congress is not null)::int + (k.suffix is not distinct
-            from b.suffix)::int) as alike
+            from b.suffix)::int) + count(distinct s.congress) / 100 as alike
 from book as b join w_known as k on coalesce(list_contains(b.states, k.state_name),
     true) and b.is_whole
     and (b.last_key = k.last_key or length(k.last_key) > 5 and length(b.last_key) > 5
         and (starts_with(b.last_key, k.last_key) or starts_with(k.last_key, b.last_key)
-            or ends_with(b.last_key, k.last_key) or ends_with(k.last_key, b.last_key)))
+            or ends_with(b.last_key, k.last_key) or ends_with(k.last_key, b.last_key))
+        -- "Bono Mack, Mary", "Waldholtz, Enid Greene"
+        or length(b.last_key) > 3 and (starts_with(k.last_key, b.last_key)
+            or list_contains(k.words, b.last_key)) and list_has_any(k.words, b.words[:1]))
 left join w_served as s on s.biography_no = b.biography_no and s.congress = k.congress
 where s.congress is not null or not list_contains(b.chambers, k.chamber) and k.congress <= 109
     and congress_start(k.congress) >= coalesce(b.born_date + interval 23 year, date '1789-01-01')
@@ -254,7 +258,8 @@ qualify count(*) over (partition by biography_no) = 1 and count(*)
 """
 """The Bioguide ID of a biography: the one person of the surname whom a source has for the State in
 a Congress the biography says was served in. Those whose first names agree are taken before the
-rest, and where there are two, the one in the right Congress and of the same suffix."""
+rest, and where there are two, the one in the right Congress and of the same suffix, or else in
+more of the Congresses."""
 
 _SEATS: Final = f"""
 create or replace temp table w_born_in as

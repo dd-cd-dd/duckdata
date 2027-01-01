@@ -48,6 +48,23 @@ def test_a_member_is_found_by_surname_state_and_day(lake: Execute) -> None:
     assert votes == [("B000490", "name")]
 
 
+def test_a_new_congress_without_committees_or_vacancies_builds(lake: Execute) -> None:
+    lake("""
+    delete from lake.raw.house.members.committees;
+    delete from lake.raw.house.members.subcommittees;
+    delete from lake.raw.house.members.committee_assignments;
+    update lake.raw.house.members.member_files set congress_num = '120',
+        publish_date = 'January  6, 2027' where filename = 'MemberData.xml';
+    delete from lake.raw.house.members.members where statedistrict <> 'GA02';
+    update lake.raw.house.members.members set sworn_date = '', sworn_date_text = '';
+    """)
+    assert _built(
+        "house",
+        "select congress, is_current from lake.data.house.members.terms "
+        "where bioguide_id = 'B000490' and congress > 118 order by 1",
+    ) == [(119, False), (120, True)]
+
+
 def test_a_roll_call_that_does_not_add_up_leaves_the_tables_as_they_were(lake: Execute) -> None:
     lake("update lake.raw.house.members.roll_calls set yea_total = '2'")
     with open_lake("write") as con:
@@ -63,7 +80,7 @@ def test_the_senates_list_of_service_gets_ids_from_its_other_pages(lake: Execute
         "from lake.data.senate.members.service_periods order by service_no",
     ) == [
         ("Grayson", "G000403", date(1789, 3, 4), date(1790, 3, 12), False),
-        ("Stewart", None, date(1864, 2, 1), date(1875, 3, 3), False),
+        ("Stewart", "S000922", date(1864, 2, 1), date(1875, 3, 3), False),
         ("Rockefeller", "R000361", date(1985, 1, 15), date(2015, 1, 3), False),
         ("Reed", "R000122", date(1997, 1, 7), None, True),
     ]

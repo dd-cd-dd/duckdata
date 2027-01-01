@@ -146,8 +146,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
                 union all select bioguide_id, died_date, 'senate necrology', 2 from s_former
                 union all select bioguide_id, died_date, 'biographical directory', 3
                     from b_biographies
-                union all select predecessor_memindex, strptime(predecessor_vacate_date,
-                    '%Y%m%d')::date, 'clerk', 4
+                union all select predecessor_memindex, strptime(nullif(predecessor_vacate_date,
+                    ''), '%Y%m%d')::date, 'clerk', 4
                 from h_members where predecessor_cause = 'D' and filename = 'MemberData.xml'
             ) where died_date is not null group by 1
         )

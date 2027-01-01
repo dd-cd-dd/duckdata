@@ -85,7 +85,7 @@ _CONGRESSES: Final = re.compile(
 _SPAN: Final = re.compile(
     rf"\((?P<start>{_DAY})(?: ?[-–] ?|,? (?:to|until) )(?:to )?(?P<end>{_DAY}|[Pp]resent)\)|"  # noqa: RUF001
     rf"\((?P<misprint>{_MONTH} [^();]*\d{{4}} ?[-–][^();]*)\)|"  # noqa: RUF001
-    rf"\bserv(?:ed|ing)(?: \w+ly)? from (?P<since>{_MONTH} ?\d{{1,2}}(?:,? ?\d{{4}})?\b)"
+    rf"\bserv(?:ed|ing)(?: \w+ly)?(?: from)? (?P<since>{_MONTH} ?\d{{1,2}}(?:,? ?\d{{4}})?\b)"
     r"(?: \([^()]*\))?,? ?(?:to|until|till)\b(?P<until>[^;]*)|"
     r"\bserved (?:to|until|till)\b(?=[^;(]*\b(?:\d{4}|death)\b)"
     rf"(?P<only>[^;(]*+)(?!\({_MONTH})"

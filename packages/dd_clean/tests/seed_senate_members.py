@@ -21,7 +21,8 @@ CHRONOLOGY: Final = (
 _BIO: Final = "https://bioguide.congress.gov/search/bio"
 _PAGES: Final[Mapping[str, str]] = {
     "senators/AppointedSenators.htm": '<tr><td><span style="display:none">Glass</span>'
-    f'<a href="{_BIO}/G000232">Glass, Carter</a> (D-VA)</td><td>Feb 2, 1920</td>'
+    f'<a href="{_BIO}/G000232">Glass, Carter</a> (D-VA)</td>'
+    '<td><span style="display:none">1920</span>Feb 2, 1920</td>'
     "<td>Feb 2, 1920</td><td>Yes</td></tr>",
     "senators/SenatorsDiedinOffice.htm": f"<p>There have been 1 senators who have died</p><tr><td>"
     f'<a href="{_BIO}/G000403">Grayson, William </a> (VA)</td><td>1/2</td><td>03/12/1790</td></tr>',
@@ -32,6 +33,10 @@ _PAGES: Final[Mapping[str, str]] = {
     "senators/SenatorsWhoChangedPartiesDuringSenateService.htm": '<div class="contenttitle">'
     '<a name="1">&nbsp;</a>William M. Stewart of Nevada</div><p><i>Republican, 1864-75<br>'
     "Silver, 1893-1901</i></p><p>The issue of silver.</p>",
+    "states/NV/senators.htm": '<tr><th colspan="5">Class 1</th></tr><tr>'
+    f'<td data-label="CONGRESS">38th-43rd</td><td data-label="SENATOR"><a href="{_BIO}/S000922">'
+    'William M. Stewart (R)</a></td><td data-label="TERM BEGAN">Feb. 1, 1865</td>'
+    '<td data-label="TERM ENDED">Mar. 3, 1875</td><td data-label="COMMENTS"></td></tr>',
 }
 RAW: Final[Mapping[str, pl.DataFrame]] = landed(
     "senate.members",
