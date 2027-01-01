@@ -36,8 +36,9 @@ LISTED: Final = "<url><loc>https://a/{0}</loc><lastmod>2026</lastmod></url>"
 MODS: Final = """<mods xmlns="http://www.loc.gov/mods/v3"><titleInfo><title>T</title></titleInfo>
 <originInfo><dateIssued>1995-01-04</dateIssued></originInfo><extension><accessId>{0}</accessId>
 <collectionCode>{1}</collectionCode>
-<congMember bioGuideId="S000001" congress="97" role="VOTED YES"><name type="authority-other">Al</name>
-</congMember><congMember bioGuideId="S000001" congress="97" role="VOTED YES">
+<congMember bioGuideId="S000001" congress="97" role="VOTED YES">
+<name type="authority-other">Al</name></congMember>
+<congMember bioGuideId="S000001" congress="97" role="VOTED YES">
 <name type="authority-other">Al</name></congMember>
 <congMember congress="97" role="SPEAKING"><name type="parsed">Mr. X</name></congMember>
 </extension></mods>"""
@@ -78,7 +79,9 @@ def test_the_first_roll_call_of_a_month_and_the_last_land_once_and_when_correcte
 def test_an_issue_a_month_each_opening_day_and_every_old_hearing_are_read_once(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    issues: list[str] = [f"CREC-1995-{d}" for d in ("01-04", "01-05", "01-06", "02-01")]
+    issues: list[str] = [
+        f"CREC-1995-{d}" for d in ("01-04-v140", "01-04-v141", "01-05", "01-06", "02-01")
+    ]
 
     def fetch(url: str, _: Path) -> Page:
         name: str = url.rpartition("/")[2]
@@ -101,10 +104,13 @@ def test_an_issue_a_month_each_opening_day_and_every_old_hearing_are_read_once(
     assert members.records(first, "from-scratch") == [Landed(records, 3), Landed(people, 6)]
     assert members.records(first, "from-scratch") == []  # resumed after it landed
     assert members.records(second, "if-changed") == []
-    assert sorted(lake(f"select package_id from {records}")["package_id"]) == [
-        *("CHRG-97hhrg1", "CREC-1995-01-04", "CREC-1995-01-05")
-    ]
-    named = lake(f"select role, mentions, names_other from {people} where package_id like 'CHRG%'")
+    assert sorted(
+        lake("select package_id from lake.raw.house.members.gpo_records")["package_id"]
+    ) == [*("CHRG-97hhrg1", "CREC-1995-01-04-v141", "CREC-1995-01-05")]
+    named = lake(
+        "select role, mentions, names_other from lake.raw.house.members.gpo_record_members "
+        "where package_id like 'CHRG%'"
+    )
     assert sorted(named.rows()) == [("SPEAKING", 1, "[]"), ("VOTED YES", 2, '["Al"]')]
 
 

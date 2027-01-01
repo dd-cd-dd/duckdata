@@ -803,16 +803,15 @@ def records(run: Run, mode: Mode) -> list[Landed]:
             else ()
         )
     issues: dict[str, str] = sitemap("CREC", into)
-    months: dict[str, list[str]] = {}
+    months, openings = dict[str, list[str]](), dict[str, str]()
     for package in sorted(issues):
-        if not re.fullmatch(r"CREC-\d{4}-\d\d-\d\d", package):
+        # a day of two issues tells them by number or volume: CREC-2023-01-03-v169 opens a Congress
+        if not re.fullmatch(r"CREC-\d{4}-\d\d-\d\d(-[iv]\d+)?", package):
             raise ValueError(f"{package}: not the Congressional Record of a day")
+        year, day = package[5:9], package[:15]
         months.setdefault(package[5:12], []).append(package)
-    openings: dict[str, str] = {
-        package[5:9]: package
-        for package in sorted(issues, reverse=True)
-        if int(package[5:9]) % 2 and package[10:] >= "01-03"
-    }
+        if int(year) % 2 and day[10:] >= "01-03" and openings.get(year, day).startswith(day):
+            openings[year] = package
     past: str = f"{run.sourced_at:%Y-%m}"
     read = {days[len(days) // 2] for month, days in months.items() if month < past}
     hearings = sitemap("CHRG", into, range(1789, LAST_HEARINGS + 1))
