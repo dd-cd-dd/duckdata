@@ -22,7 +22,7 @@ Who the Clerk's lists of Members hold, how a seat changes hands, and what the na
 | `unofficial-120-member-elect-data.xml` | Who was elected to the 120th, as of 2026-12-17 | 441 | None |
 | `unofficial-119-member-elect-data.xml` | The same for the 119th, as of 2024-12-30 | 441 | None |
 
-- In the two lists of Members-elect `sworn_date` is empty, and offices can be those of the Member before. Matt Gaetz is in that of the 119th, though he never took his seat in it.
+- In the two lists of Members-elect `sworn_date` is empty. Offices are those of the new Congress: in that of the 120th 241 of 441 seats have another room than in `MemberData.xml`. Matt Gaetz is in that of the 119th, though he never took his seat in it.
 - The head row repeats the Clerk's own slips: the file of the 120th gives `session` `2`.
 - `publish_date` is the date of the Clerk's printed list. The file itself changed on 2026-12-28, six days after it: `dd_as_at_date` has that.
 
@@ -116,4 +116,4 @@ order by vacated;
 
 ## Offices
 
-`office_building` is `RHOB` Rayburn, `LHOB` Longworth or `CHOB` Cannon; the guide also has `FHOB` Ford and `OFOB` O'Neill. Committees add `C`, the Capitol, and `DSOB`, the Senate's Dirksen Building, which the guide lacks. All ZIP codes are 20515. An office and its telephone outlast the Member: a vacant seat has both.
+`office_building` is `RHOB` Rayburn, `LHOB` Longworth or `CHOB` Cannon; the guide also has `FHOB` Ford and `OFOB` O'Neill. Committees add `C`, the Capitol, and `DSOB`, the Senate's Dirksen Building, which the guide lacks. All ZIP codes are 20515. A vacant seat keeps its office and telephone. The number belongs to the seat: 426 of 441 have the same in the list of the 120th.
