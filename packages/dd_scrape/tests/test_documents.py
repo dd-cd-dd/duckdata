@@ -97,6 +97,21 @@ def test_a_cached_run_lands_in_another_lake_without_a_request(lake: Lake) -> Non
     assert sent == []
 
 
+def test_a_type_is_kept_as_served_through_the_cache(lake: Lake) -> None:
+    types = ["application/octet-stream", "binary/octet-stream"]
+    session = niquests.Session()
+    for document, served in zip((A, B), types, strict=True):
+        headers = {"Content-Type": served, "Last-Modified": NEW}
+        session.mount(document.url, Canned(200, headers, b"%PDF-1.4", []))
+    session.mount(C.url, Canned(200, {"Content-Type": "application/xml"}, b"<Error/>", []))
+    with pytest.raises(ValueError, match="'application/xml', not one of"):
+        land_documents(RUNS[0], "orcl.rcl", [A, B, C], session, media_types=types)
+    lake(f"delete from {NAME}")  # noqa: S608
+    land_documents(RUNS[0], "orcl.rcl", [A, B], serving({})[0], media_types=types)
+    landed = lake(f"select media_type from {NAME} order by document_id")  # noqa: S608
+    assert landed.to_series().to_list() == types
+
+
 def test_what_is_not_the_document_does_not_land(lake: Lake) -> None:
     page = niquests.Session()
     page.mount("https://", Canned(200, {"Content-Type": "text/html"}, b"<p>Sorry", []))

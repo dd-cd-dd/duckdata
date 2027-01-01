@@ -697,6 +697,7 @@ def _scrape(subset: frozenset[str], run: Run, mode: Mode) -> list[Landed]:
             "image/gif",
             "application/pdf",
             "application/octet-stream",
+            "binary/octet-stream",
             "image/jpeg",
             "image/png",
             "image/tiff",

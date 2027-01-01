@@ -389,7 +389,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `report_id` | varchar | Always. | Key. Joins `reports`, where the notice is a row of kind `extension`. |
 | `extended_report_kind` | varchar | Always. | Report the time is for: `annual`, `candidate`, `new_filer`, `termination`. |
 | `report_year` | bigint | Always. | Year of that report. With `bioguide_id` and the kind it leads to the report in `reports`. |
-| `extension_no` | bigint | Always. | 1 for the first extension of that report, 2 for the next. |
+| `extension_no` | bigint | Always. | 1 for the first extension of that report, 2 for the next, as its page says. |
 | `extension_days` | bigint | Always. | Days granted, as the notice says: up to 90. |
 | `new_due_date` | date | Always. | Day the report is now due. |
 | `filing_date` | date | Always. | Day of the notice. |
@@ -435,7 +435,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 |---|---|---|---|
 | `document_id` | varchar | Always. | Key. Joins `report_files` and `pages`. |
 | `url` | varchar | Always. | Address, without the signature. |
-| `media_type` | varchar | Always. | As served: `image/gif` for a page image, `application/pdf`. |
+| `media_type` | varchar | Always. | As served: `image/gif` for a page image, `application/pdf`, or `binary/octet-stream` for 6 attachments, which are PDFs too. |
 | `bytes` | bigint | Always. | Size. |
 | `sha256` | varchar | Always. | Of the file. |
 | `page_count` | integer | PDFs that can be read. | Pages of the PDF. |

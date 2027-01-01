@@ -83,6 +83,13 @@ def test_a_notice_is_read_into_columns(name_keys: Execute) -> None:
     ) == [("annual", 2016, 1, 90, date(2017, 8, 13))]
 
 
+def test_an_extension_has_the_number_of_its_page(lake: Execute) -> None:
+    lake(f"update {RAW}.reports set title = replace(title, 'Extension 1', 'Extension 2')")  # noqa: S608
+    assert built(
+        "select title like '%2', extension_no from extension_notices join reports using (report_id)"
+    ) == [(True, 1)]
+
+
 def test_a_report_leads_to_its_files_and_their_text(name_keys: Execute) -> None:
     name_keys(f"delete from {RAW}.documents where media_type = 'image/gif'")  # noqa: S608
     assert built(

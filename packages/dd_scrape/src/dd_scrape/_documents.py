@@ -96,6 +96,7 @@ MEDIA: Final = {
     "application/octet-stream": "bin",
     "application/pdf": "pdf",
     "application/zip": "zip",
+    "binary/octet-stream": "binary",
     "image/gif": "gif",
     "image/jpeg": "jpg",
     "image/png": "png",
@@ -104,7 +105,8 @@ MEDIA: Final = {
     "text/plain": "txt",
     "text/xml": "xml",
 }
-"""The media types known, each with its suffix in the cache, which is how a resumed run tells it."""
+"""The media types known, each with a suffix of its own in the cache, which is how a resumed run
+tells it. ``binary/octet-stream`` is what S3 serves a file as that was put there without a type."""
 
 
 class Document(NamedTuple):

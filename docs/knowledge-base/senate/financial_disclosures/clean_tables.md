@@ -110,6 +110,7 @@ The list numbers amendments but does not say of which report. The build looks fo
 | Online, with a later correction on paper | Null | False: such a letter adds to a report and does not restate it |
 
 - The number is the list's. On 4 reports the page has one higher: Martin Heinrich 1 (for 2014), Ron L Wyden 3 (for 2014). eFD then seems to lack an amendment, so a version may be missing between the two. A build logs each and goes on.
+- The number of an extension is the page's: the list has Alsobrooks' notices for 2024 as 1, 2, 2 and 4, their pages 1 to 4. A build logs that too.
 - Null means unclear, so `is_superseded is not true` keeps a report rather than lose it.
 - **A report filed online can have been corrected on paper, and no column says so.** 64 online annual reports that stand, and 19 PTRs, have a paper amendment of the same kind by the same filer within a year after them. It may be of that report or of another: a letter of Baldwin's of 2017 adds a pension to her reports for 2012 to 2015, one of Blunt's of 2018 corrects the rate of a mortgage. [The query](#querying-the-tables) below lists them; the images have to be read.
 - All 386 annual amendments filed online are joined, and 179 of 191 of PTRs. Of candidates' 77 of 152 are: where a page does not open, its year stays unknown.
