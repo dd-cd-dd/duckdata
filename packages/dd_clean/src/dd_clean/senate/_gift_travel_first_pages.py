@@ -1,5 +1,7 @@
-"""What was seen on the first pages of the Senate's gift travel PDFs, which are scans: each was
-looked at as a small image, the forms told apart by their layout."""
+"""What was seen on the first pages of the Senate's gift travel PDFs, which are scans.
+
+Each was looked at as a small image, the forms told apart by their layout.
+"""
 
 from datetime import UTC, datetime
 from typing import Final
