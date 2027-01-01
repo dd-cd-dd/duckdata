@@ -69,7 +69,7 @@ def test_a_filing_leads_to_its_sponsors_and_its_pages() -> None:
     assert built(
         "select sponsor, sponsor_lines, pdf_held, text_status, page_no, left(page_text, 7) "
         "from filings left join documents using (document_id) left join pages using (document_id) "
-        "where document_id >= '6' order by document_id, page_no"
+        "where document_id >= '6' and coalesce(page_no, 1) = 1 order by document_id"
     ) == [
         (
             "Aspen Institute Democracy Fund",
@@ -88,6 +88,19 @@ def test_a_form_is_read_by_where_its_answers_stand() -> None:
     ) == [
         ("600000001", "3/2021", "Aspen Institute", "Queenstown, MD", "2019-12-13", "2019-12-15",
          "Taylor Nkollo", ["expenses", "signed_date"])
+    ]  # fmt: skip
+
+
+@pytest.mark.usefixtures("lake")
+def test_the_traveler_and_the_committee_tell_of_the_same_trip() -> None:
+    assert built(
+        "select traveler_name, f.destination, a.destination, f.sponsors, a.sponsors, "
+        "f.return_date::varchar, a.return_date::varchar, addressee, conditions "
+        "from traveler_forms f join trip_approvals a using (document_id)"
+    ) == [
+        ("Taylor Nkollo", "Queenstown, MD", "Queenstown, Maryland", "Aspen Institute",
+         "Aspen Institute", "2019-12-15", "2019-12-15", "Mr. Taylor Nkollo",
+         "We note that you will pay for a day.")
     ]  # fmt: skip
 
 
@@ -112,7 +125,7 @@ def test_every_pdf_says_how_far_its_forms_were_read() -> None:
         "sponsor_form_page_no from trip_documents order by document_id"
     ) == [
         ("500000002", "unparsed_scan", None, None, None),
-        ("600000001", "partial", None, "partial", 1),
+        ("600000001", "partial", "parsed", "partial", 1),
     ]
 
 

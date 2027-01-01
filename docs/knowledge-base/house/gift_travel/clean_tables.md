@@ -135,6 +135,7 @@ Coverage of the 2,858 PDFs landed by 2027-01-01 01:21 UTC: all of 2020 to 2022, 
 - **Why a PDF is `partial`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 511 of 742 have the sponsor's form in full and no traveler's form in their text.
 - **Why a form is:** dates without a year (`October 13`), or "See Attached" for the other expenses. Neither is filled in from elsewhere.
 - **Why a form is `unparsed_form`:** somebody has made the form anew instead of filling in the Committee's. Eight of the nine sponsor's forms of this kind are of one event, the Partnership for a Secure America's of September 2022.
+- **Why a form is `unparsed_blank`:** its answers have been turned into pictures, letter by letter, when the form was printed to a file. Rare so far, but 5 of 24 PDFs tried of late 2023 to 2026 have such a form, so the later years may give less than their share of text suggests.
 - **Checked against the Clerk's list:** both dates agree on 268 of 282 traveler's forms, 774 of 820 sponsor's forms and 1,177 of 1,260 letters. In the five forms opened beside their PDF, the paper itself says something else than the list, mostly by a slip: a wrong month, a day for a year. A letter can be for other days than the trip took.
 - **Totals in a cell** (`$641.85 (airfare) + $217 (coach bus) = $858.85`) are left out when the other amounts add up to them. When they do not, the cell is `unread`. The forms have no total of their own.
 - **A rate** (`$735 ($245/night)`) is part of the description, never an amount.

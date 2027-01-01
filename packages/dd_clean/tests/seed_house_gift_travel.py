@@ -40,22 +40,47 @@ def _pdf(doc_id: str, body: bytes) -> tuple[object, ...]:
     return (doc_id, *about, 1, 1, body, _DUE, at, at)
 
 
-def _sponsor_form() -> bytes:
-    """The form of 3/2021, its first answers among the page's text, what was paid in fields."""
-    printed: list[tuple[float, float, str]] = [
-        (210, 640, "SPONSOR POST-TRAVEL DISCLOSURE FORM"),
-        *((35.8, y, f"{n}.") for n, y in enumerate((528, 509.4, 490.8, 472.2, 438.6, 291.6), 1)),
-        (53.8, 472.2, "Name(s) of Traveler(s):"),
-        (53.8, 438.6, "Actual amount of expenses, each individual and family member"),
-        (203, 530, "Aspen Institute"),
-        (153, 512, "Queenstown, MD"),
-        (142, 494, "12/13/2019"),
-        (379, 494, "Sunday, December 15, 2019"),
-        (159, 475, "Taylor Nkollo"),
+def _filing() -> bytes:
+    """A sponsor's form, its first answers among the page's text and what was paid in fields; a
+    traveler's form; the Committee's letter. The forms are those of 3/2021."""
+    pages: list[list[tuple[float, float, str]]] = [
+        [
+            (210, 640, "SPONSOR POST-TRAVEL DISCLOSURE FORM"),
+            *(
+                (35.8, y, f"{n}.")
+                for n, y in enumerate((528, 509.4, 490.8, 472.2, 438.6, 291.6), 1)
+            ),
+            (53.8, 472.2, "Name(s) of Traveler(s):"),
+            (53.8, 438.6, "Actual amount of expenses, each individual and family member"),
+            (203, 530, "Aspen Institute"),
+            (153, 512, "Queenstown, MD"),
+            (142, 494, "12/13/2019"),
+            (379, 494, "Sunday, December 15, 2019"),
+            (159, 475, "Taylor Nkollo"),
+        ],
+        [
+            (210, 640, "EMPLOYEE POST-TRAVEL DISCLOSURE FORM"),
+            *((35.8, y, f"{n}.") for n, y in enumerate((549.6, 529.2, 492, 454.8, 434.4, 414), 1)),
+            (53.8, 549.6, "Name of Traveler:"),
+            (53.8, 414, "Describe Meetings and Events Attended:"),
+            (35.8, 78, "Name of Supervising Member:"),
+            (142, 552, "Taylor Nkollo"),
+            (159, 494, "12/13/2019"),
+            (384, 494, "12/15/2019"),
+            (318, 457, "Queenstown, MD"),
+            (214, 436, "Aspen Institute"),
+        ],
+        [
+            (72, 640, "December 2, 2019 Mr. Taylor Nkollo Office of John Lewis Dear Colleague:"),
+            (72, 600, "The Committee on Ethics hereby approves your proposed trip to Queenstown, "),
+            (
+                72,
+                580,
+                "Maryland, scheduled for December 13 to 15, 2019, sponsored by Aspen Institute. ",
+            ),
+            (72, 560, "We note that you will pay for a day."),
+        ],
     ]
-    content: str = " ".join(
-        f"BT /F 9 Tf {x} {y} Td <{t.encode().hex()}> Tj ET" for x, y, t in printed
-    )
     cells = {(138, 253): "$156\xa0($67 train; $89 bus)", (255, 341): "$300.50", (344, 424): "N/A",
              (427, 570): "See attached"}  # fmt: skip
     fields: str = " ".join(  # each a place of its parent, with a value of an earlier use left in it
@@ -63,14 +88,22 @@ def _sponsor_form() -> bytes:
         f"<< /FT /Tx /T (Cell) /V <{f'\ufeff{said}'.encode('utf-16-be').hex()}> >> >>"
         for (left, right), said in cells.items()
     )
+    objects: str = ""
+    for n, printed in enumerate(pages):
+        content: str = " ".join(
+            f"BT /F 9 Tf {x} {y} Td <{t.encode().hex()}> Tj ET" for x, y, t in printed
+        )
+        objects += (
+            f"{4 + 2 * n} 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            f"/Contents {5 + 2 * n} 0 R /Resources << /Font << /F 3 0 R >> >> "
+            f"/Annots [{'' if n else fields}] >> endobj\n"
+            f"{5 + 2 * n} 0 obj << /Length {len(content)} >>\nstream\n{content}\nendstream endobj\n"
+        )
     return (
         "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
-        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
-        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
-        f"/Resources << /Font << /F 5 0 R >> >> /Annots [{fields}] >> endobj\n"
-        f"4 0 obj << /Length {len(content)} >>\nstream\n{content}\nendstream endobj\n"
-        "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
-        "trailer << /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+        "2 0 obj << /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >> endobj\n"
+        "3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        f"{objects}trailer << /Size 10 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
     ).encode()
 
 
@@ -121,7 +154,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
         orient="row",
     ),
     table("raw", "house.gift_travel", "documents"): pl.DataFrame(
-        [_pdf("500000002", pdf([], [])), _pdf("600000001", _sponsor_form())],
+        [_pdf("500000002", pdf([], [])), _pdf("600000001", _filing())],
         {**COLUMNS, **LINEAGE_SCHEMA},
         orient="row",
     ),
