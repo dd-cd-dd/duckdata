@@ -5,6 +5,7 @@ whole, must agree, and land together. The source keeps no history, so the landin
 See ``docs/sourcing/house/PEN_post_employment_notifications.md``.
 """
 
+import importlib.metadata
 import zipfile
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -34,7 +35,9 @@ COLUMNS: Final = {
     "LobbyingEligibilityDate": "lobbying_eligibility_date",
 }
 """The raw column of each field, in the source's order: a file with others is refused."""
-SESSION: Final = niquests.Session(timeout=60)
+SESSION: Final = niquests.Session(
+    headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"}, timeout=60
+)
 
 
 def _transient(e: BaseException) -> bool:

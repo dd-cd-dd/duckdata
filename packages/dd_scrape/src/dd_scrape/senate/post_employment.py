@@ -9,6 +9,7 @@ See ``docs/sourcing/senate/PEN_post_employment_reports.md``.
 import gzip
 import hashlib
 import html
+import importlib.metadata
 import re
 import time
 from datetime import UTC, datetime
@@ -82,7 +83,11 @@ def _paced(req: niquests.PreparedRequest | niquests.Response) -> None:
     logger.info(f"asking {req.url}")
 
 
-SESSION: Final = niquests.Session(timeout=60, hooks={"pre_request": [_paced]})
+SESSION: Final = niquests.Session(
+    headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"},
+    timeout=60,
+    hooks={"pre_request": [_paced]},
+)
 """The site's gateway (Akamai) answers some requests with a 403, for some seconds on end: 29 of 71
 requests two seconds apart, 9 of 326 five seconds apart (2027-01-01)."""
 _proxy.mount(SESSION, "www.senate.gov")
