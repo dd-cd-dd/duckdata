@@ -93,7 +93,7 @@ copy (
         where document_id = 'CPRT-91HPRT32075.pdf'
         qualify dense_rank() over (partition by document_id order by dd_sourced_at desc) = 1
     )
-) to 'CPRT-91HPRT32075.pdf' (format blob);
+) to '/tmp/CPRT-91HPRT32075.pdf' (format blob);
 ```
 
 ## References
