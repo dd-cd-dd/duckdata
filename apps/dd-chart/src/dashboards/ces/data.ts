@@ -1,4 +1,4 @@
-import type { Bool, Float64, Int32, Null, Utf8 } from "apache-arrow";
+import type { Bool, Float64, Int16, Int32, Int8, Null, Utf8 } from "apache-arrow";
 import { query } from "../../access";
 import { palette, type CssColor } from "../../palette";
 
@@ -72,11 +72,11 @@ type Nullable = Float64 | Null;
  */
 const readAnnual = () =>
   query<{
-    year: Int32;
+    year: Int16;
     code: Utf8;
     name: Utf8;
     /** 0 total nonfarm, 1 total private, 2 the 11 supersectors, 3-4 the partition's industries. */
-    level: Int32;
+    level: Int8;
     /** The row's supersector; total nonfarm and total private, above every supersector, name themselves. */
     supersectorCode: Utf8;
     supersector: Utf8;
@@ -98,8 +98,8 @@ const readAnnual = () =>
     productionRealWeekly: Nullable;
     /** The year's real figures average eleven months: October 2025 has no CPI. */
     omitOctober: Bool;
-  }>(`select year::int as year, industry_code as code,
-  industry_name as name, display_level::int as level,
+  }>(`select year, industry_code as code,
+  industry_name as name, display_level as level,
   coalesce(supersector_industry_code, industry_code) as supersectorCode,
   coalesce(supersector_industry_name, industry_name) as supersector,
   industry_code in ('90910000', '90920000', '90930000', '44220000', '60540000', '60550000', '65610000')
