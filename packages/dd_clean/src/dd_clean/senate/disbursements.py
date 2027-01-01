@@ -61,7 +61,6 @@ class Reports(TypedDict, closed=True):
     issue_date: nw.Date
     issue_date_basis: nw.String
     page_count: nw.Int32
-    has_all_parts: nw.Boolean
     package_count: nw.Int32
     details_url: nw.String
     senate_period: nw.String
@@ -768,7 +767,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
                 p.id, p.citation, p.congress, p.session, p.kind_code, KIND_NAMES[p.kind_code],
                 p.number, p.title, kind, has_property, *(covers_days or (None, None, None)),
                 (f"page {stated.page_no}" if stated else "title") if covers_days else None,
-                p.issued, issue_basis, {s.part_no for s in siblings} != {1}, len(siblings),
+                p.issued, issue_basis, len(siblings),
                 DETAILS + p.id, p.issued, p.as_at, p.sourced_at,
             )
         )  # fmt: skip

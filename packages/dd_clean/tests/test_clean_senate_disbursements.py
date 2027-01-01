@@ -21,9 +21,11 @@ def built(sql: str) -> list[tuple[object, ...]]:
 
 
 def test_editions_and_volumes_of_a_report_are_one_row(lake: Execute) -> None:
-    assert built(
-        "select report_id, package_count, page_count, has_all_parts from reports order by all"
-    ) == [(SIGNED, 2, 2, True), (SCAN, 1, 1, True), (VOLUME_1, 2, 2, True)]
+    assert built("select report_id, package_count, page_count from reports order by all") == [
+        (SIGNED, 2, 2),
+        (SCAN, 1, 1),
+        (VOLUME_1, 2, 2),
+    ]
 
 
 def test_each_report_is_counted_once(lake: Execute) -> None:

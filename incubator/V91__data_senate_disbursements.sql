@@ -23,7 +23,6 @@ create table lake.data.senate.disbursements.reports (
     issue_date date not null,
     issue_date_basis varchar not null,
     page_count integer,
-    has_all_parts boolean not null,
     package_count integer not null,
     details_url varchar not null,
     senate_period varchar,
@@ -42,7 +41,7 @@ them. Half years since 1964; before, mostly whole years to June 30.';
 comment on column lake.data.senate.disbursements.reports.report_id is
 'govinfo package to read it in; package_id of its first counted part';
 comment on column lake.data.senate.disbursements.reports.citation is
-'S. Doc. 119-8. Before 1895 two sessions of a Congress can share one';
+'S. Doc. 119-8. To 1905 two sessions of a Congress can share one';
 comment on column lake.data.senate.disbursements.reports.congress is
 'Congress it was sent to';
 comment on column lake.data.senate.disbursements.reports.session is
@@ -52,7 +51,7 @@ comment on column lake.data.senate.disbursements.reports.document_kind_code is
 comment on column lake.data.senate.disbursements.reports.document_kind_name is
 'Senate Document, Senate Miscellaneous Document and so on';
 comment on column lake.data.senate.disbursements.reports.document_no is
-'Number in its series, which began anew each session until 1895';
+'Number in its series, which began anew each session to 1905 at least';
 comment on column lake.data.senate.disbursements.reports.title is
 'As GPO catalogues it; long for scans, with what the Senate did with it';
 comment on column lake.data.senate.disbursements.reports.report_kind is
@@ -73,8 +72,6 @@ comment on column lake.data.senate.disbursements.reports.issue_date_basis is
 'day; year: only the year is known; period end: may stand in for the day';
 comment on column lake.data.senate.disbursements.reports.page_count is
 'Pages of its counted PDFs. Null until they land, if it is no scan';
-comment on column lake.data.senate.disbursements.reports.has_all_parts is
-'False for the 8 reports, 1983 to 1991, of which GPO has a Part 1 alone';
 comment on column lake.data.senate.disbursements.reports.package_count is
 'govinfo packages that hold it or a part; 2 for 8 reports';
 comment on column lake.data.senate.disbursements.reports.details_url is
@@ -134,7 +131,7 @@ comment on column lake.data.senate.disbursements.report_parts.package_id is
 comment on column lake.data.senate.disbursements.report_parts.edition is
 'signed report, congressional series or scan';
 comment on column lake.data.senate.disbursements.report_parts.part_no is
-'Part of the report, 1 or 2. Null for a PDF of the whole';
+'As GPO names it, 1 or 2; null for the whole. A scan''s lone Part 1 is both';
 comment on column lake.data.senate.disbursements.report_parts.is_counted is
 'True for the PDFs that together hold the report once';
 comment on column lake.data.senate.disbursements.report_parts.is_landed is
