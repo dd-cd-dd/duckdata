@@ -23,17 +23,21 @@
         {@const jobs = half.reduce((sum, c) => sum + c.jobs, 0)}
         {@const pay = half.reduce((sum, c) => sum + c.pay * c.jobs, 0) / jobs}
         <span class="inline-flex items-center gap-1.5">
-          <span
-            class="size-2 rounded-full"
-            style:background-color={big ? COLOURS.big : COLOURS.rest}
-          ></span>
+          <span class="on-white rounded-[2px] p-0.5">
+            <span
+              class="block size-2 rounded-full"
+              style:background-color={big ? COLOURS.big : COLOURS.rest}
+            ></span>
+          </span>
           {big
             ? `The ${formatCount(half.length)} biggest counties, with half the jobs`
             : `The other ${formatCount(half.length)}`}: average pay {formatDollarsShort(pay)}
         </span>
       {/each}
       <span class="inline-flex items-center gap-1.5">
-        <span class="h-0.5 w-5 bg-ink"></span>
+        <span class="on-white rounded-[2px] px-0.5 py-[5px]">
+          <span class="block h-0.5 w-5 bg-ink"></span>
+        </span>
         Trend
       </span>
     </div>

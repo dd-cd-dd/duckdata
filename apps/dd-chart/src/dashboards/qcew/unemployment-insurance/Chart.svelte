@@ -114,7 +114,9 @@
         Kept of its {first.year} share:
         {#each CAMPS as c (c.label)}
           <span class="inline-flex items-center gap-1.5">
-            <span class="h-0.5 w-5" style:background={c.color} aria-hidden="true"></span>
+            <span class="on-white rounded-[2px] px-0.5 py-[5px]" aria-hidden="true">
+              <span class="block h-0.5 w-5" style:background={c.color}></span>
+            </span>
             {c.label}
           </span>
         {/each}
@@ -145,41 +147,51 @@
           {/each}
           <text x={slopeLeft} y={14} text-anchor="middle" class="tick">{first.year}</text>
           <text x={slopeRight} y={14} text-anchor="middle" class="tick">{last.year}</text>
-          {#each areas as a (a.code)}
-            {@const strong = a === data.us || a === marked}
-            <line
-              id="ui-{a.code}"
-              role="option"
-              aria-selected={a === picked}
-              aria-label="{a.name}: {pct(share(a.first))} to {pct(share(a.last))}"
-              x1={slopeLeft}
-              x2={slopeRight}
-              y1={sy(share(a.first))}
-              y2={sy(share(a.last))}
-              stroke={color(a)}
-              stroke-width={a === picked ? 3 : strong ? 2.5 : 1.5}
-              stroke-opacity={picked === undefined || a === picked || strong ? 1 : 0.25}
+          <!-- The ramp's blues are lost on a dark figure. The field is wide enough for the picked line's ends. -->
+          <g class="on-white">
+            <rect
+              x={slopeLeft - 7}
+              y={top}
+              width={slopeRight - slopeLeft + 14}
+              height={sy(0) - top}
+              fill={ink.surface}
             />
-          {/each}
-          <!-- Drawn again, above the other lines. -->
-          {#if marked}<use href="#ui-{marked.code}" />{/if}
+            {#each areas as a (a.code)}
+              {@const strong = a === data.us || a === marked}
+              <line
+                id="ui-{a.code}"
+                role="option"
+                aria-selected={a === picked}
+                aria-label="{a.name}: {pct(share(a.first))} to {pct(share(a.last))}"
+                x1={slopeLeft}
+                x2={slopeRight}
+                y1={sy(share(a.first))}
+                y2={sy(share(a.last))}
+                stroke={color(a)}
+                stroke-width={a === picked ? 3 : strong ? 2.5 : 1.5}
+                stroke-opacity={picked === undefined || a === picked || strong ? 1 : 0.25}
+              />
+            {/each}
+            <!-- Drawn again, above the other lines. -->
+            {#if marked}<use href="#ui-{marked.code}" />{/if}
+            {#if picked}
+              {#each [{ cx: slopeLeft, t: picked.first }, { cx: slopeRight, t: picked.last }] as { cx, t } (cx)}
+                <circle
+                  {cx}
+                  cy={sy(share(t))}
+                  r={4}
+                  fill={color(picked)}
+                  stroke={ink.surface}
+                  stroke-width={2}
+                />
+              {/each}
+            {/if}
+          </g>
           {#each labels as { name, y } (name)}
             <text x={slopeRight + 11} y={y + 4} class="mark-label font-semibold" fill={ink.primary}
               >{name}</text
             >
           {/each}
-          {#if picked}
-            {#each [{ cx: slopeLeft, t: picked.first }, { cx: slopeRight, t: picked.last }] as { cx, t } (cx)}
-              <circle
-                {cx}
-                cy={sy(share(t))}
-                r={4}
-                fill={color(picked)}
-                stroke={ink.surface}
-                stroke-width={2}
-              />
-            {/each}
-          {/if}
         </svg>
         {#if picked}
           {@const { first, last } = picked}

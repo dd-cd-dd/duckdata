@@ -128,80 +128,105 @@
       onkeydown={step}
       onblur={clear}
     >
+      <!-- One white field for the scatter and both margins: the bars' blue is lost on a dark figure. -->
+      <rect
+        class="on-white"
+        x={plot.left}
+        width={width - 4 - plot.left}
+        height={plot.bottom}
+        fill={ink.surface}
+      />
       {#each x.ticks(5) as t (t)}
-        <line x1={x(t)} x2={x(t)} y1={plot.top} y2={plot.bottom} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={x(t)}
+          x2={x(t)}
+          y1={plot.top}
+          y2={plot.bottom}
+          stroke={ink.hairline}
+        />
         <text x={x(t)} y={plot.bottom + 16} text-anchor="middle" class="tick"
           >{formatCompactShort(t)}</text
         >
       {/each}
       {#each [25e3, 50e3, 100e3, 200e3, 400e3].filter((t) => t >= byPay.lo && t <= byPay.hi) as t (t)}
-        <line x1={plot.left} x2={plot.right} y1={y(t)} y2={y(t)} stroke={ink.hairline} />
+        <line
+          class="on-white"
+          x1={plot.left}
+          x2={plot.right}
+          y1={y(t)}
+          y2={y(t)}
+          stroke={ink.hairline}
+        />
         <text x={plot.left - 6} y={y(t) + 4} text-anchor="end" class="tick"
           >{formatDollarsShort(t)}</text
         >
       {/each}
-      <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke={ink.axis} />
       <text x={plot.right} y={height - 6} text-anchor="end" class="axis-title"
         >Jobs in the county</text
       >
 
-      <!-- Margins: jobs as bars, counties as a line over them. -->
-      {#each margins as m (m.kind)}
-        {#each m.bins as b (b.lo)}
-          <g stroke={ink.surface}>
-            <polygon points={bar(m, b, 0, b.rest)} fill={COLOURS.rest} />
-            <polygon points={bar(m, b, b.rest, b.rest + b.big)} fill={COLOURS.big} />
-          </g>
+      <g class="on-white">
+        <line x1={plot.left} x2={plot.right} y1={plot.bottom} y2={plot.bottom} stroke={ink.axis} />
+
+        <!-- Margins: jobs as bars, counties as a line over them. -->
+        {#each margins as m (m.kind)}
+          {#each m.bins as b (b.lo)}
+            <g stroke={ink.surface}>
+              <polygon points={bar(m, b, 0, b.rest)} fill={COLOURS.rest} />
+              <polygon points={bar(m, b, b.rest, b.rest + b.big)} fill={COLOURS.big} />
+            </g>
+          {/each}
+          <polyline
+            points={m.bins
+              .flatMap((b) => [m.point(b.lo, b.counties), m.point(b.hi, b.counties)])
+              .join(" ")}
+            fill="none"
+            stroke={ink.tinted}
+            stroke-width="1.5"
+          />
+          {#if active?.kind === m.kind}
+            <polygon points={bar(m, active.bin, 0, m.max)} fill={ink.primary} fill-opacity="0.06" />
+          {/if}
+          <polyline points={[m.point(m.lo, 0), m.point(m.hi, 0)].join(" ")} stroke={ink.axis} />
+        {/each}
+
+        <line
+          x1={plot.left}
+          x2={plot.right}
+          y1={y(places.usPay)}
+          y2={y(places.usPay)}
+          stroke={ink.mixed}
+        />
+        {#each dots as { c, cx, cy } (c.code)}
+          <circle
+            {cx}
+            {cy}
+            r={c.big ? 3.5 : 2.5}
+            fill={c.big ? COLOURS.big : COLOURS.rest}
+            stroke={ink.surface}
+            stroke-width={c.big ? 0.5 : 0.3}
+          />
+        {/each}
+        {#each dots.filter((d) => d.c.code.slice(0, 2) === marked.state) as { c, cx, cy } (c.code)}
+          <circle {cx} {cy} r={c.big ? 5 : 4} fill="none" stroke={MARKED} stroke-width="1.5" />
         {/each}
         <polyline
-          points={m.bins
-            .flatMap((b) => [m.point(b.lo, b.counties), m.point(b.hi, b.counties)])
-            .join(" ")}
-          fill="none"
-          stroke={ink.tinted}
-          stroke-width="1.5"
+          points={ends.map((jobs) => [x(jobs), y(places.trend(jobs))]).join(" ")}
+          stroke={ink.primary}
+          stroke-width="2"
+          stroke-linecap="round"
         />
-        {#if active?.kind === m.kind}
-          <polygon points={bar(m, active.bin, 0, m.max)} fill={ink.primary} fill-opacity="0.06" />
+        <g stroke={ink.surface} stroke-width="3" stroke-linejoin="round" paint-order="stroke">
+          <text x={plot.left + 6} y={y(places.usPay) - 5} class="mark-label" fill={ink.primary}
+            >US average {formatDollarsShort(places.usPay)}</text
+          >
+          <text x={plot.left + 6} y={plot.top + 14} class="axis-title">Average pay per job</text>
+        </g>
+        {#if at}
+          <circle cx={at.cx} cy={at.cy} r="6" fill="none" stroke={ink.primary} stroke-width="2" />
         {/if}
-        <polyline points={[m.point(m.lo, 0), m.point(m.hi, 0)].join(" ")} stroke={ink.axis} />
-      {/each}
-
-      <line
-        x1={plot.left}
-        x2={plot.right}
-        y1={y(places.usPay)}
-        y2={y(places.usPay)}
-        stroke={ink.mixed}
-      />
-      {#each dots as { c, cx, cy } (c.code)}
-        <circle
-          {cx}
-          {cy}
-          r={c.big ? 3.5 : 2.5}
-          fill={c.big ? COLOURS.big : COLOURS.rest}
-          stroke={ink.surface}
-          stroke-width={c.big ? 0.5 : 0.3}
-        />
-      {/each}
-      {#each dots.filter((d) => d.c.code.slice(0, 2) === marked.state) as { c, cx, cy } (c.code)}
-        <circle {cx} {cy} r={c.big ? 5 : 4} fill="none" stroke={MARKED} stroke-width="1.5" />
-      {/each}
-      <polyline
-        points={ends.map((jobs) => [x(jobs), y(places.trend(jobs))]).join(" ")}
-        stroke={ink.primary}
-        stroke-width="2"
-        stroke-linecap="round"
-      />
-      <g stroke={ink.surface} stroke-width="3" stroke-linejoin="round" paint-order="stroke">
-        <text x={plot.left + 6} y={y(places.usPay) - 5} class="mark-label" fill={ink.primary}
-          >US average {formatDollarsShort(places.usPay)}</text
-        >
-        <text x={plot.left + 6} y={plot.top + 14} class="axis-title">Average pay per job</text>
       </g>
-      {#if at}
-        <circle cx={at.cx} cy={at.cy} r="6" fill="none" stroke={ink.primary} stroke-width="2" />
-      {/if}
     </svg>
     {#if active !== undefined && active.kind !== "county"}
       {@const { lo, hi, ...b } = active.bin}
