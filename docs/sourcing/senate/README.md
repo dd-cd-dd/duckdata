@@ -1,8 +1,21 @@
 # US Senate
 
-The Senate Office of Public Records publishes lobbying filings at <https://lda.gov/api/>, together with the Clerk of the House. We collect nothing from it yet.
+The Senate Office of Public Records publishes the financial disclosure reports of Senators and candidates at <https://efdsearch.senate.gov/search/home/> and the gift rule travel filings of Senators and staff at <https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm>. We collect both: `just scrape --from-scratch senate <dataset>` lands one of them in `duckdata.raw.senate`, and `just build senate [<dataset>]` makes its clean tables in `duckdata.data.senate`.
 
-Access, observed 2026-12-20 with curl's default User-Agent: the API, search and document pages of `lda.gov` returned 200 without a key. Its home page and most pages of `www.senate.gov` need the [US proxy](../../../infra/README.md). Senate financial disclosures (`efdsearch.senate.gov`, through the proxy) are covered under the [House](../house/FD_financial_disclosure_reports.md).
+Together with the Clerk of the House it also publishes lobbying filings, at <https://lda.gov/api/>. We do not collect these from it yet, but do collect the House's copy of them: [LD_lobbying_disclosures.md](../house/LD_lobbying_disclosures.md).
+
+Access, observed 2026-12-20 with curl's default User-Agent: the API, search and document pages of `lda.gov` returned 200 without a key. Its home page and most pages of `www.senate.gov` need the [US proxy](../../../infra/README.md). `efdsearch.senate.gov` needs it too, and a one-checkbox [use agreement](EFD_financial_disclosure_reports.md#agreement). `giftrule-disclosure.senate.gov` answers without the proxy, except its search page, which refuses scripts (403).
+
+## Datasets we source
+
+| Dataset | Sourcing file | Knowledge base | Lake tables |
+|---|---|---|---|
+| Financial disclosure reports (eFD) | [EFD_financial_disclosure_reports.md](EFD_financial_disclosure_reports.md) | [financial_disclosures](../../knowledge-base/senate/financial_disclosures/README.md) | `duckdata.raw.senate.financial_disclosures`, `duckdata.data.senate.financial_disclosures` |
+| Gift Rule / Outside Paid Travel filings | [GRT_gift_rule_travel_filings.md](GRT_gift_rule_travel_filings.md) | [gift_travel](../../knowledge-base/senate/gift_travel/README.md) | `duckdata.raw.senate.gift_travel`, `duckdata.data.senate.gift_travel` |
+
+What the tables mean and how to query them: [US Senate knowledge-base README](../../knowledge-base/senate/README.md).
+
+Scrapers are in `packages/dd_scrape/src/dd_scrape/senate/` and builds in `packages/dd_clean/src/dd_clean/senate/`, a module or package per dataset. Migrations: `incubator/V*_senate_*.sql`.
 
 ## Datasets researched, not collected
 

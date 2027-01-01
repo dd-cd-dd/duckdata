@@ -1,18 +1,28 @@
 # US House of Representatives
 
-The Clerk of the House (<https://disclosures-clerk.house.gov/PublicDisclosure>) publishes ethics filings, and the Chief Administrative Officer (<https://www.house.gov/the-house-explained/open-government/statement-of-disbursements>) publishes House spending. We collect nothing from either yet.
+The Clerk of the House (<https://disclosures-clerk.house.gov/PublicDisclosure>) publishes ethics filings and, on a [host of its own](https://disclosurespreview.house.gov/), lobbying filings; the Chief Administrative Officer (<https://www.house.gov/the-house-explained/open-government/statement-of-disbursements>) publishes House spending. We collect the Clerk's financial disclosure, gift travel and lobbying filings. `just scrape --from-scratch house <dataset>` lands one of them in `duckdata.raw.house`, and `just build house [<dataset>]` makes its clean tables in `duckdata.data.house`.
 
-Access, observed 2026-12-20 on `disclosures-clerk.house.gov` and `www.house.gov`: no account or key; curl's default User-Agent got 200, with no limit met at about one request a second. `If-Modified-Since` returned 304, a matching `If-None-Match` 200. `www.house.gov` ignores range requests for CSVs and sends the whole file; for PDFs they work. The Clerk's lobbying ZIPs are covered under the [Senate](../senate/LDA_lobbying_disclosure.md).
+Access, observed 2026-12-20 on `disclosures-clerk.house.gov` and `www.house.gov`: no account or key; curl's default User-Agent got 200, with no limit met at about one request a second. `If-Modified-Since` returned 304, a matching `If-None-Match` 200. PDFs answer `If-Modified-Since` the same way. `www.house.gov` ignores range requests for CSVs and sends the whole file; for PDFs they work. The Clerk's lobbying ZIPs, on `disclosurespreview.house.gov`, have [answers of their own](LD_lobbying_disclosures.md#access).
 
-Two routes need more, both rechecked 2026-12-31: the Senate's financial disclosures, covered here with the House's, need the [US proxy](../../../infra/README.md) and a one-checkbox [use agreement](FD_financial_disclosure_reports.md#keys-and-accounts); searching govinfo for old printed volumes needs a free [api.data.gov key](SOD_statement_of_disbursements.md#keys-and-accounts).
+Searching govinfo for old printed volumes needs a free [api.data.gov key](SOD_statement_of_disbursements.md#keys-and-accounts) (rechecked 2026-12-31). The Senate's counterparts are under [US Senate](../senate/README.md).
+
+## Datasets we source
+
+| Dataset | Sourcing file | Knowledge base | Lake tables |
+|---|---|---|---|
+| Financial Disclosure Reports | [FD_financial_disclosure_reports.md](FD_financial_disclosure_reports.md) | [financial_disclosures](../../knowledge-base/house/financial_disclosures/README.md) | `duckdata.raw.house.financial_disclosures`, `duckdata.data.house.financial_disclosures` |
+| Gift Travel Filings | [GTF_gift_travel_filings.md](GTF_gift_travel_filings.md) | [gift_travel](../../knowledge-base/house/gift_travel/README.md) | `duckdata.raw.house.gift_travel`, `duckdata.data.house.gift_travel` |
+| Lobbying disclosures (LD-1, LD-2, LD-203) | [LD_lobbying_disclosures.md](LD_lobbying_disclosures.md) | [lobbying_disclosures](../../knowledge-base/house/lobbying_disclosures/README.md) | `duckdata.raw.house.lobbying_disclosures`, `duckdata.data.house.lobbying_disclosures` |
+
+What the tables mean and how to query them: [US House knowledge-base README](../../knowledge-base/house/README.md).
+
+Scrapers are in `packages/dd_scrape/src/dd_scrape/house/` and builds in `packages/dd_clean/src/dd_clean/house/`, a module or package per dataset. Migrations: `incubator/V*_house_*.sql`.
 
 ## Datasets researched, not collected
 
 | Dataset | Sourcing file | Lake tables |
 |---|---|---|
 | Statement of Disbursements | [SOD_statement_of_disbursements.md](SOD_statement_of_disbursements.md) | None |
-| Gift Travel Filings | [GTF_gift_travel_filings.md](GTF_gift_travel_filings.md) | None |
-| Financial Disclosure Reports, with the Senate's eFD | [FD_financial_disclosure_reports.md](FD_financial_disclosure_reports.md) | None |
 
 ## Discovering more
 
