@@ -7,7 +7,7 @@ create table lake.data.house.financial_disclosures.ptr_reports (
     parse_problems varchar,
     transaction_count bigint not null,
     is_amendment boolean,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     signed_by varchar,
@@ -37,8 +37,8 @@ comment on column lake.data.house.financial_disclosures.ptr_reports.transaction_
 'Its rows in ptr_transactions; 0 if unparsed, which is not a report of none';
 comment on column lake.data.house.financial_disclosures.ptr_reports.is_amendment is
 'Whether any trade in it is Amended or Deleted; null if not read';
-comment on column lake.data.house.financial_disclosures.ptr_reports.filer_name is
-'As printed, with the title: Hon. Julia Letlow; null if unparsed, as all below';
+comment on column lake.data.house.financial_disclosures.ptr_reports.printed_name is
+'As printed, with the title, unlike filings.filer_name; null if unparsed';
 comment on column lake.data.house.financial_disclosures.ptr_reports.filer_status is
 'As printed: Member, Former Member';
 comment on column lake.data.house.financial_disclosures.ptr_reports.state_district is
@@ -66,7 +66,7 @@ create table lake.data.house.financial_disclosures.ptr_transactions (
     document_id varchar not null,
     transaction_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     transaction_id varchar,
@@ -106,8 +106,8 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.transac
 'Place in the PTR, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.page_no is
 'Page of the PDF the trade begins on';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.filer_name is
-'As printed in the PTR, with the title: Hon. Julia Letlow';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.printed_name is
+'As printed, with the title: Hon. Julia Letlow; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.filer_status is
 'As printed: Member, Former Member';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.state_district is
@@ -117,7 +117,7 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.transac
 comment on column lake.data.house.financial_disclosures.ptr_transactions.filing_status is
 'New; Amended: replaces a trade reported before; Deleted: withdraws one';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.owner_code is
-'SP, DC or JT; null if left blank, which need not mean the filer';
+'SP, DC or JT; null if blank: see its account in investment_vehicles';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.owner_name is
 'owner_code in words: spouse, dependent child, joint';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.asset is
@@ -127,7 +127,7 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_t
 comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.ticker is
-'What stands in parentheses at the end of asset if it has a ticker''s form';
+'What ends asset in parentheses if it has the form of a ticker; unchecked';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type_code is
 'As written: P, S, S (partial), E';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type_name is

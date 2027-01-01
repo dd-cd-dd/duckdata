@@ -1,14 +1,15 @@
 -- The schedules of the annual, new filer, candidate and termination reports of data.house.financial_disclosures, and of
 -- their amendments, read from the PDFs of the House's e-filing system: a table per schedule, and schedule_reports with
--- how the reading of every such report held went. dd-clean house build financial_disclosures reads the PDFs that are
--- new since the last build (docs/knowledge-base/house/financial_disclosures/clean_tables.md).
+-- how the reading of every such report held went. Beside them notices, what the letters say: extensions, withdrawals
+-- and the like. dd-clean house build financial_disclosures reads the PDFs that are new since the last build
+-- (docs/knowledge-base/house/financial_disclosures/clean_tables.md).
 
 create table lake.data.house.financial_disclosures.schedule_reports (
     document_id varchar not null,
     parse_status varchar not null,
     parse_problems varchar,
     form varchar,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -56,8 +57,8 @@ comment on column lake.data.house.financial_disclosures.schedule_reports.parse_p
 'What was not understood, by page, a line each; null if parsed or a scan';
 comment on column lake.data.house.financial_disclosures.schedule_reports.form is
 'A: annual, termination; B: candidate, new filer; null if unparsed, as below';
-comment on column lake.data.house.financial_disclosures.schedule_reports.filer_name is
-'As printed: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_reports.printed_name is
+'As printed, with the title, unlike filings.filer_name; null if unparsed';
 comment on column lake.data.house.financial_disclosures.schedule_reports.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_reports.state_district is
@@ -123,7 +124,7 @@ create table lake.data.house.financial_disclosures.schedule_a_assets (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -166,8 +167,8 @@ comment on column lake.data.house.financial_disclosures.schedule_a_assets.line_n
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.state_district is
@@ -185,7 +186,7 @@ comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.ticker is
-'What stands in parentheses at the end of asset if it has a ticker''s form';
+'What ends asset in parentheses if it has the form of a ticker; unchecked';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner_code is
 'SP, DC or JT; null if left blank, which need not mean the filer';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner_name is
@@ -229,7 +230,7 @@ create table lake.data.house.financial_disclosures.schedule_b_transactions (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -269,8 +270,8 @@ comment on column lake.data.house.financial_disclosures.schedule_b_transactions.
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.state_district is
@@ -288,7 +289,7 @@ comment on column lake.data.house.financial_disclosures.schedule_b_transactions.
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.ticker is
-'What stands in parentheses at the end of asset if it has a ticker''s form';
+'What ends asset in parentheses if it has the form of a ticker; unchecked';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner_code is
 'SP, DC or JT; null if left blank, which need not mean the filer';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner_name is
@@ -326,7 +327,7 @@ create table lake.data.house.financial_disclosures.schedule_c_earned_income (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -354,8 +355,8 @@ comment on column lake.data.house.financial_disclosures.schedule_c_earned_income
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.state_district is
@@ -389,7 +390,7 @@ create table lake.data.house.financial_disclosures.schedule_d_liabilities (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -419,8 +420,8 @@ comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.l
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.state_district is
@@ -458,7 +459,7 @@ create table lake.data.house.financial_disclosures.schedule_e_positions (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -482,8 +483,8 @@ comment on column lake.data.house.financial_disclosures.schedule_e_positions.lin
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_e_positions.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.state_district is
@@ -509,7 +510,7 @@ create table lake.data.house.financial_disclosures.schedule_f_agreements (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -534,8 +535,8 @@ comment on column lake.data.house.financial_disclosures.schedule_f_agreements.li
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_f_agreements.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_f_agreements.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.state_district is
@@ -563,7 +564,7 @@ create table lake.data.house.financial_disclosures.schedule_g_gifts (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -589,8 +590,8 @@ comment on column lake.data.house.financial_disclosures.schedule_g_gifts.line_no
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_g_gifts.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_g_gifts.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.state_district is
@@ -620,7 +621,7 @@ create table lake.data.house.financial_disclosures.schedule_h_travel (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -650,8 +651,8 @@ comment on column lake.data.house.financial_disclosures.schedule_h_travel.line_n
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_h_travel.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_h_travel.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.state_district is
@@ -689,7 +690,7 @@ create table lake.data.house.financial_disclosures.schedule_i_charity_payments (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -717,8 +718,8 @@ comment on column lake.data.house.financial_disclosures.schedule_i_charity_payme
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.state_district is
@@ -752,7 +753,7 @@ create table lake.data.house.financial_disclosures.schedule_j_compensation (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -776,8 +777,8 @@ comment on column lake.data.house.financial_disclosures.schedule_j_compensation.
 'Place in the schedule, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.schedule_j_compensation.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.schedule_j_compensation.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.state_district is
@@ -803,7 +804,7 @@ create table lake.data.house.financial_disclosures.investment_vehicles (
     document_id varchar not null,
     line_no bigint not null,
     page_no bigint not null,
-    filer_name varchar,
+    printed_name varchar,
     filer_status varchar,
     state_district varchar,
     report_type varchar,
@@ -823,24 +824,25 @@ create table lake.data.house.financial_disclosures.investment_vehicles (
 comment on table lake.data.house.financial_disclosures.investment_vehicles is
 'Accounts, trusts and companies that hold the assets and trades of a report
 
-One row per vehicle listed at the end of an e-filed report
-vehicle is what schedules A and B have in subholding_of';
+One row per vehicle listed at the end of an e-filed report or PTR
+vehicle is what the assets and trades have in subholding_of
+owner_code can say whose a trade is that has none itself';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.document_id is
-'The report; joins filings and schedule_reports';
+'The report; joins filings, and schedule_reports or ptr_reports';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.line_no is
 'Place in the list, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.page_no is
 'Page of the PDF the line begins on';
-comment on column lake.data.house.financial_disclosures.investment_vehicles.filer_name is
-'As printed in the report: Hon. John Kevin Ellzey Sr';
+comment on column lake.data.house.financial_disclosures.investment_vehicles.printed_name is
+'As printed, with the title: Hon. Mike Kelly; unlike filings.filer_name';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.filer_status is
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.state_district is
 'As printed: TX06';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.report_type is
-'As printed: Annual Report, Candidate Report, Amendment Report, ...';
+'As printed: Annual Report, Candidate Report, ...; null on a PTR';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.filing_year is
-'As printed: year an annual report covers, else mostly that of filing';
+'As printed: year an annual report covers; null on a PTR';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.vehicle is
 'As the filer names it, with those it is in before it, ⇒ between';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.owner_code is
@@ -862,6 +864,100 @@ comment on column lake.data.house.financial_disclosures.investment_vehicles.dd_a
 comment on column lake.data.house.financial_disclosures.investment_vehicles.dd_sourced_at is
 'Start of the scrape that landed the PDF';
 
+create table lake.data.house.financial_disclosures.notices (
+    document_id varchar not null,
+    parse_status varchar not null,
+    parse_problems varchar,
+    notice_type varchar,
+    printed_name varchar,
+    filer_status varchar,
+    state_district varchar,
+    request_date date,
+    extension_days bigint,
+    original_due_date date,
+    new_due_date date,
+    report_type_due varchar,
+    filing_year bigint,
+    termination_date date,
+    withdrawal_state varchar,
+    withdrawal_date date,
+    new_position varchar,
+    position_start date,
+    waiver_granted_date date,
+    occasion varchar,
+    occasion_date date,
+    signed_by varchar,
+    signed_date date,
+    sha256 varchar not null,
+    parser_version bigint not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+
+comment on table lake.data.house.financial_disclosures.notices is
+'What the letters to the Clerk say: extensions, withdrawals and the like
+
+One row per filing of types X, W, D, E, G, R and B whose PDF is held
+parse_status says whether its fields are read: no scan''s are
+An extension says when a report is due: compare its filing_date with that';
+comment on column lake.data.house.financial_disclosures.notices.document_id is
+'Key: joins filings, documents and pages';
+comment on column lake.data.house.financial_disclosures.notices.parse_status is
+'parsed; parsed_with_gaps: see parse_problems; unparsed_scan, _layout, _file';
+comment on column lake.data.house.financial_disclosures.notices.parse_problems is
+'What was not understood, a line each; null if parsed or a scan';
+comment on column lake.data.house.financial_disclosures.notices.notice_type is
+'extension, withdrawal, below_threshold, termination_exemption, gift_waiver';
+comment on column lake.data.house.financial_disclosures.notices.printed_name is
+'As printed, with the title, unlike filings.filer_name; null if unparsed';
+comment on column lake.data.house.financial_disclosures.notices.filer_status is
+'As printed: Member, Former Member, Congressional Candidate';
+comment on column lake.data.house.financial_disclosures.notices.state_district is
+'As printed: VA05';
+comment on column lake.data.house.financial_disclosures.notices.request_date is
+'Of an extension: day it was asked for; the lists may date it days later';
+comment on column lake.data.house.financial_disclosures.notices.extension_days is
+'Days asked for; null on those that leave the number out';
+comment on column lake.data.house.financial_disclosures.notices.original_due_date is
+'Day the report was due before any extension';
+comment on column lake.data.house.financial_disclosures.notices.new_due_date is
+'Day it is due now: take the latest of a filer''s requests';
+comment on column lake.data.house.financial_disclosures.notices.report_type_due is
+'As printed: Original Report (annual), Candidate Report, ...';
+comment on column lake.data.house.financial_disclosures.notices.filing_year is
+'Of the report that is due, as printed: the year an annual one covers';
+comment on column lake.data.house.financial_disclosures.notices.termination_date is
+'Of an extension for a last report: day the filer left office';
+comment on column lake.data.house.financial_disclosures.notices.withdrawal_state is
+'State under whose laws a candidate withdrew; at times left empty';
+comment on column lake.data.house.financial_disclosures.notices.withdrawal_date is
+'Day a candidate withdrew';
+comment on column lake.data.house.financial_disclosures.notices.new_position is
+'Federal post that exempts from a last report, as typed: U.S. Senate';
+comment on column lake.data.house.financial_disclosures.notices.position_start is
+'First day in that post';
+comment on column lake.data.house.financial_disclosures.notices.waiver_granted_date is
+'Day the Committee on Ethics waived the gift rule';
+comment on column lake.data.house.financial_disclosures.notices.occasion is
+'Of the gifts: Wedding/Engagement';
+comment on column lake.data.house.financial_disclosures.notices.occasion_date is
+'Day of the occasion, or expected day';
+comment on column lake.data.house.financial_disclosures.notices.signed_by is
+'Name under the letter; null on an extension, which is not signed';
+comment on column lake.data.house.financial_disclosures.notices.signed_date is
+'Day under the letter';
+comment on column lake.data.house.financial_disclosures.notices.sha256 is
+'Of the PDF that was read, as in documents';
+comment on column lake.data.house.financial_disclosures.notices.parser_version is
+'Of our parser; a build reads again what an earlier one has read';
+comment on column lake.data.house.financial_disclosures.notices.dd_effective_date is
+'As in filings: day the letter was filed';
+comment on column lake.data.house.financial_disclosures.notices.dd_as_at_date is
+'When the Clerk last changed the PDF (Last-Modified)';
+comment on column lake.data.house.financial_disclosures.notices.dd_sourced_at is
+'Start of the scrape that landed the PDF';
+
 alter table lake.data.house.financial_disclosures.schedule_reports set sorted by (document_id);
 alter table lake.data.house.financial_disclosures.schedule_a_assets set sorted by (document_id, line_no);
 alter table lake.data.house.financial_disclosures.schedule_b_transactions set sorted by (document_id, line_no);
@@ -874,3 +970,4 @@ alter table lake.data.house.financial_disclosures.schedule_h_travel set sorted b
 alter table lake.data.house.financial_disclosures.schedule_i_charity_payments set sorted by (document_id, line_no);
 alter table lake.data.house.financial_disclosures.schedule_j_compensation set sorted by (document_id, line_no);
 alter table lake.data.house.financial_disclosures.investment_vehicles set sorted by (document_id, line_no);
+alter table lake.data.house.financial_disclosures.notices set sorted by (document_id);

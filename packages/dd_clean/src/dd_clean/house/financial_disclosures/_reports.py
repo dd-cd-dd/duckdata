@@ -4,11 +4,8 @@ A build reads the PDFs that are new (``_reading``). There is a row in ``schedule
 such report held, whatever came of reading it, and the lines of its schedules are in the others.
 """
 
-from annotationlib import get_annotations
-from collections.abc import Mapping
-from datetime import date
-from types import NoneType
-from typing import Final, get_args
+from collections.abc import Mapping, Sequence
+from typing import Final
 
 import duckdb
 import narwhals as nw
@@ -17,8 +14,13 @@ from loguru import logger
 
 from dd_clean._lake import LINEAGE_COLUMNS, Table
 from dd_clean._polars import read, replace_together, unique_key
-from dd_clean.house.financial_disclosures._filings import ASSET_TYPES, DATASET, FILINGS
-from dd_clean.house.financial_disclosures._reading import frame, newly_read
+from dd_clean.house.financial_disclosures._filings import ASSET_TYPES, DATASET
+from dd_clean.house.financial_disclosures._reading import (
+    NAMES,
+    columns_of,
+    frame,
+    newly_read,
+)
 from dd_clean.house.financial_disclosures._schedules import (
     Agreement,
     Asset,
@@ -40,44 +42,19 @@ from dd_clean.house.financial_disclosures._trades import OWNERS, TRANSACTION_TYP
 from duckdata import LINEAGE
 from duckdata.registry import table
 
-PARSER_VERSION: Final = 1
+PARSER_VERSION: Final = 2
 """Goes up with any change of ``_forms``, ``_trades`` or ``_schedules`` that reads a PDF
 otherwise."""
-DTYPES: Final[Mapping[type, nw.dtypes.DType]] = {
-    str: nw.String(),
-    int: nw.Int64(),
-    float: nw.Float64(),
-    bool: nw.Boolean(),
-    date: nw.Date(),
-}
-NAMES: Final[Mapping[str, str]] = {
-    "owner_code": "owner_name",
-    "asset_type_code": "asset_type_name",
-    "transaction_type_code": "transaction_type_name",
-}
-"""The column that has a code in words, which follows it in every table."""
-OF_REPORT: Final = ("filer_name", "filer_status", "state_district", "report_type", "filing_year")
+TYPES: Final = ("O", "A", "T", "H", "C")
+"""The letters of ``filings`` whose reports have schedules."""
+OF_REPORT: Final = ("printed_name", "filer_status", "state_district", "report_type", "filing_year")
 """What each line of a schedule repeats of its report."""
-
-
-def _columns(of: type[ScheduleReport | ListedLine]) -> dict[str, nw.dtypes.DType]:
-    """The columns that hold the fields of ``of``, by what these are if they are not None."""
-    said: dict[str, nw.dtypes.DType] = {}
-    for field, annotation in get_annotations(of).items():
-        match [kind for kind in get_args(annotation) or (annotation,) if kind is not NoneType]:
-            case [kind] if kind in DTYPES:
-                said[field] = DTYPES[kind]
-            case _:  # the lines and the problems, which are no columns
-                continue
-        if field in NAMES:
-            said[NAMES[field]] = nw.String()
-    return said
 
 
 def _lines_table(name: str, of: type[ListedLine]) -> Table:
     """The table of the lines of one schedule, whose fields are all null if they are not read."""
-    about: Mapping[str, nw.dtypes.DType] = _columns(ScheduleReport)
-    listed: dict[str, nw.dtypes.DType] = _columns(of)
+    about: Mapping[str, nw.dtypes.DType] = columns_of(ScheduleReport)
+    listed: dict[str, nw.dtypes.DType] = columns_of(of)
     return Table(
         table("data", DATASET, name),
         nw.Schema(
@@ -119,7 +96,7 @@ SCHEDULE_REPORTS: Final = Table(
             "document_id": nw.String(),
             "parse_status": nw.String(),
             "parse_problems": nw.String(),
-            **_columns(ScheduleReport),
+            **columns_of(ScheduleReport),
             **dict.fromkeys(COUNTS.values(), nw.Int64()),
             "sha256": nw.String(),
             "parser_version": nw.Int64(),
@@ -127,15 +104,66 @@ SCHEDULE_REPORTS: Final = Table(
         }
     ),
     ("document_id",),
-    nullable=frozenset({"parse_problems", *_columns(ScheduleReport), *COUNTS.values()}),
+    nullable=frozenset({"parse_problems", *columns_of(ScheduleReport), *COUNTS.values()}),
 )
+
+
+def line_rows(
+    of: Table,
+    lines: Mapping[str, Sequence[ListedLine]],
+    reports: pl.DataFrame,
+    kinds: pl.DataFrame,
+) -> pl.DataFrame:
+    """The rows of ``of`` for the ``lines`` of some reports, by ``document_id``.
+
+    ``reports`` has the lineage of each and of ``OF_REPORT`` what its form prints, ``kinds`` the
+    names of the asset codes.
+    """
+    rows: pl.LazyFrame = (
+        frame(
+            [
+                {**line._asdict(), "document_id": document_id, "line_no": no}
+                for document_id, listed in lines.items()
+                for no, line in enumerate(listed, 1)
+            ],
+            of.schema.to_polars(),
+        )
+        .drop(*OF_REPORT, *NAMES.values(), *LINEAGE, strict=False)
+        .join(
+            reports.lazy().select(
+                "document_id",
+                *(c if c in reports.columns else pl.lit(None).alias(c) for c in OF_REPORT),
+                *LINEAGE,
+            ),
+            on="document_id",
+        )
+    )
+    if "owner_code" in of.schema:
+        rows = rows.with_columns(
+            owner_name=pl.col("owner_code").replace_strict(OWNERS, default=None)
+        )
+    if "transaction_type_code" in of.schema:
+        rows = rows.with_columns(
+            transaction_type_name=pl.col("transaction_type_code").replace_strict(
+                TRANSACTION_TYPES, default=None
+            )
+        )
+    if "asset_type_code" in of.schema:
+        rows = rows.join(kinds.lazy(), on="asset_type_code", how="left")
+    built: pl.DataFrame = (
+        rows.select(of.schema.names())
+        .cast({c: d for c, d in of.schema.to_polars().items() if c in OF_REPORT})
+        .sort(of.key)
+        .collect()
+    )
+    unique_key(of.name, of.key, built.lazy())
+    return built
 
 
 def write_reports(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> dict[str, int]:
     """Read the reports in ``documents`` not read yet, by this parser; the rows of each table.
 
-    ``version`` is the lake's snapshot to take ``documents`` and the PDFs of it from. Which of them
-    are reports with schedules, ``filings`` knows.
+    ``version`` is the lake's snapshot to take ``documents`` and the PDFs of it from.
     """
     kinds: pl.DataFrame = read(
         con, ASSET_TYPES, columns=["asset_type_code", "asset_type_name"], version=version
@@ -148,8 +176,7 @@ def write_reports(con: duckdb.DuckDBPyConnection, version: int, workers: int) ->
         SCHEDULE_REPORTS,
         parse,
         empty=ScheduleReport(**unread, lines={}, problems=()),
-        where=f"document_id in (select document_id from {FILINGS.name} "  # noqa: S608
-        "where filing_type_code in ('O', 'A', 'T', 'H', 'C'))",
+        types=TYPES,
         parser_version=PARSER_VERSION,
         version=version,
         workers=workers,
@@ -177,34 +204,11 @@ def write_reports(con: duckdb.DuckDBPyConnection, version: int, workers: int) ->
         )
         staged: list[tuple[Table, pl.DataFrame]] = [(SCHEDULE_REPORTS, reports)]
         for listed, of in LINES.items():
-            lines: pl.LazyFrame = (
-                frame(
-                    [
-                        {**line._asdict(), "document_id": document_id, "line_no": no}
-                        for document_id, (_, _, report) in came_of.items()
-                        for no, line in enumerate(report.lines.get(listed, ()), 1)
-                    ],
-                    of.schema.to_polars(),
-                )
-                .drop(*OF_REPORT, *NAMES.values(), *LINEAGE, strict=False)
-                .join(some.lazy(), on="document_id")
-                .join(reports.lazy().select("document_id", *OF_REPORT), on="document_id")
-            )
-            if "owner_code" in of.schema:
-                lines = lines.with_columns(
-                    owner_name=pl.col("owner_code").replace_strict(OWNERS, default=None)
-                )
-            if "transaction_type_code" in of.schema:
-                lines = lines.with_columns(
-                    transaction_type_name=pl.col("transaction_type_code").replace_strict(
-                        TRANSACTION_TYPES, default=None
-                    )
-                )
-            if "asset_type_code" in of.schema:
-                lines = lines.join(kinds.lazy(), on="asset_type_code", how="left")
-            rows: pl.DataFrame = lines.select(of.schema.names()).sort(of.key).collect()
-            unique_key(of.name, of.key, rows.lazy())
-            staged.append((of, rows))
+            listed_by: dict[str, Sequence[ListedLine]] = {
+                document_id: report.lines.get(listed, ())
+                for document_id, (_, _, report) in came_of.items()
+            }
+            staged.append((of, line_rows(of, listed_by, reports, kinds)))
         ids: str = ", ".join(f"'{i}'" for i in some["document_id"])
         replace_together(con, staged, where=f"document_id in ({ids})", may_be_empty=True)
         logger.info(

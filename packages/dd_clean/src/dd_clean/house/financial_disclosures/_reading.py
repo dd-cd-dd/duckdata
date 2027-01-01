@@ -6,18 +6,22 @@ has gone up. Each parser has a table with a row per PDF, which says what has bee
 """
 
 import hashlib
+from annotationlib import get_annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
+from datetime import date
 from itertools import repeat
-from typing import Final, Literal, NamedTuple, Protocol
+from types import NoneType
+from typing import Final, Literal, NamedTuple, Protocol, get_args
 
 import duckdb
+import narwhals as nw
 import polars as pl
 
 from dd_clean._documents import documents_table
 from dd_clean._lake import Declared
 from dd_clean._polars import read
-from dd_clean.house.financial_disclosures._filings import DATASET
+from dd_clean.house.financial_disclosures._filings import DATASET, FILINGS
 from dd_clean.house.financial_disclosures._forms import Form, read_form
 from duckdata import LINEAGE, SOURCED_AT, current
 from duckdata.registry import table
@@ -30,6 +34,19 @@ no such report of the e-filing system; a file that pypdf cannot open."""
 
 PER_COMMIT: Final = 500
 """PDFs read in one transaction: what a killed build reads again."""
+DTYPES: Final[Mapping[type, nw.dtypes.DType]] = {
+    str: nw.String(),
+    int: nw.Int64(),
+    float: nw.Float64(),
+    bool: nw.Boolean(),
+    date: nw.Date(),
+}
+NAMES: Final[Mapping[str, str]] = {
+    "owner_code": "owner_name",
+    "asset_type_code": "asset_type_name",
+    "transaction_type_code": "transaction_type_name",
+}
+"""The column that has a code in words, which follows it in every table."""
 
 
 class Parsed(Protocol):
@@ -67,12 +84,12 @@ def newly_read[R: Parsed](
     parse: Callable[[Form, str], R],
     *,
     empty: R,
-    where: str,
+    types: Sequence[str],
     parser_version: int,
     version: int,
     workers: int,
 ) -> Iterator[tuple[pl.DataFrame, Mapping[str, Read[R]]]]:
-    """The PDFs that pass ``where`` in ``documents`` and that ``reports`` does not have as they are.
+    """The PDFs of the ``types`` of filings that ``reports`` does not have as they are.
 
     They come ``PER_COMMIT`` at a time: a frame of ``document_id``, ``sha256``, ``parser_version``
     and the lineage, and what each says by ``document_id``. ``version`` is the snapshot of the lake
@@ -87,7 +104,8 @@ def newly_read[R: Parsed](
             con,
             documents_table(DATASET),
             columns=[*about, *LINEAGE],
-            where=where,
+            where=f"document_id in (select document_id from {FILINGS.name} "  # noqa: S608
+            f"where filing_type_code in ({', '.join(f"'{letter}'" for letter in types)}))",
             version=version,
         )
         .with_columns(parser_version=pl.lit(parser_version, pl.Int64()))
@@ -141,3 +159,17 @@ def frame(rows: Sequence[Mapping[str, object]], schema: pl.Schema) -> pl.LazyFra
     """``rows`` with those of the columns of ``schema`` that reading a PDF gives."""
     given: set[str] = {*rows[0]} if rows else {*schema}
     return pl.LazyFrame(rows, {c: d for c, d in schema.items() if c in given}, strict=True)
+
+
+def columns_of(of: type[NamedTuple]) -> dict[str, nw.dtypes.DType]:
+    """The columns that hold the fields of ``of``, by what these are if they are not None."""
+    said: dict[str, nw.dtypes.DType] = {}
+    for field, annotation in get_annotations(of).items():
+        match [kind for kind in get_args(annotation) or (annotation,) if kind is not NoneType]:
+            case [kind] if kind in DTYPES:
+                said[field] = DTYPES[kind]
+            case _:  # the lines and the problems, which are no columns
+                continue
+        if field in NAMES:
+            said[NAMES[field]] = nw.String()
+    return said

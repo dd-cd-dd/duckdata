@@ -361,23 +361,23 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     refuse(
         FILINGS.name,
         "names_parsed",
-        "a name only a search has comes apart by NAME, and any other into the parts the index has. "
-        "Add the prefix or suffix that is new.",
-        of.filter(
-            (pl.col("search_name").is_not_null() & pl.col("name_last").is_null())
-            | (
-                (composed == pl.col("search_name"))
-                & pl.col("parsed").struct.field("last").is_not_null()
-                & pl.any_horizontal(
-                    pl.col("parsed")
-                    .struct.field(name)
-                    .replace("HON", "HONORABLE")
-                    .ne_missing(pl.col(name))
-                    for name in ("prefix", "first", "last", "suffix")
-                )
-            )
-        ).select("document_id", "search_name", "prefix", "first", "last", "suffix"),
+        "a name only a search has comes apart by NAME. Add the prefix or suffix that is new.",
+        of.filter(pl.col("search_name").is_not_null() & pl.col("name_last").is_null()).select(
+            "document_id", "search_name"
+        ),
     )
+    if unlike := united.filter(
+        (composed == pl.col("search_name"))
+        & pl.col("parsed").struct.field("last").is_not_null()
+        & pl.any_horizontal(
+            pl.col("parsed").struct.field(name).replace("HON", "HONORABLE").ne_missing(pl.col(name))
+            for name in ("prefix", "first", "last", "suffix")
+        )
+    )["document_id"].to_list():
+        logger.warning(
+            f"{len(unlike):,} names come apart by NAME otherwise than in the index, which is "
+            f"followed: does it know a prefix or suffix too few? {', '.join(unlike[:5])}"
+        )
     if moved := united.filter(
         (composed != pl.col("search_name")) | (pl.col("seat") != pl.col("search_seat"))
     )["document_id"].to_list():

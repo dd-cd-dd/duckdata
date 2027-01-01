@@ -15,11 +15,14 @@ from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import read, replace_together, unique_key
 from dd_clean.house.financial_disclosures._filings import ASSET_TYPES, DATASET
 from dd_clean.house.financial_disclosures._reading import frame, newly_read
+from dd_clean.house.financial_disclosures._reports import LINES, line_rows
 from dd_clean.house.financial_disclosures._trades import OWNERS, TRANSACTION_TYPES, Report, parse
 from duckdata import LINEAGE
 from duckdata.registry import table
 
-PARSER_VERSION: Final = 2
+TYPES: Final = ("P",)
+"""The letter of ``filings`` whose reports these are."""
+PARSER_VERSION: Final = 3
 """Goes up with any change of ``_forms`` or ``_trades`` that reads a PDF otherwise."""
 
 
@@ -31,7 +34,7 @@ class PtrReports(TypedDict, closed=True):
     parse_problems: nw.String
     transaction_count: nw.Int64
     is_amendment: nw.Boolean
-    filer_name: nw.String
+    printed_name: nw.String
     filer_status: nw.String
     state_district: nw.String
     signed_by: nw.String
@@ -51,7 +54,7 @@ class PtrTransactions(TypedDict, closed=True):
     document_id: nw.String
     transaction_no: nw.Int64
     page_no: nw.Int64
-    filer_name: nw.String
+    printed_name: nw.String
     filer_status: nw.String
     state_district: nw.String
     transaction_id: nw.String
@@ -90,7 +93,7 @@ PTR_REPORTS: Final = Table[LakeFrame, PtrReportsRows](
         {
             "parse_problems",
             "is_amendment",
-            "filer_name",
+            "printed_name",
             "filer_status",
             "state_district",
             "signed_by",
@@ -121,8 +124,8 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
         con,
         PTR_REPORTS,
         parse,
-        empty=Report(None, None, None, None, None, None, None, (), ()),
-        where="starts_with(document_id, 'ptr-pdfs/')",
+        empty=Report(None, None, None, None, None, None, None, (), (), ()),
+        types=TYPES,
         parser_version=PARSER_VERSION,
         version=version,
         workers=workers,
@@ -160,7 +163,7 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
             .join(some.lazy(), on="document_id")
             .join(
                 reports.lazy().select(
-                    "document_id", "filer_name", "filer_status", "state_district"
+                    "document_id", "printed_name", "filer_status", "state_district"
                 ),
                 on="document_id",
             )
@@ -176,10 +179,20 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
             .collect()
         )
         unique_key(PTR_TRANSACTIONS.name, PTR_TRANSACTIONS.key, transactions.lazy())
+        vehicles: pl.DataFrame = line_rows(
+            LINES["vehicles"],
+            {document_id: report.vehicles for document_id, (_, _, report) in came_of.items()},
+            reports,
+            kinds,
+        )
         ids: str = ", ".join(f"'{i}'" for i in some["document_id"])
         replace_together(
             con,
-            [(PTR_REPORTS, reports), (PTR_TRANSACTIONS, transactions)],
+            [
+                (PTR_REPORTS, reports),
+                (PTR_TRANSACTIONS, transactions),
+                (LINES["vehicles"], vehicles),
+            ],
             where=f"document_id in ({ids})",
             may_be_empty=True,
         )

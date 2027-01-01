@@ -10,7 +10,7 @@ from seed_house_financial_disclosures import ANNUAL, APPLE, schedule_report, tra
 from dd_clean import cli
 from dd_clean.house.financial_disclosures._forms import read_form
 from dd_clean.house.financial_disclosures._schedules import parse as parse_schedules
-from dd_clean.house.financial_disclosures._trades import parse
+from dd_clean.house.financial_disclosures._trades import code_and_ticker, parse
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -33,6 +33,7 @@ def test_a_filing_is_one_row_whichever_lists_name_it(lake: Execute) -> None:
     ) == [
         ("8135597", "O", False, date(2008, 5, 15), "member", 2, 1, 0),
         ("10000001", "C", False, date(2024, 7, 1), "candidate", 1, 0, 1),
+        ("30000001", "X", False, date(2024, 6, 30), None, 1, 0, 0),
         ("8000", "W", False, None, None, 1, 0, 0),
         ("8200001", "P", True, None, "former_member", 0, 1, 0),
         ("20000001", "P", None, date(2024, 6, 1), "member", 1, 1, 0),
@@ -58,6 +59,7 @@ def test_a_filing_says_whether_its_pdf_is_held(lake: Execute) -> None:
     ) == [
         ("8135597", "held", None, "text", True),
         ("10000001", "held", None, "text", False),
+        ("30000001", "held", None, "text", False),
         ("8000", "missing", 404, None, None),
         ("8200001", "held", None, "none", False),
         ("20000001", "held", None, "text", True),
@@ -88,12 +90,52 @@ def test_a_trade_is_read_from_its_columns_and_the_lines_below(lake: Execute) -> 
 
 def test_a_ptr_says_how_it_was_read(lake: Execute) -> None:
     assert built(
-        "select parse_status, transaction_count, is_amendment, filer_name, signed_date, "
+        "select parse_status, transaction_count, is_amendment, printed_name, signed_date, "
         "initial_public_offering from ptr_reports order by document_id"
     ) == [
         ("unparsed_scan", 0, None, None, None, None),
         ("parsed", 1, False, "Hon. Neal P. Dunn", date(2024, 6, 1), False),
     ]
+
+
+def test_the_accounts_of_a_ptr_are_listed_with_their_owners(lake: Execute) -> None:
+    assert built(
+        "select page_no, printed_name, report_type, vehicle, owner_name, interest_percent, "
+        "location from investment_vehicles where starts_with(document_id, 'ptr-pdfs/')"
+    ) == [(1, "Hon. Neal P. Dunn", None, "Trust", "spouse", 33, "US")]
+
+
+@pytest.mark.parametrize(
+    ("asset", "ticker"),
+    [
+        ("SP Plus Corp (SP) [ST]", "SP"),
+        ("A bank (SP) [BA]", None),
+        ("My 401(K) [PE]", None),
+        ("A fund (EIF) [HE]", None),
+        ("A fund (VFIAX) [MF]", "VFIAX"),
+    ],
+)
+def test_only_what_can_be_a_ticker_is_one(asset: str, ticker: str | None) -> None:
+    assert code_and_ticker(asset)[1] == ticker
+
+
+def test_an_extension_says_when_a_report_is_due(lake: Execute) -> None:
+    assert built(
+        "select parse_status, parse_problems, notice_type, printed_name, request_date, "
+        "extension_days, original_due_date, new_due_date, report_type_due, filing_year, "
+        "signed_date from notices"
+    ) == [
+        ("parsed", None, "extension", "Mr. Ed Poe", date(2024, 6, 28), 10, date(2024, 7, 1),
+         date(2024, 7, 11), "Candidate Report", 2024, None)
+    ]  # fmt: skip
+
+
+def test_a_filing_no_list_names_any_longer_leaves_the_tables_of_trades(lake: Execute) -> None:
+    trades = "select count(*) from ptr_transactions"
+    assert built(trades) == [(1,)]
+    for name, place in (("yearly_index", "doc_id"), ("member_search", "href")):
+        lake(f"delete from {RAW}.{name} where {place} like '%20000001%'")  # noqa: S608
+    assert built(trades) == [(0,)]
 
 
 def test_a_trade_that_amends_another_is_seen() -> None:
@@ -119,7 +161,7 @@ def test_what_cannot_be_read_is_null_and_named() -> None:
 
 def test_an_asset_is_read_with_its_account_and_the_ends_of_its_band(lake: Execute) -> None:
     assert built(
-        "select line_no, filer_name, report_type, filing_year, asset, subholding_of, "
+        "select line_no, printed_name, report_type, filing_year, asset, subholding_of, "
         "asset_type_name, ticker, owner_name, value, value_low, value_high, income_types, income, "
         "income_low, traded_over_1000, description, location, comments from schedule_a_assets"
     ) == [

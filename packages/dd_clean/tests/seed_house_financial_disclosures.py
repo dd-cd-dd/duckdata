@@ -1,4 +1,4 @@
-"""What a run landed of the House's financial disclosures: five filings, four of their PDFs."""
+"""What a run landed of the House's financial disclosures: six filings, five of their PDFs."""
 
 import hashlib
 from collections.abc import Mapping, Sequence
@@ -90,6 +90,10 @@ def trade_report(doc_id: str, *rows: Row) -> bytes:
                 top += 12
                 text(top, 104, 8.55, part)
         top += 20
+    text(600, 21, 12, _capitals("Investment Vehicle Details"), bold=True)
+    drawing.append(b"q 0.9333 0.9333 0.9333 rg 21 182 550 50 re f Q")
+    text(625, 43, 9, "Trust (33% Interest) (Owner: SP)")
+    text(635.5, 43, 9, f"{_capitals('Location')}: US")
     text(700, 21, 12, _capitals("Initial Public Offerings"), bold=True)
     text(716, 37, 9, " Yes ")
     text(716, 71, 9, " No")
@@ -98,6 +102,39 @@ def trade_report(doc_id: str, *rows: Row) -> bytes:
     text(756, 21, 9, "Digitally Signed: ", bold=True)
     text(756, 100, 9, "Hon. Neal P. Dunn , 06/01/2024")
     return drawn(b"\n".join(drawing))
+
+
+def extension(doc_id: str) -> bytes:
+    """Ed Poe asking for ten days more, with the small capitals lost as since 2022."""
+    fields: tuple[tuple[int, str, str], ...] = (
+        (278, "Name:", "Mr. Ed Poe"),
+        (294, "Status:", "Congressional Candidate"),
+        (310, "State/District:", "KS01"),
+        (364, "Request Date:", "06/28/2024"),
+        (379, "Extension Length:", "10 days"),
+        (395, "New Due Date:", "07/11/2024"),
+        (419, "Report Type Due:", "Candidate Report"),
+        (435, "Filing Year:", "2024"),
+        (451, "Original Due Date:", "07/1/2024"),
+    )
+    return drawn(
+        b"\n".join(
+            (
+                _text(80, 483, 9, f"Filing ID #{doc_id}"),
+                _text(187, 22, 9, "Filers may request an extension of up to 90 days."),
+                _text(262, 22, 12, _capitals("Filer Information"), bold=True),
+                _text(340, 22, 12, _capitals("Extension Request Details"), bold=True),
+                *(
+                    drawing
+                    for top, label, value in fields
+                    for drawing in (
+                        _text(top, 22, 9.75, label, bold=True),
+                        _text(top, 127, 9.75, value),
+                    )
+                ),
+            )
+        )
+    )
 
 
 class Listing(NamedTuple):
@@ -301,6 +338,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
              "20000001"),
             ("2024FD.txt", "Mr.", "Poe", "Ed", "", "C", "KS/01", "2024", "7/1/2024", "10000001"),
             ("2024FD.txt", "", "Roe", "Al", "", "W", "", "2024", "", "8000"),
+            ("2024FD.txt", "Mr.", "Poe", "Ed", "", "X", "KS01", "2024", "6/30/2024", "30000001"),
         ),
         "member_search": _rows(
             ("href", "name", "office", "filing_year", "filing"),
@@ -331,6 +369,8 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
                 _pdf("financial-pdfs/2024/10000001",
                      schedule_report("10000001", "Candidate Report", 2024, *CANDIDATE),
                      date(2024, 7, 1), datetime(2024, 7, 2, tzinfo=UTC)),
+                _pdf("financial-pdfs/2024/30000001", extension("30000001"), date(2024, 6, 30),
+                     datetime(2024, 7, 1, tzinfo=UTC)),
             ],
             {**COLUMNS, **LINEAGE_SCHEMA},
             orient="row",

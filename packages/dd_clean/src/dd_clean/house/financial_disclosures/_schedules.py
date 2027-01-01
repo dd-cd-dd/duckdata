@@ -11,7 +11,6 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from functools import reduce
-from math import inf
 from typing import Final, Literal, NamedTuple
 
 from dd_clean.house.financial_disclosures._forms import (
@@ -27,15 +26,16 @@ from dd_clean.house.financial_disclosures._forms import (
     line_text,
 )
 from dd_clean.house.financial_disclosures._trades import (
-    CAPITAL_SIZE,
     DETAIL_SIZE,
-    DETAILS,
     FILING_ID,
     OWNERS,
     ROW_NEAR,
     TRANSACTION_TYPES,
     Detail,
+    Vehicle,
     code_and_ticker,
+    detail_of,
+    listed_vehicles,
 )
 
 type Schedule = Literal["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
@@ -118,16 +118,11 @@ NO_AMOUNT: Final = frozenset({"N/A", "Not Applicable", "Undetermined", "$"})
 """What stands for an amount and says none; the last is one left empty."""
 LINE_GAP: Final = 21.75
 """Points: lines of text in one line of a table are at most 21 apart, those of two at least 22.5."""
-VEHICLE_GAP: Final = 14
-"""Points: lines on one investment vehicle are 10 to 12 apart, those of two 18."""
 FOOTNOTE: Final = re.compile(
     r"\* +(?:Asset class details|Investment vehicle details|For the complete list of)",
     re.IGNORECASE,
 )
 """Below the tables of schedules A and B."""
-VEHICLE: Final = re.compile(
-    r"(?P<name>.+?)(?: \((?P<percent>[\d.]+)% Interest\))?(?: \(Owner: (?P<owner>\w+)\))?"
-)
 
 
 class Asset(NamedTuple):
@@ -270,18 +265,6 @@ class Client(NamedTuple):
     comments: str | None
 
 
-class Vehicle(NamedTuple):
-    """An account or company of schedule A or B that holds others, from the list below them."""
-
-    page_no: int
-    vehicle: str | None
-    owner_code: str | None
-    interest_percent: float | None
-    location: str | None
-    description: str | None
-    comments: str | None
-
-
 type ListedLine = (
     Asset
     | Transaction
@@ -302,7 +285,7 @@ class ScheduleReport(NamedTuple):
 
     form: str | None
     """A of annual and termination reports, B of candidates and new filers; amendments use both."""
-    filer_name: str | None
+    printed_name: str | None
     filer_status: str | None
     state_district: str | None
     report_type: str | None
@@ -332,23 +315,11 @@ class _Line(NamedTuple):
     details: dict[Detail, str]
 
 
-def _detail(line: Sequence[Run]) -> tuple[Detail | None, str] | None:
-    """The name and the text of a detail that begins with ``line``; None if it goes on with one.
-
-    The name is None where it is unknown. Names are in small capitals: a colon alone makes none.
-    """
-    end: int = next((n for n, run in enumerate(line, 1) if ":" in run.text), 0)
-    if not end or not ("\0" in line[0].text or line[min(end, 2) - 1].size < CAPITAL_SIZE):
-        return None
-    name, _, begun = line_text(line[:end]).partition(":")
-    return DETAILS.get(heading_shape(name)), joined(begun, line_text(line[end:]))
-
-
 def _take_in(line: Sequence[Run], columns: Mapping[Shade, str], into: _Line) -> str:
     """Add a line of text to the line of the table it belongs to; what is out of place in it."""
     details: dict[Detail, str] = into.details
     if line[0].size < DETAIL_SIZE:
-        match _detail(line):
+        match detail_of(line):
             case None if details:
                 last: Detail = [*details][-1]
                 details[last] = joined(details[last], line_text(line))
@@ -438,69 +409,6 @@ def _table(
         if wrong := _take_in(line, columns, table[-1]):
             problems.append(f"{where} {wrong}")
     return first, table, problems
-
-
-def _vehicles(
-    lines: Iterable[Sequence[Run]], shades: Iterable[Shade]
-) -> tuple[list[Vehicle], list[str]]:
-    """The investment vehicles listed below the schedules, and what is out of place.
-
-    They stand in one grey box, which the program to 2022 cuts at the end of a page, and the other
-    draws whole on each page it is seen on: so the space between two lines is known over the end
-    of a page too.
-    """
-    found: list[tuple[int, list[str], dict[Detail, str]]] = []
-    problems: list[str] = []
-    boxes: dict[int, Shade] = {
-        shade.page_no: shade for shade in shades if shade.head and shade.right - shade.left > 400
-    }
-    before: Run | None = None
-    for line in lines:
-        page_no, top, text = line[0].page_no, line[0].top, line_text(line)
-        if (box := boxes.get(page_no)) is None or not box.top <= top <= box.bottom:
-            problems.append(f"page {page_no}: {text!r} is not among the vehicles")
-            continue
-        gap: float = inf
-        if before is not None:
-            last: Shade = boxes[before.page_no]
-            whole: bool = abs((last.bottom - last.top) - (box.bottom - box.top)) < 1
-            gap = (top - box.top) + (last.top if whole else last.bottom) - before.top
-        before = line[0]
-        named = _detail(line)
-        if named is None and gap > VEHICLE_GAP:
-            found.append((page_no, [text], {}))
-            continue
-        details: dict[Detail, str] = found[-1][2] if found else {}
-        match named:
-            case None if details:
-                detail: Detail = [*details][-1]
-                details[detail] = joined(details[detail], text)
-            case None:
-                found[-1][1].append(text)
-            case name, begun if name is not None and found and name not in details:
-                details[name] = begun
-            case _:
-                problems.append(f"page {page_no}: {text!r} is an unknown detail, or given twice")
-    vehicles: list[Vehicle] = []
-    for page_no, names, details in found:
-        whole_name: str = reduce(joined, names, "")
-        parts = VEHICLE.fullmatch(whole_name)
-        owner: str | None = parts["owner"] if parts else None
-        percent: str | None = parts["percent"] if parts else None
-        if owner not in {None, *OWNERS}:
-            problems.append(f"page {page_no}: the owner of {whole_name!r} cannot be read")
-        vehicles.append(
-            Vehicle(
-                page_no,
-                vehicle=parts["name"] if parts else whole_name,
-                owner_code=owner,
-                interest_percent=float(percent) if percent else None,
-                location=details.get("location") or None,
-                description=details.get("description") or None,
-                comments=details.get("comments") or None,
-            )
-        )
-    return vehicles, problems
 
 
 def _bounds(said: str | None) -> tuple[float | None, float | None, bool]:
@@ -790,7 +698,7 @@ def _itself(of: Mapping[Section, Sequence[Sequence[Run]]], form: Form) -> Schedu
     ]
     report = ScheduleReport(
         form=FORMS.get("".join(name for name in HEADS if name in of)),
-        filer_name=about.get("Name:") or None,
+        printed_name=about.get("Name:") or None,
         filer_status=about.get("Status:") or None,
         state_district=about.get("State/District:") or None,
         report_type=about.get("Filing Type:") or None,
@@ -872,7 +780,7 @@ def parse(form: Form, doc_id: str) -> ScheduleReport:
                     f"{' | '.join(line.cells.values())!r}: its {', '.join(unclear)} cannot be read"
                 )
         lines[schedule] = (*read,)
-    vehicles, misplaced = _vehicles(of.get("vehicles", []), form.shades)
+    vehicles, misplaced = listed_vehicles(of.get("vehicles", []), form.shades)
     lines["vehicles"] = (*vehicles,)
     report: ScheduleReport = _itself(of, form)
     return report._replace(lines=lines, problems=(*problems, *misplaced, *report.problems))
