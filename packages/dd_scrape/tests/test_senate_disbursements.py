@@ -45,26 +45,27 @@ def listing(*reports: tuple[str, str]) -> str:
 
 
 def browsed(*package_ids: str) -> dict[str, bytes]:
-    """GPO's browse pages: a Congress with one volume, and in that ``package_ids`` and another."""
-    volume = {"browsePathAlias": "18/89", "browsePath": "18;/Serial No. 89 - Senate Documents;"}
+    """GPO's browse pages: one Congress, its Senate documents ``package_ids`` and another."""
+    kind = {"browsePathAlias": "018/sdoc", "browsePath": "018th Congress/SDOC"}
     size: dict[str, object] = {"docCount": len(package_ids) + 1}
     titles = dict.fromkeys(package_ids, "Report of the Secretary of the Senate, of sums paid")
     nodes = {
-        "?fetchChildrenOnly=0": [{"browsePathAlias": "18", "browsePath": "18;"} | size],
-        "/18?fetchChildrenOnly=1": [volume | size],
-        "/18/89?fetchChildrenOnly=1": [
+        "?fetchChildrenOnly=0": [{"browsePathAlias": "018", "browsePath": "018th Congress"} | size],
+        "/018?fetchChildrenOnly=1": [kind | size],
+        "/018/sdoc?fetchChildrenOnly=1": [
             {
                 "packageid": package_id,
                 "title": title,
                 "browseline1": f'<span class="results-line1">S. Doc. 18-4 - {title}</span>',
                 "publishdate": "December 2, 1823",
+                "pdffile": f"{package_id}/pdf/{package_id}.pdf",
                 "pdfsize": "1.9 MB",
             }
             for package_id, title in ({OTHER: "Report on the Secretary's desk"} | titles).items()
         ],
     }
     return {
-        f"{GOVINFO}/wssearch/rb/serialset{at}": json.dumps(
+        f"{GOVINFO}/wssearch/rb/cdoc{at}": json.dumps(
             {"childNodes": [{"childNodes": [], "nodeValue": value} for value in values]}
         ).encode()
         for at, values in nodes.items()
@@ -97,6 +98,8 @@ def records(package_id: str, body: bytes) -> tuple[bytes, bytes]:
 @pytest.fixture
 def site(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Site:
     """``site({package_id: pdf})``: what the two hosts answer from now on, none a 304."""
+
+    monkeypatch.setattr(disbursements, "UNLISTED", ())
 
     def serve(files: dict[str, bytes], recorded: bytes = b"") -> Sent:
         sent: Sent = []
@@ -137,7 +140,7 @@ def test_the_records_land_with_every_file_they_name(lake: Lake, site: Site) -> N
     scrape((), run(1), "from-scratch")
     assert lake(f"from {RAW}.report_files")["package_id"].to_list() == [NEW]
     assert {*lake(f"from {RAW}.packages")["package_id"]} == {NEW, SCAN}
-    assert {*lake(f"from {RAW}.serial_set")["package_id"]} == {SCAN, OTHER}
+    assert {*lake(f"from {RAW}.senate_documents")["package_id"]} == {SCAN, OTHER}
     joined = f"""
         select package_id, content from {RAW}.package_files f
         join {RAW}.documents d on d.document_id = f.file_name and d.sha256 = f.sha256

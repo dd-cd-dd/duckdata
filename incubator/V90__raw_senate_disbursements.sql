@@ -16,13 +16,14 @@ create table lake.raw.senate.disbursements.report_files (
     dd_sourced_at timestamptz not null
 );
 
-create table lake.raw.senate.disbursements.serial_set (
+create table lake.raw.senate.disbursements.senate_documents (
     browse_path varchar not null,
     row_no integer not null,
     package_id varchar not null,
     title varchar not null,
     document varchar not null,
     publish_date varchar not null,
+    pdf_file varchar not null,
     pdf_size varchar not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
@@ -77,7 +78,7 @@ comment on table lake.raw.senate.disbursements.report_files is
 
 One row per PDF: a report whole, and in its two printed parts.
 A landing is the whole page, and lands when its rows change.
-Older reports are not on the page: see serial_set.
+Older reports are not on the page: see senate_documents.
 Read the last dd_sourced_at';
 comment on column lake.raw.senate.disbursements.report_files.package_id is
 'The govinfo package in url; the key of packages';
@@ -87,23 +88,30 @@ comment on column lake.raw.senate.disbursements.report_files.file_label is
 'As written: Full Report, Part I or Part II';
 comment on column lake.raw.senate.disbursements.report_files.file_size is
 'As written, rounded: 12 MB. The bytes are in package_files';
-comment on table lake.raw.senate.disbursements.serial_set is
-'All Senate documents that GPO has scanned, as its browse pages list them
+comment on table lake.raw.senate.disbursements.senate_documents is
+'All numbered Senate documents on govinfo since 1817, as GPO lists them
 
-One row per package in the Serial Set''s volumes of Senate documents.
-The reports are the few rows whose package_id is in packages; the others
-are kept so that a report with another title can be found.
+One row per PDF, which is a package, or a part of a recent one: documents,
+miscellaneous and executive documents.
+The Secretary''s reports are the rows whose package_id is in packages.
+The others are kept so that a report under another title can be found.
 A landing is the whole list, and lands when it changes.
 Read the last dd_sourced_at';
-comment on column lake.raw.senate.disbursements.serial_set.browse_path is
-'Where the list has it: Congress, volume with its number and title, contents';
-comment on column lake.raw.senate.disbursements.serial_set.row_no is
-'Its place in the volume, from 1';
-comment on column lake.raw.senate.disbursements.serial_set.title is
-'As written: the title, ;, and the volume';
-comment on column lake.raw.senate.disbursements.serial_set.document is
+comment on column lake.raw.senate.disbursements.senate_documents.browse_path is
+'Where the list has it: Congress, kind (SDOC, SMDOC, SEDOC), numbers';
+comment on column lake.raw.senate.disbursements.senate_documents.row_no is
+'Its place in browse_path, from 1';
+comment on column lake.raw.senate.disbursements.senate_documents.package_id is
+'SERIALSET- for a scan, CDOC- for a document made digital; the key of packages';
+comment on column lake.raw.senate.disbursements.senate_documents.title is
+'As written: for a scan the title, a semicolon, and the volume';
+comment on column lake.raw.senate.disbursements.senate_documents.document is
 'As written: the document number and the title, S. Doc. 98-28 - Report of ...';
-comment on column lake.raw.senate.disbursements.serial_set.pdf_size is
+comment on column lake.raw.senate.disbursements.senate_documents.publish_date is
+'As written: March 31, 1984';
+comment on column lake.raw.senate.disbursements.senate_documents.pdf_file is
+'Unique here; below https://www.govinfo.gov/content/pkg/';
+comment on column lake.raw.senate.disbursements.senate_documents.pdf_size is
 'As written, rounded, some with a D before the number';
 comment on table lake.raw.senate.disbursements.packages is
 'Each report on govinfo: one package, its MODS record as sent

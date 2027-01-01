@@ -1,7 +1,7 @@
 """The Report of the Secretary of the Senate into ``lake.raw.senate.disbursements``.
 
 Two lists name the reports, all of them packages of GPO's govinfo: the Senate's page those since
-April 2011, and GPO's browse pages the scans of older ones, among the other Senate documents of the
+April 2011, and GPO's browse pages the scans of older ones, among all Senate documents of the
 Congressional Serial Set (``reports``). A run reads both and the two records of every report, its
 catalogue entry (MODS) and the size and SHA-256 of its files (PREMIS), and lands all that together.
 Then it lands the files the lake lacks, those whose hash is not the one recorded.
@@ -45,7 +45,7 @@ from dd_scrape.senate._govinfo import (
     File,
     ask,
     kept,
-    serial_set,
+    senate_documents,
     taken,
 )
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, claim, current, open_lake
@@ -55,7 +55,9 @@ NAME: Final[KnownDatasetName] = "senate.disbursements"
 REPORT_FILES: Final = table("raw", NAME, "report_files")
 PACKAGES: Final = table("raw", NAME, "packages")
 PACKAGE_FILES: Final = table("raw", NAME, "package_files")
-SERIAL_SET: Final = table("raw", NAME, "serial_set")
+SENATE_DOCUMENTS: Final = table("raw", NAME, "senate_documents")
+INDEX: Final = (REPORT_FILES, PACKAGES, PACKAGE_FILES, SENATE_DOCUMENTS)
+"""The tables that land together."""
 
 PAGE: Final = "https://www.senate.gov/legislative/common/generic/report_secsen.htm"
 PAGE_ID: Final = "report_secsen.htm"
@@ -85,19 +87,22 @@ LOT: Final = 256 << 20
 
 
 _HIS: Final = (
-    r"(?:secretar(?:y|ies),?(?: of)?(?: the)?(?: united states)? senate"
+    r"(?:(?:secretar(?:y|ies)|sec\.),?(?: of)?(?: the)?(?: united states)? senate"
     r"|(?:financial clerk|disbursing agent) of the senate)"
 )
 REPORT: Final = re.compile(
-    r"(?is)(?!.*(?:submitted|reported) (?:for consideration )?the following)"  # by a committee
+    r"(?is)(?!sale of condemned|.*(?:submitted|reported) the following)"  # others' reports
     rf"(?:.*{_HIS}.*(?:receipts and expenditures|contin?gent fund|sums? (?:paid|received)"
-    r"|amount paid|payment of|persons employed|employes|propert(?:y|ies))"
+    r"|amount paid|payment of|expenditures for|persons employed|employes|list of clerks"
+    r"|propert(?:y|ies))"
     rf"|.*(?:receipts and expenditures|property).*{_HIS}"
     rf"|report of (?:the )?{_HIS}[,.]? (?:from )?(?:january|april|july|october) 1"
     r"|annual report for (?:the )?fiscal year ended june 30, 190[34];)"
 )
-"""Matches the title in ``serial_set`` of each report, and of no other Senate document: the
-Secretary's statements of receipts, payments, staff and, until 1927, property."""
+"""Matches the title in ``senate_documents`` of each scanned report and no other: the Secretary's
+statements of receipts, payments, staff and, until 1927, property."""
+UNLISTED: Final = ("SERIALSET-00145_00_00-002-0002-0000",)
+"""The report for 1826, which GPO lists with the committees' reports it is bound with."""
 
 
 class Package(NamedTuple):
@@ -226,21 +231,21 @@ def read_package(package_id: str, mods: RawFile, premis: RawFile) -> Package:
     return Package(package_id, date.fromisoformat(issued), sent, mods.as_at, rows, premis.as_at)
 
 
-def reports(scans: pl.DataFrame) -> list[str]:
-    """The packages among GPO's scans that are a report of the Secretary's, by their titles."""
-    return [
+def reports(documents: pl.DataFrame) -> set[str]:
+    """The packages among GPO's Senate documents that are a report of the Secretary's, by title.
+
+    Those of this century, ``CDOC-``, say no more in it than whose report it is.
+    """
+    return {
         package_id
-        for package_id, title in scans.select("package_id", "title").iter_rows()
+        for package_id, title in documents.select("package_id", "title").iter_rows()
         if REPORT.match(title)
-    ]
+        or (package_id.startswith("CDOC-") and re.search(_HIS, title, re.IGNORECASE))
+    }
 
 
 def packages(into: Path, ids: Iterable[str], mode: Mode) -> Iterator[Package]:
-    """The packages ``ids``, read from govinfo; with ``if-changed`` those whose records differ.
-
-    Besides ``ids``, the ``CDOC-`` package of the same document as a ``GPO-CDOC-`` one, where
-    govinfo has it.
-    """
+    """The packages ``ids``, read from govinfo; with ``if-changed`` those whose records differ."""
     was: dict[str, tuple[str, datetime, datetime]] = {}
     had: dict[str, pl.DataFrame] = {}
     if mode == "if-changed":
@@ -256,27 +261,20 @@ def packages(into: Path, ids: Iterable[str], mode: Mode) -> Iterator[Package]:
             files = pl.DataFrame(con.sql(f"from {current(PACKAGE_FILES)}")).select(FILES.names())
         had = {rows["package_id"][0]: rows for rows in files.partition_by("package_id")}
     asked: list[str] = [*ids]
-    twins = [i.removeprefix("GPO-") for i in asked if i.startswith("GPO-")]
-    asked += twins
     for done, package_id in enumerate(asked):
         if done % 25 == 0:
             logger.info(f"{done} of {len(asked)} packages asked for")
         _, *dates = was.get(package_id, ("", None, None))
         records: list[RawFile | None] = []
-        try:
-            for name, since in zip(("mods", "premis"), dates, strict=True):
-                url: str = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
-                records.append(kept(into / name, package_id, url, "application/xml", since))
-            if records == [None, None]:
-                continue
-            for n, name in enumerate(("mods", "premis")):  # one has changed: both are wanted
-                url = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
-                (into / name / f"{package_id}.unchanged").unlink(missing_ok=True)
-                records[n] = kept(into / name, package_id, url, "application/xml")
-        except FileNotFoundError:
-            if package_id not in twins:
-                raise
+        for name, since in zip(("mods", "premis"), dates, strict=True):
+            url: str = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
+            records.append(kept(into / name, package_id, url, "application/xml", since))
+        if records == [None, None]:
             continue
+        for n, name in enumerate(("mods", "premis")):  # one has changed: both are wanted
+            url = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
+            (into / name / f"{package_id}.unchanged").unlink(missing_ok=True)
+            records[n] = kept(into / name, package_id, url, "application/xml")
         match records:
             case [RawFile() as mods_file, RawFile() as premis_file]:
                 package: Package = read_package(package_id, mods_file, premis_file)
@@ -305,14 +303,13 @@ def land_index(run: Run, page: RawFile, listed: pl.DataFrame, mode: Mode) -> lis
     old: pl.DataFrame = LISTED.to_frame()
     if mode == "if-changed":
         with open_lake() as con:
-            rows = pl.DataFrame(con.sql(f"from {current(SERIAL_SET)}"))
+            rows = pl.DataFrame(con.sql(f"from {current(SENATE_DOCUMENTS)}"))
         old = rows.select(
             pl.col(AS_AT_DATE).alias(c) if c == "as_at" else pl.col(c) for c in LISTED
         ).cast(LISTED)
-    scans: pl.DataFrame = serial_set(into / "serial_set", old)
-    new: list[Package] = [
-        *packages(into, [*sorted({*listed["package_id"]}, reverse=True), *reports(scans)], mode)
-    ]
+    documents: pl.DataFrame = senate_documents(into / "listing", old)
+    ids: list[str] = [*sorted({*listed["package_id"]}), *UNLISTED, *sorted(reports(documents))]
+    new: list[Package] = [*packages(into, ids, mode)]
     with open_lake() as con:
         held = pl.DataFrame(
             con.sql(f"select package_id, url, {EFFECTIVE_DATE} from {current(PACKAGE_FILES)}")  # noqa: S608
@@ -349,9 +346,9 @@ def land_index(run: Run, page: RawFile, listed: pl.DataFrame, mode: Mode) -> lis
     landings: list[tuple[str, pl.DataFrame, dict[str, tuple[str, ...]]]] = []
     if whole or not listed.sort("url").equals(had(REPORT_FILES).sort("url")):
         landings.append((REPORT_FILES, dated.cast(DATES), everything))
-    if whole or not scans.sort("package_id").equals(old.sort("package_id")):
+    if whole or not documents.sort("pdf_file").equals(old.sort("pdf_file")):
         issued: pl.Expr = pl.col("publish_date").str.to_date("%B %-d, %Y")
-        landings.append((SERIAL_SET, scans.with_columns(effective=issued), everything))
+        landings.append((SENATE_DOCUMENTS, documents.with_columns(effective=issued), everything))
     if new:
         landings += [(PACKAGES, records, unit), (PACKAGE_FILES, files, unit)]
     if not landings:
@@ -388,7 +385,7 @@ def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
         raise ValueError(f"{PAGE}: HTTP 304 without a date given")
     listed: pl.DataFrame = read_page(gzip.decompress(page.path.read_bytes()).decode())
     done: list[Landed] = []
-    if not any(landed(name, run) for name in (REPORT_FILES, SERIAL_SET, PACKAGES, PACKAGE_FILES)):
+    if not any(landed(name, run) for name in INDEX):
         done = land_index(run, page, listed, mode)
     with open_lake() as con:
         files = pl.DataFrame(

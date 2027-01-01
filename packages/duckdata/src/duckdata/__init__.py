@@ -43,7 +43,7 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "gleif.code_lists": (),
     "senate.disbursements": ("package_id",),
     "senate.disbursements.report_files": (),
-    "senate.disbursements.serial_set": (),
+    "senate.disbursements.senate_documents": (),
     "orcl.rcl": (),
     "ukec.pef": (),
 }

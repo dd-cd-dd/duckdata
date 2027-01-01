@@ -20,6 +20,7 @@ from email.utils import format_datetime, parsedate_to_datetime
 from pathlib import Path
 from threading import Lock
 from typing import IO, Final, Literal, NamedTuple
+from urllib.parse import quote
 
 import niquests
 import polars as pl
@@ -39,7 +40,7 @@ GOVINFO: Final = "https://www.govinfo.gov"
 PAUSE: Final = 3.0
 """Seconds from the start of a request to that of the next: other datasets ask the same host."""
 WALKS: Final = 3
-"""At most this many walks of the Serial Set, until its counts hold still."""
+"""At most this many walks of GPO's list, until its counts hold still."""
 PIECE: Final = 50 << 20
 """Bytes of a file to a request, a minute's worth: GPO sends 0.8 MB a second and has cut a response
 after eight minutes."""
@@ -62,11 +63,12 @@ LISTED: Final = pl.Schema(
         "title": pl.String(),
         "document": pl.String(),
         "publish_date": pl.String(),
+        "pdf_file": pl.String(),
         "pdf_size": pl.String(),
         "as_at": pl.Datetime("us", "UTC"),
     }
 )
-"""A row of ``serial_set``."""
+"""A row of ``senate_documents``."""
 
 
 class File(NamedTuple):
@@ -215,78 +217,75 @@ def _nodes(into: Path, path: str, stem: str) -> tuple[list[dict[str, object]], d
     return found, file.as_at
 
 
-def serial_set(into: Path, had: pl.DataFrame) -> pl.DataFrame:
-    """The packages in the Serial Set's volumes of Senate documents, rows of ``LISTED``.
+def senate_documents(into: Path, had: pl.DataFrame) -> pl.DataFrame:
+    """The Senate documents GPO has, since 1817 and scans included: rows of ``LISTED``.
 
-    GPO's browse pages list the Congresses, the volumes of each with the number of their packages,
-    and the packages. That is some 2,300 requests, two hours, in which GPO may add scans: the
-    Congresses are read again at the end, and where a count has moved so is what is below it. Of
-    ``had``, an earlier such list, the rows of a volume that still has as many are taken over, and
-    the volume is not asked for.
+    GPO's browse pages list the Congresses, the kinds of document of each, their numbers by the
+    hundred, and the packages, each branch with the number of packages in it. That is half an hour
+    of requests, in which GPO may add some: the Congresses are read again at the end, and where a
+    count has moved so is what is below it. Of ``had``, an earlier such list, the rows of a branch
+    that still has as many are taken over, and nothing below it is asked for.
     """
 
     def branches(nodes: list[dict[str, object]]) -> list[tuple[str, str, int]]:
-        """The address, the path and the number of packages of each."""
+        """The address, the path and the number of packages of each that has Senate documents."""
         found: list[tuple[str, str, int]] = []
         for node in nodes:
             match node:
                 case {"browsePathAlias": str(at), "browsePath": str(path), "docCount": int(count)}:
-                    found.append((at, path, count))
+                    if re.fullmatch(r"[^/]+(/s[em]?doc(/.+)?)?", at):
+                        found.append((at, path, count))
                 case _:
-                    raise ValueError(f"{str(node)[:300]}: no branch of the browse tree")
+                    raise ValueError(f"{str(node)[:300]}: no branch of the browse pages")
         return found
 
-    held: dict[str, pl.DataFrame] = {
-        rows["browse_path"][0]: rows for rows in had.partition_by("browse_path")
-    }
     top: list[tuple[str, str, int]] = branches(
-        _nodes(into, "serialset?fetchChildrenOnly=0", "top0")[0]
+        _nodes(into, "cdoc?fetchChildrenOnly=0", "congresses0")[0]
     )
     for walk in range(1, WALKS + 1):
         frames: list[pl.DataFrame] = []
         moved: list[str] = []
-        for congress, of, count in top:
-            number: str = of.partition(";")[0]
-            volumes = branches(
-                _nodes(into, f"serialset/{congress}?fetchChildrenOnly=1", f"{number}-{count}")[0]
+        todo: list[tuple[str, str, int]] = [*top]
+        while todo:
+            at, path, count = todo.pop()
+            same: pl.DataFrame = had.filter(
+                (pl.col("browse_path") == path) | pl.col("browse_path").str.starts_with(f"{path}/")
             )
-            if sum(n for *_, n in volumes) != count:
-                moved.append(of)
-            for at, path, size in volumes:
-                if not re.search(r"Serial No\. \S+ - [^;]*Senate (Miscellaneous )?Documents", path):
-                    continue
-                if (rows := held.get(path)) is not None and rows.height == size:
-                    frames.append(rows)
-                    continue
-                digest: str = hashlib.sha256(at.encode()).hexdigest()[:12]
-                nodes, as_at = _nodes(
-                    into, f"serialset/{at}?fetchChildrenOnly=1", f"{number}-{digest}-{size}"
-                )
-                if len(nodes) != size:
-                    moved.append(path)
-                found: list[tuple[object, ...]] = []
-                for row_no, node in enumerate(nodes, 1):
-                    match node:
-                        case {
-                            "packageid": str(package_id),
-                            "title": str(title),
-                            "browseline1": str(line),
-                            "publishdate": str(published),
-                            "pdfsize": str(pdf_size),
-                        }:
-                            document: str = re.sub(r"<[^>]+>", "", line).strip()
-                            what = (package_id, title, document, published, pdf_size)
-                            found.append((path, row_no, *what, as_at))
-                        case _:
-                            raise ValueError(f"{path}: a package {str(node)[:300]}")
-                frames.append(pl.DataFrame(found, LISTED, orient="row"))
-            logger.info(f"Serial Set, Congress {number}: {len(frames):,} volumes so far")
-        again = branches(_nodes(into, "serialset?fetchChildrenOnly=0", f"top{walk}")[0])
+            if same.height == count:
+                frames.append(same)
+                continue
+            stem: str = f"{quote(at, safe='')}#{count}"
+            nodes, as_at = _nodes(into, f"cdoc/{quote(at)}?fetchChildrenOnly=1", stem)
+            if not any("packageid" in node for node in nodes):
+                todo += branches(nodes)
+                continue
+            if len(nodes) != count:
+                moved.append(path)
+            found: list[tuple[object, ...]] = []
+            for row_no, node in enumerate(nodes, 1):
+                match node:
+                    case {
+                        "packageid": str(package_id),
+                        "title": str(title),
+                        "browseline1": str(line),
+                        "publishdate": str(published),
+                        "pdffile": str(pdf),
+                        "pdfsize": str(size),
+                    }:
+                        document: str = re.sub(r"<[^>]+>", "", line).strip()
+                        what = (package_id, title, document, published, pdf, size)
+                        found.append((path, row_no, *what, as_at))
+                    case _:
+                        raise ValueError(f"{path}: a package {str(node)[:300]}")
+            frames.append(pl.DataFrame(found, LISTED, orient="row"))
+            if len(frames) % 25 == 0:
+                logger.info(f"{sum(f.height for f in frames):,} Senate documents listed: {path}")
+        again = branches(_nodes(into, "cdoc?fetchChildrenOnly=0", f"congresses{walk}")[0])
         if again == top and not moved:
             return pl.concat([LISTED.to_frame(), *frames])
-        logger.warning(f"the Serial Set has moved during walk {walk}: {moved or 'its counts'}")
+        logger.warning(f"GPO's list has moved during walk {walk}: {moved or 'its counts'}")
         top = again
-    raise ValueError(f"the Serial Set has moved in each of {WALKS} walks: start a new run")
+    raise ValueError(f"GPO's list has moved in each of {WALKS} walks: start a new run")
 
 
 @PATIENTLY
