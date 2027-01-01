@@ -20,7 +20,7 @@
 <Frame
   {position}
   {title}
-  deck="A circle per country or territory, its area the LEIs of entities under its law: blue current, grey lapsed."
+  deck="A circle per country or territory, its area the LEIs of entities under its law."
   {load}
   what="entities by country"
   height="460px"

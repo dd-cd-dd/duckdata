@@ -21,7 +21,7 @@ https://www.philadelphiafed.org/surveys-and-data/consumer-finance-data/home-mort
       ? "GLEIF ties US mortgage lenders into parent groups"
       : `GLEIF ties ${formatCount(l.grouped)} of ${formatCount(l.filers)} US mortgage lenders into ${formatCount(l.groups.length)} parent groups`}
   deck={(l?: Lenders) =>
-    `A blue dot is one lender’s mortgage records${l === undefined ? "" : ` for ${String(l.year)}`}, an orange dot its group’s sum. Drawn: the ${l === undefined ? "" : `${formatCount(l.drawn.length)} `}groups whose lenders beside the largest filed ${formatCount(ADDED)} or more.`}
+    `Each lender’s mortgage records and its group’s sum. Drawn: the ${l === undefined ? "" : `${formatCount(l.drawn.length)} `}groups whose lenders beside the largest filed ${formatCount(ADDED)} or more.`}
   {load}
   what="mortgage lenders and their parents"
   height="580px"

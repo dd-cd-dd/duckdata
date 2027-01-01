@@ -47,7 +47,7 @@ export const WORDS: Readonly<Record<SplitId, Words>> = {
       const finer = kinds.reduce((n, g) => n + g.entities, 0);
       return `${formatPercent(inside(root, "GENERAL").entities / root.entities)} of all entities are in one category, General, and only ${formatPercent(finer / root.entities)} have a subcategory`;
     },
-    note: "Only government entities can have a subcategory. General is what is left once the other categories are taken out: mostly companies, but also partnerships, foundations, churches and clubs.",
+    note: "Only government entities can have a subcategory. General is mostly companies, but also partnerships, foundations, churches and clubs.",
     key: [
       { label: "Fund", colour: COLOUR.fund },
       { label: "Any other entity", colour: COLOUR.entity },
