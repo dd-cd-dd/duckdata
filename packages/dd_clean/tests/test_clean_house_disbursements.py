@@ -185,21 +185,25 @@ def test_a_book_says_how_it_was_read(lake: Execute) -> None:
         "select document_id, parse_status, first_page, last_page, office_count, "
         "offices_reconciled, csv_row_count, csv_rows_located from parses order by 1"
     ) == [
-        ("2010Q3/single_volume", "complete", 2, 3, 1, 1, None, None),
-        ("2022Q3/single_volume", "complete", 2, 4, 2, 2, 14, 14),
-        ("2024Q4/single_volume", "complete", 2, 2, 1, 1, 7, 7),
+        ("2010Q3/single_volume", "parsed", 2, 3, 1, 1, None, None),
+        ("2022Q3/single_volume", "parsed", 2, 4, 2, 2, 14, 14),
+        ("2024Q4/single_volume", "parsed", 2, 2, 1, 1, 7, 7),
     ]
 
 
-def test_a_member_has_the_allowance_and_mail_only_the_book_gives(lake: Execute) -> None:
+@pytest.mark.usefixtures("name_keys")
+def test_a_member_has_the_allowance_and_mail_only_the_book_gives() -> None:
     assert built(
-        "select organization, state, district, allowances.amount_usd, pieces, cost_usd, "
+        "select organization, offices.bioguide_id, allowances.bioguide_id, "
+        "state, district, allowances.amount_usd, pieces, cost_usd, "
         "offices.amount_usd from offices join lake.data.house.disbursements.allowances "
         "using (quarter, organization) join lake.data.house.disbursements.mass_communications "
         "using (quarter, state, district) where quarter = '2010Q3'"
     ) == [
         (
             "2010 HON. JANE Q. ROE, JR.",
+            "R000001",
+            "R000001",
             "AS",
             "00",
             Decimal("1400000.00"),
@@ -237,13 +241,13 @@ def test_a_table_of_a_book_says_how_it_was_read_and_checked(lake: Execute) -> No
         "select table_name, parse_status, first_page, row_count, checks_passed, failed_checks "
         "from table_parses where quarter = '2010Q3' order by 1"
     ) == [
-        ("accountability", "complete", 1, 1, 5, []),
-        ("allowances", "complete", 5, 441, 1, []),
-        ("appropriations", "complete", 1, 5, 9, []),
-        ("employee_index", "complete", 6, 1, 1, []),
+        ("accountability", "parsed", 1, 1, 5, []),
+        ("allowances", "parsed", 5, 441, 1, []),
+        ("appropriations", "parsed", 1, 5, 9, []),
+        ("employee_index", "parsed", 6, 1, 1, []),
         ("excluded_payees", "not_printed", None, 0, 0, []),
-        ("general_fund_receipts", "complete", 1, 2, 2, []),
-        ("mass_communications", "complete", 4, 1, 1, []),
+        ("general_fund_receipts", "parsed", 1, 2, 2, []),
+        ("mass_communications", "parsed", 4, 1, 1, []),
     ]
 
 

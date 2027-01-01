@@ -185,7 +185,26 @@ What follows:
 
 ## Joining a Member to other datasets
 
-**There is no Bioguide ID.** What works, by period:
+**The source has no Bioguide ID. `offices` and `allowances` of the clean tables do,** found by name in the [lists of Members](../members/clean_tables.md#which-datasets-have-the-id):
+
+| Table | By | Found |
+|---|---|---|
+| `offices` | The name after `HON.`, who sat in `budget_year`: an office can still be paid from long after. From 2022 Q4 also the State of `coded_district` | 59,034 of 59,198 offices of a Member. The rest are mostly `HON. MIKE ROGERS`, of Alabama or Michigan (78), and `HON. XAVIER BECARRA`, misspelt (43) |
+| `allowances` | The same with the State | 30,782 of 30,811 rows with a Member's name |
+
+On the 30,071 offices that have both, the two agree. For lines of spending join `offices`:
+
+```sql
+select o.bioguide_id, any_value(o.member_name) as member, sum(t.amount_usd) as travel_usd
+from duckdata.data.house.disbursements.transactions as t
+join duckdata.data.house.disbursements.offices as o using (quarter, organization)
+where t.budget_year = 2025 and t.object_class = 'TRAVEL' and o.bioguide_id is not null
+group by o.bioguide_id
+order by travel_usd desc
+limit 5;
+```
+
+The district is another matter. What works, by period:
 
 | Quarters | Key | Checked |
 |---|---|---|
@@ -197,13 +216,13 @@ What follows:
 
 - Join with the date: a seat changes hands within a year. In 2026 Q3, `CA01`, `GA13` and `GA14` have two offices each.
 - Compare surnames without accents and case: the CSVs are almost all plain capitals.
-- Third parties publish lists of names with their Bioguide IDs made by hand; [sourcing](../../../sourcing/house/SOD_statement_of_disbursements.md#links) links one. None is used here.
+- Third parties publish lists of names with their Bioguide IDs made by hand; [sourcing](../../../sourcing/house/SOD_statement_of_disbursements.md#links) links one. None is used.
 
 | Dataset | Joins by | Gives |
 |---|---|---|
-| Members of the House (`house.members`, Clerk) | As above; its `bioguide_id` then carries to everything else | Party, committees, term |
-| Financial disclosures (`house.financial_disclosures`) | State, surname, year | The Member's own income, where this dataset has the office's spending. Staff who file are in both, by name only |
-| Gift travel (`house.gift_travel`) | Member name and state; traveller's name to `vendor_name` on staff pay | Trips paid by others, which are **not** in the disbursements |
+| Members of the House (`house.members`, Clerk) | `bioguide_id` | Party, committees, term |
+| Financial disclosures (`house.financial_disclosures`) | `bioguide_id` of `filings` | The Member's own income, where this dataset has the office's spending. Staff who file are in both, by name only |
+| Gift travel (`house.gift_travel`) | `member_bioguide_id`; traveller's name to `vendor_name` on staff pay | Trips paid by others, which are **not** in the disbursements |
 | Foreign travel by committees and delegations | Committee and traveller names | Paid from foreign currency and State Department money under [22 U.S.C. 1754](https://uscode.house.gov/us/usc/t22/s1754/), so not here; unverified whether a committee also charges some of it to its budget |
 | Lobbying disclosures | Former staff as `covered position` text, by name | Who moved from a House payroll to lobbying |
 | [Mass communications archive](https://masscommsdisclosure.house.gov/) | Member and period | The adverts and mailings themselves, whose cost is under `2310`, `2352`, `2401` and `2405` |

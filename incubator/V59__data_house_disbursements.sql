@@ -237,6 +237,7 @@ create table lake.data.house.disbursements.offices (
     budget_year_type varchar,
     organization_codes varchar[] not null,
     member_name varchar,
+    bioguide_id varchar,
     coded_district varchar,
     transaction_count integer not null,
     amount_usd decimal(18, 2),
@@ -269,6 +270,8 @@ comment on column lake.data.house.disbursements.offices.organization_codes is
 comment on column lake.data.house.disbursements.offices.member_name is
 'Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH '
 'DISTRICT OF TEXAS) included';
+comment on column lake.data.house.disbursements.offices.bioguide_id is
+'Bioguide ID of that Member, found by name and budget year; null if not just one fits';
 comment on column lake.data.house.disbursements.offices.coded_district is
 'State and district in the code of a Member''s or vacant seat''s office: LA04, 00 at large, AQ American Samoa. '
 'Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4';

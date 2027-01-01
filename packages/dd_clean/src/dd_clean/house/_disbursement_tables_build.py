@@ -20,7 +20,8 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
-from dd_clean._documents import documents_table, pages_table
+from dd_clean._bioguide import STAFF_STAY, bioguide_ids
+from dd_clean._documents import ParseStatus, documents_table, pages_table
 from dd_clean._lake import Declared, LakeFrame, Table, columns
 from dd_clean._polars import CheckError, read, replace_together, snapshot, unique_key
 from dd_clean.house._disbursement_books import HEAD
@@ -117,6 +118,7 @@ class AllowancesColumns(TypedDict, closed=True):
     is_current: nw.Boolean
     allowance_year: nw.Int32
     member_name: nw.String
+    bioguide_id: nw.String
     state: nw.String
     district: nw.String
     amount_usd: nw.Decimal
@@ -618,6 +620,7 @@ def build_rows(
             quarter=quarter,
             line_no=pl.int_range(1, pl.len() + 1, dtype=pl.Int32()),
             is_current=pl.lit(None, pl.Boolean()),
+            bioguide_id=pl.lit(None, pl.String()),
             period_quarter=pl.format("{}Q{}", start.dt.year(), start.dt.quarter())
             if "period_start" in fields
             # a table amended for a whole year is taken for that of its last quarter
@@ -685,7 +688,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
         first: int = next((n for n, text in pages if HEAD in text), 1)
         for name, found, (made, failed, tolerated) in read_tables(pages):
             off: list[str] = [*found.unread, *failed]
-            status: str = "complete"
+            status: ParseStatus | Literal["part_of_book", "not_printed"] = "parsed"
             if name not in wanted:
                 status = "part_of_book"
             elif (
@@ -702,7 +705,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
             elif not found.first_page:  # only this list has not been in every book
                 status = "not_printed"
             elif off:
-                status = "lines_unread" if found.unread else "checks_failed"
+                status = "parsed_with_gaps" if found.unread else "checks_failed"
                 for line in off[:5]:
                     logger.warning(f"{document_id} {name}: {line}")
             counts: list[int | None] = [
@@ -770,6 +773,30 @@ def build_tables(con: duckdb.DuckDBPyConnection, offices: pl.DataFrame) -> dict[
                 ]
             rows = rows.with_columns(
                 is_current=pl.col("quarter") == pl.col("quarter").max().over(again)
+            )
+        if name == "allowances":
+            # the rest are vacant seats: 18th District of Texas
+            row: pl.Expr = pl.format("{} {}", "document_id", "line_no")
+            ids: pl.DataFrame = bioguide_ids(
+                con,
+                declared.name,
+                rows.filter(pl.col("member_name").str.contains(",", literal=True)).select(
+                    key=row,
+                    last_name=pl.col("member_name").str.extract(r"^([^,]+)"),
+                    first_names=pl.col("member_name").str.extract(r", ?(.+)$"),
+                    chamber=pl.lit("house"),
+                    state_code="state",
+                    day=pl.date("allowance_year", 1, 3),
+                    least=0,
+                ),
+                version=version,
+                before=364,
+                after=STAFF_STAY,
+            )
+            rows = (
+                rows.drop("bioguide_id")
+                .join(ids, left_on=row, right_on="key", how="left", maintain_order="left")
+                .select(declared.schema.names())
             )
         by: str = "period_quarter" if name == "accountability" else "line_no"
         unique_key(declared.name, ("document_id", by), rows.lazy())

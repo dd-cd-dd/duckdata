@@ -80,6 +80,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `budget_year_type` | varchar | 68,241. | legislative (January 3 to January 2) or fiscal (from October 1). Null before 2022Q4 where organization does not tell: neither HON. nor FISCAL YEAR. |
 | `organization_codes` | varchar[] | Always. | Codes its transactions carry: one, two for the 2023 Speaker. Empty before 2022Q4 and where none has one. |
 | `member_name` | varchar | 59,198. | Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH DISTRICT OF TEXAS) included. |
+| `bioguide_id` | varchar | 59,034. | [Bioguide ID](../members/bioguide_ids.md) of that Member, [found by name and budget year](offices_and_members.md#joining-a-member-to-other-datasets). Null where two Members have the name, or nobody: 164. |
 | `coded_district` | varchar | 13,834. | State and district in the code of a Member's or vacant seat's office: LA04, 00 at large, AQ American Samoa. Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4. |
 | `transaction_count` | integer | Always. | Rows of transactions; 0 where only the summary has the office. |
 | `amount_usd` | decimal(18,2) | 71,253. | Sum of its transactions, in dollars; equal to its printed total but where parses says otherwise. Null where it has none. |
@@ -142,7 +143,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 |---|---|---|---|
 | `document_id` | varchar | Always. | PDF, as 2012Q3/single_volume; joins documents and pages. |
 | `quarter` | varchar | Always. | Calendar quarter of the report, as 2026Q3. |
-| `parse_status` | varchar | Always. | complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), lines_unread (see unread_lines) or part_of_book (a volume, not read). |
+| `parse_status` | varchar | Always. | `parsed` (every line read, every sum right), `checks_failed` (every line read, a sum off: see `unreconciled`), `parsed_with_gaps` (see `unread_lines`), `unparsed_layout` (no line found) or `part_of_book` (a volume, not read). |
 | `first_page` | integer | 69. | First page of the PDF with offices, from 1; null, as all counts, for a PDF not read. |
 | `last_page` | integer | 69. | Last page of the PDF with offices. The tables after them: table_parses. |
 | `transaction_count` | integer | 69. | Lines of payments read. |
@@ -167,6 +168,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `period_quarter` | varchar | Always. | Calendar quarter the amount is of: before quarter for an amended table, in 2017Q4 that of 2017Q3, in 2017Q3 four rows of the year 2016, given here as 2016Q4. |
 | `is_current` | boolean | Always. | Whether no later book amends this Member's amount of the quarter. |
 | `member_name` | varchar | Always. | Member as printed: Bishop, Sanford D. Jr. A vacant seat is 20th District of Florida; 2017Q2 has three caucuses. |
+| `bioguide_id` | varchar | 30,782. | [Bioguide ID](../members/bioguide_ids.md) of that Member, [found by name, state and year](offices_and_members.md#joining-a-member-to-other-datasets). Null for a vacant seat or a caucus (125), and where nobody or more than one fits (29). |
 | `state` | varchar | Always. | Postal code of the state or territory; AA for a caucus. AS and MP where the book has AQ and NMI. |
 | `district` | varchar | Always. | District as two digits, 00 at large; CM for a caucus. Misprinted in 2014 for Shuster (PA 01, not 09) and Gowdy (SC 06, not 04). |
 | `amount_usd` | decimal(18,2) | Always. | Allowance, in dollars. |
@@ -279,7 +281,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `document_id` | varchar | Always. | PDF, as 2026Q3/single_volume; joins documents and pages. |
 | `quarter` | varchar | Always. | Calendar quarter of the PDF, as 2026Q3. |
 | `table_name` | varchar | Always. | Table of this schema the rows are in, as allowances. |
-| `parse_status` | varchar | Always. | complete (every line read, every check passed), checks_failed (see failed_checks), lines_unread (see unread_lines), not_printed (the book has no such table) or part_of_book (not read: a volume repeats the whole book). |
+| `parse_status` | varchar | Always. | `parsed` (every line read, every check passed), `checks_failed` (see `failed_checks`), `parsed_with_gaps` (see `unread_lines`), `not_printed` (the book has no such table) or `part_of_book` (not read: a volume repeats the whole book). |
 | `first_page` | integer | 471. | First page of the PDF with the table, from 1; null if not read or printed. |
 | `last_page` | integer | 471. | Last page of the PDF with the table. |
 | `row_count` | integer | 486. | Rows read, the totals left out of the table among them; 0 for a list that says it is empty. Null if not read. |

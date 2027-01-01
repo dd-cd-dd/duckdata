@@ -20,7 +20,8 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
-from dd_clean._documents import documents_table, pages_table, write_documents
+from dd_clean._bioguide import STAFF_STAY, SUFFIX, bioguide_ids
+from dd_clean._documents import ParseStatus, documents_table, pages_table, write_documents
 from dd_clean._lake import Declared, LakeFrame, Table, columns, landed
 from dd_clean._polars import (
     CheckError,
@@ -136,6 +137,7 @@ class Offices(TypedDict, closed=True):
     budget_year_type: nw.String
     organization_codes: nw.List
     member_name: nw.String
+    bioguide_id: nw.String
     coded_district: nw.String
     transaction_count: nw.Int32
     amount_usd: nw.Decimal
@@ -589,6 +591,7 @@ def build_offices(transactions: pl.DataFrame, summary: pl.DataFrame) -> pl.DataF
             pl.col("organization_codes").fill_null([]),
             pl.col("amount_usd", "summary_amount_usd").cast(pl.Decimal(18, 2)),
             document_id=pl.format("{}/single_volume", "quarter"),
+            bioguide_id=pl.lit(None, pl.String()),
         )
         .select(OFFICES.schema.names())
         .sort("organization")
@@ -853,11 +856,19 @@ def build_parse(
     )
     offices: pl.Series = built.transactions["organization"].unique()
     missed: pl.Series = off.filter(pl.col("file_kind") == "detail")["organization"].unique()
-    status: str = "lines_unread" if book.unread else "totals_differ" if len(off) else "complete"
+    status: ParseStatus = (
+        "unparsed_layout"
+        if not book.entries
+        else "parsed_with_gaps"
+        if book.unread
+        else "checks_failed"
+        if len(off)
+        else "parsed"
+    )
     return landed_as.select(
         document_id=pl.lit(document_id),
         quarter=pl.lit(document_id[:6]),
-        parse_status=pl.lit(status if book.entries else "no_lines"),
+        parse_status=pl.lit(status),
         first_page=pl.lit(book.first_page or None, pl.Int32()),
         last_page=pl.lit(book.last_page or None, pl.Int32()),
         transaction_count=pl.lit(built.transactions.height, pl.Int32()),
@@ -1077,6 +1088,38 @@ def with_book(quarter: str, built: Built, printed: Built) -> tuple[Built, int]:
     return complete, rows - missing
 
 
+def with_members(
+    con: duckdb.DuckDBPyConnection, offices: pl.DataFrame, version: int
+) -> pl.DataFrame:
+    """``offices`` with the ID of each Member whose office one is, of every quarter at once.
+
+    A Member's office of a budget year can still be paid from long after: the year says who it was.
+    """
+    row: pl.Expr = pl.format("{} {}", "quarter", "organization")
+    names_of: pl.Expr = pl.col("member_name").str.replace(SUFFIX, "")
+    ids: pl.DataFrame = bioguide_ids(
+        con,
+        OFFICES.name,
+        offices.filter(pl.col("member_name").is_not_null()).select(
+            key=row,
+            last_name=names_of.str.extract(r"(\S+)$"),
+            first_names=names_of.str.extract(r"^(.*) \S+$"),
+            chamber=pl.lit("house"),
+            state_code=pl.col("coded_district").str.head(2),
+            day=pl.date("budget_year", 1, 3),
+            least=1,
+        ),
+        version=version,
+        before=364,
+        after=STAFF_STAY,
+    )
+    return (
+        offices.drop("bioguide_id")
+        .join(ids, left_on=row, right_on="key", how="left", maintain_order="left")
+        .select(OFFICES.schema.names())
+    )
+
+
 def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     """Read the books not read yet, then replace every quarter landed; the rows, by table."""
     written: dict[str, int] = write_documents(con, "house.disbursements", workers=2)
@@ -1112,6 +1155,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         )
     written[FILES.name] = replace(con, FILES, listed)
     of: pl.Expr = pl.col("document_id").str.slice(0, 6)
+    by_quarter: list[pl.DataFrame] = []
     for quarter in sorted({q for q, _ in files} | set(documents.select(of).to_series())):
         document_id: str = f"{quarter}/single_volume"
         book: pl.DataFrame = (
@@ -1151,6 +1195,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
                 logger.warning(f"{quarter}: {rows - found} of {rows:,} rows are not in the book")
         check(quarter, built)
         offices: pl.DataFrame = built.offices
+        by_quarter.append(offices)
         volumes: pl.DataFrame = documents.filter(
             of == quarter, pl.col("document_id") != document_id
         ).select(
@@ -1178,7 +1223,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         elif missing:
             logger.warning(f"{quarter}: not in the book: {missing}")
         staged: list[tuple[Declared, pl.DataFrame]] = [
-            *zip((TRANSACTIONS, TOTALS, SUMMARY, OFFICES), built, strict=True),
+            *zip((TRANSACTIONS, TOTALS, SUMMARY), built[:3], strict=True),
             (PARSES, pl.concat([parse, volumes])),
             (OFFICE_PAGES, on_pages),
         ]
@@ -1189,9 +1234,6 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         logger.info(
             f"{quarter}: {built.transactions.height:,} transactions, {offices.height:,} offices"
         )
-    return written | build_tables(
-        con,
-        read(
-            con, OFFICES, columns=["quarter", "organization", "office_name", "budget_year"]
-        ).collect(),
-    )
+    every: pl.DataFrame = with_members(con, pl.concat(by_quarter), version)
+    written[OFFICES.name] = replace(con, OFFICES, every)
+    return written | build_tables(con, every)

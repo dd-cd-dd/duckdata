@@ -174,6 +174,7 @@ create table lake.data.house.disbursements.allowances (
     is_current boolean not null,
     allowance_year integer not null,
     member_name varchar not null,
+    bioguide_id varchar,
     state varchar not null,
     district varchar not null,
     amount_usd decimal(18, 2) not null,
@@ -203,6 +204,8 @@ comment on column lake.data.house.disbursements.allowances.is_current is
 'Whether no later book amends this Member''s amount of the quarter';
 comment on column lake.data.house.disbursements.allowances.member_name is
 'Member as printed: Bishop, Sanford D. Jr. A vacant seat is 20th District of Florida; 2017Q2 has three caucuses';
+comment on column lake.data.house.disbursements.allowances.bioguide_id is
+'Bioguide ID of that Member, found by name, state and year; null for a vacant seat, or if not just one fits';
 comment on column lake.data.house.disbursements.allowances.state is
 'Postal code of the state or territory; AA for a caucus. AS and MP where the book has AQ and NMI';
 comment on column lake.data.house.disbursements.allowances.district is
@@ -391,7 +394,7 @@ comment on column lake.data.house.disbursements.table_parses.quarter is
 comment on column lake.data.house.disbursements.table_parses.table_name is
 'Table of this schema the rows are in, as allowances';
 comment on column lake.data.house.disbursements.table_parses.parse_status is
-'complete (every line read, every check passed), checks_failed (see failed_checks), lines_unread (see unread_lines), '
+'parsed (every line read, every check passed), checks_failed (see failed_checks), parsed_with_gaps (see unread_lines), '
 'not_printed (the book has no such table) or part_of_book (not read: a volume repeats the whole book)';
 comment on column lake.data.house.disbursements.table_parses.first_page is
 'First page of the PDF with the table, from 1; null if not read or printed';

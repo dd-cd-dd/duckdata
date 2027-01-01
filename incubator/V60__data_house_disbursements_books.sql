@@ -306,8 +306,8 @@ comment on column lake.data.house.disbursements.parses.document_id is
 comment on column lake.data.house.disbursements.parses.quarter is
 'Calendar quarter of the report, as 2026Q3';
 comment on column lake.data.house.disbursements.parses.parse_status is
-'complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), '
-'lines_unread (see unread_lines) or part_of_book (a volume, not read)';
+'parsed (every line read, every sum right), checks_failed (every line read, a sum off: see unreconciled), '
+'parsed_with_gaps (see unread_lines), unparsed_layout (no line found) or part_of_book (a volume, not read)';
 comment on column lake.data.house.disbursements.parses.first_page is
 'First page of the PDF with offices, from 1; null, as all counts, for a PDF not read';
 comment on column lake.data.house.disbursements.parses.last_page is

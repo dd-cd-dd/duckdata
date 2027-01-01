@@ -121,12 +121,12 @@ Every line between those pages was read in all 69 books. In the 26 that the rows
 | 2015 | 4 | 385,836 | 3,804 | 3,804 | 2 |
 | All | 26 | 2,750,926 | 25,827 | 25,826 | 22 |
 
-With the summaries that is 255,321 sums, of which 11 are off. In the 43 books since 2016 all of 490,753 sums agree. The 11 are [errors of the House](printed_book.md#errors-in-the-books), and `parses.unreconciled` has each:
+With the summaries that is 255,321 sums, of which 11 are off. In the 43 books since 2016 all of 490,753 sums agree. The 11 are [errors of the House](printed_book.md#errors-in-the-books), and `parses.unreconciled` has each. `parse_status` is in the [words of all datasets](../../../dev/clean-table-patterns.md#parse_status):
 
 ```sql
 select document_id, parse_status, unnest(unreconciled) as sum_off
 from duckdata.data.house.disbursements.parses
-where parse_status = 'totals_differ';
+where parse_status = 'checks_failed';
 ```
 
 ### Books read for their other tables
@@ -246,7 +246,7 @@ The PDF's pages are counted from 1: page 20 of the file is printed 12. Volumes r
 
 | To | By |
 |---|---|
-| Members in other House datasets | `coded_district` with the date from 2025 Q3 on only, and `member_name` before; American Samoa is `AQ00`. There is no Bioguide ID: [what works when](offices_and_members.md#joining-a-member-to-other-datasets) |
+| Members in other House datasets | `offices.bioguide_id`, by `quarter` and `organization`: [how it is found](offices_and_members.md#joining-a-member-to-other-datasets) |
 | A Member as payee | `vendor_id` like `MEMLA04%` |
 | The files | `files` by `file_name`, or by `document_id` |
 
@@ -266,6 +266,7 @@ The command stops at the quarter it names and exits 1. Quarters before it are re
 | `totals_reconcile` | In the CSVs, rows that do not add up to the total printed for their object class, program or office. Has never happened | A cell misread, or an error of the House's: compare the book. If it is the House's, name the office in the check |
 | `book_adds_up` | A book with more than one office in 20 that misses a printed total, more unread lines than offices, or none | The layout or the text of `pages` has changed: read the lines the message quotes in the book. Fewer are logged and in `parses` |
 | `book_tables_read` | A table of a book, the excluded names apart, that no page has. More than 20 lines unread, and more than one in 20 rows; the same of checks failed in `mass_communications` and `employee_index`. Fewer than 430 of the 441 seats; more than half of the sums of `accountability` or the receipts wrong, or a fifth of those of `appropriations` | Read the lines the message quotes in `pages`: a layout has changed. Fewer are logged and in `table_parses` |
+| A warning `... have no Bioguide ID` | Nothing: the offices are there, `bioguide_id` is null | If it names a new Member, scrape and build `house members`, then this again |
 | `budget_year_agrees` | A budget year code of another year than the office's name | Decide which of the two is right, or give the code's year a column |
 | `offices_unique` | An office under two budget year types or two districts | Read its codes in raw |
 | `members_have_districts` | From 2022 Q4, a name after `HON.` without a district, or the reverse | A caucus or the like: add it to `NO_PERSON` |
