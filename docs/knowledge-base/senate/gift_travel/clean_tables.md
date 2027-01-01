@@ -1,6 +1,6 @@
 # Senate gift rule travel: how the clean tables are derived
 
-Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](gift_travel_clean_data_dictionary.md). The DDL and comments are [V55](../../../../incubator/V55__data_senate_gift_travel.sql), the build is [`gift_travel.py`](../../../../packages/dd_clean/src/dd_clean/senate/gift_travel.py), the raw tables are in the [sourcing file](../../../sourcing/senate/GRT_gift_rule_travel_filings.md#raw-tables). Counts are of the index of 2026-12-31. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](gift_travel_clean_data_dictionary.md). The DDL and comments are [V55](../../../../incubator/V55__data_senate_gift_travel.sql) and [V56](../../../../incubator/V56__data_senate_gift_travel_trip_documents.sql), the build is [`gift_travel.py`](../../../../packages/dd_clean/src/dd_clean/senate/gift_travel.py), the raw tables are in the [sourcing file](../../../sourcing/senate/GRT_gift_rule_travel_filings.md#raw-tables). Counts are of the index of 2026-12-31. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 ## Shape
 
@@ -9,6 +9,7 @@ Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, wh
 | `filings` | Who travelled, for which Senator, when, and when it was disclosed |
 | `documents` | Whether the lake has the PDF, how large it is and whether it has text |
 | `pages` | What a page says. All but 2 of the 43,700 pages are scans without text, so they are empty: there is no OCR |
+| `trip_documents` | Whether the forms in the PDF could be read for sponsor, destination, purpose and cost. None could: [what can be read](coverage_and_quality.md#what-can-be-read-without-ocr) |
 
 | Rule of `filings` | Why |
 |---|---|
@@ -18,6 +19,17 @@ Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, wh
 | `senator_bioguide_id` stands beside `office_name` | Names are no key: `BUTLER, LAPHONZA` and `BUTLER., LAPHONZA` are one Senator. The build has the ID of each office, from the Senate's lists of [Senators](https://www.senate.gov/general/contact_information/senators_cfm.xml) and [former Senators](https://www.senate.gov/senators/Biographical/former_senators_alphabetical.htm), and Lindsey Graham's from GPO's [Congressional Directory](https://www.govinfo.gov/app/collection/cdir) |
 | `trip_filing_no` and `trip_filing_count` number the filings of a trip | The index does not mark amendments. Same filer, office and dates is the nearest it comes: 84 trips have several filings |
 | Names, titles and dates are as sent | A correction would be a guess, for the PDF is a scan |
+
+`trip_documents` has a row for every PDF in `documents`. Its `parse_status`:
+
+| `parse_status` | Meaning | PDFs |
+|---|---|---:|
+| `unparsed_scan` | No form of the PDF has text, so the forms are images. `text_page_nos` has the pages of other papers that do | 1,992 |
+| `unparsed_form` | The text of a page has the title of a form, in `form_page_nos`. Nothing reads it yet; the build logs a warning | 0 |
+| `unparsed_file` | The file cannot be read as a PDF: `documents.text_status` is `unreadable` or `not_pdf` | 0 |
+
+- **There is no table of trip details,** with sponsors or sums, since it would have no rows. None of the three statuses says that a trip cost nothing or had no sponsor.
+- **A form is known by its title,** as the Ethics Committee's blanks have it in their text: RE-1, RE-2, RE-3, the cover sheet, the sponsor's certification and a joint sponsor's signature page. The rule finds each of them on the present blanks. Of the forms of 2011 it knows RE-2 and RE-3 by their titles, seen as images. Guidance that quotes a title would match too.
 
 ## Querying
 
@@ -60,7 +72,7 @@ just scrape --if-changed senate gift_travel
 just build senate gift_travel
 ```
 
-A build first reads the PDFs that landed since the last one, a transaction per GiB of them, then builds `filings` whole. It can run while a crawl does: `pdf_held` is false for what has not landed. Killed, it goes on where it stopped. Reading 1 GiB of PDFs took 20 to 30 seconds with two processes, so all 91 GB take about 40 minutes, once; a build with no new PDF takes seconds.
+A build first reads the PDFs that landed since the last one, a transaction per GiB of them, then builds `trip_documents` and `filings` whole. It can run while a crawl does: `pdf_held` is false for what has not landed. Killed, it goes on where it stopped. Reading 1 GiB of PDFs took 20 to 30 seconds with two processes, so all 91 GB take about 40 minutes, once; a build with no new PDF takes seconds.
 
 `filings` reads every landing of the index at one snapshot of the lake, where other builds read the current landing alone.
 
@@ -102,5 +114,6 @@ Of the index of 2026-12-31. No check holds them.
 | The same by year of `date_received`, 2023 to 2026 | 10,555, 10,082, 7,882, 15,181 |
 | Filings whose `page_count` differs from that in `documents` | 0 |
 | `documents`, and sum of `bytes` | 1,992, 90,792,965,952 |
+| `trip_documents`, all `unparsed_scan` | 1,992 |
 | `text_status`: `none`, `partial` | 1,991, 1 |
 | `pages`, and those with text | 43,700, 2, both of `2023/KgTaIVKRp06skdkXdFxaew` |

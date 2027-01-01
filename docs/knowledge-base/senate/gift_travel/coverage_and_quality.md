@@ -150,3 +150,34 @@ order by received;
 - **Images,** in letter format, 1,960 at 400 dots per inch. One has text, and that on 2 of its 24 pages: [`2023/KgTaIVKRp06skdkXdFxaew`](https://giftrule-disclosure.senate.gov/media/2023/KgTaIVKRp06skdkXdFxaew.pdf), the one file the Senate changed after putting it up.
 - **Large:** the median is 37 MB, the largest 1,224 MB for 24 pages (`2026/IQ39ktA6cE2tH7OMaJNbQg`).
 - **Some are photographs of paper,** grey and skewed ([one](https://giftrule-disclosure.senate.gov/media/2024/Lh60feHvo0akmNTul8ztA.pdf)). Stamps and signatures lie over printed text. OCR will lose some of both.
+
+## What can be read without OCR
+
+Nothing of a trip beyond the index. Measured over all PDFs held on 2027-01-01, by year received and kind:
+
+| Received in | Kind | PDFs | With any text | With text on a form | Pages | With text |
+|---|---|---:|---:|---:|---:|---:|
+| 2023 | `employee` | 531 | 0 | 0 | 9,627 | 0 |
+| 2023 | `member` | 47 | 1 | 0 | 928 | 2 |
+| 2024 | `employee` | 457 | 0 | 0 | 9,590 | 0 |
+| 2024 | `member` | 22 | 0 | 0 | 492 | 0 |
+| 2025 | `employee` | 307 | 0 | 0 | 7,480 | 0 |
+| 2025 | `member` | 17 | 0 | 0 | 402 | 0 |
+| 2026 | `employee` | 590 | 0 | 0 | 14,552 | 0 |
+| 2026 | `member` | 21 | 0 | 0 | 629 | 0 |
+| All | | 1,992 | 1 | 0 | 43,700 | 2 |
+
+- **The two pages are no forms:** page 11 of `2023/KgTaIVKRp06skdkXdFxaew` is the sponsor's invitation, page 18 a draft agenda. Their text is a scanner's, with errors such as `lune 20`. The RE-3 of that filing is an image like the others.
+- **Nothing is hidden either.** In the files themselves no other page has a font, and no page a note or a form field; each is an image, on most with a mask over it. Three files have bookmarks, which are numbers of the page stamps. A second reader, `pdftotext`, finds text on the same two pages and no others.
+- **So every `parse_status`** in [`trip_documents`](clean_tables.md#shape) is `unparsed_scan`. Should a build ever say otherwise, the Senate has begun to put up PDFs with text.
+
+```sql
+select year(f.date_received) as received, f.filer_role, t.parse_status, count(*) as pdfs,
+    count(*) filter (len(t.text_page_nos) > 0) as with_any_text, sum(d.page_count) as pages,
+    sum(len(t.text_page_nos)) as pages_with_text
+from duckdata.data.senate.gift_travel.trip_documents as t
+inner join duckdata.data.senate.gift_travel.filings as f on t.document_id = f.document_id
+inner join duckdata.data.senate.gift_travel.documents as d on t.document_id = d.document_id
+group by all
+order by all;
+```

@@ -1,6 +1,6 @@
 # Senate gift rule travel: clean tables data dictionary (`duckdata.data.senate.gift_travel.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the filings come from: [sourcing](../../../sourcing/senate/GRT_gift_rule_travel_filings.md). Types from [V55](../../../../incubator/V55__data_senate_gift_travel.sql). Counts are of the index of 2026-12-31.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the filings come from: [sourcing](../../../sourcing/senate/GRT_gift_rule_travel_filings.md). Types from [V55](../../../../incubator/V55__data_senate_gift_travel.sql) and [V56](../../../../incubator/V56__data_senate_gift_travel_trip_documents.sql). Counts are of the index of 2026-12-31.
 
 ## Tables
 
@@ -9,10 +9,11 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | [`duckdata.data.senate.gift_travel.filings`](#duckdatadatasenategift_travelfilings) | One row per filing: `document_id`. | 1,992 | `filings`, every landing; `documents` for `pdf_held` |
 | [`duckdata.data.senate.gift_travel.documents`](#duckdatadatasenategift_traveldocuments) | One row per PDF held, its last version: `document_id`. | 1,992 | `documents` |
 | [`duckdata.data.senate.gift_travel.pages`](#duckdatadatasenategift_travelpages) | One row per page of those PDFs: (`document_id`, `page_no`). | 43,700 | `documents` |
+| [`duckdata.data.senate.gift_travel.trip_documents`](#duckdatadatasenategift_traveltrip_documents) | One row per PDF held: `document_id`. | 1,992 | `documents`, by the two clean tables above |
 
 | All tables | |
 |---|---|
-| Rebuilt | `filings` whole on each build. `documents` and `pages` for the PDFs landed since the last one. |
+| Rebuilt | `filings` and `trip_documents` whole on each build. `documents` and `pages` for the PDFs landed since the last one. |
 | Presence | "Always" is a not-null constraint. |
 | Row order | Not guaranteed: use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). |
@@ -67,6 +68,19 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | `document_id` | varchar | Always. | Joins `filings` and `documents`. |
 | `page_no` | integer | Always. | From 1. |
 | `page_text` | varchar | Always; empty on a page without text. | Text the file itself holds, in the order it is drawn. No OCR. |
+| `dd_effective_date` | date | Always. | As in `documents`. |
+| `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
+| `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
+
+## `duckdata.data.senate.gift_travel.trip_documents`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | Joins `filings`, `documents` and `pages`. |
+| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unparsed_form`: a form has text that nothing reads yet; none. `unparsed_file`: not readable as a PDF; none. |
+| `form_page_nos` | integer[] | Always; empty on all 1,992. | Pages whose text has the title of a form. |
+| `text_page_nos` | integer[] | Always; empty on 1,991. | Pages with any text. `[11, 18]` of `2023/KgTaIVKRp06skdkXdFxaew`: an invitation and an agenda. |
+| `sha256` | varchar | Always. | Of the PDF looked at; that of `documents`. |
 | `dd_effective_date` | date | Always. | As in `documents`. |
 | `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
 | `dd_sourced_at` | timestamptz | Always. | As in `documents`. |

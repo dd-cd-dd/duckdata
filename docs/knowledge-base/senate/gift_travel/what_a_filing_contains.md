@@ -107,8 +107,20 @@ The [cover sheet](https://www.ethics.senate.gov/wp-content/uploads/2026/07/65752
 | From 2023-01-31 | Present forms, filled in by hand or typed; "Total Expenses" | Present form |
 | The same, through the [portal](https://www.ethics.senate.gov/wp-content/uploads/2026/07/03109877-3eb0-4d61-a65f-5e1f05a5538f-privately-sponsored-travel-portal-traveler-user-guide.pdf) | The same text printed from its data, with the foot line; "Expenses" | The same data printed as a report |
 
+What the 1,992 filings open with, by year received:
+
+| First page | 2023 | 2024 | 2025 | 2026 | All |
+|---|---:|---:|---:|---:|---:|
+| Cover sheet of an amendment | 148 | 18 | 3 | 3 | 172 |
+| RE-2 of 2011 | 35 | 2 | 0 | 0 | 37 |
+| RE-3 of 2011 | 2 | 0 | 0 | 0 | 2 |
+| RE-2 of 2023, by hand, typed or by the portal | 361 | 438 | 304 | 587 | 1,690 |
+| RE-3 of 2023, likewise | 32 | 21 | 17 | 21 | 91 |
+
+Sorted by comparing images, RE-2 from RE-3 by the index's title. All 39 pages of 2011 were looked at, and the 48 that were least like any form: nothing but these forms was among them.
+
 - **The portal took over by steps.** By the look of the first page, amendments aside, it made about two in five filings received in 2023, two in three in 2024 and 2025, and nine in ten in 2026. Printed text makes those the easier ones to read by machine.
-- **Old forms linger:** one [filed on 2024-02-29](https://giftrule-disclosure.senate.gov/media/2024/yM9nL0wz6kA1bd46GZ0pw.pdf) for a trip of September 2023 is on the form of 2011.
+- **Old forms linger:** two came in 2024, one [filed on 2024-02-29](https://giftrule-disclosure.senate.gov/media/2024/yM9nL0wz6kA1bd46GZ0pw.pdf) for a trip of September 2023 is on the form of 2011.
 - **All are scans,** the portal's too: the traveller must print the package, have it signed and hand it in on paper ([portal guide](https://www.ethics.senate.gov/wp-content/uploads/2026/07/03109877-3eb0-4d61-a65f-5e1f05a5538f-privately-sponsored-travel-portal-traveler-user-guide.pdf)).
 - **The address dates a form:** the Office of Public Records is in room 232 of the Hart Building on forms until 2024, in 144 on later ones.
 

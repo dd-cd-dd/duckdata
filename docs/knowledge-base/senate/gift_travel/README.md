@@ -6,7 +6,7 @@ Trips of Senators and Senate staff that private sponsors paid for, as each trave
 |---|---|
 | Unit | A filing: one traveller, one trip, or an amendment of it |
 | Producer | The traveller files; the [Office of Public Records](https://www.senate.gov/legislative/opr.htm) of the Secretary of the Senate publishes, under [Senate Rule 35](https://www.rules.senate.gov/imo/media/doc/cdoc-117sdoc9.pdf) and [2 U.S.C. 4727](https://uscode.house.gov/us/usc/t2/s4727/) |
-| Tables | Clean: `filings`, `documents` and `pages` in `duckdata.data.senate.gift_travel`; start with `filings`. Raw: `filings` and `documents` in `duckdata.raw.senate.gift_travel` |
+| Tables | Clean: `filings`, `documents`, `pages` and `trip_documents` in `duckdata.data.senate.gift_travel`; start with `filings`. Raw: `filings` and `documents` in `duckdata.raw.senate.gift_travel` |
 | Time span | Received 2023-01-02 to 2026-12-23; trips from August 2021 on |
 | Size | 1,992 filings by 1,076 names, 107 of them by 43 Senators; 43,700 pages, 91 GB |
 | Frequency and lag | The index is remade nightly (inferred from one day). A filing is due 30 days after the trip; half come within 26 days |
