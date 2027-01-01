@@ -19,7 +19,7 @@ from dd_scrape.house.foreign_travel import (
     DATASET,
     RECORD,
     RESULTS,
-    SEARCH_API,
+    SEARCH,
     SEARCHES,
     SECTIONS,
     TEXTS,
@@ -36,6 +36,11 @@ AS_AT: Final = datetime(2027, 1, 1, 12, tzinfo=UTC)
 RUNS: Final = [Run(datetime(2027, 1, day, tzinfo=UTC), Path(".cache")) for day in (1, 2, 3)]
 FEBRUARY: Final = ("February 10", "", "foreign-reports/1994q1feb10.txt")
 MAY: Final = ("May 17", "foreign-reports/1994q2may17.pdf", "foreign-reports/1994q2may17.txt")
+BOUND: Final = (
+    "House of Representatives: February 13, 1979",
+    "GPO-CRECB-1979-pt2",
+    "GPO-CRECB-1979-pt2-8-1",
+)
 FORM: Final = '<option value="1994">1994</option>' + "".join(
     f'<option value="q{n}">{name} Quarter</option>\r\n'
     for n, name in enumerate(("First", "Second", "Third", "Fourth"), 1)
@@ -69,44 +74,46 @@ def sections(*found: tuple[str, str, str], count: int = 0) -> bytes:
     """govinfo's answer: the title, package and granule of each section found."""
     results = [
         {
-            "title": title,
-            "packageId": package,
-            "granuleId": granule,
-            "lastModified": "2026-10-30T05:33:26Z",
-            "governmentAuthor": ["Congress"],
-            "dateIssued": "1994-05-20",
-            "collectionCode": "CREC" if package.startswith("CREC") else "GPO;CRECB",
-            "dateIngested": "2010-08-25",
-            "download": dict.fromkeys(
-                ("premisLink", "txtLink", "zipLink", "modsLink", "pdfLink"), "https://x"
-            ),
-            "relatedLink": None,
-            "resultLink": "https://x",
+            "index": "1",
+            "line1": "140 Cong. Rec. H1",
+            "line2": "Congressional Record. Friday, May 20, 1994.",
+            "fieldMap": {
+                "title": title,
+                "packageid": package,
+                "granuleid": granule,
+                "collectionCode": "CREC" if package.startswith("CREC") else "GPO;CRECB",
+                "url": "https://x",
+                "pdffile": f"pdf/{granule}.pdf",
+                "pdfsize": "1 KB",
+                "teaser": "...",
+            }
+            | ({"htmlfile": f"html/{granule}.htm"} if package.startswith("CREC") else {}),
         }
         for title, package, granule in found
     ]
-    answer = {"count": count or len(found), "offsetMark": "AoJ", "results": results}
-    return json.dumps(answer).encode()
+    return json.dumps({"iTotalCount": count or len(found), "resultSet": results}).encode()
 
 
 def site(
     monkeypatch: pytest.MonkeyPatch,
     quarters: Mapping[str, bytes],
     files: Mapping[str, tuple[str, bytes]],
-    *,
-    searched: int = 200,
 ) -> Sent:
     """Both publishers: the Clerk's answers by quarter, and each file's ``Last-Modified`` and body;
-    a govinfo search finds one section, or answers with the status ``searched``.
+    govinfo finds a section in the daily Record of 1994 and one in the bound one of 1979.
     """
     sent: Sent = []
-    found = sections(("ADJOURNMENT", "CREC-1994-05-20", "CREC-1994-05-20-pt1-PgH1"))
+    found = {
+        "daily/1994": sections(("ADJOURNMENT", "CREC-1994-05-20", "CREC-1994-05-20-pt1-PgH1")),
+        "bound/1979": sections(BOUND),
+    }
     types = {"txt": "text/plain", "htm": "text/html", "pdf": "application/pdf"}
     session = niquests.Session()
     session.adapters.clear()
     for url, answer in {
         f"{CLERK}/ForeignTravel/ViewReport": Canned(200, {"Date": NOON}, FORM.encode(), sent),
-        SEARCH_API: Canned(searched, {"Date": NOON, "Retry-After": "77799"}, found, sent),
+        SEARCH: Canned(200, {"Date": NOON}, sections(), sent),
+        **{f"{SEARCH}/{of}": Canned(200, {"Date": NOON}, body, sent) for of, body in found.items()},
         **{
             f"{CLERK}/ForeignTravel/ViewSearchResult/1994q{n}": Canned(
                 200, {"Date": NOON}, quarters.get(f"q{n}", page()), sent
@@ -121,9 +128,16 @@ def site(
         session.mount(url, answer)
 
     def ask(
-        method: str, url: str, *, form: Mapping[str, str] | None = None, json: object = None
+        method: str,
+        url: str,
+        *,
+        form: Mapping[str, str] | None = None,
+        json: Mapping[str, object] | None = None,
     ) -> niquests.Response:
         criteria = f"/{''.join(form.values())}" if form else ""
+        if json:
+            query = f"{json['query']}"
+            criteria = f"/{'bound' if 'CRECB' in query else 'daily'}/{query[-11:-7]}"
         return session.request(method, url + criteria).raise_for_status()
 
     monkeypatch.setattr(foreign_travel, "SESSION", session)
@@ -135,6 +149,7 @@ FILES: Final = {
     f"{CLERK}/foreign-reports/1994q1feb10.txt": (NOON, b"\xef\xbb\xbfREPORT\r\n"),
     f"{RECORD}/CREC-1994-05-20/html/CREC-1994-05-20-pt1-PgH1.htm": (NOON, b"<pre>REPORT</pre>"),
     f"{RECORD}/CREC-1994-05-20/pdf/CREC-1994-05-20-pt1-PgH1.pdf": (NOON, b"%PDF-"),
+    f"{RECORD}/{BOUND[1]}/pdf/{BOUND[2]}.pdf": (NOON, b"%PDF-1"),
 }
 
 
@@ -156,18 +171,17 @@ def test_a_page_of_the_clerk_is_read_as_sent_and_refused_where_cut_short(tmp_pat
         read_page("1994", "q2", "Second Quarter", file)
 
 
-def test_a_bound_section_is_dated_by_the_day_it_is_of(tmp_path: Path) -> None:
+def test_a_section_is_dated_by_the_day_it_is_of_or_else_its_issue(tmp_path: Path) -> None:
     file = RawFile(tmp_path / "found.gz", AS_AT)
-    day = ("House of Representatives: February 13, 1979", "GPO-CRECB-1979-pt2", "GPO-CRECB-8-1")
-    file.path.write_bytes(gzip.compress(sections(day, ("ADJOURNMENT", "CREC-1", "CREC-1-PgH1"))))
-    rows = read_sections("bound", [file])
-    assert dict(rows.select("granule_id", "printed").iter_rows()) == {
-        "GPO-CRECB-8-1": date(1979, 2, 13),
-        "CREC-1-PgH1": date(1994, 5, 20),
-    }
-    file.path.write_bytes(gzip.compress(sections(day, count=2)))
-    with pytest.raises(ValueError, match="bound: 1 sections"):
-        read_sections("bound", [file])
+    file.path.write_bytes(gzip.compress(sections(BOUND, ("ADJOURNMENT", "CREC-1", "CREC-1-PgH1"))))
+    rows = read_sections("bound", "1979", file)
+    assert rows.select("granule_id", "html_file", "printed").rows() == [
+        ("CREC-1-PgH1", "html/CREC-1-PgH1.htm", date(1994, 5, 20)),
+        (BOUND[2], None, date(1979, 2, 13)),
+    ]
+    file.path.write_bytes(gzip.compress(sections(BOUND, count=2)))
+    with pytest.raises(ValueError, match="not all of the 2 sections"):
+        read_sections("bound", "1979", file)
 
 
 @pytest.mark.usefixtures("naps")
@@ -181,21 +195,23 @@ def test_the_next_run_lands_only_the_new_report_and_a_resumed_one_asks_for_nothi
     assert task.scrape(RUNS[0], "if-changed") == [
         Landed(SEARCHES, 4),
         Landed(RESULTS, 1),
-        Landed(SECTIONS, 3),
-        Landed(TEXTS, 2),
+        Landed(SECTIONS, 2),
+        Landed(TEXTS, 1),
+        Landed(TEXTS, 1),
+        Landed(PDFS, 1),
         Landed(PDFS, 1),
     ]
     sent.clear()
     assert task.scrape(RUNS[0], "if-changed") == []
     assert sent == []
 
-    # the Clerk lists one more, and govinfo will search no more that day
+    # the Clerk lists one more
     new = {
         f"{CLERK}/{MAY[1]}": (LATER, b"%PDF-2"),
         f"{CLERK}/{MAY[2]}": (LATER, b"new \x97"),
     }
     quarters = {"q1": page(FEBRUARY), "q2": page(MAY)}
-    site(monkeypatch, quarters, FILES | new, searched=429)
+    site(monkeypatch, quarters, FILES | new)
     assert task.scrape(RUNS[1], "if-changed") == [
         Landed(SEARCHES, 4),
         Landed(RESULTS, 2),

@@ -3,7 +3,8 @@
 The Congressional Record prints them, every few weeks. The Clerk offers each day's reports as a
 text and a PDF behind a form of years and quarters (``read_page``), from 1994, with days missing and
 some texts cut short. govinfo has the Record itself, whose sections are found by search
-(``read_sections``). So a run takes both lists, then every file either of them names.
+(``read_sections``): the daily edition from 1994, and the scanned bound one for the years before,
+back to 1959. So a run takes both lists, then every file either of them names.
 See ``docs/sourcing/house/FTR_foreign_travel_reports.md``.
 """
 
@@ -11,7 +12,6 @@ import gzip
 import hashlib
 import importlib.metadata
 import io
-import os
 import re
 import time
 from collections.abc import Iterator, Mapping
@@ -19,6 +19,7 @@ from datetime import UTC, date, datetime
 from email.utils import parsedate_to_datetime
 from functools import partial
 from html import unescape
+from itertools import batched, groupby
 from pathlib import Path
 from threading import Lock
 from typing import Final, Literal, NamedTuple, TypedDict
@@ -51,60 +52,84 @@ from dd_scrape._run import (
     insert,
     landed,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT, claim, current, open_lake
+from duckdata import AS_AT_DATE, LINEAGE, SOURCED_AT, claim, current, open_lake
 from duckdata.registry import table
 
 CLERK: Final = "https://disclosures-clerk.house.gov"
 RECORD: Final = "https://www.govinfo.gov/content/pkg"
 """Where the files of the Congressional Record are; they need no key."""
-SEARCH_API: Final = "https://api.govinfo.gov/search"
+SEARCH: Final = "https://www.govinfo.gov/wssearch/search"
+"""The search of govinfo's own pages, which needs no key. Its documented twin, api.govinfo.gov,
+finds the same sections, but without a key answers ten searches a day."""
 PAUSES: Final[Mapping[str, float]] = {"disclosures-clerk.house.gov": 8.0}
 """Seconds from the start of one request to a host to the next, 1 where it is not named. The Clerk
 states no limit; this is a share of the request a second the site is known to bear, as other
 datasets are scraped from it at the same time."""
 PATIENCE: Final = 600.0
-"""Seconds: a longer ``Retry-After`` is a refusal. govinfo's is hours once a day's quota is used."""
+"""Seconds: a longer ``Retry-After`` is a refusal."""
 PASSES: Final = 3
 """At most this many times the newest quarters are asked for again until none has moved."""
-PAGE_SIZE: Final = 1000
-"""Sections a page of a govinfo search, its most."""
+TEXTS_TOGETHER: Final = 100
+"""Texts to a transaction."""
 
-type Search = Literal["title", "text", "bound"]
+type Search = Literal["daily", "bound"]
 QUERIES: Final[Mapping[Search, str]] = {
-    "title": 'collection:CREC AND title:"EXPENDITURE REPORTS CONCERNING OFFICIAL FOREIGN TRAVEL"',
-    "text": 'collection:CREC AND "Official Foreign Travel" AND ("expended between" OR '
-    '"foreign currencies")',
-    "bound": '(collection:CREC OR collection:CRECB) AND "Official Foreign Travel" AND '
-    '"foreign currencies" AND publishdate:range(,1995-12-31)',
+    "daily": 'collection:CREC AND (title:"EXPENDITURE REPORTS CONCERNING OFFICIAL FOREIGN TRAVEL" '
+    'OR ("Official Foreign Travel" AND ("expended between" OR "foreign currencies")))',
+    "bound": 'collection:CRECB AND ("Official Foreign Travel" OR '
+    '"foreign currencies and appropriated funds" OR ("expended between" AND '
+    '("foreign currencies" OR "foreign currency")))',
 }
-"""What is asked of govinfo. ``text`` finds the reports printed under another heading, such as those
-of 1994 and 1995, and misses one that ``title`` finds; ``bound`` is for the years before 1994, which
-only the bound edition has."""
+"""What is asked of govinfo of each year. ``daily``: by content too, as the reports of 1994 and 1995
+stand under another heading. ``bound``: the heading since 1977, and the words of those before. It is
+asked loosely, as a scan's words are often misread: a few of the days found have no report."""
+BOUND_YEARS: Final = range(1959, 1996)
+"""Of the bound edition: from the first reports printed to the last year in which the daily one,
+which begins in 1994, lacks a day or its PDF."""
 
 SEARCHES: Final = table("raw", "house.foreign_travel", "searches")
 RESULTS: Final = table("raw", "house.foreign_travel", "search_results")
 SECTIONS: Final = table("raw", "house.foreign_travel", "record_sections")
 TEXTS: Final = table("raw", "house.foreign_travel", "report_texts")
 
-_FIELDS: Final[Mapping[str, str]] = {
-    "title": "title",
-    "packageId": "package_id",
-    "granuleId": "granule_id",
-    "collectionCode": "collection_code",
-    "governmentAuthor": "government_author",
-    "dateIssued": "date_issued",
-    "dateIngested": "date_ingested",
-    "lastModified": "last_modified",
-    "txtLink": "txt_link",
-    "pdfLink": "pdf_link",
-    "modsLink": "mods_link",
-    "premisLink": "premis_link",
-    "zipLink": "zip_link",
-    "resultLink": "result_link",
-    "relatedLink": "related_link",
-}
-"""The raw column of each field of a section found, those inside its ``download`` included. The last
-is dropped: it has always been null, and a section where it is not is refused."""
+_FOUND: Final = pl.Schema(
+    {
+        "title": pl.String(),
+        "packageid": pl.String(),
+        "granuleid": pl.String(),
+        "collectionCode": pl.String(),
+        "line1": pl.String(),
+        "line2": pl.String(),
+        "url": pl.String(),
+        "pdffile": pl.String(),
+        "pdfsize": pl.String(),
+        "htmlfile": pl.String(),
+        "htmlsize": pl.String(),
+        "index": pl.String(),
+        "teaser": pl.String(),
+    }
+)
+"""The fields of a section found; one with any other is refused. ``index``, its rank in the answer,
+and ``teaser``, an excerpt that differs each time it is asked for, are not landed."""
+_SECTION_ROWS: Final = pl.Schema(
+    {
+        "search": pl.String(),
+        "year": pl.String(),
+        "title": pl.String(),
+        "package_id": pl.String(),
+        "granule_id": pl.String(),
+        "collection_code": pl.String(),
+        "line1": pl.String(),
+        "line2": pl.String(),
+        "url": pl.String(),
+        "pdf_file": pl.String(),
+        "pdf_size": pl.String(),
+        "html_file": pl.String(),
+        "html_size": pl.String(),
+        "printed": pl.Date(),
+        "as_at": pl.Datetime("us", "UTC"),
+    }
+)
 
 _SEARCH_ROWS: Final = pl.Schema(
     {
@@ -184,8 +209,7 @@ class Lists(TypedDict):
 
     searches: pl.DataFrame
     search_results: pl.DataFrame
-    record_sections: pl.DataFrame | None
-    """``None`` where govinfo would answer no more today: the lake's are then the current ones."""
+    record_sections: pl.DataFrame
 
 
 def _paced(req: niquests.PreparedRequest | niquests.Response) -> None:
@@ -257,7 +281,6 @@ def ask(
         url,
         data=form,
         json=json,
-        headers={"X-Api-Key": os.environ.get("GOVINFO_API_KEY", "DEMO_KEY")} if json else {},
         allow_redirects=False,
     )
     if resp.status_code in (404, 410):
@@ -342,83 +365,49 @@ def read_page(
     )
 
 
-def read_sections(search: Search, files: list[RawFile]) -> pl.DataFrame:
-    """The sections one search of govinfo found, over all its pages.
+def read_sections(search: Search, year: str, file: RawFile) -> pl.DataFrame:
+    """The sections that one search of govinfo found in the Record of ``year``, maybe none.
 
-    ``ValueError`` unless every page states the same count, the sections are as many, and each has
-    the fields known and no others. ``printed`` is the day a section's title names, as those of the
-    bound edition do, which are otherwise dated by their volume's last day; else the day of issue.
+    ``ValueError`` unless they are as many as it counts, each once, with the fields known and no
+    others. ``printed`` is the day a section's title names, as those of the bound edition do, which
+    are otherwise dated by their volume's last day; else the day of issue, in ``line2``.
     """
-    pages: list[pl.DataFrame] = []
-    counts: set[int] = set()
-    for file in files:
-        page: pl.DataFrame = pl.read_json(
-            io.BytesIO(gzip.decompress(file.path.read_bytes())), infer_schema_length=None
-        )
-        if sorted(page.columns) != ["count", "offsetMark", "results"]:
-            raise ValueError(f"{file.path.name} holds {page.columns}")
-        counts.add(page["count"].item())
-        pages.append(
-            page.select(pl.col("results").explode())
-            .unnest("results")
-            .unnest("download")
-            .with_columns(as_at=pl.lit(file.as_at, pl.Datetime("us", "UTC")))
-        )
-    found: pl.DataFrame = pl.concat(pages, how="vertical_relaxed")
-    if counts != {len(found)} or {*found.columns} - {"as_at"} != {*_FIELDS}:
-        raise ValueError(f"{search}: {len(found)} sections of {counts}, {found.columns}")
-    found = (
-        found.rename(_FIELDS)
-        .with_columns(
-            pl.col("date_issued", "date_ingested").str.to_date("%Y-%m-%d"),
-            pl.col("last_modified")
-            .str.to_datetime("%Y-%m-%dT%H:%M:%SZ", time_unit="us")
-            .dt.replace_time_zone("UTC"),
-            search=pl.lit(search),
-        )
-        .with_columns(
-            printed=pl.col("title")
-            .str.extract(r"(?:^|: )([A-Z][a-z]+ \d{1,2}, \d{4})$")
-            .str.to_date("%B %d, %Y", strict=False)
-            .fill_null(pl.col("date_issued"))
-        )
+    page: pl.DataFrame = pl.read_json(
+        io.BytesIO(gzip.decompress(file.path.read_bytes())), infer_schema_length=None
     )
-    if not found["related_link"].is_null().all() or not found["package_id"].len():
-        raise ValueError(f"{search}: no section, or one with a related link")
-    return found.select(
-        "search",
-        *(c for c in _FIELDS.values() if c != "related_link"),
-        "printed",
-        "as_at",
-    ).sort("search", "date_issued", "package_id", "granule_id", nulls_last=False)
-
-
-def searched(into: Path) -> list[RawFile]:
-    """Every page of every search of govinfo, from ``into`` or else asked for."""
-    files: list[RawFile] = []
-    for search, query in QUERIES.items():
-        mark, held, count = "*", 0, 1
-        while held < count:
-            stem: str = f"record_{search}_{held // PAGE_SIZE + 1}"
-            asked: dict[str, object] = {
-                "query": query,
-                "pageSize": f"{PAGE_SIZE}",
-                "offsetMark": mark,
-                "sorts": [{"field": "publishdate", "sortOrder": "ASC"}],
-                "historical": True,
-                "resultLevel": "default",
-            }
-            files.append(
-                (_kept(into, stem) or [_keep(ask("POST", SEARCH_API, json=asked), into, stem)])[-1]
-            )
-            page: pl.DataFrame = pl.read_json(
-                io.BytesIO(gzip.decompress(files[-1].path.read_bytes())), infer_schema_length=None
-            )
-            mark, count = page["offsetMark"].item(), page["count"].item()
-            if not (here := page["results"].list.len().item()):
-                raise ValueError(f"{stem}: no section, where the search counts {count}")
-            held += here
-    return files
+    count: int = page["iTotalCount"].item()
+    if page["resultSet"].list.len().item() != count:
+        raise ValueError(f"{file.path.name}: not all of the {count} sections it counts")
+    if not count:
+        return _SECTION_ROWS.to_frame()
+    found: pl.DataFrame = (
+        page.select(pl.col("resultSet").explode())
+        .unnest("resultSet")
+        .unnest("fieldMap")
+        .match_to_schema(_FOUND, missing_columns="insert")
+    )
+    day: pl.Expr = pl.coalesce(
+        pl.col("title").str.extract(r"(?:^|: )([A-Z][a-z]+ \d{1,2}, \d{4})$"),
+        pl.col("line2").str.extract(r"\. \w+day, ([A-Z][a-z]+ \d{1,2}, \d{4})\.$"),
+    )
+    rows: pl.DataFrame = found.select(
+        pl.lit(search).alias("search"),
+        pl.lit(year).alias("year"),
+        "title",
+        pl.col("packageid").alias("package_id"),
+        pl.col("granuleid").alias("granule_id"),
+        pl.col("collectionCode").alias("collection_code"),
+        *("line1", "line2", "url"),
+        pl.col("pdffile").alias("pdf_file"),
+        pl.col("pdfsize").alias("pdf_size"),
+        pl.col("htmlfile").alias("html_file"),
+        pl.col("htmlsize").alias("html_size"),
+        day.str.to_date("%B %d, %Y").alias("printed"),
+        pl.lit(file.as_at, pl.Datetime("us", "UTC")).alias("as_at"),
+    )
+    if rows["printed"].has_nulls() or rows.select("package_id", "granule_id").is_duplicated().any():
+        raise ValueError(f"{file.path.name}: a section without a day, or one found twice")
+    return rows.match_to_schema(_SECTION_ROWS).sort("package_id", "granule_id")
 
 
 def fetched(run: Run) -> Lists:
@@ -426,13 +415,16 @@ def fetched(run: Run) -> Lists:
 
     The Clerk's pages are read oldest quarter first, which takes a while at ``PAUSES``, and reports
     join the newest. So the form and the quarters of its two newest years are then asked for again,
-    until they read as they did. ``listed.txt`` names the copies that count in the end, and a
-    resumed run reads them and asks for nothing.
-
-    Where govinfo will search no more today, the lake's sections stand, if it holds any.
+    until they read as they did; govinfo's searches, a year each, follow. ``listed.txt`` names the
+    copies that count in the end, and a resumed run reads them and asks for nothing.
     """
     into: Path = run.dir("house.foreign_travel")
     settled: Path = into / "listed.txt"
+
+    years: dict[Search, range] = {
+        "daily": range(1994, run.sourced_at.year + 1),
+        "bound": BOUND_YEARS,
+    }
 
     def form() -> RawFile:
         return _keep(ask("GET", f"{CLERK}/ForeignTravel/ViewReport"), into, "form")
@@ -443,6 +435,16 @@ def fetched(run: Run) -> Lists:
             "POST", f"{CLERK}/ForeignTravel/ViewSearchResult", form=criteria
         )
         return _keep(resp, into, f"search_{year}{quarter}")
+
+    def sections(search: Search, year: int) -> RawFile:
+        asked: dict[str, object] = {
+            "query": f"{QUERIES[search]} AND publishdate:range({year}-01-01,{year}-12-31)",
+            "offset": 0,
+            "pageSize": "100",
+            "sortBy": "2",
+            "historical": True,
+        }
+        return _keep(ask("POST", SEARCH, json=asked), into, f"record_{search}_{year}")
 
     def reports(year: str, quarter: str, file: RawFile) -> pl.DataFrame:
         return read_page(year, quarter, "", file)[1].drop("as_at")
@@ -468,15 +470,11 @@ def fetched(run: Run) -> Lists:
             logger.warning(f"moved while the others were read: {', '.join(moved)}")
         else:
             raise ValueError(f"{CLERK}: the newest quarters moved in each of {PASSES} rounds")
-        try:
-            record: list[RawFile] = searched(into)
-        except niquests.exceptions.HTTPError as e:
-            with open_lake() as con:
-                held: bool = bool(con.execute(f"from {SECTIONS} limit 1").fetchall())
-            if not held or e.response is None or e.response.status_code != 429:
-                raise
-            logger.warning(f"{e}: the sections are those the lake holds; GOVINFO_API_KEY has more")
-            record = []
+        record: list[RawFile] = [
+            (_kept(into, f"record_{of}_{year}") or [sections(of, year)])[-1]
+            for of in QUERIES
+            for year in years[of]
+        ]
         part: Path = into / "listed.part"
         part.write_text("\n".join(f.path.name for f in (last, *pages.values(), *record)))
         part.replace(settled)
@@ -498,16 +496,14 @@ def fetched(run: Run) -> Lists:
     hrefs: list[str] = [h for c in ("pdf_href", "txt_href") for h in results[c] if h]
     if len({*hrefs}) != len(hrefs):
         raise ValueError(f"{CLERK} links one file from two reports")
-    found: dict[Search, list[RawFile]] = {
-        search: [f for stem, f in listed.items() if stem.startswith(f"record_{search}_")]
-        for search in QUERIES
-    }
     return {
         "searches": searches,
         "search_results": results,
-        "record_sections": pl.concat(read_sections(*of) for of in found.items())
-        if all(found.values())
-        else None,
+        "record_sections": pl.concat(
+            read_sections(of, f"{year}", listed[f"record_{of}_{year}"])
+            for of in QUERIES
+            for year in years[of]
+        ),
     }
 
 
@@ -521,27 +517,26 @@ def land_lists(run: Run, mode: Mode) -> tuple[pl.DataFrame, pl.DataFrame, list[L
     """
     lists: Lists = fetched(run)
     results: pl.DataFrame = lists["search_results"]
-    sections: pl.DataFrame | None = lists["record_sections"]
-    now: dict[str, pl.DataFrame] = {SEARCHES: lists["searches"], RESULTS: results}
-    columns: str = f"* exclude ({', '.join(LINEAGE)})"
-    with open_lake() as con:
-        if sections is None:
-            sections = pl.DataFrame(
-                con.sql(f"select {columns}, {EFFECTIVE_DATE} as printed from {current(SECTIONS)}")  # noqa: S608
-            )
-        else:
-            now[SECTIONS] = sections
-        if mode == "if-changed":
+    sections: pl.DataFrame = lists["record_sections"]
+    now: dict[str, pl.DataFrame] = {
+        SEARCHES: lists["searches"],
+        RESULTS: results,
+        SECTIONS: sections,
+    }
+    if mode == "if-changed":
+        with open_lake() as con:
             for name, rows in [*now.items()]:
                 sent: pl.DataFrame = rows.drop("printed", "as_at")
-                was = pl.DataFrame(con.sql(f"select {columns} from {current(name)}"))  # noqa: S608
+                was = pl.DataFrame(
+                    con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(name)}")  # noqa: S608
+                )
                 if was.sort(was.columns).equals(sent.sort(sent.columns)):
                     del now[name]
-    daily: pl.DataFrame = sections.filter(collection_code="CREC")
+    daily: pl.DataFrame = sections.filter(search="daily")
     clerk, record = {*results["printed"]}, {*daily["printed"]}
     logger.info(
         f"the Clerk lists reports of {len(clerk):,} days, the daily Record has "
-        f"{daily['granule_id'].n_unique():,} sections of {len(record):,}; only the Clerk: "
+        f"{len(daily):,} sections of {len(record):,}; only the Clerk: "
         f"{', '.join(map(str, sorted(clerk - record)))}; only the Record: "
         f"{', '.join(map(str, sorted(record - clerk)))}"
     )
@@ -561,43 +556,42 @@ def land_lists(run: Run, mode: Mode) -> tuple[pl.DataFrame, pl.DataFrame, list[L
     return results, sections, done
 
 
-def chosen(
-    results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...]
-) -> tuple[list[File], list[File]]:
-    """The texts and the PDFs of the days ``wanted``, or of all, by day.
+def chosen(results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...]) -> list[File]:
+    """Every file of the days ``wanted``, or of all: texts, then PDFs, then scans of whole days.
 
-    A section of the bound Record is a day of the House, a scan of some 30 MB in which the reports
-    are a few pages: it is taken only for a year or a day asked for by name.
+    Of both the texts and the PDFs the Record's come before the Clerk's, and the newest day first,
+    so that a run that stops has the most used. Of the bound Record a file is a whole day of the
+    House, some 30 MB, in which the reports are a few pages.
     """
-    texts: set[File] = set()
-    pdfs: set[File] = set()
-    for day, pdf, txt in results.select("printed", "pdf_href", "txt_href").iter_rows():
-        if txt:
-            texts.add(File(day, txt.rpartition("/")[2], f"{CLERK}/{txt}"))
-        if pdf:
-            pdfs.add(File(day, pdf.rpartition("/")[2], f"{CLERK}/{pdf}"))
-    for day, package, granule, txt, pdf in (
+    files: set[File] = set()
+    for day, *hrefs in results.select("printed", "pdf_href", "txt_href").iter_rows():
+        files |= {File(day, href.rpartition("/")[2], f"{CLERK}/{href}") for href in hrefs if href}
+    for day, package, *names in (
         sections.filter(
-            (pl.col("collection_code") == "CREC")
-            | (pl.lit(bool(wanted)) & pl.col("title").str.starts_with("House of Representatives: "))
+            (pl.col("search") == "daily")
+            | pl.col("title").str.starts_with("House of Representatives: ")
         )
-        .select("printed", "package_id", "granule_id", "txt_link", "pdf_link")
+        .select("printed", "package_id", "html_file", "pdf_file")
         .iter_rows()
     ):
-        if txt:
-            texts.add(File(day, f"{granule}.htm", f"{RECORD}/{package}/html/{granule}.htm"))
-        if pdf:
-            pdfs.add(File(day, f"{granule}.pdf", f"{RECORD}/{package}/pdf/{granule}.pdf"))
-    days: set[str] = {f"{f.printed}"[:size] for f in texts | pdfs for size in (4, 10)}
+        files |= {
+            File(day, name.rpartition("/")[2], f"{RECORD}/{package}/{name}")
+            for name in names
+            if name
+        }
+    days: set[str] = {f"{f.printed}"[:size] for f in files for size in (4, 10)}
     if strays := {*wanted} - days:
-        raise ValueError(f"no report was printed in {', '.join(sorted(strays))}")
+        raise ValueError(f"neither publisher's list has a report of {', '.join(sorted(strays))}")
+    return sorted(
+        (f for f in files if not wanted or {f"{f.printed}", f"{f.printed.year}"} & {*wanted}),
+        key=lambda f: (_group(f), -f.printed.toordinal(), f.name),
+    )
 
-    def of(files: set[File]) -> list[File]:
-        return sorted(
-            f for f in files if not wanted or {f"{f.printed}", f"{f.printed.year}"} & {*wanted}
-        )
 
-    return of(texts), of(pdfs)
+def _group(file: File) -> tuple[bool, int]:
+    """Whether it is a PDF, and its place among the publishers' files: see ``chosen``."""
+    place: int = 0 if file.name.startswith("CREC-") else 2 if file.name.startswith("GPO-") else 1
+    return file.name.endswith(".pdf"), place
 
 
 def due(
@@ -633,7 +627,7 @@ def due(
 
 
 def land_texts(run: Run, mode: Mode, texts: list[File]) -> list[Landed]:
-    """Download the texts that are due, then land those whose bytes are new, in one transaction."""
+    """Download the texts that are due and land those whose bytes are new, ``TEXTS_TOGETHER``."""
     into: Path = run.dir("house.foreign_travel") / "texts"
     into.mkdir(exist_ok=True)
     columns: str = f"select filename, sha256, {AS_AT_DATE}, {SOURCED_AT} from"
@@ -649,47 +643,51 @@ def land_texts(run: Run, mode: Mode, texts: list[File]) -> list[Landed]:
             for name, _, _, sourced_at in pl.DataFrame(con.sql(f"{columns} {TEXTS}")).iter_rows()
             if sourced_at == run.sourced_at
         )
-    rows: list[tuple[str, str, str, str, int, str, str, date, datetime]] = []
     cached: frozenset[str] = frozenset(p.name.rpartition("_")[0] for p in into.glob("*.gz"))
-    for file in due(run, mode, texts, have, cached):
-        media_type: str = _MEDIA[file.name.rpartition(".")[2]]
-        if not (copies := _kept(into, file.name)):
-            resp: niquests.Response = ask("GET", file.url)
-            if resp.status_code != 200:
-                logger.warning(f"{file.url}: not there, though it is listed")
+
+    def changed() -> Iterator[tuple[str, str, str, str, int, str, str, date, datetime]]:
+        for file in due(run, mode, texts, have, cached):
+            media_type: str = _MEDIA[file.name.rpartition(".")[2]]
+            if not (copies := _kept(into, file.name)):
+                resp: niquests.Response = ask("GET", file.url)
+                if resp.status_code != 200:
+                    logger.warning(f"{file.url}: not there, though it is listed")
+                    continue
+                sent: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
+                if sent != media_type:
+                    raise ValueError(f"{file.url}: {sent!r}, not the {media_type} of a report")
+                copies = [_keep(resp, into, file.name)]
+            body: bytes = gzip.decompress(copies[-1].path.read_bytes())
+            sha256: str = hashlib.sha256(body).hexdigest()
+            if file.name in ours or ((held := have.get(file.name)) and held.sha256 == sha256):
                 continue
-            sent: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
-            if sent != media_type:
-                raise ValueError(f"{file.url}: {sent!r}, not the {media_type} of a report")
-            copies = [_keep(resp, into, file.name)]
-        body: bytes = gzip.decompress(copies[-1].path.read_bytes())
-        sha256: str = hashlib.sha256(body).hexdigest()
-        if file.name in ours or ((held := have.get(file.name)) and held.sha256 == sha256):
-            continue
-        try:
-            encoding, content = "utf-8", body.decode()
-        except UnicodeDecodeError:
-            encoding, content = "cp1252", body.decode("cp1252")
-        of: tuple[str, str, str, str, int, str] = (
-            *(file.name, file.url, media_type),
-            *(encoding, len(body), sha256),
-        )
-        rows.append((*of, content, file.printed, copies[-1].as_at))
-    if not rows:
-        return []
-    frame: pl.LazyFrame = stamp(
-        pl.LazyFrame(rows, _TEXT_ROWS, orient="row"),
-        effective_date=pl.col("printed"),
-        as_at=pl.col("as_at"),
-        sourced_at=run.sourced_at,
-    ).drop("printed", "as_at")
-    with open_lake("write") as con, transaction(con):
-        claim(con, TEXTS, run.sourced_at, filename=tuple(name for name, *_ in rows))
-        return [insert(con, TEXTS, frame, len(rows))]
+            try:
+                encoding, content = "utf-8", body.decode()
+            except UnicodeDecodeError:
+                encoding, content = "cp1252", body.decode("cp1252")
+            of: tuple[str, str, str, str, int, str] = (
+                *(file.name, file.url, media_type),
+                *(encoding, len(body), sha256),
+            )
+            yield (*of, content, file.printed, copies[-1].as_at)
+
+    done: int = 0
+    for rows in batched(changed(), TEXTS_TOGETHER, strict=False):
+        frame: pl.LazyFrame = stamp(
+            pl.LazyFrame(rows, _TEXT_ROWS, orient="row"),
+            effective_date=pl.col("printed"),
+            as_at=pl.col("as_at"),
+            sourced_at=run.sourced_at,
+        ).drop("printed", "as_at")
+        with open_lake("write") as con, transaction(con):
+            claim(con, TEXTS, run.sourced_at, filename=tuple(name for name, *_ in rows))
+            done += insert(con, TEXTS, frame, len(rows)).rows
+        logger.info(f"{TEXTS}: {done:,} landed")
+    return [Landed(TEXTS, done)] if done else []
 
 
 def scrape(wanted: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
-    """Land the lists, then the texts and then the PDFs they name: of the days ``wanted``, or all.
+    """Land the lists, then the files they name in the order of ``chosen``: of ``wanted``, or all.
 
     ``run.txt`` keeps the arguments the run began with: resumed with others it would ask for what it
     had left out and land it under its old ``dd_sourced_at``, so that is a ``ValueError``.
@@ -706,16 +704,22 @@ def scrape(wanted: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     with open_lake() as con:
         lakes.require(con, "lake.raw.house.foreign_travel")
     results, sections, done = land_lists(run, mode)
-    texts, pdfs = chosen(results, sections, wanted)
-    done += land_texts(run, mode, texts)
-    held: dict[str, Held] = held_documents("house.foreign_travel")
-    cached: frozenset[str] = frozenset(
-        p.name.rpartition("_")[0].removesuffix(".pdf") for p in (into / "documents").glob("*.gz")
-    )
-    documents: Iterator[Document] = (
-        Document(file.name, file.url, file.printed) for file in due(run, mode, pdfs, held, cached)
-    )
-    return done + land_documents(run, "house.foreign_travel", documents, SESSION)
+    for (is_pdf, _), group in groupby(chosen(results, sections, wanted), _group):
+        files: list[File] = [*group]
+        if not is_pdf:
+            done += land_texts(run, mode, files)
+            continue
+        held: dict[str, Held] = held_documents("house.foreign_travel")
+        cached: frozenset[str] = frozenset(
+            path.name.rpartition("_")[0].removesuffix(".pdf")
+            for path in (into / "documents").glob("*.gz")
+        )
+        documents: Iterator[Document] = (
+            Document(file.name, file.url, file.printed)
+            for file in due(run, mode, files, held, cached)
+        )
+        done += land_documents(run, "house.foreign_travel", documents, SESSION)
+    return done
 
 
 def _checked(token: str) -> date:
@@ -734,12 +738,13 @@ def tasks(subset: tuple[str, ...]) -> list[Task]:
 
 DATASET: Final = Dataset(
     "official foreign travel of the House as the Congressional Record prints it: the Clerk's list "
-    "and files from 1994 and the Record's own, new ones only with --if-changed (about 1,900 files, "
-    "3 h; --from-scratch asks of each file held whether it changed, as long again)",
+    "and files from 1994 and the Record's own from 1959, new ones only with --if-changed (about "
+    "1,900 files and 270 scans of 30 MB, 6 h; --from-scratch asks of each file held whether it "
+    "changed, 3 h)",
     tasks,
     Subset(
         "years (2025) or days (2025-01-15) of the Record, whose files to land; those before 1994 "
-        "are scans of whole days, 5 GB in all, landed only when named",
+        "are scans of whole days",
         _checked,
     ),
     resumes=True,

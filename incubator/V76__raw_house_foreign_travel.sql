@@ -28,23 +28,21 @@ create table lake.raw.house.foreign_travel.search_results (
     dd_sourced_at timestamptz not null
 );
 
--- One row per section of the Congressional Record that each search of govinfo found. A landing is all the searches.
+-- One row per section of the Congressional Record that a search of govinfo found. A landing is every year's searches.
 create table lake.raw.house.foreign_travel.record_sections (
     search varchar not null,
+    year varchar not null,
     title varchar not null,
     package_id varchar not null,
     granule_id varchar,
     collection_code varchar not null,
-    government_author varchar[] not null,
-    date_issued date not null,
-    date_ingested date not null,
-    last_modified timestamptz not null,
-    txt_link varchar,
-    pdf_link varchar,
-    mods_link varchar not null,
-    premis_link varchar not null,
-    zip_link varchar not null,
-    result_link varchar not null,
+    line1 varchar not null,
+    line2 varchar not null,
+    url varchar not null,
+    pdf_file varchar,
+    pdf_size varchar,
+    html_file varchar,
+    html_size varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -103,13 +101,16 @@ Every landing kept: read the last dd_sourced_at';
 comment on table lake.raw.house.foreign_travel.record_sections is
 'Sections of the Congressional Record with House foreign travel reports
 
-One row per section a govinfo search found, so a section has a row per search.
-search: title and text are two searches of the daily edition (collection_code
-CREC), which begins in 1994; bound is one of both editions to 1995. A section of
-the bound one is a day, a day of one chamber or, with no granule_id, a volume.
-A section may mention such travel and hold no report.
-txt_link and pdf_link are null where there is no such file; the files landed are
-granule_id.htm in report_texts and granule_id.pdf in documents.
+One row per section that a search of govinfo.gov found, of the year searched.
+search: daily is the daily edition, from 1994; bound the scanned bound one, 1959
+to 1995, where a section is a whole day, a day of the House, the Senate or the
+Extensions of Remarks, an index or, with no granule_id, a volume.
+Only House of Representatives: <day> of the bound edition is landed as a file. A
+section may hold the words and no report: some bound ones do.
+line1 and line2 are the citation and the date of issue as the site shows them; of
+the bound edition that is the last day of the volume. pdf_file and html_file are
+null where there is no such file, and end in documents.document_id and
+report_texts.filename.
 Every landing kept: read the last dd_sourced_at';
 comment on table lake.raw.house.foreign_travel.report_texts is
 'The text of each foreign travel report, as served, a file to a row
@@ -126,7 +127,7 @@ comment on table lake.raw.house.foreign_travel.documents is
 
 One row per part: join the content of a document_id in the order of part_no.
 2025q1jan15.pdf is the Clerk''s, CREC-... the daily Record''s pages and
-GPO-CRECB-... a whole day of the House scanned from the bound Record, which has
-the reports of before 1994 and lands only when its year or day is asked for.
+GPO-CRECB-... a whole day of the House scanned from the bound Record, the only
+copy of the reports of 1959 to 1993.
 A PDF lands once, and again only where its bytes change.
 Read the last dd_sourced_at of each document_id';
