@@ -84,7 +84,7 @@ def _paced(req: niquests.PreparedRequest | niquests.Response) -> None:
 
 SESSION: Final = niquests.Session(timeout=60, hooks={"pre_request": [_paced]})
 """The site's gateway (Akamai) answers some requests with a 403, for some seconds on end: 29 of 71
-requests two seconds apart, 2 of 153 five seconds apart (2027-01-01)."""
+requests two seconds apart, 9 of 326 five seconds apart (2027-01-01)."""
 _proxy.mount(SESSION, "www.senate.gov")
 
 

@@ -21,7 +21,7 @@ All addresses are on `https://www.senate.gov`, which answers 403 without the US 
 | Archive | `/legislative/termination_disclosure/{year}/report{year}.htm` and `.xml` | 200 for 2008 to 2025. Linked from the pages of the running reports, not from the front page |
 
 - **A missing file is no 404.** The site answers 302 to `/pagelayout/general/one_item_and_teasers/file_not_found.htm`.
-- **Refusals that pass:** the gateway (Akamai) answers some requests with a 403, for some seconds on end: 29 of 71 requests two seconds apart, 2 of 153 five seconds apart. The scraper waits five seconds between requests, and 20 or more after a 403.
+- **Refusals that pass:** the gateway (Akamai) answers some requests with a 403, for some seconds on end: 29 of 71 requests two seconds apart, 9 of 326 five seconds apart. The scraper waits five seconds between requests, and 20 or more after a 403.
 - **Change signals:** the XML has `Last-Modified` and answers `If-Modified-Since` with 304. The pages have neither, and differ on every download by a token of the gateway's.
 
 A scrape is 83 requests, some 8 minutes.
