@@ -159,7 +159,7 @@ Besides the volumes above, the Clerk's:
 | www.govinfo.gov | [robots.txt](https://www.govinfo.gov/robots.txt) allows these paths |
 
 Neither states a rate limit; the scraper sends at most one request a second. No account or proxy is
-needed. A full run is about 13,100 requests and four to five hours, three quarters of it hearings. They
+needed. A full run is about 13,200 requests and four to five hours, three quarters of it hearings. They
 land 500 at a time, and `--resume` goes on from the last.
 
 ## Lineage
