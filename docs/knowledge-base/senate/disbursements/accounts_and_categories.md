@@ -12,6 +12,7 @@ Section A has a row per appropriation and funding year. Section B's offices hang
 | 0107 | Expense allowances of the Vice President, President pro tempore, leaders, whips, conference and policy chairs | 0.05 |
 | 0108 | Representation allowances for the Majority and Minority Leaders | 0 |
 | 0110 | Salaries, officers and employees | 144.0 |
+| 0115 | Payment to the next of kin of a Senator who died | In 5 reports, $541,400 in all |
 | 0123 | Miscellaneous items | 13.8 |
 | 0126 | Secretary of the Senate | 8.9 |
 | 0127 | Sergeant at Arms and Doorkeeper | 102.7 |
@@ -24,13 +25,16 @@ Section A has a row per appropriation and funding year. Section B's offices hang
 | 0175 | Sergeant at Arms business continuity fund | 0.41 |
 | 0176 | Sergeant at Arms fellowships fund | 0.75 |
 | 0181 | Joint Economic Committee | 2.2 |
-| 0184 | Settlements and awards reserve | 0 |
+| 0184 | Settlements and awards reserve | To March 2021, never spent |
 | 0185 | Legislative Counsel | 4.7 |
-| 0186 | Inaugural ceremonies | 0 |
-| 0190 | Congressional accessibility services | 0.62 |
-| 0199 | Statement of appropriations | 0 |
+| 0186 | Inaugural ceremonies | 0; $8.2 million since 2011 |
+| 0190 | Congressional accessibility services | 0.61 |
+| 0174, 0199 | Capitol Guide Service, to September 2013; statement of appropriations, in the report of 2011 | Both 0 |
+| 6275, 6276 | State and local taxes, and other payroll withholdings, held for others: control accounts, to September 2015 and 2014 | $6.9 and $0.1 million in all |
 
-0174, Capitol Guide Service, is in the reports of 2011 only. In 1993 the same numbers were in use, with more: 0101 and 0102 mileage, 0118 folding documents, 0165 automobiles, 0170 Capitol Guide Service, 0177 Capitol Police, 0180 Joint Committee on Printing, 0182 policy committees, 0183 Fair Employment Practices, 6875 suspense.
+**6275 and 6276 are not spending,** but money withheld from pay and passed on. They are in the printed totals of their reports. The number is `accounts.appropriation_no` and `appropriations.appropriation_no`; on the balance sheets, which print titles only, it is ours.
+
+In 1993 the same numbers were in use, with more: 0101 and 0102 mileage, 0118 folding documents, 0165 automobiles, 0170 Capitol Guide Service, 0177 Capitol Police, 0180 Joint Committee on Printing, 0182 policy committees, 0183 Fair Employment Practices, 6875 suspense.
 
 **Revolving funds** sell things, and have receipts:
 
@@ -53,12 +57,12 @@ Section A has a row per appropriation and funding year. Section B's offices hang
 | `2026` | One year. Pays bills of that year until September 30, 2028 |
 | `2026-2028` | Three years: part of the Senators' accounts, committees and miscellaneous items |
 | `2026-2030` | Five years: Sergeant at Arms and Secretary |
-| `1115`, `0913` | The same before 2021: 2011 to 2015, 2009 to 2013 |
-| `X` | No year limit |
-| `X (REVOLVING)` | A revolving fund |
+| `1115`, `0913` | The same before 2021: 2011 to 2015, 2009 to 2013. Columns `first_funding_year` and `last_funding_year` have both forms as years |
+| `X`, since April 2021 `X (NO-YEAR)` | No year limit |
+| `X (REVOLVING)` | A revolving fund, since April 2021. Before, `X` too |
 | `S.RES. 94C (119TH)` | A committee's funding resolution, in place of a year: [letters](offices_and_senators.md#committees) |
 
-The report to September 30, 2026 has 1,175 balance sheets: 358 for fiscal 2026, 280 for 2025, 252 for 2024, 79 by resolution. **Spending of a half-year is not spending of a budget year:** add the years up for the one, one year over several reports for the other.
+The report to September 30, 2026 has 1,175 balance sheets: 359 for fiscal 2026 alone, 281 for 2025, 253 for 2024, 76 by resolution. **Spending of a half-year is not spending of a budget year:** add the years up for the one, one year over several reports for the other.
 
 ## Kinds of expense
 
@@ -75,10 +79,11 @@ An office's balance sheet has these lines, after the federal [object classes](ht
 | Member protection expenses, since October 2025 | | 9.6 | No |
 | Transportation of things | 22 | 0.5 | No |
 | Printing and reproduction | 24 | 0.02 | No |
-| Grants, subsidies and contributions | 41 | | No |
-| Insurance claims | 42 | | No |
-| Land and structures | 32 | | No |
-| Net revenues, replacement checks | | | No |
+| Land and structures | 32 | 1.2 | No |
+| Grants, subsidies and contributions | 41 | 0.4 | No |
+| Insurance claims | 42 | 0.004 | No |
+| Replacement checks | | 0.1 | No |
+| Net revenues, the receipts of the revolving funds | | -2.0 | No |
 
 Payments itemised add up to $105.28 million where the balance sheets have $105.38 million for the same three classes.
 
@@ -103,23 +108,33 @@ Over the years, $ million, from the balance sheets:
 
 ### Agency contributions
 
-**Section A is larger than all offices in Section B together,** by $148.0 million of $712.9 million in April to September 2026. The gap is the employer's share of retirement, health insurance and payroll tax, which no office's balance sheet shows. This is our inference:
+**Section A is larger than all offices in Section B together,** by $148.3 million of $712.9 million in April to September 2026:
+
+| Part of the gap | $ million |
+|---|---:|
+| Employer's contributions for the staff of Senators (0130) | 78.07 |
+| For that of the officers, leaders and small offices (0110) | 43.64 |
+| For that of committees (0128) | 24.44 |
+| Revolving funds: Section A has spending before receipts, the balance sheets after | 2.00 |
+| Official mail (0132), which has no balance sheet | 0.11 |
+
+The contributions are the employer's share of retirement, health and life insurance, thrift plan and payroll tax. No office's balance sheet shows them. That the gap is these is our inference:
 
 | Evidence | |
 |---|---|
-| Where it is zero | 0100, 0129, 0171, 0181, 0185 and 0190: Section A equals Section B to the cent |
-| Where it is not | 0130: 32% to 37% of net payroll in every report. 0128: 31% to 36%. 0110: 34% in 2011, 43% to 44% since 2020 |
-| Law | The Senators' account pays the contributions for its staff ([2 U.S.C. 6313](https://uscode.house.gov/us/usc/t2/s6313/)); S.Res. 94 sets committees' apart |
-| Why 0110 is higher | It has a line of its own, $97,779,000 for fiscal 2026 ([S. 2257](https://www.govinfo.gov/content/pkg/BILLS-119s2257rs/xhtml/BILLS-119s2257rs.html)), which also covers the offices at zero (unverified) |
+| Law | The Senators' account pays them for its staff ([2 U.S.C. 6313](https://uscode.house.gov/us/usc/t2/s6313/)); [S.Res. 94](https://www.govinfo.gov/content/pkg/BILLS-119sres94ats/html/BILLS-119sres94ats.htm) sets committees' apart from their limits; for the others there is a line of its own inside 0110, $94,567,000 for fiscal 2026 ([Pub. L. 119-37](https://www.govinfo.gov/content/pkg/PLAW-119publ37/html/PLAW-119publ37.htm)) |
+| Share of net payroll | 0130: 32% to 37% in every report. 0128: 30% to 43%, in most 31% to 37%. 0110: 34% in 2011, 43% to 44% since October 2019 |
+| Why 0110 is higher | Its line also covers the Joint Economic Committee, the Legislative Counsel and the Senate Legal Counsel ([S. Rept. 119-38](https://www.govinfo.gov/content/pkg/CRPT-119srpt38/html/CRPT-119srpt38.htm)) |
+| Where it is zero | There: 0171, 0181 and 0185, and at 0100, 0129 and 0190, Section A equals Section B to the cent in nearly every report |
 | Older books | Those of 1992 to 1994 print the contributions, by month and account |
 
-Gaps of $0.3 to $0.4 million in 0123 since October 2023, of $0.9 to $1.2 million in 0127 in the two reports of fiscal 2026, and small ones both ways in 0126 are unexplained.
+Other gaps are small: up to $0.4 million in 0123 from April 2020 to March 2023 and $0.1 million in 0126 in three reports, unexplained. In 0127, $0.7 million is missing on one side in October 2021 to March 2022 and on the other in the half-year after.
 
 To compare an office with one of the House: the House books contributions [in one account as well](../../../sourcing/house/SOD_statement_of_disbursements.md), so leave them out on both sides.
 
 ## Signs
 
-Spending is negative in Section A and the balance sheets, positive in the lines below. The balance sheets of Compensation of Members in the four reports from October 2012 to September 2014 have spending as positive too. A negative line is a refund or correction: 137 lines worth $3.5 million in April to September 2026, 164 worth $14.1 million in October 2022 to March 2023.
+Spending is negative in Section A and the balance sheets, positive in the lines below. The balance sheets of Compensation of Members in the seven reports from April 2011 to September 2014 have spending as positive too. That of April to September 2016 repeats the year to date, $23.2 million, as the half-year, which Section A has as $11.7 million. A negative line is a refund or correction: 137 lines worth $3.5 million in April to September 2026, 164 worth $14.1 million in October 2022 to March 2023.
 
 ## Descriptions
 
@@ -127,9 +142,9 @@ The label of a payment comes from a list that changed twice. **No label runs thr
 
 | Reports | Distinct labels | Payments | $ million |
 |---|---:|---:|---:|
-| April 2011 to March 2021 | 60 | 803,988 | 1,187.4 |
+| April 2011 to March 2021 | 60 | 804,006 | 1,187.4 |
 | April 2021 to March 2022 | 116 | 59,212 | 117.6 |
-| Since April 2022 | 113 | 387,190 | 766.8 |
+| Since April 2022 | 113 | 387,206 | 766.9 |
 
 | To March 2021 | April 2021 to March 2022 | Since April 2022 |
 |---|---|---|
@@ -149,12 +164,12 @@ The label of a payment comes from a list that changed twice. **No label runs thr
 
 The matching is ours, by wording and size; the Senate publishes none. Since October 2025 `&` is written `AND`: `VOICE AND DATA COMM EQUIPMENT`. Match labels with that replaced.
 
-Largest since April 2022:
+Largest since April 2022, with `&` and `AND` taken as one:
 
 | Label | Payments | $ million |
 |---|---:|---:|
-| `VOICE & DATA COMM EQUIPMENT`, with `AND` | 9,073 | 139.0 |
-| `APPLICATION SOFTWARE MAINT` | 2,221 | 106.5 |
+| `VOICE & DATA COMM EQUIPMENT` | 9,073 | 139.0 |
+| `APPLICATION SOFTWARE MAINT` | 2,226 | 106.5 |
 | `SOFTWARE LICENSE` | 4,334 | 106.1 |
 | `TECHNICAL SUPPORT` | 1,680 | 99.7 |
 | `AUDIO, VISUAL EQUIPMENT` | 3,493 | 51.6 |
@@ -162,15 +177,19 @@ Largest since April 2022:
 | `MANAGEMENT CONSULTANTS` | 424 | 26.7 |
 | `IT EQUIPMENT` | 3,691 | 20.0 |
 | `STAFF PER DIEM` | 62,734 | 17.9 |
+| `VOICE, DATA COMM EQP MAINT` | 1,144 | 15.7 |
 | `PHYSICAL SECURITY` | 548 | 15.5 |
+| `SOFTWARE CUSTOM DEVELOPED` | 464 | 14.0 |
 | `SENATOR TRANSPORTATION` | 19,130 | 11.8 |
 | `IT SECURITY` | 132 | 8.7 |
+| `SOFTWARE MAINT` | 313 | 6.7 |
+| `AUDIO, VISUAL EQUIP MAINT` | 966 | 6.1 |
 | `RECORDS ARCHIVAL` | 154 | 5.9 |
 | `TRAIN/ORIENT/CONFERENCE FEES` | 3,033 | 5.8 |
-| `SENATOR PER DIEM` | 4,102 | 2.7 |
-| `CLIPPING SERVICES` | 947 | 2.0 |
-| `STAFF INCIDENTALS` | 29,194 | 2.0 |
-| `FINANCIAL DISCLOSURE PREP` | 422 | 1.1 |
+| `STUDIES, ANALYSES, & EVALS` | 101 | 5.2 |
+| `FEDERAL - MONITOR, GUARD SVC` | 130 | 5.2 |
+
+Smaller in money, but of many payments: `SENATOR PER DIEM` (4,102, $2.7 million), `STAFF INCIDENTALS` (29,194, $2.0 million), `CLIPPING SERVICES` (947, $2.0 million), `FINANCIAL DISCLOSURE PREP` (422, $1.1 million).
 
 Rarer ones tell of particular programs: `WITNESS TRANSPORTATION` and `WITNESS PER DIEM` (committee witnesses), `NOMINATING BOARD TRANSPORTATION` (boards that advise Senators on nominations), `OFFICIAL RECIPROCAL GIFTS`, `INTERPRETING SERVICES`, `PHOTO STUDIO CERTIFICATION` and `RECORDING STUDIO CERTIFICATION` (charges between offices, to 2021).
 
@@ -184,7 +203,7 @@ The report does not explain them. What follows is read from the data.
 | `D`, 3 letters, year in 4 digits, 4 digits | `DALS20260146` | The same | Since early 2019 |
 | `DSAA`, year, `M`, 5 digits | | Purchase of the Sergeant at Arms | |
 | `V2`, year, 7 digits | | Voucher to a vendor | To September 2020 |
-| `VSAA2`, `VSEC2`, year, 5 digits | | Vendors of the Sergeant at Arms and the Secretary | October 2019 to September 2025 |
+| `VSAA2`, `VSEC2`, year, 5 digits | | Vendors of the Sergeant at Arms and the Secretary | October 2019 to September 2025, and 90 documents of the half-year after |
 | `VSA`, `VSC`, year, 5 digits | `VSA2606886` | The same | Since October 2025 |
 | `CV` | `CV202104197` | Charge of one office to another, mostly of the photo and recording studios; payee `SERGEANT AT ARMS` | To September 2022 |
 | `CD`, `CR`, `TDEP`, `BTC` | `TDEP22300656` | Money back, payee `FINANCIAL CLERK US SENATE`. `CD` is a certificate of deposit in the books of the 1990s; the others unverified | |

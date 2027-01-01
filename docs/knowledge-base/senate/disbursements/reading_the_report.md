@@ -22,7 +22,7 @@ Order of Section B: expense allowances; salaries of officers and employees (comm
 One row per appropriation and funding year: `2026  13,009,163.36  0.00  0.00  0.00  -12,271,317.82  0.00  737,845.54` for Compensation of Members.
 
 - **Columns:** funds available at the start, supplementals, transfers, rescissions and withdrawals, net expenditures, revolving fund receipts, unexpended balance at the end.
-- **A row checks itself:** the first six add up to the last. Rows add up to the printed total in every report whose text can be read.
+- **A row checks itself:** the first six add up to the last. Rows add up to the printed total in each of the 27 reports that print one.
 - **The start of April equals the end of March** but where law stepped in: April 2020 starts $10.0 million higher, by the CARES Act. October starts anew with the year's appropriations.
 - **No total is printed** in the four reports from April 2021 to March 2023. Add the rows.
 - **The title of an appropriation is set beside its first rows** and runs over several lines, so a plain reading mixes it with the figures.
@@ -69,7 +69,7 @@ Then the lines: document number, date posted, payee, start and end of service, d
 
 - **The report is by date posted.** Service can lie years before. Do not read travel of a period off one report: add the next two at least.
 - **Misprints:** years 3013, 5202, 2925, 0025. An end of 12/31/2101 stands for no end.
-- **An end after the date posted** is normal for subscriptions, leases and warranties: 181 to 1,967 payments a report.
+- **An end after the date posted** is normal for subscriptions, leases and warranties: 188 to 2,002 payments a report.
 
 ## The text of the PDFs
 
@@ -77,9 +77,11 @@ All are typeset but for some pages, and have a text layer. Where that layer fail
 
 | Report | What | What to do |
 |---|---|---|
-| S. Doc. 114-13, 114-17, 115-2, 116-10, 117-8 | Section A is pictures without text | Read the page image, or add up Section B, which lacks [agency contributions](accounts_and_categories.md#agency-contributions) |
+| S. Doc. 114-13, 114-17, 115-2, 116-10, 117-8 | Section A is pictures without text | Use `appropriations`: a person typed the pages from the pictures, and the rows come to the printed total |
 | S. Doc. 115-5 | Section A's text is in a wrong font: other characters than those seen | The same |
-| S. Doc. 115-6, 115-9, 117-5 | Section A is machine-read: spaces inside numbers | Join the digits; check the row's sum |
+| S. Doc. 115-6, 115-9, 117-5 | Section A is machine-read: spaces inside numbers, and page 11 of 115-6 without titles and years | The same. Page 11 was typed |
+| S. Doc. 118-8 | Page 352, a balance sheet and 16 payments of $61,855.38, is drawn letter by letter as shapes | `accounts` and `lines` have it, typed |
+| S. Doc. 112-4, 112-7, 112-10 | The headings of the pay of Members print each word over itself: `DO`, `DOCUM`, `CUME`, `ENT` | `salaries` has the names and amounts |
 | S. Doc. 112-7, 112-10 and others | Notes and contents are pictures | |
 | All | The Secretary's letter is a scanned page | |
 

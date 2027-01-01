@@ -1,6 +1,6 @@
 # Law and rules behind the report
 
-Statutes are linked to the current [US Code](https://uscode.house.gov/browse/prelim@title2&edition=prelim). What a provision looked like earlier is from its amendment notes there.
+Statutes are linked to the current [US Code](https://uscode.house.gov/). What a provision looked like earlier is from its amendment notes there.
 
 ## The report itself: 2 U.S.C. 4108
 
@@ -10,7 +10,7 @@ Statutes are linked to the current [US Code](https://uscode.house.gov/browse/pre
 |---|---|---|
 | Twice a year, within 60 days of the end of the half-year, to the Senate and to the public | July 1964 | Pub. L. 88-454, section 105(a) |
 | Name of every person paid; for services their nature, the time employed, title and amount; all amounts appropriated, received and spent, and balances | July 1964 | The same |
-| A witness heard in executive session may be left out, and is named in the next report after the committee allows it | October 1964 | Pub. L. 88-656 |
+| A witness heard only in executive session: the payment has its date, voucher number and amount and nothing more, and the rest in the report of the half-year after | October 1964 | Pub. L. 88-656 |
 | Half-years are October to March and April to September. The one begun January 1, 1976, ran to September 30, 1976 | 1976 | Pub. L. 94-303 |
 | Quantities bought need not be given | October 1992 | Pub. L. 102-392, section 6 |
 | A summary for each office: amount allotted, supplementals, transfers, rescissions, expenses, balance | October 1994 | Pub. L. 103-283, section 3 |
@@ -73,15 +73,16 @@ A half-year line of $114,000 is therefore the limit in 2026. [Reading pay](payee
 
 ## Committees
 
-Each Congress passes a funding resolution with three periods: March to September, a full fiscal year, and October to February ([CRS R43160](https://www.everycrsreport.com/reports/R43160.html), under Senate Rule XXVI, paragraph 9). In the 119th it is [S.Res. 94](https://www.congress.gov/119/bills/sres94/BILLS-119sres94rs.htm). Appropriations and Ethics are funded outside it. Employer's contributions for committee staff come from the same appropriation but not from a committee's limit: "such sums as may be necessary". [Committees in the data](offices_and_senators.md#committees).
+Each Congress passes a funding resolution with three periods: March to September, a full fiscal year, and October to February ([CRS R43160](https://www.everycrsreport.com/reports/R43160.html), under Senate Rule XXVI, paragraph 9). In the 119th it is [S.Res. 94](https://www.govinfo.gov/content/pkg/BILLS-119sres94ats/html/BILLS-119sres94ats.htm). Appropriations and Ethics are funded outside it. Employer's contributions for committee staff come from the same appropriation but not from a committee's limit: "such sums as may be necessary". [Committees in the data](offices_and_senators.md#committees).
 
 ## Mail
 
 | Rule | Source |
 |---|---|
-| A mass mailing is 500 or more pieces of substantially the same content in a session | [CRS RS22771](https://www.everycrsreport.com/reports/RS22771.html) |
-| At most $50,000 of mass mail per Senator in a fiscal year; none in the 60 days before an election in which the Senator is a candidate | The same |
-| The Sergeant at Arms reports each quarter; totals are printed in this report. Allocations since October 1994 | [2 U.S.C. 504](https://uscode.house.gov/us/usc/t2/s504/) |
+| A mass mailing is more than 500 pieces of substantially the same content in a session, answers to letters apart | 39 U.S.C. 3210(a)(6), in [CRS RS22771](https://www.everycrsreport.com/reports/RS22771.html) |
+| At most $50,000 of mass mail per Senator in a fiscal year | The same |
+| None in the 60 days before a primary in which the Senator is a candidate, nor in the 60 days before **any** general election, candidate or not | The same |
+| The Sergeant at Arms reports each quarter. A table of the totals is printed in the Congressional Record each quarter and in this report. Allocations since October 1994 | [2 U.S.C. 504](https://uscode.house.gov/us/usc/t2/s504/) |
 | Mass mailings are registered with the Secretary each quarter | [2 U.S.C. 505](https://uscode.house.gov/us/usc/t2/s505/) |
 | No unofficial office accounts | [2 U.S.C. 503](https://uscode.house.gov/us/usc/t2/s503/) |
 

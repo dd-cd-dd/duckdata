@@ -10,11 +10,11 @@ Largest as spelled, April 2011 to September 2026:
 
 | Payee | Payments | $ million | What |
 |---|---:|---:|---|
-| General Dynamics Information Tech | 25,226 | 325.4 | Computers and support, to 2021 |
-| Perspecta Enterprise Solutions | 4,020 | 123.4 | The same, from 2019 |
+| General Dynamics Information Tech | 25,227 | 325.4 | Computers and support, to 2021 |
+| Perspecta Enterprise Solutions | 4,025 | 123.4 | The same, from 2019 |
 | Insight Public Sector | 208 | 48.0 | Software |
 | Leidos Digital Solutions | 2,528 | 46.3 | |
-| Bart and Associates Inc | 256 | 44.2 | And $27.5 million as `BART & ASSOCIATES, LLC` |
+| Bart and Associates Inc | 257 | 44.2 | And $27.5 million as `BART & ASSOCIATES, LLC` |
 | Peraton Enterprise Solutions, without `LLC` | 1,193 | 43.6 | |
 | GuidePoint Security Govt Solutions | 168 | 42.1 | |
 | MacAulay Brown | 185 | 30.4 | To 2019 |
@@ -36,7 +36,7 @@ Nearly all of it is the Sergeant at Arms' buying for the whole Senate. In April 
 
 | Payee | Reports | Payments | $ million |
 |---|---|---:|---:|
-| `JP MORGAN CHASE BANK NA` | To March 2019 | 41,272 | 24.5 |
+| `JP MORGAN CHASE BANK NA` | To March 2019, and a few to 2020 | 41,279 | 24.5 |
 | `CITIBANK - TRAVEL CBA CARD` (billed to the office) | Since | 53,682 | 21.0 |
 | `CITIBANK - PURCHASE CARD` | Since | 20,671 | 11.3 |
 | `CITIBANK - SENATOR IBA CARD` (billed to the Senator) | Since | 9,858 | 3.6 |
@@ -45,11 +45,18 @@ What CBA and IBA stand for, centrally and individually billed account, is the [G
 
 ### Charges between offices
 
-`SERGEANT AT ARMS` is payee on 32,507 lines worth $4.0 million: photographs, recordings and equipment one office of the Senate charges another. Many are zero or cancel out. `FINANCIAL CLERK US SENATE` is money back, −$34.1 million. Leave both out to know what went to outsiders.
+`SERGEANT AT ARMS` is payee on 32,525 lines worth $4.0 million: photographs, recordings and equipment one office of the Senate charges another. Many are zero or cancel out. `FINANCIAL CLERK US SENATE` is money back, −$34.1 million. Leave both out to know what went to outsiders.
 
 ### Payments without a name
 
-87 payments of $0.2 million since April 2011 have no payee. 48 are further lines of a document, whose first line stands above a printed sum: look there. The other 39 have a document number and no name, 28 of them in the two reports of October 2021 to September 2022; the rest are journal entries. The law lets a name be held back only for [witnesses heard in executive session](law_and_rules.md#the-report-itself-2-usc-4108); the report does not say why these are blank.
+54 payments since April 2011 have no payee.
+
+| | Payments | $ |
+|---|---:|---:|
+| With a document number: 28 of them in the two reports of October 2021 to September 2022, 11 journal entries elsewhere | 39 | -4,243 |
+| Without one: nothing is printed above them in the account to go by | 15 | 99,570 |
+
+Whether any is a [witness heard in executive session](law_and_rules.md#the-report-itself-2-usc-4108), whom the law has left out at first, the report does not say. None of the labels speaks of witnesses.
 
 ## Staff pay
 
@@ -67,7 +74,7 @@ A payroll line has a name, a title, often with dates, and an amount for the half
 
 | Half-year | Payroll lines | People | Median line, $ | $ million in lines |
 |---|---:|---:|---:|---:|
-| April to September 2011 | 9,118 | 8,674 | 23,263 | 255.9 |
+| April to September 2011 | 9,220 | 8,775 | 23,573 | 264.8 |
 | April to September 2016 | 8,255 | 7,905 | 27,164 | 265.4 |
 | April to September 2019 | 10,031 | 9,449 | 25,397 | 293.3 |
 | April to September 2022 | 10,192 | 9,486 | 30,474 | 339.5 |
@@ -104,4 +111,4 @@ The dollars are those of the day. CRS has medians by year for its own set of tit
 
 ## Senators' own pay
 
-Section C: `SENATOR`, $87,000 for the half-year, half of $174,000. 94 lines have exactly that in the report to September 30, 2026; leaders have more, those who came or went less. The Vice President is there since April 2021, $117,549.96 a half-year.
+Section C, in `salaries` under the office `COMPENSATION OF MEMBERS` to March 2021 and `MEMBER COMPENSATION` since, both with `appropriation_no` 0100 in `accounts`: `SENATOR`, $87,000 for the half-year, half of $174,000. 94 lines have exactly that in the report to September 30, 2026; leaders have more, those who came or went less. The Vice President is in it as well, at $115,350 a half-year in 2011 and $117,549.96 since April 2021.

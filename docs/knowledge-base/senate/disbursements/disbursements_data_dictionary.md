@@ -49,7 +49,7 @@ Types from [V90](../../../../incubator/V90__raw_senate_disbursements.sql). How f
 | `document` | varchar | Always. | Number and title: `S. Doc. 24-233 - Resolutions of ...`. Kinds: `S. Doc.`, `S. Mis. Doc.`, `S. Ex. Doc.`. An index has no number. |
 | `publish_date` | varchar | Always. | As written: `March 10, 1836`. As a date: `dd_effective_date`. |
 | `pdf_file` | varchar | Always. | Address below `https://www.govinfo.gov/content/pkg/`. |
-| `pdf_size` | varchar | Always. | Rounded: `955.9 KB`. On 1,205 rows a `D` precedes it, `D471.5 MB`; why is unverified. |
+| `pdf_size` | varchar | Always. | Rounded: `955.9 KB`. On 1,205 rows a `D` precedes it, `D471.5 MB`: exactly those of 200 MB or more. |
 
 ## `duckdata.raw.senate.disbursements.packages`
 

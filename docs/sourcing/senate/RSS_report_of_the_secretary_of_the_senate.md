@@ -51,7 +51,7 @@ Measured 2027-01-01.
 
 ### Policy
 
-govinfo's [robots.txt](https://www.govinfo.gov/robots.txt) closes its search and administration pages only; the addresses above are open.
+govinfo's [robots.txt](https://www.govinfo.gov/robots.txt) closes its search and administration pages only; the addresses above are open. Of www.senate.gov only the one page is read, which links to them; it has no robots.txt.
 
 ### Keys and accounts
 
@@ -61,7 +61,7 @@ None needed. GPO's [API](https://api.govinfo.gov/docs/) takes a key, and is not 
 
 | What | Why |
 |---|---|
-| Reports of 1995 to March 2011 | On neither site. The Senate's page starts at April 2011 |
+| Reports of 1995 to March 2011 | On neither site. The Senate's page starts at April 2011. Of those years the Congressional Record has the tables of mass mail, each quarter, by [2 U.S.C. 504](https://uscode.house.gov/us/usc/t2/s504/); they have not been looked for |
 | Older reports that GPO has not scanned | 24 of the 78 in the General Index, and those for fiscal 1906, 1946 to 1949, 1952 to June 1964, most halves from July 1967 to September 1983, and October 1986 to September 1990 and October 1992 to March 1993. No Senate document on govinfo is one of them |
 | What else the Secretary sent the Senate | His reports on printing contracts, appropriations, private claims and the fixing of salaries are no accounts of his. They are in `senate_documents` by title |
 | A scan's thumbnails (a GIF per page) | The page is in the PDF. `package_files` has the address, size and hash of each |
@@ -85,7 +85,7 @@ None needed. GPO's [API](https://api.govinfo.gov/docs/) takes a key, and is not 
 
 All 31 reports since 2011 were read, and of each scan the text of its first and middle pages. What the sections and columns mean: [reading the report](../../knowledge-base/senate/disbursements/reading_the_report.md), [older reports](../../knowledge-base/senate/disbursements/older_reports.md).
 
-- **Not every page has text.** Of the reports since 2011, Section A, the summary by appropriation, is pictures in S. Doc. 114-13, 114-17, 115-2, 116-10 and 117-8, in a wrong font in 115-5, and machine-read with spaces inside numbers in 115-6, 115-9 and 117-5. The Secretary's letter is a scanned page in all. Section B, the lines, has text throughout.
+- **Not every page has text.** Of the reports since 2011, Section A, the summary by appropriation, is pictures in S. Doc. 114-13, 114-17, 115-2, 116-10 and 117-8, in a wrong font in 115-5, and machine-read with spaces inside numbers in 115-6, 115-9 and 117-5. The Secretary's letter is a scanned page in all. Section B, the lines, has text throughout but for page 352 of 118-8, whose letters are drawn as shapes. The cleaned layer has these pages [typed by a person](../../knowledge-base/senate/disbursements/clean_tables.md#pages-typed-by-hand).
 - **The page number is set sideways** and can turn up inside a line of the text.
 - **A long payee or description breaks over lines,** above or below its figures. Read words by their place on the page.
 
