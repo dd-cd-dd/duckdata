@@ -44,6 +44,9 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "house.financial_disclosures": (),
     "house.financial_disclosures.yearly_index": ("filename",),
     "house.financial_disclosures.documents_missing": ("document_id",),
+    "senate.financial_disclosures": (),
+    "senate.financial_disclosures.report_pages": ("report_id",),
+    "senate.financial_disclosures.reports_not_opened": ("report_id",),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
@@ -56,6 +59,7 @@ _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
         "fred.series",
         "gleif.code_lists",
         "house.financial_disclosures",
+        "senate.financial_disclosures",
         "orcl.rcl",
         "ukec.pef",
     }

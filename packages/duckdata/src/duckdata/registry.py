@@ -21,6 +21,7 @@ type SourceName = Literal[
     "fred",
     "gleif",
     "house",
+    "senate",
     "orcl",
     "ukec",
 ]
@@ -37,6 +38,7 @@ type KnownDatasetName = Literal[
     "gleif.golden_copy",
     "gleif.code_lists",
     "house.financial_disclosures",
+    "senate.financial_disclosures",
     "orcl.rcl",
     "ukec.pef",
 ]
