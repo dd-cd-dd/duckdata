@@ -55,7 +55,7 @@ DAY: Final = timedelta(days=1)
 BATCH_REQUESTS: Final = 500
 """Half an hour's: what a transaction holds, and a listing's end may add to."""
 SPLIT: Final = 200
-"""The early filings a registrant may have to be read in one listing."""
+"""The early filings a registrant, or its clients in a state, may have to be read in one listing."""
 LISTS: Final = (
     "filing/filingtypes",
     "filing/lobbyingactivityissues",
@@ -174,23 +174,21 @@ def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
     In the order of the ids: the registrants of those years have the low ones, so that the rest of
     the list is not asked for. A firm files for all its clients on one day, in no fixed order, so
     the filings of one with many are read first by the state of the client, and by client where
-    that has none, which few enough share a day to be found.
+    that has none or has many too: few enough of those share a day to be found.
     """
     with open_lake() as con:
         ids: list[tuple[str]] = con.sql(
             f"select id::varchar from {held('registrants')} order by h.id"  # noqa: S608
         ).fetchall()
         clients: list[tuple[str, str, str]] = con.sql(
-            "select distinct registrant->>'$.id', coalesce(state, ''), "  # noqa: S608
-            f"if(state is null, id::varchar, '') from {held('clients')} order by all"
+            "select distinct registrant->>'$.id', coalesce(state, ''), id::varchar "  # noqa: S608
+            f"from {held('clients')} order by all"
         ).fetchall()
     if not ids or not clients:
         raise ValueError("filings_early is read by registrant and client: scrape those parts first")
-    parts: dict[str, list[tuple[str, str]]] = {}
+    of_firm: dict[str, dict[str, list[str]]] = {}
     for registrant, state, client in clients:
-        name = f"{registrant}_{state or client}"
-        asks = f"client_state={state}" if state else f"client_id={client}"
-        parts.setdefault(registrant, []).append((name, asks))
+        of_firm.setdefault(registrant, {}).setdefault(state, []).append(client)
     first, last = date(1900, 1, 1), SINCE["filings"] - DAY
     count: int = cache.page("total", total, size=1).count
     seen: int = 0
@@ -202,12 +200,23 @@ def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
         known: dict[str, Record] = {}
         asked: int = 0
         of: int = cache.page(f"{listing.name}.00001", query).count
-        for name, asks in parts.get(registrant, []) if of > SPLIT else []:
+        for state, members in of_firm.get(registrant, {}).items() if of > SPLIT else []:
             if len(known) == of:
                 break
-            part = read(listing._replace(name=f"registrant_{name}", query=f"{query}&{asks}"), cache)
-            known |= part.records
-            asked += part.requests
+            parts: dict[str, str] = {state: f"client_state={state}"}
+            if (
+                not state
+                or cache.page(f"{listing.name}_{state}.00001", f"{query}&{parts[state]}").count
+                > SPLIT
+            ):
+                asked += bool(state)
+                parts = {client: f"client_id={client}" for client in members}
+            for name, asks in parts.items():
+                part: Read = read(
+                    listing._replace(name=f"{listing.name}_{name}", query=f"{query}&{asks}"), cache
+                )
+                known |= part.records
+                asked += part.requests
         got: Read = read(listing, cache, known)
         seen += got.count
         yield listing, got._replace(requests=got.requests + asked)
