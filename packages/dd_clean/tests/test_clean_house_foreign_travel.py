@@ -124,6 +124,7 @@ def test_a_row_that_adds_up_those_above_it_is_no_cost() -> None:
         (("1,600,000", "6,845.60", "", "8,445.60"), 8445.6),  # a cost that lost its point
         (("480.00", "", "", "9,999.00"), 480.0),  # the total of a trip, on its last line
         (("245.00", "14,716.10", "", "245.00"), 14961.1),  # a total that leaves the fare out
+        (("-53.43", "", "", "(53.43)"), -53.43),  # a refund
     ],
 )
 def test_the_dollars_of_a_line_that_does_not_add_up(

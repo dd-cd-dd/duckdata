@@ -129,7 +129,8 @@ def money(cell: str) -> Money:
         text, marks = bare[2], (*marks, bare[1])
     if re.fullmatch(r"\d \d{3}\.\d\d", text):  # a mark, or thousands without their comma
         return Money(None, "", marks, text)
-    text = re.sub(r"(?<=\d) (?=[.,\d]*\d)|(?<=\d\.) (?=\d\d$)", "", text.strip(" ./-+"))
+    text = text.lstrip(" ./+").rstrip(" ./-+")
+    text = re.sub(r"(?<=\d) (?=[.,\d]*\d)|(?<=\d\.) (?=\d\d$)", "", text)
     text = re.sub(r"\b(\d{1,3})\.(?=\d{3}\.\d)", r"\1,", text)  # a full stop for a comma
     if not (number := re.search(r"\d[\d,]*(?:\.\d*)?|\.\d+", text)):
         return Money(None, text, marks, "")
@@ -139,7 +140,7 @@ def money(cell: str) -> Money:
     figure: str = re.sub(r",(\d\d)$", r".\1", number[0]).replace(",", "")
     negative: bool = before.endswith("-") or (before.endswith("(") and after.startswith(")"))
     words: str = " ".join(f"{before.rstrip('-(')} {after.lstrip(')')}".replace("$", "").split())
-    return Money(-float(figure) if negative else float(figure), words.strip(" .-"), marks, "")
+    return Money(0.0 - float(figure) if negative else float(figure), words.strip(" .-"), marks, "")
 
 
 def _grid(rows: Sequence[str]) -> tuple[Span, ...]:
