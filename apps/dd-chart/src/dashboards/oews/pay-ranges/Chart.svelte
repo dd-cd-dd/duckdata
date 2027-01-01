@@ -83,6 +83,9 @@
       aria-valuetext={active && describe(active)}
       onfocus={step}
       oninput={step}
+      onkeydown={(e) => {
+        if (e.key === "Escape") pointed = undefined;
+      }}
       onblur={() => {
         pointed = undefined;
       }}

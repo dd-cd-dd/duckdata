@@ -31,21 +31,26 @@
       bind:value={chosen}
     />
     <FamilyKey />
-    <input
-      class="sr-only"
-      type="range"
-      min="0"
-      max={period.occupations.length - 1}
-      value={Math.max(0, at)}
-      aria-label="Occupations by starting pay: arrow keys step through them"
-      aria-valuetext={o
-        ? `${o.name}: pay ${formatChange(o.change.pay)}, jobs ${formatChange(o.change.jobs)}`
-        : "no occupation"}
-      onfocus={() => point(period.occupations[Math.max(0, at)])}
-      oninput={(e) => point(period.occupations[e.currentTarget.valueAsNumber])}
-      onblur={() => point(undefined)}
-    />
-    <div class="grid gap-x-6 gap-y-4 md:grid-cols-2">
+    <div
+      class="relative grid gap-x-6 gap-y-4 rounded outline-offset-4 outline-ink has-[input:focus-visible]:outline-2 md:grid-cols-2"
+    >
+      <input
+        class="sr-only"
+        type="range"
+        min="0"
+        max={period.occupations.length - 1}
+        value={Math.max(0, at)}
+        aria-label="Occupations by starting pay: arrow keys step through them"
+        aria-valuetext={o
+          ? `${o.name}: pay ${formatChange(o.change.pay)}, jobs ${formatChange(o.change.jobs)}`
+          : "no occupation"}
+        onfocus={() => point(period.occupations[Math.max(0, at)])}
+        oninput={(e) => point(period.occupations[e.currentTarget.valueAsNumber])}
+        onkeydown={(e) => {
+          if (e.key === "Escape") point(undefined);
+        }}
+        onblur={() => point(undefined)}
+      />
       <Panel {periods} {period} measure="pay" title="Change in median pay" bind:pointed />
       <Panel {periods} {period} measure="jobs" title="Change in jobs" bind:pointed />
     </div>
