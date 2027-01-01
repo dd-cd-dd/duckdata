@@ -176,6 +176,7 @@ Every raw table and column goes somewhere, but for those [left out](#deliberatel
 | `expenses_method`, `expenses_method_display` | One letter, `A` to `C`, which old filings have in capitals and newer ones not; and a short name of ours |
 | `registrant_country`, `registrant_ppb_country`, `registrant_state` | Sent as a name or a code alone; the other is looked up in `codes`. Canadian provinces are in no list, so their code is their name |
 | `lobbying_activities[].foreign_entity_issues` | The text, and `is_foreign_interest_asked`, which tells a blank answer from a form that does not ask |
+| `client.client_id` | `client_senate_id`. LDA.gov writes `New` for a client that has no number yet, which is null here |
 | `constants` | `codes` |
 | `listings` | `coverage`, a row per part. Parts that have not landed are in it |
 | `unlisted` | `unlisted_date` on the record itself. It stays, and is not `is_latest` |

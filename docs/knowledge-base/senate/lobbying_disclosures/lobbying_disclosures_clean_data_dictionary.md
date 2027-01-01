@@ -54,7 +54,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `registrant_house_id` | varchar | Null in 18%. | The House's number of the registrant, where it has one. | `registrant.house_registrant_id` |
 | `registrant_name` | varchar | Always. | Their name now, as in registrants. | `registrant.name` |
 | `client_id` | bigint | Always. | For whom; joins clients. [Identifiers](identifiers_and_matching.md#two-numbers-for-a-client). | `client.id` |
-| `client_senate_id` | varchar | Always. | Number of the client within its registrant. | `client.client_id` |
+| `client_senate_id` | varchar | Can be null; none is. | Number of the client within its registrant; null while it has none. | `client.client_id` |
 | `client_name` | varchar | Always. | The client's name now, as in clients. | `client.name` |
 | `is_self_lobbying` | boolean | Null in 62%. | Whether the registrant lobbies for itself; null where not stated, as on most firms'. | `client.client_self_select` |
 | `is_client_government_entity` | boolean | Null in 22%. | Whether the client is a state or local government; null where not stated. | `client.client_government_entity` |
@@ -365,7 +365,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | Field | Type | Presence | Semantics | Raw |
 |---|---|---|---|---|
 | `client_id` | bigint | Always. | LDA.gov's id of the client at this registrant. | `id` |
-| `client_senate_id` | varchar | Always. | Number of the client within its registrant; as in the House's copy. [Two numbers](identifiers_and_matching.md#two-numbers-for-a-client). | `client_id` |
+| `client_senate_id` | varchar | Can be null; none is. | Number of the client within its registrant; null while it has none. [Two numbers](identifiers_and_matching.md#two-numbers-for-a-client). | `client_id` |
 | `client_name` | varchar | Always. | The client. | `name` |
 | `registrant_id` | bigint | Always. | Who lobbies for it; joins registrants. | `registrant.id` |
 | `registrant_house_id` | varchar | Null in 21%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |

@@ -23,7 +23,7 @@ create table lake.data.senate.lobbying_disclosures.filings (
     registrant_house_id varchar,
     registrant_name varchar not null,
     client_id bigint not null,
-    client_senate_id varchar not null,
+    client_senate_id varchar,
     client_name varchar not null,
     is_self_lobbying boolean,
     is_client_government_entity boolean,
@@ -314,7 +314,7 @@ create table lake.data.senate.lobbying_disclosures.registrants (
 
 create table lake.data.senate.lobbying_disclosures.clients (
     client_id bigint not null,
-    client_senate_id varchar not null,
+    client_senate_id varchar,
     client_name varchar not null,
     registrant_id bigint not null,
     registrant_house_id varchar,
@@ -452,7 +452,7 @@ comment on column lake.data.senate.lobbying_disclosures.filings.registrant_name 
 comment on column lake.data.senate.lobbying_disclosures.filings.client_id is
 'For whom; joins clients';
 comment on column lake.data.senate.lobbying_disclosures.filings.client_senate_id is
-'Number of the client within its registrant';
+'Number of the client within its registrant; null while it has none';
 comment on column lake.data.senate.lobbying_disclosures.filings.client_name is
 'The client''s name now, as in clients';
 comment on column lake.data.senate.lobbying_disclosures.filings.is_self_lobbying is
@@ -1028,7 +1028,7 @@ is three clients.';
 comment on column lake.data.senate.lobbying_disclosures.clients.client_id is
 'LDA.gov''s id of the client at this registrant';
 comment on column lake.data.senate.lobbying_disclosures.clients.client_senate_id is
-'Number of the client within its registrant; as in the House''s copy';
+'Number of the client within its registrant; null while it has none';
 comment on column lake.data.senate.lobbying_disclosures.clients.client_name is
 'The client';
 comment on column lake.data.senate.lobbying_disclosures.clients.registrant_id is

@@ -53,11 +53,11 @@ def test_who_is_named_by_a_filing_alone_is_in_the_directories(lake: Execute) -> 
         "from registrants order by 1"
     ) == [(101, "03001", "SMITH & LEE LLP", True), (102, None, "OLD GUILD", False)]
     assert found(
-        "select client_id, effective_date, effective_date_text, is_self_lobbying, unlisted_date "
+        "select client_id, client_senate_id, effective_date, effective_date_text, unlisted_date "
         "from clients order by 1"
     ) == [
-        (201, None, "1899-12-30", False, date(2026, 10, 21)),
-        (202, None, None, True, None),
+        (201, "12", None, "1899-12-30", date(2026, 10, 21)),
+        (202, None, None, None, None),
     ]
 
 

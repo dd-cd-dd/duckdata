@@ -27,7 +27,7 @@ class Build(NamedTuple):
     """Columns that few rows fill, and that all may lose."""
 
 
-_NUMBERS: Final = frozenset({"id", "house_registrant_id", "client_id"})
+_NUMBERS: Final = frozenset({"id", "house_registrant_id"})
 _FLAGS: Final = frozenset({"client_government_entity", "client_self_select", "new"})
 
 
@@ -246,7 +246,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("client_id",),
         f"""
         select c.id as client_id,
-            c.client_id::varchar as client_senate_id,
+            nullif(c.client_id::varchar, 'New') as client_senate_id,
             tidy(c.name) as client_name,
             c.registrant_id, r.registrant_house_id, r.registrant_name,
             tidy(c.general_description) as client_description,

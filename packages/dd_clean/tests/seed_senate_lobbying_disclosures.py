@@ -128,7 +128,7 @@ _YEAR_END: Final[dict[str, Json]] = _NO_LISTS | {
     "filing_period": "year_end",
     "filing_period_display": "Year-End (July 1 - Dec 31)",
     "registrant": _registrant(102, "OLD GUILD"),
-    "client": _client(202, "OLD GUILD", client_self_select=True),
+    "client": _client(202, "OLD GUILD", client_id="New", client_self_select=True),
     "expenses_method": "A",
     "expenses_method_display": "A",
 }
