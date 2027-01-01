@@ -1,6 +1,6 @@
 # The Members' Representational Allowance
 
-One budget a year for each Member's staff, travel, offices and mail, the MRA ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). The lines show what was spent of it (`program` `OFFICIAL EXPENSES OF MEMBERS`); the amount itself is **only in the PDF**, in the last part of each [book](printed_book.md#members-allowances). Figures here are read from the books and lines landed 2026-12-31.
+One budget a year for each Member's staff, travel, offices and mail, the MRA ([2 U.S.C. 5341](https://uscode.house.gov/us/usc/t2/s5341/)). The lines show what was spent of it (`program` `OFFICIAL EXPENSES OF MEMBERS`); the amount itself is in no CSV, **only in the PDF**, in the last part of each [book](printed_book.md#members-allowances), and from there in the clean table [`allowances`](clean_tables.md#books-read-for-their-other-tables). Figures here are read from the books and lines landed 2026-12-31.
 
 ## Amounts by year
 

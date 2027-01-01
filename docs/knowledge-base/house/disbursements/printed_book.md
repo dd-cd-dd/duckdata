@@ -22,15 +22,19 @@ The body repeats the CSV: all 1,507 office totals of 2026 Q3 are printed in it. 
 
 ## What only the book has
 
-| Table | Books | Since |
-|---|---|---|
-| Statement of Accountability and transactions by appropriation | All 69 | 2009 Q3 |
-| Members' allowances with state and district | All 69 | 2009 Q3 |
-| Mass mailings and communications in one table | 7 | 2009 Q3 to 2011 Q1 |
-| Mass mailings (by post) | 62 | 2011 Q2 |
-| Mass communications (all else) | 62 | 2011 Q2 |
-| Listing of Excluded Information | 54 | 2013 Q2; no such heading before |
-| Index of officers and employees | All 69 | 2009 Q3 |
+All are [read into clean tables](clean_tables.md#books-read-for-their-other-tables).
+
+| Table | Books | Since | Clean table |
+|---|---|---|---|
+| Statement of Accountability | All 69 | 2009 Q3 | `accountability` |
+| Summary of Transactions by Appropriations | All 69 | 2009 Q3 | `appropriations` |
+| General fund receipts, and Members' gifts of salary | All 69 | 2009 Q3 | `general_fund_receipts` |
+| Members' allowances with state and district | All 69 | 2009 Q3 | `allowances` |
+| Mass mailings and communications in one table | 7 | 2009 Q3 to 2011 Q1 | `mass_communications`, `both` |
+| Mass mailings (by post) | 62 | 2011 Q2 | `mass_communications`, `mailings` |
+| Mass communications (all else) | 62 | 2011 Q2 | `mass_communications`, `communications` |
+| Listing of Excluded Information | 54 | 2013 Q2; no such heading before | `excluded_payees` |
+| Index of officers and employees | All 69 | 2009 Q3 | `employee_index` |
 
 ## Statement of Accountability
 
@@ -42,7 +46,7 @@ One page: what was there at the start of the quarter, what came in, what was spe
 | Lapsed appropriations transferred to the general fund of the Treasury | 7,194,610.60 |
 | Deposited in the general fund | 14,702.92 |
 
-The next two pages split this by appropriation and fiscal year, with the balance before and after, transfers in, and "net disbursements". Their total, 491,077,813.39, is the three lines above together. So **net disbursements of a July to September book include money that lapsed**: appropriations two years past their year end at exactly zero. In 2026 Q3 that is the 2024 line of the Members' allowances ($6,966,903.35), the Attending Physician and Joint Taxation. Do not read those as spending.
+The next two pages split this by appropriation and fiscal year, with the balance before and after, transfers in, and "net disbursements". Their total, 491,077,813.39, is the three lines above together. So **net disbursements include money that lapsed** since 2013 Q4, before that the transfers do: appropriations two years past their year end at exactly zero, mostly in the July to September book. In 2026 Q3 that is the 2024 line of the Members' allowances ($6,966,903.35), the Attending Physician and Joint Taxation. Do not read those as spending.
 
 ### Why the lines add up to more
 
@@ -50,44 +54,58 @@ The next two pages split this by appropriation and fiscal year, with the balance
 
 - **Three quarters of it is revolving funds** (stationery, equipment, telecommunications, child care): $236.7 million of the $316.3 million. Such a fund buys telephones or paper, and offices pay it for them. The lines show both the purchase and the office's charge. The statement shows the fund net of what it took in: $0.18 million in 2026 Q3, against $6.49 million of lines. Receipts go straight back into such a fund, by [definition](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms).
 - **So the lines count some spending twice:** once when the fund buys and once when the office is charged. To count money that left the House, leave the `GL` charges in and the revolving funds' offices out, or use the statement. Offices: `STATIONERY`, `NET EXP OF EQUIP`, `NET EXPENSES TELECOMMUNICATION`, `HOUSE CHILD CARE CENTER`.
-- **The rest, $79.6 million, changes sign** from quarter to quarter, between -$5.0 million and $7.8 million. Members' allowances alone, from 2022 Q4 on, are off by -$2.6 million to $2.0 million in quarters without a lapse. That looks like entries posted in one quarter and counted in the next. Cause unverified: no House page explains the difference.
+- **Bills entered on the last days of a quarter are counted when they are paid, in the next.** In 2026 Q3 the lines of the Joint Committee on Taxation exceed its statement by $25,314.60: to the cent its four `AP` lines of September 29. Such a difference is reversed later: the committee's differences of 2009 Q4 to 2026 Q2 add up to $0.00, taking off what lapsed. Where nobody waits for payment there is none: Members' interns, all pay, are $4,863,173.12 in both. No House page says so; it follows from the figures.
+- **Not explained:** outside the revolving funds the differences do not cancel out. From 2016 Q2 to 2026 Q3 they add up to $77.0 million, when unpaid bills alone would leave about nothing. Which office they come from cannot be told: from 2016 no line names its appropriation.
+
+The $10,108,395.15 of 2026 Q3, $493,976,895.02 of lines against $483,868,499.87:
+
+| Part | Lines, $ | Statement, $ | Difference, $ |
+|---|---:|---:|---:|
+| Telecommunications | 3,117,267.03 | 432,317.81 | 2,684,949.22 |
+| Equipment | 1,056,536.42 | -237,033.49 | 1,293,569.91 |
+| Stationery | 1,276,169.75 | 24,262.59 | 1,251,907.16 |
+| Child care | 1,040,240.54 | -37,623.89 | 1,077,864.43 |
+| House Services and House Recording funds, whose lines cannot be told from others | | -302,445.63 | 302,445.63 |
+| All else, without what lapsed | 487,486,681.28 | 483,989,022.48 | 3,497,658.80 |
+
+The last row fits late bills: `AP` lines of the last two working days outside the funds came to $3.74 million more than those of the quarter before. It is not proven to the cent, as it is for the Joint Committee.
 
 ## Members' allowances
 
-Name, state, district (`00` at large) and the year's amount, on the pages before the index: 3242 to 3255 of the 2026 Q3 book, 927 to 940 of its volume 3. It is the one table with a Member's **correct district in every quarter**, which the [office codes](offices_and_members.md#the-district-in-a-code-can-be-out-of-date) lack before 2025 Q3. Vacant seats are listed as `20th District of Florida`. Amounts by year: [member_allowances.md](member_allowances.md#amounts-by-year).
+Name, state, district (`00` at large) and the year's amount, on the pages before the index: 3242 to 3255 of the 2026 Q3 book, 927 to 940 of its volume 3. It is the one table with a Member's **correct district in every quarter**, which the [office codes](offices_and_members.md#the-district-in-a-code-can-be-out-of-date) lack before 2025 Q3; `allowances.organization` ties it to the office. Vacant seats are listed as `20th District of Florida`. Amounts by year: [member_allowances.md](member_allowances.md#amounts-by-year).
 
 ## Mass mailings and mass communications
 
 A mass mailing is unsolicited mail of the same content to 500 people or more over the legislative year; a mass communication the same by other means: telephone, text, e-mail, internet. Mail is tabled under [P.L. 104-197, section 311](https://uscode.house.gov/us/usc/t2/s506/), the rest under CHA's resolution 110-10; the books cite both. One row per Member: pieces, pieces per address of the district, cost, cost per address.
 
-Sums over the tables as first printed:
+Sums over the current rows of `mass_communications`, amendments applied. Until 2011 Q1 one table has both: 628.7 million pieces for $82.5 million.
 
 | Year | Mail pieces, million | Mail cost, $ million | Other messages, million | Other cost, $ million |
 |---|---:|---:|---:|---:|
-| 2009 Q3 to 2011 Q1 | one table for both | | | |
-| 2012 | 61.5 | 22.95 | 1,114 | 7.39 |
-| 2013 | 40.0 | 15.27 | 801 | 5.72 |
-| 2014 | 40.2 | 15.75 | 623 | 5.14 |
-| 2015 | 42.2 | 16.73 | 568 | 5.64 |
-| 2016 | 42.3 | 15.87 | 769 | 4.80 |
-| 2017 | 45.5 | 16.15 | 603 | 6.29 |
-| 2018 | 56.7 | 19.70 | 1,012 | 5.04 |
-| 2019 | 46.7 | 16.36 | 959 | 6.16 |
-| 2020 | 63.5 | 20.80 | 2,387 | 11.09 |
-| 2021 | 60.3 | 21.99 | 2,439 | 10.88 |
-| 2022 | 79.0 | 35.51 | 5,027 | 19.07 |
-| 2023 | 71.8 | 35.01 | 4,052 | 22.64 |
-| 2024 | 66.0 | 31.88 | 5,571 | 29.81 |
-| 2025 | 38.8 | 20.75 | 2,396 | 26.47 |
-| 2026, to Q3 | 33.8 | 18.58 | 3,382 | 30.59 |
+| 2011, from Q2 | 78.0 | 28.08 | 889 | 7.43 |
+| 2012 | 62.0 | 23.16 | 1,128 | 7.45 |
+| 2013 | 40.0 | 15.35 | 807 | 5.74 |
+| 2014 | 40.1 | 15.80 | 632 | 5.11 |
+| 2015 | 42.1 | 16.67 | 569 | 5.67 |
+| 2016 | 42.3 | 15.88 | 770 | 4.82 |
+| 2017 | 45.5 | 16.20 | 604 | 6.31 |
+| 2018 | 56.8 | 19.84 | 1,013 | 5.07 |
+| 2019 | 45.5 | 16.37 | 961 | 6.15 |
+| 2020 | 63.7 | 20.82 | 2,391 | 11.18 |
+| 2021 | 60.2 | 21.93 | 2,438 | 10.92 |
+| 2022 | 79.1 | 35.57 | 5,031 | 19.14 |
+| 2023 | 72.0 | 35.19 | 5,500 | 22.68 |
+| 2024 | 66.2 | 32.02 | 5,572 | 29.23 |
+| 2025 | 39.2 | 20.87 | 2,424 | 26.89 |
+| 2026, to Q3 | 33.9 | 18.58 | 3,277 | 30.65 |
 
-Read by pattern from the PDF text, so good to a few rows per quarter; 2016 uses the corrected fourth quarter ([below](#errors-in-the-books)). The quarter with the most mail is the last of each odd year. Mass mail is barred for a time before an election ([39 U.S.C. 3210](https://uscode.house.gov/us/usc/t39/s3210/)).
+The quarter with the most mail is the last of each odd year. Mass mail is barred for a time before an election ([39 U.S.C. 3210](https://uscode.house.gov/us/usc/t39/s3210/)).
 
 Costs here include printing and production, so they overlap `FRANKED MAIL` and `PRINTING AND REPRODUCTION` in the lines and must not be added to them. Names are spelt by hand: `Honroable`, `Bean, Andy` for Aaron Bean. The material itself is on [masscommsdisclosure.house.gov](https://masscommsdisclosure.house.gov/).
 
 ## Amended tables
 
-Most books reprint mail or message tables of earlier quarters for the Members whose numbers changed, headed "Amended". They hold only those Members, the right figure for them, and are the only revision the House marks. A full series takes the first table of a quarter and replaces Members found in any later amended one.
+Most books reprint mail or message tables of earlier quarters for the Members whose numbers changed, headed "Amended". They hold only those Members, the right figure for them, and are the only revision the House marks. A full series takes the first table of a quarter and replaces Members found in any later amended one: `mass_communications` with `is_current`.
 
 ## Errors in the books
 
@@ -99,6 +117,13 @@ Most books reprint mail or message tables of earlier quarters for the Members wh
 | 2013 Q2 | The lines of 2013 HON. SANFORD D. BISHOP, JR. for supplies add up to $8,734.04, $351.00 more than the total under them; his program and office totals are as much too low | The lines or the totals: which is right is not stated |
 | 2014 Q2 | The summary of FISCAL YEAR 2014 OEM has -$28,100.25 for equipment, the lines $10,633.75 | Which is right is not stated |
 | 2014 Q3, 2015 Q2, 2015 Q3 | Government contributions have, 200 pages after the first, a second summary of totals without a line: $200,000.00 of the year to date; $719,855.00; -$719,855.00 | The lines, which agree with the first; the amounts are in `totals` |
+| 2011 Q2 | In the summary, Hearing Room Activity ends $2,000.00 too high and the 2010 line of Allowances and Expenses as much too low | The column totals are right |
+| 2014 Q3 | In the summary, six lines do not add up across, by $20.00 to $1,497.00, which cancel out | The column totals are right |
+| 2015 Q3, 2016 Q2 | Total funds available is not the sum of the lines above it: 849,513,125.60, not 578,225,470.43; 1,180,017,397.55, not 884,351,923.08 | The balances, which agree with the summary |
+| 2025 Q4 | The 2024 line of the Members' allowances begins $10.01 too high or ends as much too low, and the total before is $10.01 less than its column | Which is right is not stated |
+| 2011 Q2 to 2011 Q4, 2013 Q1, 2014 | The allowance table lacks seats: one in 2011, three in 2013 Q1, two to four in 2014, two of them printed under another district (Bill Shuster `PA 01`, Trey Gowdy `SC 06`) | The table of a quarter without the gap |
+| 2017 Q2 | The allowance table has three caucuses, `AA CM`, with $1,342,633.00 | `state <> 'AA'` leaves them out |
+| 2011 Q2 to 2023 Q4 | 47 rows of mail or messages, in 14 books, have an average per address that does not fit the other, as Gary Peters in 2011 | `table_parses.failed_checks` has each |
 
 ## The 69 books
 

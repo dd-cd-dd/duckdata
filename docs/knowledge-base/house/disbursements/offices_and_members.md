@@ -190,8 +190,8 @@ What follows:
 | Quarters | Key | Checked |
 |---|---|---|
 | From 2025 Q3 | First four characters of `organization_code` and the date | Against the Clerk's [MemberData.xml](https://clerk.house.gov/xml/lists/MemberData.xml) of 2026-12-22 (2026-12-31): all 441 `statedistrict` values are found in 2026 Q3, and 435 of 445 offices agree on the surname too. Five differ by an accent (`GARCIA`, `García`), four had left during the year, one is Swalwell |
-| 2022 Q4 to 2025 Q2 | A Member's own `vendor_id`, next paragraph; for the rest the name, with the district from the book's [allowance table](printed_book.md#members-allowances) | Below |
-| Before 2022 Q4 | The name alone, against the Members of that year or the same table of the book | |
+| 2022 Q4 to 2025 Q2 | A Member's own `vendor_id`, next paragraph; for the rest the name, with the district from the book's [allowance table](printed_book.md#members-allowances): join `allowances` on `quarter` and `organization` | Below |
+| Before 2022 Q4 | The name alone, against the Members of that year or the same table, back to 2009 Q3 | |
 
 **A Member's vendor ID has the better district.** Expenses claimed back by a Member have a `vendor_id` of `MEM`, state, district and three letters: Pete Sessions is `MEMTX17SEP` while his office is `TX32SEP`. 597 such IDs from 2022 Q4 on. Where payee and office have the same name, its district agreed with the book's for all but 1 to 4 of the 119 to 215 Members compared in each of eight quarters, 2022 Q4 to 2026 Q3; Mike Kelly (`MEMPA03KEM`, PA-16) is still wrong. Not every Member claims something: 375 of 445 offices have such a line in 2026 Q3.
 

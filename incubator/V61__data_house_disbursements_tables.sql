@@ -32,7 +32,7 @@ comment on column lake.data.house.disbursements.accountability.quarter is
 comment on column lake.data.house.disbursements.accountability.period_quarter is
 'Calendar quarter the statement is of: not that of the book where it corrects or repeats the one before';
 comment on column lake.data.house.disbursements.accountability.period_start is
-'First day of the period as printed: January 3 of an odd year, or January 1';
+'First day of the period as printed';
 comment on column lake.data.house.disbursements.accountability.period_end is
 'Last day of the period as printed';
 comment on column lake.data.house.disbursements.accountability.is_current is
@@ -248,7 +248,7 @@ The cost is also in transactions, as printing, franked mail or advertising: do n
 comment on column lake.data.house.disbursements.mass_communications.quarter is
 'Calendar quarter of the book, as 2026Q3';
 comment on column lake.data.house.disbursements.mass_communications.period_quarter is
-'Calendar quarter the messages were sent in: before quarter for an amended row, back to 2008Q4';
+'Calendar quarter the messages were sent in: before quarter for an amended row, back to 2009Q1';
 comment on column lake.data.house.disbursements.mass_communications.period_start is
 'First day of the period as printed';
 comment on column lake.data.house.disbursements.mass_communications.period_end is

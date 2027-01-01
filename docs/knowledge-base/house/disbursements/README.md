@@ -45,8 +45,8 @@ Until 2010 Q3 each computer bought has a line of its own, so lines fall after. C
 11. **Negative amounts are real.** 154,854 lines: refunds, corrections, and credits for flags and supplies sold on. Never drop them. [Negative lines](coverage_and_comparability.md#negative-lines).
 12. **Government contributions are not in any office's budget.** $1.5 billion of retirement, health and payroll tax since 2022 Q4 is one House-wide account. [Benefits](payees_and_pay.md#benefits).
 13. **The `summary` files leave out earlier budget years:** 3% to 30% of a quarter's spending. Add up the lines instead. [Summary](coverage_and_comparability.md#what-summary-leaves-out).
-14. **The lines add up to more than the book's own statement of accountability,** by $1.4 to $12.2 million a quarter. Three quarters of it is revolving funds, which the statement shows net. [Why](printed_book.md#why-the-lines-add-up-to-more).
-15. **Some facts are only in the PDFs:** each Member's budget for the year, balances by appropriation, mass mailings, names withheld a quarter earlier. [The book](printed_book.md).
+14. **The lines add up to more than the book's own statement of accountability,** by $1.4 to $12.2 million a quarter. Three quarters of it is revolving funds, which the statement shows net; some is bills entered in one quarter and paid in the next. [Why](printed_book.md#why-the-lines-add-up-to-more).
+15. **Some facts are in no CSV, only in the PDFs:** each Member's budget for the year, balances by appropriation, mass mailings, names withheld a quarter earlier. They are [read into clean tables](clean_tables.md#books-read-for-their-other-tables).
 16. **Closed-session witnesses are `WITNESS`.** Their names follow, without amounts, in the next book. [Withheld names](law_and_rules.md#names-withheld-for-a-quarter).
 17. **The 2016 Q4 book prints the mass mailing table of 2016 Q3.** The right one is in the 2017 Q3 book. [Errors in the books](printed_book.md#errors-in-the-books).
 

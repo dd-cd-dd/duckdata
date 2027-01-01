@@ -1,6 +1,6 @@
 # House disbursements: clean tables data dictionary (`duckdata.data.house.disbursements.*`)
 
-Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types from [V59](../../../../incubator/V59__data_house_disbursements.sql) and [V60](../../../../incubator/V60__data_house_disbursements_books.sql). Counts are of the files as landed 2026-12-31: CSVs of 2016 Q1 to 2026 Q3, books since 2009 Q3.
+Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types from [V59](../../../../incubator/V59__data_house_disbursements.sql), [V60](../../../../incubator/V60__data_house_disbursements_books.sql) and [V61](../../../../incubator/V61__data_house_disbursements_tables.sql). Counts are of the files as landed 2026-12-31: CSVs of 2016 Q1 to 2026 Q3, books since 2009 Q3.
 
 ## Tables
 
@@ -12,13 +12,21 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | [`duckdata.data.house.disbursements.totals`](#duckdatadatahousedisbursementstotals) | One row per printed total: (`quarter`, `file_kind`, `line_no`). | 683,213 | `detail`, `summary`, `documents` |
 | [`duckdata.data.house.disbursements.office_pages`](#duckdatadatahousedisbursementsoffice_pages) | One row per page and office on it: (`document_id`, `page_no`, `organization`). | 272,645 | `documents` |
 | [`duckdata.data.house.disbursements.parses`](#duckdatadatahousedisbursementsparses) | One row per PDF, how it was read: `document_id`. | 73 | `documents` |
+| [`duckdata.data.house.disbursements.allowances`](#duckdatadatahousedisbursementsallowances) | One row per Member or vacant seat of a book's table: (`document_id`, `line_no`). | 30,936 | `documents` |
+| [`duckdata.data.house.disbursements.accountability`](#duckdatadatahousedisbursementsaccountability) | One row per statement: (`document_id`, `period_quarter`). | 71 | `documents` |
+| [`duckdata.data.house.disbursements.appropriations`](#duckdatadatahousedisbursementsappropriations) | One row per appropriation and its years, of a statement: (`document_id`, `line_no`). | 3,515 | `documents` |
+| [`duckdata.data.house.disbursements.general_fund_receipts`](#duckdatadatahousedisbursementsgeneral_fund_receipts) | One row per receipt of a statement: (`document_id`, `line_no`). | 284 | `documents` |
+| [`duckdata.data.house.disbursements.mass_communications`](#duckdatadatahousedisbursementsmass_communications) | One row per Member, kind and table: (`document_id`, `line_no`). | 58,674 | `documents` |
+| [`duckdata.data.house.disbursements.excluded_payees`](#duckdatadatahousedisbursementsexcluded_payees) | One row per name listed: (`document_id`, `line_no`). | 165 | `documents` |
+| [`duckdata.data.house.disbursements.employee_index`](#duckdatadatahousedisbursementsemployee_index) | One row per name and page given: (`document_id`, `line_no`). | 995,612 | `documents` |
+| [`duckdata.data.house.disbursements.table_parses`](#duckdatadatahousedisbursementstable_parses) | One row per PDF and table, how it was read: (`document_id`, `table_name`). | 511 | `documents` |
 | [`duckdata.data.house.disbursements.files`](#duckdatadatahousedisbursementsfiles) | One row per file offered: (`quarter`, `kind`). | 159 | `files` |
 | [`duckdata.data.house.disbursements.documents`](#duckdatadatahousedisbursementsdocuments) | One row per PDF: `document_id`. | 73 | `documents` |
 | [`duckdata.data.house.disbursements.pages`](#duckdatadatahousedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`). | 210,969 | `documents` |
 
 | All tables | |
 |---|---|
-| Rebuilt | `documents` and `pages` by PDF, `files` whole, the others by quarter and together. |
+| Rebuilt | `documents` and `pages` by PDF; `files` whole; `table_parses` and the seven tables it checks whole and together; the others by quarter and together. |
 | Presence | "Always" is a not-null constraint; else the rows that have a value. 1,950,764 rows of `transactions` are of 2022 Q4 or later, when the CSVs gained six columns. |
 | Row order | Not guaranteed: use `order by`. |
 | Lineage columns | `dd_effective_date`, `dd_as_at_date`, `dd_sourced_at` end every table, as in raw: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage). |
@@ -135,7 +143,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `quarter` | varchar | Always. | Calendar quarter of the report, as 2026Q3. |
 | `parse_status` | varchar | Always. | complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), lines_unread (see unread_lines), in_csvs (not read: its quarter has CSVs) or part_of_book (not read: a volume). |
 | `first_page` | integer | 26. | First page of the PDF with offices, from 1; null, as all counts, for a PDF not read. |
-| `last_page` | integer | 26. | Last page of the PDF with offices. Mail and allowance tables and the index follow: only pages has them. |
+| `last_page` | integer | 26. | Last page of the PDF with offices. The tables after them: table_parses. |
 | `transaction_count` | integer | 26. | Rows of transactions. |
 | `summary_count` | integer | 26. | Rows of summary. |
 | `total_count` | integer | 26. | Rows of totals. |
@@ -145,6 +153,136 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `sums_reconciled` | integer | 26. | Of those, the ones equal to the cent. |
 | `unreconciled` | varchar[] | Always. | Each of the others, with both figures. Empty if none. |
 | `unread_lines` | varchar[] | Always. | Page and text of each line among the offices that could not be read. Empty if none. |
+
+## `duckdata.data.house.disbursements.allowances`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
+| `allowance_year` | integer | Always. | Legislative year of the allowance, January 3 to January 2. |
+| `amends` | varchar | 450. | What a second, amended table of the book corrects: 2017Q3, or the year 2016. Null for the quarter's own table. |
+| `member_name` | varchar | Always. | Member as printed: Bishop, Sanford D. Jr. A vacant seat is 20th District of Florida; 2017Q2 has three caucuses. |
+| `state` | varchar | Always. | Postal code of the state or territory; AA for a caucus. AS and MP where the book has AQ and NMI. |
+| `district` | varchar | Always. | District as two digits, 00 at large; CM for a caucus. Misprinted in 2014 for Shuster (PA 01, not 09) and Gowdy (SC 06, not 04). |
+| `amount_usd` | decimal(18,2) | Always. | Allowance, in dollars. |
+| `organization` | varchar | 30,563. | The Member's office of that budget year; with quarter joins offices and transactions. Matched by name: null where not exactly one office of the quarter has it, as for a vacant seat. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.accountability`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `period_quarter` | varchar | Always. | Calendar quarter the statement is of: not that of the book where it corrects or repeats the one before. |
+| `period_start` | date | Always. | First day of the period as printed. |
+| `period_end` | date | Always. | Last day of the period as printed. |
+| `is_current` | boolean | Always. | Whether no later book prints the statement of this quarter again. |
+| `opening_balance_usd` | decimal(18,2) | Always. | Unexpended balance at the start of the period, in dollars. |
+| `appropriations_usd` | decimal(18,2) | Always. | Appropriated in the period, in dollars, less what was transferred or taken back: can be below zero. |
+| `receipts_usd` | decimal(18,2) | Always. | Received for the general fund of the Treasury, Members' gifts of salary among it, in dollars. |
+| `available_usd` | decimal(18,2) | Always. | Total funds available, in dollars: the three before together, misprinted in 2015Q3 and 2016Q2. |
+| `disbursements_usd` | decimal(18,2) | Always. | Disbursements for salaries and expenses and canceled checks, in dollars. |
+| `architect_usd` | decimal(18,2) | 4. | Transferred to the Architect of the Capitol, in dollars. Null where the statement has no such line. |
+| `lapsed_usd` | decimal(18,2) | 29. | Lapsed appropriations given back to the Treasury, in dollars. Null where the statement has no such line. |
+| `deposited_usd` | decimal(18,2) | Always. | Receipts deposited in the general fund, in dollars. |
+| `total_disbursed_usd` | decimal(18,2) | Always. | Total funds disbursed, in dollars: the four before together. |
+| `closing_balance_usd` | decimal(18,2) | Always. | Unexpended balance at the end of the period, in dollars. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.appropriations`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `period_quarter` | varchar | Always. | Calendar quarter the summary is of: not that of the book where it corrects or repeats the one before. |
+| `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
+| `is_current` | boolean | Always. | Whether no later book prints the summary of this quarter again. |
+| `appropriation` | varchar | Always. | Appropriation or fund, as printed: Members' Representational Allowance. Names change a little over the years. |
+| `available_years` | varchar | 3,263. | Fiscal years it can be spent for: 2026, 2026/2027 or no year. Null where none is printed. |
+| `opening_balance_usd` | decimal(18,2) | Always. | Balance before, in dollars. |
+| `transfers_usd` | decimal(18,2) | 3,342. | Appropriated or moved in, in dollars; below zero for what left. Turned to this sign until 2011Q1, which prints what left above zero. Null where the cell is blank. |
+| `net_disbursements_usd` | decimal(18,2) | 3,467. | Spent, in dollars, less what a revolving fund took in: below zero if that was more. From 2013Q4 also counts a balance that lapsed, until then in transfers_usd. Null where the cell is blank. |
+| `closing_balance_usd` | decimal(18,2) | Always. | Balance after, in dollars. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.general_fund_receipts`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `period_quarter` | varchar | Always. | Calendar quarter the receipts are of: not that of the book where it corrects or repeats the one before. |
+| `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
+| `is_current` | boolean | Always. | Whether no later book prints the receipts of this quarter again. |
+| `kind` | varchar | Always. | miscellaneous (one row a quarter) or gift (a Member's gift to reduce the public debt). |
+| `member_name` | varchar | 213. | Who gave, as printed: Stefanik, Elise M. Spellings vary. Null but for a gift, and for one of 2022Q4 without a name. |
+| `amount_usd` | decimal(18,2) | Always. | Received, in dollars. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.mass_communications`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `period_quarter` | varchar | Always. | Calendar quarter the messages were sent in: before quarter for an amended row, back to 2009Q1. |
+| `period_start` | date | Always. | First day of the period as printed. |
+| `period_end` | date | Always. | Last day of the period as printed; January 2 for a fourth quarter. |
+| `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
+| `is_current` | boolean | Always. | Whether no later book amends this Member's row of the period and kind. |
+| `kind` | varchar | Always. | mailings (by post), communications (telephone, text, e-mail, internet) or both, the one table until 2011Q1. |
+| `member_name` | varchar | Always. | Member as printed, without Honorable: typed by hand, so spellings vary. Two are Rogers, Mike until 2014Q4. |
+| `state` | varchar | 56,029. | State of the Member, from allowances of the period by name. Null where not exactly one name there is the same. |
+| `district` | varchar | 56,029. | District of the Member, two digits, found as state. |
+| `pieces` | bigint | 58,671. | Pieces or messages sent; 0 for none. Null on 3 rows with the cell blank. |
+| `pieces_per_address` | decimal(18,4) | Always. | Pieces for each address of the district, as printed. |
+| `cost_usd` | decimal(18,2) | 58,672. | Cost in dollars, printing and production with it. Null on 2 rows with the cell blank. |
+| `cost_per_address_usd` | decimal(18,4) | Always. | Cost for each address of the district, in dollars, as printed. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.excluded_payees`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book with the list, as 2026Q3. |
+| `line_no` | integer | Always. | Place of the name in the list, from 1. |
+| `period_quarter` | varchar | Always. | Calendar quarter whose book left the name out. |
+| `payee_name` | varchar | Always. | Name as printed; can repeat in a list. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF, from 1; joins pages. |
+
+## `duckdata.data.house.disbursements.employee_index`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
+| `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
+| `entry_no` | integer | Always. | Place of the name in the index, from 1: the same on each row of an entry. |
+| `employee_name` | varchar | Always. | Name as printed, last name first: SMITH, JOHN A. Without the dot of a last initial, lost in the leader dots. |
+| `cited_printed_page` | integer | Always. | Page the index gives: the number printed on it. |
+| `cited_page_no` | integer | Always. | The same page as counted in the PDF, from 1; joins pages and office_pages. |
+| `document_id` | varchar | Always. | PDF that prints it, as 2026Q3/single_volume; joins documents and pages. |
+| `page_no` | integer | Always. | Page of the PDF the entry itself is on, from 1. |
+
+## `duckdata.data.house.disbursements.table_parses`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | PDF, as 2026Q3/single_volume; joins documents and pages. |
+| `quarter` | varchar | Always. | Calendar quarter of the PDF, as 2026Q3. |
+| `table_name` | varchar | Always. | Table of this schema the rows are in, as allowances. |
+| `parse_status` | varchar | Always. | complete (every line read, every check passed), checks_failed (see failed_checks), lines_unread (see unread_lines), not_printed (the book has no such table) or part_of_book (not read: a volume repeats the whole book). |
+| `first_page` | integer | 471. | First page of the PDF with the table, from 1; null if not read or printed. |
+| `last_page` | integer | 471. | Last page of the PDF with the table. |
+| `row_count` | integer | 486. | Rows read, the totals left out of the table among them; 0 for a list that says it is empty. Null if not read. |
+| `checks_made` | integer | 486. | Sums compared with printed ones; for allowances whether all 441 seats are there, for mail whether the averages agree, for the index whether a page has the name. 0 where the book gives nothing to check. |
+| `checks_passed` | integer | 486. | Of those, the ones that held. |
+| `failed_checks` | varchar[] | Always. | Each of the others, with both figures. Empty if none. |
+| `unread_lines` | varchar[] | Always. | Page and text of each line of the table that could not be read. Empty if none. |
 
 ## `duckdata.data.house.disbursements.files`
 
