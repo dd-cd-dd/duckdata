@@ -26,11 +26,11 @@ builds as Arrow, never as Python objects.
   column-checked. The FRED metadata builds (`fred/_meta_*.py`) are narwhals expressions over those frames, compiled to
   SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations,
-  HMDA, lobbyist register and most House and Senate builds are polars, and every check is polars too. GLEIF, the
-  House's lobbying filings and the lists of Members alone are built and checked in DuckDB SQL, over temp tables
+  HMDA, lobbyist register and most House and Senate builds are polars, and every check is polars too. GLEIF, both
+  chambers' lobbying filings and the lists of Members alone are built and checked in DuckDB SQL, over temp tables
   (`stage` and `swap` in `dd_clean/_sql.py`): the Golden Copy's nine tables are one snapshot, which takes 12 GB as
-  frames, the lobbying filings' twelve another, the tables of both chambers' Members two more, and the code lists
-  share the checks.
+  frames, the House's twelve tables of lobbying filings another, the Senate's sixteen a third, the tables of both chambers'
+  Members two more, and the code lists share the checks.
   `read` pushes a build's projection and row filter, and the choice of each unit's current landing
   (`duckdata.current`), into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the
   built rows back as Arrow batches and swaps them for the rows they supersede in one transaction; `replace_together`
@@ -47,9 +47,14 @@ builds as Arrow, never as Python objects.
     for: each list on its own).
   - `house/disbursements.py`: the quarters, from the CSVs or the books, with `_disbursement_books.py` (the lines of a
     book), `_disbursement_tables.py` and `_disbursement_tables_build.py` (the other tables of a book, and their checks).
+  - `house/disbursement_scans.py` and `house/printed_financial_disclosures.py`: the volumes GPO has scanned. Both make
+    their tables with `_govinfo_scans.py`, which reads the catalogue records, the PDFs and the ALTO page texts.
   - `house/financial_disclosures/`: `_filings.py` (the Clerk's three lists as one), `_forms.py` (a PDF as it is drawn),
     `_trades.py`, `_schedules.py` and `_notices.py` (what the PDFs of each kind say), `_reading.py` (which PDFs are new),
     `_ptrs.py` and `_reports.py` (the tables made of them).
+  - `house/foreign_travel/`: `_texts.py` (a file's reports and lines), `_lines.py` (headings, rows, names), `_dollars.py`
+    (what a line spent), `_tables.py` (the tables' columns), `_write.py` (which report is current, the checks, and all
+    tables replaced together; `documents` and `pages` grow).
   - `house/gift_travel.py`: the Clerk's lists, with `_places.py` (the country and state of a destination), `_trips.py` and
     `_trip_forms.py` (what the forms in the PDFs say).
   - `house/lobbying_disclosures/`: `_tables.py` (one SQL select per table), `__init__.py` (repairs the unreadable
@@ -67,6 +72,8 @@ builds as Arrow, never as Python objects.
     `_ptrs.py` (trades), `_annuals.py` (Parts 1 to 10).
   - `senate/gift_travel.py`: the Senate's gift travel filings, with `_gift_travel_first_pages.py`, the filings seen to
     open with an amendment cover sheet.
+  - `senate/lobbying_disclosures/`: `_tables.py` (a select per table, in DuckDB SQL), `__init__.py` (the checks, and the swap
+    of all tables in one transaction).
   - `senate/members.py`: today's Senators and committees, with `_history.py` (the Senate's historical pages).
 - **[cyclopts](https://cyclopts.readthedocs.io/en/stable/) exposes it** (`dd_clean/cli.py`):
   `dd-clean bls|fred|ffiec|gleif|house|orcl|senate build`, of all of a source's tables or of the datasets
