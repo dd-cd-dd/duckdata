@@ -33,8 +33,8 @@ Measured 2027-01-01, unless dated otherwise.
 - **Not on govinfo:** the other volumes of 1987 to 1989 and 1991, and the years 1978 to 1981, 1983, 1986 and 1990. The House Documents of the 95th to the 119th Congress were read whole, 5,264 titles.
 - **Nothing between 1991 and the Clerk's 2008.** Reports of those years were kept at the [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails) and are destroyed after six years, today counted from when a Member leaves ([retention](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#retention)).
 - **The number of volumes** is in GPO's title, and for 1988 and 1989 only on the printed cover.
-- **Members are in order of name:** volume 1 of 1987 ends with Thomas J. Manton, that of 1988 with Jerry Lewis, volume 2 of 1989 begins with Paul E. Kanjorski, volume 3 of 1991 with James H. Quillen.
-- **Only what came in on time:** reports filed by May 15 for the volumes of 1987 and 1988, by June 15 for those of 1989 and 1991, of Members and not of staff or candidates ([the rule](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#the-rule-on-printing)).
+- **Members are in order of name:** the volumes of 1982 and 1984 and the two of 1985 run from Gary L. Ackerman to Ed Zschau, volume 1 of 1987 ends with Thomas J. Manton, that of 1988 with Jerry Lewis, volume 2 of 1989 begins with Paul E. Kanjorski, volume 3 of 1991 with James H. Quillen.
+- **Only what came in on time:** reports filed by May 15 for the volumes of 1982 to 1988, by June 15 for those of 1989 and 1991, of Members and not of staff or candidates ([the rule](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#the-rule-on-printing)).
 
 ## Links
 
@@ -47,7 +47,7 @@ Measured 2027-01-01, unless dated otherwise.
 
 ## Access
 
-As for the [scanned disbursement reports](SDS_disbursement_scans.md#access). The list takes 125 requests and 7 minutes, the records 16 requests and 1 minute, a PDF 9 to 17 minutes. All eight volumes are some 2 hours of PDFs. Page texts come in a zip if GPO builds it, and else one by one, 3 seconds each and 12 hours for all ([Page texts](SDS_disbursement_scans.md#page-texts)).
+As for the [scanned disbursement reports](SDS_disbursement_scans.md#access). The list takes 125 requests and 7 minutes, the records 16 requests and 1 minute, a PDF 4 to 17 minutes. All eight volumes took some 2 hours of PDFs. Page texts come in a zip if GPO builds it, and else one by one, 3 seconds each and 12 hours for all ([Page texts](SDS_disbursement_scans.md#page-texts)).
 
 ### Policy
 

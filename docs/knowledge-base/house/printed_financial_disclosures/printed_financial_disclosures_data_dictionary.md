@@ -9,7 +9,7 @@ Types from [V85](../../../../incubator/V85__raw_house_printed_financial_disclosu
 | [`duckdata.raw.house.printed_financial_disclosures.listing`](#duckdatarawhouseprinted_financial_disclosureslisting) | Package, as GPO's browse pages list it | `package_id`; or `browse_path`, `row_no` | 8 |
 | [`duckdata.raw.house.printed_financial_disclosures.packages`](#duckdatarawhouseprinted_financial_disclosurespackages) | Package, with its catalogue record | `package_id` | 8 |
 | [`duckdata.raw.house.printed_financial_disclosures.files`](#duckdatarawhouseprinted_financial_disclosuresfiles) | File GPO serves | `file_name` | 29,200 |
-| [`duckdata.raw.house.printed_financial_disclosures.documents`](#duckdatarawhouseprinted_financial_disclosuresdocuments) | Part of a landed PDF or page text | `document_id`, `part_no` | 2,237 of 1,744 files so far; 14,604 files are listed |
+| [`duckdata.raw.house.printed_financial_disclosures.documents`](#duckdatarawhouseprinted_financial_disclosuresdocuments) | Part of a landed PDF or page text | `document_id`, `part_no` | 3,039 of 1,749 files on 2027-01-01; 14,604 files are listed |
 
 | All tables | |
 |---|---|

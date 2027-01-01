@@ -4,7 +4,7 @@ Why `duckdata.data.house.printed_financial_disclosures` has its shape, how to qu
 
 **Members and holdings are not rows.** These tables say which volumes there are and hold the text of their pages. Whose report a page is of has to be read on it: [what reading them out would take](#what-rows-per-member-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 4 of the 8 PDFs and 1,741 of the 14,596 page texts had. `volumes` says of each volume what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-01, when all 8 PDFs and 1,741 of the 14,596 page texts had. `volumes` says of each volume what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.printed_financial_disclosures.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 
@@ -13,8 +13,8 @@ Why `duckdata.data.house.printed_financial_disclosures` has its shape, how to qu
 | Table | What for | Rows |
 |---|---|---:|
 | **`volumes`** | **Which volumes there are, of which year, and how well each was read. Start here** | 8 |
-| `pages` | The text of each page of their PDFs | 7,600 † |
-| `documents` | Every file landed, and whether its text could be read | 1,745 † |
+| `pages` | The text of each page of their PDFs | 14,596 |
+| `documents` | Every file landed, and whether its text could be read | 1,749 † |
 | `scanned_pages` | The text of each page, as GPO's program read it | 1,741 † |
 | `scanned_words` | Each word of those, with its place on the page and its confidence | 442,953 † |
 | `scanned_layout` | The blocks, lines and rules of those pages | 161,174 † |
@@ -32,7 +32,7 @@ Why `duckdata.data.house.printed_financial_disclosures` has its shape, how to qu
 | `period_start` and `period_end` are January 1 and December 31 of the year the reports are of | As the title states it. `issue_date` is in the year after |
 | `period_source` is `catalogue` for 1984 | Its title names no year. GPO's contents list of the bound volume has `Jan. 1-Dec. 31, 1984` |
 | `volume_no` and `volume_count` are as the title has them, null where it does not say | The titles of 1988 and 1989 number the volume and do not say of how many. The [printed covers](volumes_and_coverage.md#the-eight-volumes) say 2 |
-| `issue_date_basis` is `year` for the volume of 1987 | GPO marks the day as not known and has January 1, 1988 |
+| `issue_date_basis` is `year` for the volume of 1987, and `title_date` null | GPO marks the day as not known and has January 1, 1988. Of the other seven the two dates are the same day |
 | `committee_name` is null for that volume | Its record names no committee |
 
 The rules on files, landing and pages are [those of the disbursement reports](../disbursement_scans/clean_tables.md#rules).
@@ -43,6 +43,10 @@ The rules on files, landing and pages are [those of the disbursement reports](..
 
 | Volume † | `text_page_share` | `garbled_word_share` | `mean_confidence` |
 |---|---:|---:|---:|
+| 1982 | 0.998 | 0.0009 | Not landed |
+| 1984 | 0.998 | 0.0009 | Not landed |
+| 1985, volume 1 | 0.998 | 0.0004 | Not landed |
+| 1985, volume 2 | 0.999 | 0.0004 | Not landed |
 | 1987, volume 1 | 0.998 | 0.0005 | Not landed |
 | 1988, volume 1 | 0.998 | 0.0007 | Not landed |
 | 1989, volume 2 | 0.999 | 0.0004 | Not landed |
@@ -82,7 +86,7 @@ group by v.package_id
 order by v.package_id;
 ```
 
-- **A search that finds nothing proves nothing.** The volume may be missing or not landed, and the name misread. Members stand in order of last name, so go by the neighbours: [finding a Member](reading_the_volumes.md#finding-a-member).
+- **A search that finds nothing proves nothing.** The volume may be missing, and the name misread. Members stand in order of last name, so go by the neighbours: [finding a Member](reading_the_volumes.md#finding-a-member).
 - **Do not compare years over all filers.** Of 1987 to 1989 and of 1991 only one volume is here, each another part of the alphabet.
 - **Rows of a table on a page** come from `scanned_words`, as in the [disbursement reports](../disbursement_scans/clean_tables.md#how-to-query-it-safely).
 
@@ -116,7 +120,7 @@ just scrape --if-changed house printed_financial_disclosures   # or --from-scrat
 just build house printed_financial_disclosures
 ```
 
-The steps, and [what to do when a check refuses](../disbursement_scans/clean_tables.md#what-a-person-does-when-a-check-refuses), are those of the disbursement reports. Reading the three volumes of 1988, 1989 and 1991 took 12 minutes, 5,697 pages; all 14,596 would take about half an hour. With nothing new a build takes three seconds.
+The steps, and [what to do when a check refuses](../disbursement_scans/clean_tables.md#what-a-person-does-when-a-check-refuses), are those of the disbursement reports. Reading all eight volumes, 14,596 pages, took 33 minutes on a busy machine. With nothing new a build takes three seconds.
 
 ## Where each raw column went
 
@@ -143,4 +147,4 @@ A scan GPO adds moves them; no check holds them.
 | Size listed against bytes | 1.00 for each |
 | Words in the page texts landed, raw and clean † | 442,953 and 442,953 |
 | Blocks, lines and other boxes of them, raw and clean † | 161,174 and 161,174 |
-| Pages of the PDFs landed, and of them with text † | 7,600 and 7,588 |
+| Pages of the eight PDFs, and of them with text | 14,596 and 14,573 |

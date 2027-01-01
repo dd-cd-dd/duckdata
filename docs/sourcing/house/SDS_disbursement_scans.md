@@ -54,12 +54,12 @@ Measured 2027-01-01, unless dated otherwise.
 | Browse tree, [`/wssearch/rb/cdoc/{path}?fetchChildrenOnly=1`](https://www.govinfo.gov/wssearch/rb/cdoc/092-1971-1972/hdoc?fetchChildrenOnly=1) | 200, JSON | What the site's own browse pages open. Each node has its `browsePathAlias` and its count of packages, `docCount`; the last have the packages, with titles. `cprt` is the tree of committee prints |
 | [`/metadata/pkg/{id}/mods.xml`](https://www.govinfo.gov/metadata/pkg/CPRT-91HPRT32075/mods.xml) | 200, 8 to 11 KB | Honours `If-Modified-Since`. An unknown id gets a 200 and a web page |
 | [`/metadata/pkg/{id}/premis.xml`](https://www.govinfo.gov/metadata/pkg/CPRT-91HPRT32075/premis.xml) | 200, up to 70 MB unpacked | The one place with a hash of each file. Honours `If-Modified-Since` |
-| [`/content/pkg/{id}/pdf/{id}.pdf`](https://www.govinfo.gov/content/pkg/CPRT-91HPRT32075/pdf/CPRT-91HPRT32075.pdf) | 200, or 206 for a range | 0.83 MB/s. One response was cut after eight minutes, so the scraper asks for 50 MiB at a time |
+| [`/content/pkg/{id}/pdf/{id}.pdf`](https://www.govinfo.gov/content/pkg/CPRT-91HPRT32075/pdf/CPRT-91HPRT32075.pdf) | 200, or 206 for a range | 0.8 to 3 MB/s, by the hour. One response was cut after eight minutes, so the scraper asks for 50 MiB at a time |
 | `/content/pkg/{id}/alto/{file}.xml` | 200 | The text of one page |
 | `/content/pkg/{id}.zip` | 503 with `Retry-After: 30` until it is built, then 200 | All files of a package. Asking for it starts GPO building it, which takes minutes, hours or for ever ([Page texts](#page-texts)). Ranges work once it is built, so the scraper reads only the texts out of it |
 
 - **Pace:** 3 seconds between the starts of two requests, one at a time. No limit is stated.
-- **Time:** the list takes some 1,000 requests and 50 minutes, the records 460 requests and 23 minutes. The PDFs are 61 GB, 20 hours at GPO's speed; a quarter of the 1980s takes 17 to 24 minutes. The texts add seconds to each whose zip is ready; the scraper waits for none. The newest reports come first.
+- **Time:** the list takes some 1,000 requests and 50 minutes, the records 460 requests and 23 minutes. The PDFs are 61 GB, 6 to 20 hours at GPO's speed; a quarter of the 1980s takes 5 to 24 minutes. The texts add seconds to each whose zip is ready; the scraper waits for none. The newest reports come first.
 - **`robots.txt`** closes `/app/search/` and `/search/`, which the scraper does not use.
 
 ### Policy
@@ -72,7 +72,7 @@ None needed.
 
 ### Not collected
 
-- **Committee prints outside the committees' branches.** The browse tree files House prints by committee and a few are in no branch: 2 of 59 of the 88th Congress, 3 of 149 of the 89th, 1 of 164 of the 91st. None is a statement of disbursements by a search of GPO's API on 2027-01-01 for that title, which gave the 14 prints held here.
+- **Committee prints outside the committees' branches.** The browse tree files House prints by committee and a few are in no branch: 2 of 59 of the 88th Congress, 3 of 149 of the 89th, one each of the 91st and 92nd, 8 of 395 of the 94th; many more since 1995, after the series. The log of a run counts them. None is a statement of disbursements by a search of GPO's API on 2027-01-01 for that title, which gave the 14 prints held here.
 - **Thumbnails** of each page, GIF. They are in `files`.
 - **The rest of `premis.xml`:** the events of GPO's archive and the files it keeps there, which it does not serve.
 - **The packages of whole volumes** (`SERIALSET-12948_02_00`), which hold the same pages with a title page.

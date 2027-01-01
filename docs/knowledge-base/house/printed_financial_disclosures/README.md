@@ -1,6 +1,6 @@
 # Printed volumes of Members' financial disclosures (`house/printed_financial_disclosures`)
 
-The yearly reports in which Members of the House stated their outside income, assets, trades, debts, gifts and travel, for eight volumes of the calendar years 1982 to 1991: printed as House Documents, scanned by GPO. How they are fetched: [sourcing](../../../sourcing/house/FDP_printed_financial_disclosures.md). Counts are of the landing of 2027-01-01 and of current rows only. PDFs were still landing then: what is said of the pages rests on the volumes named in [reading_the_volumes.md](reading_the_volumes.md).
+The yearly reports in which Members of the House stated their outside income, assets, trades, debts, gifts and travel, for eight volumes of the calendar years 1982 to 1991: printed as House Documents, scanned by GPO. How they are fetched: [sourcing](../../../sourcing/house/FDP_printed_financial_disclosures.md). Counts are of the landing of 2027-01-01 and of current rows only. All eight PDFs had landed then, and the page texts of one volume.
 
 | Aspect | Value |
 |---|---|
@@ -16,13 +16,13 @@ The yearly reports in which Members of the House stated their outside income, as
 ## Quirks
 
 1. **Half of the alphabet is missing for some years.** Of 1987, 1988, 1989 and 1991 one volume is on govinfo and the others are not: for 1991 only Members from James H. Quillen on. A Member who is not there may have filed. [Coverage](volumes_and_coverage.md).
-2. **A late report is not in the volume.** It holds what reached the Clerk by May 15 for the volumes of 1987 and 1988, and by June 15 for those of 1989 and 1991. [The cut-off](law_and_rules.md#the-cut-off).
+2. **A late report is not in the volume.** It holds what reached the Clerk by May 15 for the volumes of 1982 to 1988, and by June 15 for those of 1989 and 1991. [The cut-off](law_and_rules.md#the-cut-off).
 3. **A band's letter means another amount after the form of 1991,** and on one form income and assets have letters of their own. Category D of an asset is $50,001 to $100,000, of income $5,001 to $15,000. [Value bands](forms_and_value_bands.md#value-bands).
 4. **The top is open and low:** "over $250,000" for an asset to the reports on 1989, "over $1,000,000" for 1991. [Value bands](forms_and_value_bands.md#value-bands).
 5. **Earned income is in dollars, all else in bands.** [Sections](forms_and_value_bands.md#sections).
 6. **A year of report is the year before it was filed.** The volume of 1991 was filed in 1992. The Clerk's lists of today go by another year: [what `year` means](../financial_disclosures/coverage_and_gaps.md#what-year-means).
 7. **Pages are forms filled in by hand or typewriter,** with brokers' printouts, letters and even probate papers between them: one Member's report can run to 200 pages. Ticks, handwriting and sideways pages do not read well. [Reading](reading_the_volumes.md).
-8. **No exact count of reports comes from the raw tables.** The text finds about 256, 255, 266 and 107 first pages of a form in the volumes of 1987, 1988, 1989 and 1991, amended forms among them. [Finding a Member](reading_the_volumes.md#finding-a-member).
+8. **No exact count of reports comes from the raw tables.** The text finds about 460 first pages of a form in the volumes of 1982 and of 1984, 530 in the two of 1985, and 268, 255, 273 and 102 in those of 1987, 1988, 1989 and 1991, amended forms among them. [Finding a Member](reading_the_volumes.md#finding-a-member).
 9. **The forms carry home addresses, signatures, and names of spouses and children.** They are in the public record; think before you republish them by themselves. [Use](law_and_rules.md#use-of-the-reports).
 10. **Nothing joins by an id.** [Names and years](related_datasets.md).
 
@@ -31,7 +31,7 @@ The yearly reports in which Members of the House stated their outside income, as
 | File | Covers |
 |---|---|
 | [volumes_and_coverage.md](volumes_and_coverage.md) | The eight volumes with citation, pages and first and last Member; what is missing and where it might be |
-| [forms_and_value_bands.md](forms_and_value_bands.md) | The sections of the forms on 1988, 1989 and 1991, thresholds, how things were valued, every band, what changed, how they compare with today's |
+| [forms_and_value_bands.md](forms_and_value_bands.md) | The sections of the forms on 1982 to 1991, thresholds, how things were valued, every band, what changed, how they compare with today's |
 | [law_and_rules.md](law_and_rules.md) | The act of 1978, the rule on printing and its end, who filed, deadlines, amendments, the earned income limits, honoraria, retention |
 | [reading_the_volumes.md](reading_the_volumes.md) | Front matter, page numbers, finding a Member, quality of the text |
 | [related_datasets.md](related_datasets.md) | Joining to the disclosures since 2008, disbursements, gift travel, the Senate |

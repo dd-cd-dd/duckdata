@@ -49,7 +49,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `issue_date_basis` | varchar | Always. | `day` 200, `period start` 14, `period end` 9, `year` 7. `year`: only the year is known, the date is January 1. `period start`, all the committee prints: GPO dates them by the first day covered. `period end`: the date is the last day covered and the title has not that day: it stands in for the day of printing. |
 | `title_date` | date | 201 of 230. Null where it has none. | Day the House took it up, in the title. |
 | `page_count` | integer | Always. | Pages, as the catalogue and the page texts agree. |
-| `pdf_page_count` | integer | 4 of 230. Null until it lands. | Pages in the PDF, which should be as many. |
+| `pdf_page_count` | integer | 4 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
 | `is_listed` | boolean | Always. | Whether GPO's list still has it. |
 | `is_pdf_landed` | boolean | Always. † | Whether the lake has the PDF, as GPO now records it: pages has its text. |
 | `are_page_texts_landed` | boolean | Always. † | Whether scanned_pages has every page. |

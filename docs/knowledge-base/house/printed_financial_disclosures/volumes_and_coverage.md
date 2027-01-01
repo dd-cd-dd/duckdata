@@ -1,15 +1,15 @@
 # Volumes and coverage
 
-Counts are of the 8 packages current on 2027-01-01. Names are read from the volumes whose PDFs had landed by then.
+Counts are of the 8 packages current on 2027-01-01. Names are read from the volumes.
 
 ## The eight volumes
 
 | Calendar year | Volume | Report | Printed | Pages | First Member | Last Member |
 |---|---|---|---|---:|---|---|
-| 1982 | Whole, by its title | [H. Doc. 98-71](https://www.govinfo.gov/app/details/SERIALSET-13525_00_00-009-0071-0000) | 1983-06-21 | 1,700 | Not read yet | |
-| 1984 | Whole, by its title | [H. Doc. 99-76](https://www.govinfo.gov/app/details/SERIALSET-13636_00_00-002-0076-0000) | 1985-06-10 | 1,850 | Not read yet | |
-| 1985 | 1 of 2 | [H. Doc. 99-236](https://www.govinfo.gov/app/details/SERIALSET-13692_00_00-002-0236-0000) | 1986-06-18 | 1,798 | Not read yet | |
-| 1985 | 2 of 2 | [H. Doc. 99-236](https://www.govinfo.gov/app/details/SERIALSET-13693_00_00-002-0236-0000) | 1986-06-18 | 1,648 | | Not read yet |
+| 1982 | Whole | [H. Doc. 98-71](https://www.govinfo.gov/app/details/SERIALSET-13525_00_00-009-0071-0000) | 1983-06-21 | 1,700 | Gary L. Ackerman | Ed Zschau |
+| 1984 | Whole | [H. Doc. 99-76](https://www.govinfo.gov/app/details/SERIALSET-13636_00_00-002-0076-0000) | 1985-06-10 | 1,850 | Gary L. Ackerman | Ed Zschau |
+| 1985 | 1 of 2 | [H. Doc. 99-236](https://www.govinfo.gov/app/details/SERIALSET-13692_00_00-002-0236-0000) | 1986-06-18 | 1,798 | Gary L. Ackerman | Daniel E. Lungren |
+| 1985 | 2 of 2 | [H. Doc. 99-236](https://www.govinfo.gov/app/details/SERIALSET-13693_00_00-002-0236-0000) | 1986-06-18 | 1,648 | John S. McCain III | Ed Zschau |
 | 1987 | 1 of 2 | [H. Doc. 100-209](https://www.govinfo.gov/app/details/SERIALSET-13878_00_00-002-0209-0000) | 1988-06-27 | 1,903 | Gary L. Ackerman | Thomas J. Manton |
 | 1988 | 1 of 2 | [H. Doc. 101-75](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) | 1989-06-21 | 1,909 | Gary L. Ackerman | Jerry Lewis |
 | 1989 | 2 of 2 | [H. Doc. 101-218](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) | 1990-07-27 | 2,047 | Paul E. Kanjorski | Don Young |
@@ -17,7 +17,8 @@ Counts are of the 8 packages current on 2027-01-01. Names are read from the volu
 
 - **The printed cover has the number of volumes** where GPO's title does not: 1988 is "Volume 1 of 2", 1989 "Volume 2 of 2".
 - **The day the volume of 1987 was printed** is on its cover, June 27, 1988. GPO's record knows the year alone, so `date_issued` is January 1, 1988.
-- **Members stand in order of last name,** but the volumes are not cut at the same letter: the first of 1987 ends with Manton, that of 1988 with Lewis, and the second of 1989 begins with Kanjorski.
+- **The cover of 1984 says "Members of the House of Representatives and legislative personnel",** but the letter inside speaks of Members alone.
+- **Members stand in order of last name,** but the volumes are not cut at the same letter: the first of 1985 ends with Lungren, that of 1987 with Manton, that of 1988 with Lewis, and the second of 1989 begins with Kanjorski.
 - **A volume of one year belongs to the next Congress or session:** the numbers of a House Document say when it was printed, not what it reports.
 - **Delegates file as Members** and stand among them.
 
@@ -25,7 +26,7 @@ Counts are of the 8 packages current on 2027-01-01. Names are read from the volu
 
 | Calendar year | Of the alphabet |
 |---|---|
-| 1982, 1984, 1985 | All, as far as the titles say |
+| 1982, 1984, 1985 | All who filed in time: the volumes run from Ackerman to Zschau |
 | 1987 | A to M, up to Manton |
 | 1988 | A to L, up to Jerry Lewis |
 | 1989 | From Kanjorski to the end |

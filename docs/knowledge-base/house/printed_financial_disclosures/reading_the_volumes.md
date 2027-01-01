@@ -1,6 +1,6 @@
 # Reading the volumes
 
-Read from the volumes landed by 2027-01-01: 1987 (volume 1), 1988 (volume 1), 1989 (volume 2) and 1991 (volume 3). Page texts had landed for 1991 alone; the others are read from the text in the PDF.
+Read from all eight volumes: 1982, 1984, 1985 (both), 1987 (volume 1), 1988 (volume 1), 1989 (volume 2) and 1991 (volume 3). Of 1982, 1984 and 1985 only the first and last pages were looked at. Page texts had landed for 1991 alone; the others are read from the text in the PDF.
 
 ## Order of a volume
 
@@ -11,10 +11,16 @@ Read from the volumes landed by 2027-01-01: 1987 (volume 1), 1988 (volume 1), 19
 | 5 | "Alphabetical compilation" |
 | 7 on | The reports, in order of last name, each with its continuation sheets, attachments, then amended forms and letters |
 
+In the volumes of 1982 and 1984 and volume 1 of 1985 a blank form with its instructions stands on pages 5 to 8, the "Alphabetical compilation" on page 9 and the first report on page 11. Volume 2 of 1985 begins with a report on page 3.
+
 There is no list of names and no index.
 
 | Volume | PDF page less printed page | Seen |
 |---|---:|---|
+| 1982 | 10 | Page 1700, the last, is printed 1690 |
+| 1984 | 10 | Page 1825 is printed 1815 |
+| 1985, volume 1 | 10 | Page 1773 is printed 1763 |
+| 1985, volume 2 | -1,786 | Page 4 is printed 1790: the numbers go on from volume 1 |
 | 1987, volume 1 | 6 | Page 1902 is printed 1896 |
 | 1988, volume 1 | 6 | Page 1909, the last, is printed 1903 |
 | 1989, volume 2 | -1,706 | Page 7 is printed 1713: the numbers go on from volume 1 |
@@ -52,18 +58,22 @@ where t.words ilike '%full name%' and t.words ilike '%calendar year%'
 order by n.package_id, n.pdf_page;
 ```
 
-How many first pages a rule finds in the text of the PDFs, by either "(Full Name)" with "(Mailing Address)" or "FORM A" with "For use by":
+How many first pages a rule finds in `page_text` of the clean table [`pages`](clean_tables.md), by either "(Full Name)" with "(Mailing Address)" or "FORM A" with "For use by". The blank form at the front counts too:
 
 | Volume | Pages | First pages found | Median distance between them | Longest stretch without one |
 |---|---:|---:|---:|---|
-| 1987, volume 1 | 1,903 | 256 | 6 | 63 pages |
+| 1982 | 1,700 | 464 | 3 | 175 pages |
+| 1984 | 1,850 | 461 | 3 | 207 pages |
+| 1985, volume 1 | 1,798 | 290 | 5 | 22 pages |
+| 1985, volume 2 | 1,648 | 240 | 5 | 187 pages |
+| 1987, volume 1 | 1,903 | 268 | 6 | 63 pages |
 | 1988, volume 1 | 1,909 | 255 | 6 | 94 pages |
-| 1989, volume 2 | 2,047 | 266 | 5 | 228 pages |
-| 1991, volume 3 | 1,741 | 107 | 12 | 528 pages |
+| 1989, volume 2 | 2,047 | 273 | 5 | 228 pages |
+| 1991, volume 3 | 1,741 | 102 | 9 | 520 pages |
 
 - **Some are amended forms,** some headings the text lost: of 1991 at least three names come twice within a few pages. A count of Members needs the names.
 - **A long stretch is mostly one report with its attachments,** but a first page that was not recognised looks the same. The order of the names shows which.
-- **A form takes five or six pages** on 1987 to 1989, nine and more on 1991.
+- **A form takes two pages** on 1982 and 1984, four on 1985, five or six with its sheets on 1987 to 1989, nine and more on 1991.
 - **A Member who files a computer listing** has only "see attached" on the form.
 
 ## Quality of the text

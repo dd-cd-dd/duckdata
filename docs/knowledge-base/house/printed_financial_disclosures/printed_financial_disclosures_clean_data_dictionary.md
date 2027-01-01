@@ -7,8 +7,8 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.house.printed_financial_disclosures`) |
 |---|---|---:|---|
 | [`duckdata.data.house.printed_financial_disclosures.volumes`](#duckdatadatahouseprinted_financial_disclosuresvolumes) | One row per scanned volume: `package_id` | 8 | `packages`, `listing`, `files`, `documents` |
-| [`duckdata.data.house.printed_financial_disclosures.pages`](#duckdatadatahouseprinted_financial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`) | 7,600 † | `documents` |
-| [`duckdata.data.house.printed_financial_disclosures.documents`](#duckdatadatahouseprinted_financial_disclosuresdocuments) | One row per file landed: `document_id` | 1,745 † | `documents` |
+| [`duckdata.data.house.printed_financial_disclosures.pages`](#duckdatadatahouseprinted_financial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`) | 14,596 † | `documents` |
+| [`duckdata.data.house.printed_financial_disclosures.documents`](#duckdatadatahouseprinted_financial_disclosuresdocuments) | One row per file landed: `document_id` | 1,749 † | `documents` |
 | [`duckdata.data.house.printed_financial_disclosures.scanned_pages`](#duckdatadatahouseprinted_financial_disclosuresscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 1,741 † | `documents`, `files` |
 | [`duckdata.data.house.printed_financial_disclosures.scanned_words`](#duckdatadatahouseprinted_financial_disclosuresscanned_words) | One row per word: (`document_id`, `word_no`) | 442,953 † | `documents`, `files` |
 | [`duckdata.data.house.printed_financial_disclosures.scanned_layout`](#duckdatadatahouseprinted_financial_disclosuresscanned_layout) | One row per box: (`document_id`, `box_no`) | 161,174 † | `documents`, `files` |
@@ -47,13 +47,15 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `committee_name` | varchar | 7 of 8. Null where GPO names none. | Committee it was referred to. |
 | `issue_date` | date | Always. | GPO's date of issue: see issue_date_basis. |
 | `issue_date_basis` | varchar | Always. | `day` 7, `year` 1. `year`: only the year is known, the date is January 1. |
-| `page_count` | integer | Always. | Pages, as the catalogue, the page texts and the PDF agree. |
+| `title_date` | date | 7 of 8. Null where it has none. | Day the House took it up, in the title. |
+| `page_count` | integer | Always. | Pages, as the catalogue and the page texts agree. |
+| `pdf_page_count` | integer | 8 of 8 †. Null until it lands. | Pages in the PDF, which should be as many. |
 | `is_listed` | boolean | Always. | Whether GPO's list still has it. |
 | `is_pdf_landed` | boolean | Always. † | Whether the lake has the PDF, as GPO now records it: pages has its text. |
 | `are_page_texts_landed` | boolean | Always. † | Whether scanned_pages has every page. |
 | `page_texts_landed` | integer | Always. † | Pages that scanned_pages has: 0 to page_count. |
-| `text_page_share` | double | 4 of 8 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
-| `garbled_word_share` | double | 4 of 8 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
+| `text_page_share` | double | 8 of 8 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
+| `garbled_word_share` | double | 8 of 8 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
 | `mean_confidence` | double | 1 of 8 †. Null until page texts land. | Mean of `scanned_words.confidence`, 0 to 1. |
 | `pdf_document_id` | varchar | Always. | File name of the PDF; joins documents and pages. |
 | `pdf_url` | varchar | Always. | The PDF on govinfo. |
@@ -79,9 +81,9 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `media_type` | varchar | Always. | application/pdf or text/xml. |
 | `bytes` | bigint | Always. | Size of the file. |
 | `sha256` | varchar | Always. | Hash of the file. |
-| `page_count` | integer | 4 of 1,745 †. Null if it is no PDF. | Pages of the PDF. |
-| `text_page_count` | integer | 4 of 1,745 †. Null if it is no PDF. | Those with text. |
-| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 1,741, `partial` 4 †. |
+| `page_count` | integer | 8 of 1,749 †. Null if it is no PDF. | Pages of the PDF. |
+| `text_page_count` | integer | 8 of 1,749 †. Null if it is no PDF. | Those with text. |
+| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 1,741, `partial` 8 †. |
 
 ## `duckdata.data.house.printed_financial_disclosures.scanned_pages`
 
@@ -192,5 +194,5 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `scanned_words` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
 | `scanned_layout` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
 | `files` | GPO's date of issue of the package. | When GPO last changed the record the file is in. |
-| `listing` | Day the list was read. | When GPO's list was read: it says no more. |
+| `listing` | GPO's date of issue of the package. | When GPO's list was read: it says no more. |
 | `catalogue_fields` | GPO's date of issue of the package. | When GPO last changed the package's catalogue record. |
