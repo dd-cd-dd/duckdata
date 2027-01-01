@@ -61,7 +61,12 @@
   {#snippet children({ context })}
     <Layer type="svg">
       <ChartClipPath>
-        <Treemap hierarchy={root} tile="squarify" selected={view}>
+        <!-- Zooming divides by the map's size, so an unsized or hidden one (0 px) is not zoomed. -->
+        <Treemap
+          hierarchy={root}
+          tile="squarify"
+          selected={context.width > 0 && context.height > 0 ? view : null}
+        >
           {#snippet children({ nodes }: { nodes: Node[] })}
             {@const [W, H] = [context.width, context.height]}
             {@const live = nodes.filter((n) => valueOf(n) > 0)}
