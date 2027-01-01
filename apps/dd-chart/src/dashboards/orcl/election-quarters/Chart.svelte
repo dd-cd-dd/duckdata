@@ -6,6 +6,7 @@
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import {
     COLOUR,
     MISSING_QUARTER,
@@ -27,7 +28,7 @@
   import Key from "../Key.svelte";
   import MissingQuarter from "../MissingQuarter.svelte";
   import { ROOT } from "../Tip.svelte";
-  import TipRows from "../TipRows.svelte";
+  import TipRows, { type TipText } from "../TipRows.svelte";
   import type { Change, Changes } from "./load";
 
   let { model }: { model: Changes } = $props();
@@ -70,7 +71,8 @@
   /** A change to one decimal, for the tooltip: "+85.9%", "−27.0%". */
   const signed = (fraction: number): string => `${formatSigned(fraction * 100, 1)}%`;
   /** What the tooltip says of a bar: what the quarter is to an election, and at most five rows. */
-  const tip = (c: Change): { sub?: string; rows: { label: string; value: string }[] } => {
+  const tip = (c: Change): TipText => {
+    const title = formatQuarter(c.quarter);
     const rows = [
       { label: "Change in clients named", value: signed(c.change) },
       {
@@ -80,7 +82,7 @@
       { label: "Firms compared", value: formatCount(c.firms) },
     ];
     const election = model.elections.find((e) => e.campaign === c || e.after === c);
-    if (election === undefined) return { rows };
+    if (election === undefined) return { title, rows };
     const { campaign, low, high } = election;
     if (campaign === c) rows.push({ label: SEASON, value: `${signed(low)} to ${signed(high)}` });
     rows.push({
@@ -88,6 +90,7 @@
       value: `${formatPercent(campaign.level)} (${plural(campaign.stayed, "firm")})`,
     });
     return {
+      title,
       sub: `${campaign === c ? "campaign quarter" : "quarter after the campaign"}${c.fromFirst ? `, ${FROM_FIRST}` : ""}`,
       rows,
     };
@@ -114,17 +117,7 @@
   />
   <div>
     <p class="axis-title">Change in clients named on the quarter before</p>
-    <div
-      class={tight ? "h-[344px]" : "h-[310px]"}
-      bind:clientWidth={width}
-      role="img"
-      aria-label="Bars of the change in clients named from one quarter to the next among the same firms, {formatQuarters(
-        first,
-        last,
-      )}, with the quarters of {formatCount(
-        model.elections.length,
-      )} general election campaigns and the quarters after them picked out; the table view has every figure."
-    >
+    <div class={tight ? "h-[344px]" : "h-[310px]"} bind:clientWidth={width}>
       <Chart
         data={[...model.changes]}
         x="quarter"
@@ -143,7 +136,7 @@
           {@const left = (q: number): number => (xs(q) ?? 0) - gutter / 2}
           {@const hovered = model.changes.find((c) => c === context.tooltip.data)}
           {@const row = context.height - 6 - (tight ? LINE : 0)}
-          <Svg>
+          <Svg aria-hidden="true">
             <Axis
               placement="left"
               grid
@@ -284,9 +277,24 @@
           </Svg>
           <Tooltip.Root classes={ROOT}>
             {#snippet children({ data }: { data: Change })}
-              <TipRows title={formatQuarter(data.quarter)} {...tip(data)} />
+              <TipRows {...tip(data)} />
             {/snippet}
           </Tooltip.Root>
+          <ArrowKeys
+            label="Bars of the change in clients named from one quarter to the next among the same firms, {formatQuarters(
+              first,
+              last,
+            )}, with the quarters of {formatCount(
+              model.elections.length,
+            )} general election campaigns and the quarters after them picked out. Left and right arrows move between quarters; the table view has every figure."
+            lines={[model.changes]}
+            at={context.tooltip.data ?? undefined}
+            choose={(data: Change | undefined) => {
+              if (data === undefined) context.tooltip.hide();
+              else context.tooltip.show({ data });
+            }}
+            {tip}
+          />
         {/snippet}
       </Chart>
     </div>

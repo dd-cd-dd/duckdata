@@ -6,9 +6,10 @@
   import { ink } from "../../../palette";
   import { COLOUR, POLICY_CONNECT, SQUARE, SQUARE_STEP, groupBy, logTicks, tint } from "../data";
   import { formatCount, formatDay, formatQuarter, plural } from "../format";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import Key, { type KeyItem } from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows from "../TipRows.svelte";
+  import TipRows, { type TipText } from "../TipRows.svelte";
   import ZeroBand from "../ZeroBand.svelte";
   import type { Books, Filer, Group } from "./load";
 
@@ -195,6 +196,30 @@
   // The firm under the pointer or the finger: the nearest mark within reach.
   let at = $state<string>();
   const hit = $derived([...dots, ...squares].find((m) => m.firm.id === at));
+  /** A column a group: the longest list first, equal ones from the left, the nil returns last. */
+  const columns = $derived(
+    bands.map((b) => [
+      ...b.dots.toSorted((p, q) => q.firm.clients - p.firm.clients || p.y - q.y || p.x - q.x),
+      ...b.squares,
+    ]),
+  );
+  const tip = ({ firm, group }: Mark): TipText => ({
+    title: firm.short,
+    rows: [
+      {
+        label: `Clients named, ${formatQuarter(books.quarter)}`,
+        value: firm.clients === 0 ? "nil return" : formatCount(firm.clients),
+        colour: firm.clients === 0 ? COLOUR.nil : COLOUR.named,
+      },
+      { label: "Registered on", value: formatDay(firm.registered) },
+      { label: "Its group", value: group.label },
+      { label: "Group's median list", value: formatCount(group.median) },
+      {
+        label: "Group's middle half",
+        value: `${formatCount(group.q1)} to ${formatCount(group.q3)}`,
+      },
+    ],
+  });
   function point(e: PointerEvent) {
     const away = (m: Mark): number => Math.hypot(e.offsetX - m.x, e.offsetY - m.y);
     const [nearest] = [...dots, ...squares]
@@ -206,20 +231,7 @@
 
 <div class="font-chart space-y-3">
   <Key label="Marks" items={KEY} />
-  <div
-    class="relative"
-    style:height="{height}px"
-    bind:clientWidth={width}
-    role="img"
-    aria-label="Violin plots of the number of clients each firm named for {formatQuarter(
-      books.quarter,
-    )}, by the year the firm registered: {books.groups
-      .map(
-        (g) =>
-          `${g.label}, ${plural(g.naming.length, 'firm')} naming clients with a median of ${formatCount(g.median)}, ${formatCount(g.nil.length)} filing nil`,
-      )
-      .join('; ')}. The table view has every firm."
-  >
+  <div class="relative" style:height="{height}px" bind:clientWidth={width}>
     {#if width > 0}
       <svg {width} {height} class="block select-none" aria-hidden="true">
         <text x="0" y="13" class="axis-title">Clients named on the return (log scale)</text>
@@ -353,26 +365,27 @@
         />
       </svg>
 
+      <ArrowKeys
+        label="Violin plots of the number of clients each firm named for {formatQuarter(
+          books.quarter,
+        )}, by the year the firm registered: {books.groups
+          .map(
+            (g) =>
+              `${g.label}, ${plural(g.naming.length, 'firm')} naming clients with a median of ${formatCount(g.median)}, ${formatCount(g.nil.length)} filing nil`,
+          )
+          .join(
+            '; ',
+          )}. Up and down arrows move between a group's firms, left and right between groups; the table view has every firm."
+        lines={columns}
+        upright
+        along={(m: Mark) => m.y}
+        at={hit}
+        choose={(m: Mark | undefined) => (at = m?.firm.id)}
+        {tip}
+      />
       {#if hit}
-        {@const { firm, group } = hit}
         <Tip x={hit.x} y={hit.y} {width} {height}>
-          <TipRows
-            title={firm.short}
-            rows={[
-              {
-                label: `Clients named, ${formatQuarter(books.quarter)}`,
-                value: firm.clients === 0 ? "nil return" : formatCount(firm.clients),
-                colour: firm.clients === 0 ? COLOUR.nil : COLOUR.named,
-              },
-              { label: "Registered on", value: formatDay(firm.registered) },
-              { label: "Its group", value: group.label },
-              { label: "Group's median list", value: formatCount(group.median) },
-              {
-                label: "Group's middle half",
-                value: `${formatCount(group.q1)} to ${formatCount(group.q3)}`,
-              },
-            ]}
-          />
+          <TipRows {...tip(hit)} />
         </Tip>
       {/if}
     {/if}

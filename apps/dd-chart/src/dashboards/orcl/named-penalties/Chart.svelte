@@ -6,6 +6,7 @@
   import { Chart, Svg } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import { COLOUR, MAX_PENALTY_GBP, dayOf, groupBy } from "../data";
   import {
     formatCount,
@@ -19,7 +20,7 @@
   } from "../format";
   import Key from "../Key.svelte";
   import Tip from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows, { type TipRow, type TipText } from "../TipRows.svelte";
   import type { Enforcement, Penalty, Year } from "./load";
 
   let { enforcement }: { enforcement: Enforcement } = $props();
@@ -188,74 +189,77 @@
   /** Pounds over a column: in full where every band holds its number, else all in thousands. */
   const inFull = $derived(years.every((y) => textWidth(formatCount(y.collected)) + 3 <= bandWidth));
 
-  // What the pointer is on: a penalty's dot, else the year under it.
-  let onDot = $state.raw<Dot>();
-  let onYear = $state.raw<Year>();
+  /** What the pointer or the arrow keys are on: a penalty's dot, else a year. */
+  let on = $state.raw<Dot | Year>();
+  const onDot = $derived(on !== undefined && "p" in on ? on : undefined);
+  const onYear = $derived(on !== undefined && "year" in on ? on : undefined);
 
   function point(e: PointerEvent & { currentTarget: HTMLElement }) {
     const box = e.currentTarget.getBoundingClientRect();
     const [px, py] = [e.clientX - box.left, e.clientY - box.top];
-    onDot = dots
-      .map((d) => ({ d, far: Math.hypot(d.cx - px, d.cy - py) }))
-      .filter((n) => n.far <= R + 9)
-      .toSorted((a, b) => a.far - b.far)[0]?.d;
-    onYear =
-      onDot === undefined
-        ? years.find(({ year }) => px >= bandOf(year).x0 && px < bandOf(year).x1)
-        : undefined;
+    on =
+      dots
+        .map((d) => ({ d, far: Math.hypot(d.cx - px, d.cy - py) }))
+        .filter((n) => n.far <= R + 9)
+        .toSorted((a, b) => a.far - b.far)[0]?.d ??
+      years.find(({ year }) => px >= bandOf(year).x0 && px < bandOf(year).x1);
   }
   /** A finger that lifts leaves its tooltip up; a mouse that leaves takes it away. */
   function leave(e: PointerEvent) {
-    if (e.pointerType === "mouse") onDot = onYear = undefined;
+    if (e.pointerType === "mouse") on = undefined;
   }
 
-  /** The tooltip's words and place. A narrow chart has no room beside a mark: there it stands at the left, down to `foot`. */
-  const tip = $derived.by(() => {
-    if (onDot !== undefined) {
-      const { p, cx, cy } = onDot;
-      const rows: TipRow[] = [
-        { label: "Issued", value: formatDay(p.day) },
-        {
-          label: "Penalty",
-          value: p.amount === undefined ? "sum not given" : formatGbp(p.amount),
-          colour: COLOUR.named,
-        },
-        { label: `For: ${p.reason}.` },
-        { label: "Statement of accounts", value: `${p.statement}, page ${String(p.page)}` },
-      ];
-      return { title: p.short, sub: "", rows, x: cx, y: cy, gap: R + 9, foot: HEIGHT };
+  const tip = (mark: Dot | Year): TipText => {
+    if ("p" in mark) {
+      const { p } = mark;
+      return {
+        title: p.short,
+        rows: [
+          { label: "Issued", value: formatDay(p.day) },
+          {
+            label: "Penalty",
+            value: p.amount === undefined ? "sum not given" : formatGbp(p.amount),
+            colour: COLOUR.named,
+          },
+          { label: `For: ${p.reason}.` },
+          { label: "Statement of accounts", value: `${p.statement}, page ${String(p.page)}` },
+        ],
+      };
     }
-    if (onYear === undefined) return undefined;
-    const y = onYear;
-    const named = penalties.filter((p) => p.year === y.year).length;
+    const named = penalties.filter((p) => p.year === mark.year).length;
     const rows: TipRow[] = [
-      { label: "Collected in penalties", value: formatGbp(y.collected), colour: COLOUR.context },
-      ...(y.issued === undefined
+      { label: "Collected in penalties", value: formatGbp(mark.collected), colour: COLOUR.context },
+      ...(mark.issued === undefined
         ? []
-        : [{ label: "Penalties issued", value: formatCount(y.issued) }]),
+        : [{ label: "Penalties issued", value: formatCount(mark.issued) }]),
       {
         label: "Penalties named in statements",
-        value: !y.ownStatement ? "not held" : named === 0 ? "none" : formatCount(named),
+        value: !mark.ownStatement ? "not held" : named === 0 ? "none" : formatCount(named),
         colour: COLOUR.named,
       },
       {
         label: "Notices of intention",
-        value: y.notices === undefined ? "not stated" : formatCount(y.notices),
+        value: mark.notices === undefined ? "not stated" : formatCount(mark.notices),
       },
-      ...(y.ownStatement ? [] : [{ label: `The pounds are from the ${y.statedIn} statement.` }]),
-      ...(y.website
+      ...(mark.ownStatement
+        ? []
+        : [{ label: `The pounds are from the ${mark.statedIn} statement.` }]),
+      ...(mark.website
         ? [{ label: "The statement says the details are on the Registrar's website." }]
         : []),
     ];
     return {
-      title: formatFinancialYear(y.year),
-      sub: `year to 31 Mar ${String(y.year)}`,
+      title: formatFinancialYear(mark.year),
+      sub: `year to 31 Mar ${String(mark.year)}`,
       rows,
-      x: bandOf(y.year).mid,
-      y: LOWER_TOP,
-      gap: columnWidth / 2 + 8,
-      foot: NAMES - 18,
     };
+  };
+  /** The tooltip's place. A narrow chart has no room beside a mark: there it stands at the left, down to `foot`. */
+  const place = $derived.by(() => {
+    if (onDot !== undefined) return { x: onDot.cx, y: onDot.cy, gap: R + 9, foot: HEIGHT };
+    if (onYear === undefined) return undefined;
+    const x = bandOf(onYear.year).mid;
+    return { x, y: LOWER_TOP, gap: columnWidth / 2 + 8, foot: NAMES - 18 };
   });
 </script>
 
@@ -281,17 +285,14 @@
     class="relative"
     style:height="{HEIGHT}px"
     bind:clientWidth={width}
-    role="img"
-    aria-label="A dot for each of the {penalties.length} penalties a statement of accounts names, by day and pounds on a log scale up to the maximum of {formatGbp(
-      MAX_PENALTY_GBP.pounds,
-    )}, above a column of pounds collected in penalties for each of {years.length} financial years; the table view has every penalty."
+    role="presentation"
     onpointermove={point}
     onpointerdown={point}
     onpointerleave={leave}
   >
     {#if width > 0}
       <Chart padding={{ left: 0, right: 0, top: 0, bottom: 0 }}>
-        <Svg>
+        <Svg aria-hidden="true">
           {#if onYear !== undefined}
             {@const b = bandOf(onYear.year)}
             <rect x={b.x0} y={TOP} width={b.x1 - b.x0} height={FLOOR - TOP} fill={ink.wash} />
@@ -408,15 +409,25 @@
         </Svg>
       </Chart>
 
-      {#if tip !== undefined}
+      <ArrowKeys
+        label="A dot for each of the {penalties.length} penalties a statement of accounts names, by day and pounds on a log scale up to the maximum of {formatGbp(
+          MAX_PENALTY_GBP.pounds,
+        )}, above a column of pounds collected in penalties for each of {years.length} financial years. Left and right arrows move between penalties or between years, up and down from one to the other; the table view has every penalty."
+        lines={[dots.toSorted((a, b) => a.cx - b.cx || a.cy - b.cy), years]}
+        along={(m: Dot | Year) => ("p" in m ? m.cx : bandOf(m.year).mid)}
+        at={on}
+        choose={(m: Dot | Year | undefined) => (on = m)}
+        {tip}
+      />
+      {#if on !== undefined && place !== undefined}
         <Tip
-          x={narrow ? 0 : tip.x}
-          y={narrow ? tip.foot : tip.y}
-          gap={narrow ? 0 : tip.gap}
+          x={narrow ? 0 : place.x}
+          y={narrow ? place.foot : place.y}
+          gap={narrow ? 0 : place.gap}
           {width}
-          height={narrow ? tip.foot : HEIGHT}
+          height={narrow ? place.foot : HEIGHT}
         >
-          <TipRows title={tip.title} sub={tip.sub} rows={tip.rows} />
+          <TipRows {...tip(on)} />
         </Tip>
       {/if}
     {/if}

@@ -9,11 +9,12 @@
   import { Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import { COLOUR, POLICY_CONNECT, SQUARE, SQUARE_STEP, groupBy, logTicks } from "../data";
   import { firmShort, formatCount, formatDay, textWidth } from "../format";
   import Key from "../Key.svelte";
   import { ROOT } from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows, { type TipText } from "../TipRows.svelte";
   import ZeroBand from "../ZeroBand.svelte";
   import { FEW, MANY, type Firm, type OfficersVsClients } from "./load";
 
@@ -113,6 +114,13 @@
     });
   });
 
+  /** A column for each number of officers, its firms from the top and, where level, the left. */
+  const columns = $derived(
+    [...groupBy(points, (p) => p.firm.officers)]
+      .toSorted(([a], [b]) => a - b)
+      .map(([, column]) => column.toSorted((a, b) => a.py - b.py || a.px - b.px)),
+  );
+
   /** The stepped line: each band of officers from its left edge to its right, at its median. */
   const steps = $derived(
     data.bands.map((band, i) => {
@@ -211,20 +219,23 @@
     });
   });
 
-  const tipRows = (firm: Firm): TipRow[] => [
-    { label: "Officers listed", value: formatCount(firm.officers) },
-    {
-      label: `Client names, ${firm.quarters === 4 ? "last four quarters" : `${String(firm.quarters)} of the last four quarters`}`,
-      value: formatCount(firm.names),
-      colour: firm.names === 0 ? COLOUR.nil : COLOUR.named,
-    },
-    { label: "Returns, all years", value: formatCount(firm.returns) },
-    { label: "of them nil", value: firm.nil === firm.returns ? "all" : formatCount(firm.nil) },
-    { label: "Type as declared", value: firm.type },
-    ...(firm.left && firm.ceased !== undefined
-      ? [{ label: "Left the register", value: formatDay(firm.ceased) }]
-      : []),
-  ];
+  const tip = ({ firm }: Point): TipText => ({
+    title: firm.short,
+    rows: [
+      { label: "Officers listed", value: formatCount(firm.officers) },
+      {
+        label: `Client names, ${firm.quarters === 4 ? "last four quarters" : `${String(firm.quarters)} of the last four quarters`}`,
+        value: formatCount(firm.names),
+        colour: firm.names === 0 ? COLOUR.nil : COLOUR.named,
+      },
+      { label: "Returns, all years", value: formatCount(firm.returns) },
+      { label: "of them nil", value: firm.nil === firm.returns ? "all" : formatCount(firm.nil) },
+      { label: "Type as declared", value: firm.type },
+      ...(firm.left && firm.ceased !== undefined
+        ? [{ label: "Left the register", value: formatDay(firm.ceased) }]
+        : []),
+    ],
+  });
 </script>
 
 <div class="font-chart space-y-3">
@@ -252,15 +263,7 @@
       { label: firmShort(POLICY_CONNECT.name), colour: COLOUR.policyConnect, mark: "ring" },
     ]}
   />
-  <div
-    style:height="{HEIGHT}px"
-    bind:clientWidth={width}
-    role="img"
-    aria-label="Scatter of {data.firms
-      .length} firms: officers listed against client names in the last four quarters, on log scales. The median is {data.bands
-      .map((b) => `${formatCount(b.median)} names for ${b.label}`)
-      .join(', ')} officers; the table view has every count."
-  >
+  <div style:height="{HEIGHT}px" bind:clientWidth={width}>
     {#if W > 0}
       <Chart
         data={points}
@@ -286,7 +289,7 @@
               stroke-width={grow === 0 ? 0.75 : 2}
             />
           {/snippet}
-          <Svg>
+          <Svg aria-hidden="true">
             <!-- The two bands at zero and the corner they share, apart from the log scales. -->
             <ZeroBand x={0} y={0} width={zeroW} height={bottom} tick="none" />
             <ZeroBand x={0} y={H - zeroH} width={zeroW} height={zeroH} tick="below" />
@@ -381,10 +384,27 @@
             {/each}
           </Svg>
           <Tooltip.Root classes={ROOT}>
-            {#snippet children({ data: { firm } }: { data: Point })}
-              <TipRows title={firm.short} rows={tipRows(firm)} />
+            {#snippet children({ data: point }: { data: Point })}
+              <TipRows {...tip(point)} />
             {/snippet}
           </Tooltip.Root>
+          <ArrowKeys
+            label="Scatter of {data.firms
+              .length} firms: officers listed against client names in the last four quarters, on log scales. The median is {data.bands
+              .map((b) => `${formatCount(b.median)} names for ${b.label}`)
+              .join(
+                ', ',
+              )} officers. Left and right arrows move between numbers of officers, up and down between the firms listing as many; the table view has every count."
+            lines={columns}
+            upright
+            along={(p: Point) => p.py}
+            at={context.tooltip.data ?? undefined}
+            choose={(data: Point | undefined) => {
+              if (data === undefined) context.tooltip.hide();
+              else context.tooltip.show({ data });
+            }}
+            {tip}
+          />
         {/snippet}
       </Chart>
     {/if}

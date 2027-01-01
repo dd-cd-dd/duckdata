@@ -7,6 +7,7 @@
   import { Area, Axis, Chart, Spline, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import { COLOUR, tint } from "../data";
   import {
     formatCount,
@@ -18,7 +19,7 @@
   } from "../format";
   import Key from "../Key.svelte";
   import { ROOT } from "../Tip.svelte";
-  import TipRows, { type TipRow } from "../TipRows.svelte";
+  import TipRows, { type TipText } from "../TipRows.svelte";
   import type { Register, Year } from "./load";
 
   let { register }: { register: Register } = $props();
@@ -61,20 +62,23 @@
     Math.max(...years.map((y) => Math.max(y.count, y.shown))) * 1.04,
   ]);
 
-  const tipRows = (y: Year): TipRow[] => [
-    { label: COUNT.label, value: formatCount(y.count), colour: COUNT.colour },
-    { label: SHOWN.label, value: formatCount(y.shown), colour: SHOWN.colour },
-    {
-      label: "Short of the count",
-      value:
-        y.missing > 0
-          ? `${formatCount(y.missing)} · ${formatPercent(y.missing / y.count)}`
-          : y.missing === 0
-            ? "none"
-            : formatSigned(y.missing),
-    },
-    ...(y.ownStatement ? [] : [{ label: `Count read from the ${y.statedIn} statement` }]),
-  ];
+  const tip = (y: Year): TipText => ({
+    title: formatDay(y.day),
+    rows: [
+      { label: COUNT.label, value: formatCount(y.count), colour: COUNT.colour },
+      { label: SHOWN.label, value: formatCount(y.shown), colour: SHOWN.colour },
+      {
+        label: "Short of the count",
+        value:
+          y.missing > 0
+            ? `${formatCount(y.missing)} · ${formatPercent(y.missing / y.count)}`
+            : y.missing === 0
+              ? "none"
+              : formatSigned(y.missing),
+      },
+      ...(y.ownStatement ? [] : [{ label: `Count read from the ${y.statedIn} statement` }]),
+    ],
+  });
 </script>
 
 <div class="font-chart space-y-2" bind:clientWidth={width}>
@@ -85,19 +89,7 @@
       label="The two counts, and each at {formatDay(last.day)}"
     />
   {/if}
-  <div
-    class={narrow ? "h-[320px]" : "h-[360px]"}
-    role="img"
-    aria-label="Two lines of firms on the register at each 31 March: the Registrar's count, {formatCount(
-      widest.count,
-    )} in {widest.year} and {formatCount(
-      last.count,
-    )} in {last.year}, and the firms the data still shows as registered that day, {formatCount(
-      widest.shown,
-    )} and {formatCount(
-      last.shown,
-    )}. The first ceasing day on record is {earliest}. The table view has every count."
-  >
+  <div class={narrow ? "h-[320px]" : "h-[360px]"}>
     <Chart
       data={[...years]}
       x="day"
@@ -112,7 +104,7 @@
         {@const ys = scaleLinear().domain(yDomain).range([context.height, 0])}
         {@const hovered = years.find((y) => y === context.tooltip.data)}
         {@const ruleX = xs(register.ceasing.earliest)}
-        <Svg>
+        <Svg aria-hidden="true">
           <Axis
             placement="left"
             grid
@@ -238,9 +230,27 @@
         </Svg>
         <Tooltip.Root classes={ROOT}>
           {#snippet children({ data }: { data: Year })}
-            <TipRows title={formatDay(data.day)} rows={tipRows(data)} />
+            <TipRows {...tip(data)} />
           {/snippet}
         </Tooltip.Root>
+        <ArrowKeys
+          label="Two lines of firms on the register at each 31 March: the Registrar's count, {formatCount(
+            widest.count,
+          )} in {widest.year} and {formatCount(
+            last.count,
+          )} in {last.year}, and the firms the data still shows as registered that day, {formatCount(
+            widest.shown,
+          )} and {formatCount(
+            last.shown,
+          )}. The first ceasing day on record is {earliest}. Left and right arrows move between years; the table view has every count."
+          lines={[years]}
+          at={context.tooltip.data ?? undefined}
+          choose={(data: Year | undefined) => {
+            if (data === undefined) context.tooltip.hide();
+            else context.tooltip.show({ data });
+          }}
+          {tip}
+        />
       {/snippet}
     </Chart>
   </div>

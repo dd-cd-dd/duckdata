@@ -7,6 +7,7 @@
   import { Axis, Chart, Svg, Tooltip } from "layerchart";
   import { ink } from "../../../palette";
   import Annotation from "../Annotation.svelte";
+  import ArrowKeys from "../ArrowKeys.svelte";
   import {
     COLOUR,
     ELECTIONS,
@@ -25,7 +26,7 @@
   import Key from "../Key.svelte";
   import MissingQuarter from "../MissingQuarter.svelte";
   import { ROOT } from "../Tip.svelte";
-  import TipRows from "../TipRows.svelte";
+  import TipRows, { type TipText } from "../TipRows.svelte";
   import type { Quarter, Show } from "./load";
 
   let { quarters, show }: { quarters: readonly Quarter[]; show: Show } = $props();
@@ -62,20 +63,28 @@
         : [];
     }),
   );
+
+  const tip = (q: Quarter): TipText => ({
+    title: q.missing ? MISSING_QUARTER_LABEL : formatQuarter(q.quarter),
+    rows: q.missing
+      ? []
+      : [
+          { ...BANDS.policyConnect, value: q.nil ? "nil return" : formatCount(q.policyConnect) },
+          { ...BANDS.others, value: formatCount(q.total - q.policyConnect) },
+          { label: "Total", value: formatCount(q.total) },
+          { label: "Policy Connect's share", value: formatPercent(q.share) },
+        ],
+  });
 </script>
 
 <div class="font-chart space-y-2">
   <Key label="Whose declarations" items={[BANDS.policyConnect, BANDS.others]} />
-  <div
-    class="h-[332px]"
-    role="img"
-    aria-label="Client declarations by quarter in two stacked bands: Policy Connect's at the base, all other firms' above. The table view has every figure."
-  >
+  <div class="h-[332px]">
     <Chart
       data={[...quarters]}
       x="quarter"
       xScale={scaleBand<number>()}
-      y="total"
+      y={all}
       yDomain={y.domain()}
       padding={PADDING}
       tooltipContext={{ mode: "band" }}
@@ -85,7 +94,7 @@
         {@const slot = width / quarters.length}
         {@const ys = y.copy().range([height, 0])}
         {@const hovered = quarters.find((q) => q === context.tooltip.data)}
-        <Svg>
+        <Svg aria-hidden="true">
           {#each quarters.filter((q) => !q.missing) as q (q.quarter)}
             {@const box = { x: (q.quarter - first) * slot, width: slot }}
             <g shape-rendering="crispEdges">
@@ -178,23 +187,20 @@
           {/if}
         </Svg>
         <Tooltip.Root classes={ROOT}>
-          {#snippet children({ data: q }: { data: Quarter })}
-            <TipRows
-              title={q.missing ? MISSING_QUARTER_LABEL : formatQuarter(q.quarter)}
-              rows={q.missing
-                ? []
-                : [
-                    {
-                      ...BANDS.policyConnect,
-                      value: q.nil ? "nil return" : formatCount(q.policyConnect),
-                    },
-                    { ...BANDS.others, value: formatCount(q.total - q.policyConnect) },
-                    { label: "Total", value: formatCount(q.total) },
-                    { label: "Policy Connect's share", value: formatPercent(q.share) },
-                  ]}
-            />
+          {#snippet children({ data }: { data: Quarter })}
+            <TipRows {...tip(data)} />
           {/snippet}
         </Tooltip.Root>
+        <ArrowKeys
+          label="Client declarations by quarter in two stacked bands: Policy Connect's at the base, all other firms' above. Left and right arrows move between quarters; the table view has every figure."
+          lines={[quarters]}
+          at={context.tooltip.data ?? undefined}
+          choose={(data: Quarter | undefined) => {
+            if (data === undefined) context.tooltip.hide();
+            else context.tooltip.show({ data });
+          }}
+          {tip}
+        />
       {/snippet}
     </Chart>
   </div>
