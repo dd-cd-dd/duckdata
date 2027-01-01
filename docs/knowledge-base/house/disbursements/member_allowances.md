@@ -55,6 +55,8 @@ Since 2012 the formula has mostly been a description: amounts were the year befo
 
 - **How much is used:** budget year 2025 stands at $819.8 million of $850 million, 96%; 2024 at $803.8 million, 95%. That leaves out the money given to [caucuses](offices_and_members.md#caucuses).
 - **Members who served part of a year** have part of an allowance. Each book reprices the seat: the vacant one, the one who left and the successor.
+- **Only the allowance:** the intern money of a Member is under the same office, $16.8 million for 2025, so an office's total is not what it spent of its allowance. Of 439 offices, 153 seem to overspend that way and none does.
+- **Amended later:** the 2017 Q3 book raises every allowance by $25,000, and the 2017 Q4 book prints that table again, mended. The 2017 Q3 book also reprints four allowances of 2016, of seats whose Member had left: the vacant 8th of Ohio, Chaka Fattah, Mark Takai and Ed Whitfield. The amounts are those printed in 2016. In `allowances`, `is_current` marks the last printing for a quarter.
 - **There is no pool:** what one Member does not spend goes to nobody else, and no carry-over ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)). What is left stays in the appropriation until that lapses.
 
 Spending of budget year 2025 by category: staff 74.0%, rent, communication and utilities 8.7%, travel 4.4%, printing 4.2%, other services 3.8%, supplies 2.3%, franked mail 1.7%, equipment 0.8%.
@@ -82,7 +84,7 @@ Paid from a separate allowance since 2019 (P.L. 115-244), `program` `INTERN ALLO
 | 2021 | 7.9 | 3,638 | 2025 | 19.1 | 6,125 |
 | 2022 | 11.9 | 4,559 | 2026, to Q3 | 15.8 | 5,959 |
 
-Leadership and, since 2023, committees have intern money of their own ([resolution 119-20](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/2C4835DDE43B258377531E385931605C6107C9F1FD7F3CEFEE0ED7C48EA423C8.cmte-res-119-20-committee-house-paid-internship-program-allocation-2026.pdf): $2.6 million for committees in 2026). Titles tell which: `PAID INTERN - HOUSE PROGRAM`, `DISTRICT OFFICE PAID INTERN -`, `COMM. HOUSE PAID INTERN`, `SPEAKER PAID INTERN`. An office can also pay interns from its allowance, and volunteers are not in the data.
+Leadership since 2020 and committees since 2022 have intern money of their own ([resolution 119-20](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/2C4835DDE43B258377531E385931605C6107C9F1FD7F3CEFEE0ED7C48EA423C8.cmte-res-119-20-committee-house-paid-internship-program-allocation-2026.pdf): $2.6 million for committees in 2026). In the clean tables `appropriation` tells which: `INTERN ALLOWANCES` is the Members' intern money, `LEADERSHIP`, `SPECIAL & SELECT COMMITTEES` and `APPROPRIATIONS COMMITTEE` pay their own, and some 900 lines, $0.1 million, are paid from an allowance (`MEMBERS REPRESENTATIONAL ALLOW`), mostly for the first days of a year. So do titles: `PAID INTERN - HOUSE PROGRAM`, `DISTRICT OFFICE PAID INTERN -`, `COMM. HOUSE PAID INTERN`, `SPEAKER PAID INTERN`. An office can also pay interns from its allowance, and volunteers are not in the data.
 
 ## Money the House gives to it
 

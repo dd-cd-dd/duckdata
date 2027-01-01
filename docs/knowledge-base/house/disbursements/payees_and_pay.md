@@ -14,7 +14,7 @@ Who `vendor_name` is, and how to read pay. Counts are of `DETAIL` rows landed 20
 | Nobody | Blank `vendor_name`, 11% of lines | A charge between House accounts (`GL`): telephones, office store, mail, flags, benefits |
 | `WITNESS` | The word itself | [Withheld](law_and_rules.md#names-withheld-for-a-quarter) |
 
-A name can stand in the data in several ways. In the CSVs commas become spaces, so `SMITH JANE A.` may be `SMITH, JANE A.` in the book. `vendor_name` is cut to fit.
+A name can stand in the data in several ways. In the CSVs commas become spaces, so `SMITH JANE A.` is `SMITH, JANE A.` in the book: the clean `payee_name` has the first form in all years, `payee_printed` the book's. `vendor_name` is cut to fit.
 
 ## Vendor ID
 
@@ -55,7 +55,7 @@ Offices hold a purchase card and staff a travel card; the House pays the bank, s
 
 **No Member's salary is here.** No payee starting with `HON` has a line of personnel compensation. Members are paid from a separate permanent appropriation, not from the accounts reported ([CRS R40962](https://www.everycrsreport.com/reports/R40962.html)). A line to `HON. ...` is an expense claimed back: 106,662 lines of travel, $43.8 million, and some of supplies, rent and printing.
 
-Since 2023 Members may also claim lodging and meals **in Washington**, on days the House sits or when on duty there, up to the federal per diem (Members' handbook, Member travel; adopted by CHA in [resolutions](https://cha.house.gov/committee-resolutions) 117-25 of December 2022 and 118-15 of March 2023). Object codes `2107` and `2109` start that quarter. Lines and payees per quarter since: 1,086 to 1,912 lines, $1.1 million to $2.3 million, 246 to 380 Members. So travel spending before and after 2023 Q2 does not compare. That the codes mean this rule is an inference.
+Since 2023 Members may also claim lodging and meals **in Washington**, on days the House sits or when on duty there, up to the federal per diem (Members' handbook, Member travel; adopted by CHA in resolution 117-25 of December 2022, quoted in [CRS R40962](https://www.everycrsreport.com/reports/R40962.html), and [118-15](https://cha.house.gov/committee-resolutions) of March 2023). Object codes `2107` and `2109` start that quarter. Lines and payees per quarter since: 1,086 to 1,912 lines, $1.1 million to $2.3 million, 246 to 380 Members. So travel spending before and after 2023 Q2 does not compare. That the codes mean this rule is an inference.
 
 ## Staff pay
 
@@ -64,7 +64,8 @@ A line is a person, a title, a period and an amount: **what was paid for that pe
 - Gross pay before tax. The employer's share of benefits is [elsewhere](#benefits).
 - **Period:** 60% of lines of 2026 Q3 cover the whole quarter. A new job, title or rate starts a new line. To annualise, divide by the days between `perform_start_dt` and `perform_end_dt`, and expect lump sums to spoil it. Pay counts a month as 30 days and is paid on its last business day (Members' handbook, Payroll).
 - **First quarter of the year:** Members' offices begin on January 3, so a quarter can have a line of January 1 to 2 under the old budget year and one from January 3.
-- **Lump sums** have `(OTHER COMPENSATION)` after the title, code `1100`: 45,806 lines, $163 million since 2016. It can be a bonus, unused leave, severance or an adjustment: the House [masks which](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx). At most a month's pay, and all pay of a month stays under a twelfth of the yearly maximum.
+- **Lump sums** have `(OTHER COMPENSATION)` after the title, code `1100`: 45,806 lines, $163 million since 2016. It can be a bonus, unused leave, severance or an adjustment: the House [masks which](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx). At most a month's pay, and all pay of a month stays under a twelfth of the [yearly maximum](law_and_rules.md#the-speakers-pay-order).
+- **Top and bottom:** nobody may earn more than $228,000 a year in 2026, and nobody in a full-time job less than $45,000 ([rule](law_and_rules.md#the-speakers-pay-order)). In 2026 Q3, 152 lines of a whole quarter are of exactly $57,000.00, a quarter of the maximum.
 - **Overtime** has `(OVERTIME)`, code `1103`.
 - **Negative lines** take back pay charged in error, or move it to another account (`FUND CHANGE`, `CHANGE TO CARES FUNDING`).
 - **Titles** are the office's own words: 7,702 spellings, cut at 30 characters (`LEGISLATIVE AIDE/LEGISLATIVE C`). Compare them by pattern.
@@ -103,7 +104,13 @@ Retirement, health and life insurance, payroll tax, transit and student loans of
 
 ## Student loans and education
 
-`STUDENT LOANS`, `1280`: payments to the loan servicer for a named employee's office or the House as a whole, $13 million to $15 million a year. The payee is the servicer, `DEPT OF EDUCATION/NELNET`; the employee is not named. Under the [Recruitment and Educational Assistance Program](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/5C33401434B7596297DDAB3EBEB1422A12D620A6C86017314266222C211759E8.cmte-res-119-7-promulgate-regulations-governing-reap.pdf) of 2025, which replaced the Student Loan Repayment Program, agreements run one year and can cover tuition. `STUDENT LOAN PAYMT`, in `AR`, is money paid back.
+`STUDENT LOANS`, code `1280`: 75,476 lines and $55.0 million since 2022 Q4, $13 million to $15 million a year. All are under the House-wide account `GOVERNMENT CONTRIBUTIONS`, and **name neither the employee nor the office**: the payee is the servicer that gets the money, above all `DEPT OF EDUCATION/NELNET`, `/MOHELA`, `/AIDVANTAGE` and `/EDFINANCIAL`. `STUDENT LOAN PAYMT`, in `AR`, is money paid back: an employee who leaves early owes it.
+
+The rule since 2025 is the House Retention through Educational Advancement Program (REAP), by [resolution 119-7](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/5C33401434B7596297DDAB3EBEB1422A12D620A6C86017314266222C211759E8.cmte-res-119-7-promulgate-regulations-governing-reap.pdf), amended by [119-22](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/FAB0D3A3590EF4C2568E6CB317F42A30628CDAD0566910DF62ED08284D11830B.cmte-res-119-22-amend-regulations-governing-reap.pdf). It replaced the House Student Loan Repayment Program:
+
+- An employee and an office agree for one year, and the CAO pays 12 months from a central account, not from the office's budget.
+- At most $833 a month and $80,000 in all for one person; for an office 3.5% of the average Member's allowance, or of a committee's budget.
+- It also pays back tuition, professional training, licences and certificates.
 
 ## Sample queries
 
@@ -139,4 +146,19 @@ where quarter = '2026Q3'
 group by all
 order by usd desc
 limit 20;
+```
+
+One person's pay by quarter, over the change from books to CSVs at the end of 2015. The name alone can be two people, so the offices are listed:
+
+```sql
+select quarter,
+       list(distinct office_name) as offices,
+       list(distinct description) as titles,
+       sum(amount_usd) as paid_usd
+from duckdata.data.house.disbursements.transactions
+where payee_name = 'HAAS KAREN L.'
+  and object_class = 'PERSONNEL COMPENSATION'
+  and quarter between '2015Q1' and '2017Q4'
+group by quarter
+order by quarter;
 ```

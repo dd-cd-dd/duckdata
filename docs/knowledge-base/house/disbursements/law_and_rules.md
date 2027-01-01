@@ -14,7 +14,7 @@ What makes the House publish its spending, what the report must hold, and which 
 | [2 U.S.C. 5507](https://uscode.house.gov/us/usc/t2/s5507/) | | Moving money between headings of the House appropriation |
 | [2 U.S.C. 5537](https://uscode.house.gov/us/usc/t2/s5537/) | | The revolving fund for office equipment, one of [those shown net](printed_book.md#why-the-lines-add-up-to-more) |
 
-The law asks for two reports a year, by June 30 and December 31. The House publishes four: the letter at the front of each book gives the CAO's reason as "the direction of the Committee on House Administration" (2009 Q3 and 2026 Q3 books).
+The law asks for two reports a year, for the half years ending June 30 and December 31, each within 60 days (5535(a) and (f)). The House publishes four: the letter at the front of each book gives the CAO's reason as "the direction of the Committee on House Administration" (2009 Q3 and 2026 Q3 books).
 
 ## What the report must contain
 
@@ -37,7 +37,8 @@ A witness heard in closed ("executive") session is left unnamed: the report show
 
 - **In the lines:** payee `WITNESS`, 156 lines in 34 of 43 quarters, $89,777.66 in all, 1 to 14 a quarter. All have a document number and a date, and the object code of witness travel (`2155`).
 - **In the next book:** a "Listing of Excluded Information" from the 2013 Q2 book on, names only. The 2026 Q3 book names four people and Citibank for 2026 Q2, a quarter with four `WITNESS` lines. The number of names and lines does not always agree: 14 lines in 2016 Q2, five names in the 2016 Q3 book.
-- Which name belongs to which line is not stated. The link of `WITNESS` lines to this rule is an inference from those counts; no House page says so.
+- The House says of the list: "In most cases, the excluded information pertains to payments to individuals who appeared as a witness before a committee" ([glossary, Listing of Excluded Information](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms)).
+- Which name belongs to which line is not stated. That the payee `WITNESS` marks these payments is an inference from the word and those counts.
 
 ## Deadlines and actual dates
 
@@ -62,7 +63,7 @@ The House does not edit a published line. "Corrections" appear in the quarter in
 | [User's Guide](https://cha.house.gov/sites/evo-subsites/cha.house.gov/files/evo-media-document/users-guide-for-member-and-committee-offices-6.25.26.pdf) (2026-06-25) | How to lease an office, buy equipment, hire, pay |
 | [ECMO handbook](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/060E7EA242C1E8675C994EFB95BCDA9B98E30A9C5A9C7B92D280DF4650D6924E.ecmo-handbook-as-of-1-23-25.pdf) (2025-01-23) | [Caucuses with their own money](offices_and_members.md#caucuses) |
 | [Shared Employee Manual](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/5E9ACF76CA21FE1AB043A5A50A12E4A89B57EB905D5DBEE978CB1FF36D25E7BE.shared-employee-manual-november-2025-.pdf) (November 2025) | [Staff paid by several offices](payees_and_pay.md#shared-employees) |
-| [Committee resolutions](https://cha.house.gov/committee-resolutions) | [Allowance formula](member_allowances.md#the-formula), intern money, [student loans](payees_and_pay.md#student-loans-and-education) |
+| [Committee resolutions](https://cha.house.gov/committee-resolutions) | [Allowance formula](member_allowances.md#the-formula), [money of the committees](committee_funding.md), intern money, [student loans](payees_and_pay.md#student-loans-and-education) |
 | Voucher Documentation Standards | What proof a voucher needs. Named by the handbook, kept on the House intranet, not public |
 
 Each office also gets a monthly financial statement; "the expenditures reflected in the monthly financial statements are compiled and published in the quarterly Statement of Disbursements" (Members' handbook, Budgeting and Disclosure).
@@ -73,7 +74,8 @@ From the June 2026 Members' handbook unless linked otherwise. They hold now; ear
 
 | Amount | Rule | Seen in the data as |
 |---|---|---|
-| 1/12 of the yearly maximum in the [Speaker's Pay Order](https://uscode.house.gov/us/usc/t2/s4532/) | Most one person can be paid in a month, lump sums included | Top of quarterly staff amounts |
+| 1/12 of the [yearly maximum](#the-speakers-pay-order), $19,000 in 2026 | Most one person can be paid in a month, lump sums included | $57,000.00, on 152 lines of a whole quarter in 2026 Q3 |
+| $45,000 a year | [Least](#the-speakers-pay-order) for a full-time employee | 90% of the lines of a whole quarter are at or above $11,250; most below are shared or part-time staff |
 | One month's pay | Most a lump sum can be ([2 U.S.C. 4537](https://uscode.house.gov/us/usc/t2/s4537/)) | `1100`, `(OTHER COMPENSATION)` |
 | $1,200 to $38,500 a year | Pay rate of a paid intern, for no more than 120 days in 12 months | `PAID INTERN` titles |
 | $1,000 a month | Car lease | `2145` |
@@ -85,8 +87,33 @@ From the June 2026 Members' handbook unless linked otherwise. They hold now; ear
 | $500, then $1,000 from 2025 Q3 | Cheap software, a supply, not equipment | `2623`, whose label changed |
 | 500 people | A mailing or message counts as mass | [Tables in the PDF](printed_book.md#mass-mailings-and-mass-communications) |
 
+## The Speaker's pay order
+
+Staff pay has a ceiling and, since 2022, a floor, both set by the Speaker ([2 U.S.C. 4532](https://uscode.house.gov/us/usc/t2/s4532/) and its notes, which print the order of January 17, 2025):
+
+- **Most:** the rate of level II of the Executive Schedule, which officers such as the Clerk and the Sergeant at Arms are paid (sections 1 and 2(a)).
+- **Least:** $45,000 a year for a full-time employee (section 2(b)).
+- **Paid by several offices:** up to the highest limit that holds for any of the positions (section 3).
+
+Yearly maximum for staff of Members' offices, $ ([CRS R44323](https://www.everycrsreport.com/reports/R44323.html), table 1):
+
+| 2008 | 2009 to 2019 | 2020 | 2021 | 2022 | 2023, 2024 | 2025 | 2026 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 163,795 | 168,411 | 173,900 | 199,300 | 203,700 | 212,100 | 225,700 | 228,000 |
+
+That report also follows the median pay of 16 job titles since 2001, taken from these disbursements.
+
 ## How long the money lasts
 
-- A Member's allowance is for one legislative year, January 3 to January 2, and cannot be moved to the next. It is paid from the fiscal year appropriations it overlaps ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)).
-- An appropriation lasts its year and two more for late bills, then what is left goes back to the Treasury ([glossary](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms)). That shows as "lapsed appropriations" in the accountability statement of the July to September book.
+Every appropriation has a term in which the House can commit it, and two more years to pay what was committed. What is then left is cancelled and goes back to the Treasury ([glossary, Appropriation](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms)). The House has three kinds, which [`appropriations.available_years`](disbursements_clean_data_dictionary.md#duckdatadatahousedisbursementsappropriations) tells apart:
+
+| Kind | Term | `available_years` | Closing balance, 2026 Q3 | Examples |
+|---|---|---|---:|---|
+| Single-year | One fiscal year | `2026` | $156.1 million, $101.8 million of it of 2026 | Members' allowance, most officers' salaries, Appropriations interns |
+| Multi-year | 15, 18 or 27 months | `2026/2027` | $86.3 million, $56.1 million of it of 2026/2027 | Leadership, committees with their interns, Members' interns, a part of Allowances and Expenses |
+| No-year, and revolving funds | Until used up | `no year` | $529.1 million | All revolving funds, House Technical Support, modernization, hearing rooms, a part of officers' salaries |
+
+- **Expired** is money whose term is over but which still pays old bills: the rows of 2024 and 2025 beside 2026. So a single-year appropriation shows three years at once, a multi-year one four or five ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)).
+- **Cancelled** shows as a row that closes at zero, and as "lapsed appropriations" in the [Statement of Accountability](printed_book.md#statement-of-accountability), mostly of the July to September book. Not every row goes at once: $5.1 million of 2024 is still there after 2026 Q3.
+- **A Member's allowance** is not an appropriation but a limit on spending: for one legislative year, January 3 to January 2, and not to be moved to the next. It is paid from the fiscal year appropriations it overlaps ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)).
 - The allowance itself does not lapse: a bill for 2012 that arrives in 2016 is charged to legislative year 2012 and paid from the oldest appropriation still open ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)). Hence lines for budget years up to twelve years old.

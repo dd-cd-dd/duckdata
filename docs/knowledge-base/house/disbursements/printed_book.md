@@ -18,7 +18,7 @@ Pages of the 2026 Q3 book. Its printed page numbers are 8 behind the PDF's at th
 | [Members' allowances](#members-allowances): the formula, then a table | 3242 to 3255 | No |
 | Alphabetical index of officers and employees | 3256 to 3320 | Names, without pages |
 
-The body repeats the CSV: all 1,507 office totals of 2026 Q3 are printed in it. It differs in form: commas kept (`RENT, COMMUNICATION, UTILITIES`), entry dates without the year, leading zeros on voucher numbers, `DO` for a payee repeated from the line above, and no codes. Up to 2015 Q4 it is the only source of the lines, and the clean tables [read them from it](clean_tables.md#books-read-for-their-lines).
+The body repeats the CSV: all 1,507 office totals of 2026 Q3 are printed in it. It differs in form: commas kept (`RENT, COMMUNICATION, UTILITIES`), entry dates without the year, leading zeros on voucher numbers, `DO` for a payee repeated from the line above, and no codes. Up to 2015 Q4 it is the only source of the lines, and the clean tables [read them from it](clean_tables.md#books-read-for-their-lines); after, they take each line's [appropriation and page](clean_tables.md#appropriation-and-page-from-2016) from it.
 
 ## What only the book has
 
@@ -35,6 +35,7 @@ All are [read into clean tables](clean_tables.md#books-read-for-their-other-tabl
 | Mass communications (all else) | 62 | 2011 Q2 | `mass_communications`, `communications` |
 | Listing of Excluded Information | 54 | 2013 Q2; no such heading before | `excluded_payees` |
 | Index of officers and employees | All 69 | 2009 Q3 | `employee_index` |
+| [Appropriation](codes_and_categories.md#appropriation-appropriation) an office's lines are paid from, as a heading | All 69 | 2009 Q3 | `transactions.appropriation` |
 
 ## Statement of Accountability
 
@@ -50,25 +51,43 @@ The next two pages split this by appropriation and fiscal year, with the balance
 
 ### Why the lines add up to more
 
-`DETAIL` lines add up to more than "disbursements" in every one of the 43 quarters, by $1.4 million to $12.2 million, $316.3 million in all, 1.9% of spending ([each quarter](coverage_and_comparability.md#every-quarter)).
+The lines add up to more than "disbursements" in every one of the 69 quarters, by $1.4 million to $12.2 million: $157.1 million to 2015 Q4 and $316.3 million since, 1.9% of spending in both ([each quarter](coverage_and_comparability.md#every-quarter)).
 
-- **Three quarters of it is revolving funds** (stationery, equipment, telecommunications, child care): $236.7 million of the $316.3 million. Such a fund buys telephones or paper, and offices pay it for them. The lines show both the purchase and the office's charge. The statement shows the fund net of what it took in: $0.18 million in 2026 Q3, against $6.49 million of lines. Receipts go straight back into such a fund, by [definition](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms).
-- **So the lines count some spending twice:** once when the fund buys and once when the office is charged. To count money that left the House, leave the `GL` charges in and the revolving funds' offices out, or use the statement. Offices: `STATIONERY`, `NET EXP OF EQUIP`, `NET EXPENSES TELECOMMUNICATION`, `HOUSE CHILD CARE CENTER`.
+Each line stands under an appropriation in the book, so the gap can be split. The names of the two sides are matched by hand; "net" is "net disbursements" of the summary, which also counts what lapsed or went to the Architect of the Capitol, so those are added back:
+
+| Part | 2026 Q3: lines, $ | Net, $ | Difference, $ | Difference, 2016 Q1 to 2026 Q3, $ million |
+|---|---:|---:|---:|---:|
+| Telecommunications fund | 3,117,267.03 | 432,317.81 | 2,684,949.22 | 126.90 |
+| Equipment fund | 1,056,536.42 | -237,033.49 | 1,293,569.91 | 47.90 |
+| Stationery fund | 1,276,169.75 | 24,262.59 | 1,251,907.16 | 42.77 |
+| Child care fund | 1,057,104.20 | -37,623.89 | 1,094,728.09 | 25.96 |
+| House Services fund | 247,032.87 | -216,535.58 | 463,568.45 | 6.97 |
+| House Recording fund | 69,120.00 | -85,910.05 | 155,030.05 | 3.21 |
+| **The six revolving funds** | **6,823,230.27** | **-120,522.61** | **6,943,752.88** | **253.71** |
+| Members' allowances | 203,147,872.06 | 207,012,674.96 | -3,864,802.90 | -88.92 |
+| Leadership, and interns of Members and leadership | 12,641,564.13 | 12,680,435.48 | -38,871.35 | -3.45 |
+| Committees, Joint Taxation, Attending Physician, hearing rooms | 58,478,625.16 | 58,521,899.78 | -43,274.62 | -7.40 |
+| Allowances and expenses, benefits among them | 110,876,732.53 | 114,140,320.58 | -3,263,588.05 | -31.51 |
+| Officers' salaries, House Technical Support, modernization | 102,008,870.87 | 98,818,367.80 | 3,190,503.07 | 27.03 |
+| Suspense account | | 9,934.48 | -9,934.48 | 0.00 |
+| Lapsed, in the net figures above | | -7,194,610.60 | 7,194,610.60 | 143.57 |
+| Transferred to the Architect, in the net figures above | | | | 23.30 |
+| **All** | **493,976,895.02** | **483,868,499.87** | **10,108,395.15** | **316.33** |
+
+- **Four fifths of it is revolving funds.** Such a fund buys telephones or paper, and offices pay it for them. The lines show both the purchase and the office's charge. The statement shows the fund net of what it took in, which goes straight back into it, by [definition](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms).
+- **So the lines count some spending twice:** once when the fund buys and once when the office is charged. To count money that left the House, leave the funds out with the filter below, or use the statement.
 - **Bills entered on the last days of a quarter are counted when they are paid, in the next.** In 2026 Q3 the lines of the Joint Committee on Taxation exceed its statement by $25,314.60: to the cent its four `AP` lines of September 29. Such a difference is reversed later: the committee's differences of 2009 Q4 to 2026 Q2 add up to $0.00, taking off what lapsed. Where nobody waits for payment there is none: Members' interns, all pay, are $4,863,173.12 in both. No House page says so; it follows from the figures.
-- **Not explained:** outside the revolving funds the differences do not cancel out. From 2016 Q2 to 2026 Q3 they add up to $77.0 million, when unpaid bills alone would leave about nothing. Which office they come from cannot be told: from 2016 no line names its appropriation.
+- **Members, leadership and committees come out even** over the years, once what lapsed is taken off.
+- **Not explained: $62.6 million since 2016,** in the two large groups of officers and House-wide money. Both take in money from others, and the statement moves some between names: House Technical Support has $50 million of net disbursements from 2016 to 2020 and not one line. Whether the lines there also count charges twice is unverified.
 
-The $10,108,395.15 of 2026 Q3, $493,976,895.02 of lines against $483,868,499.87:
-
-| Part | Lines, $ | Statement, $ | Difference, $ |
-|---|---:|---:|---:|
-| Telecommunications | 3,117,267.03 | 432,317.81 | 2,684,949.22 |
-| Equipment | 1,056,536.42 | -237,033.49 | 1,293,569.91 |
-| Stationery | 1,276,169.75 | 24,262.59 | 1,251,907.16 |
-| Child care | 1,040,240.54 | -37,623.89 | 1,077,864.43 |
-| House Services and House Recording funds, whose lines cannot be told from others | | -302,445.63 | 302,445.63 |
-| All else, without what lapsed | 487,486,681.28 | 483,989,022.48 | 3,497,658.80 |
-
-The last row fits late bills: `AP` lines of the last two working days outside the funds came to $3.74 million more than those of the quarter before. It is not proven to the cent, as it is for the Joint Committee.
+```sql
+select quarter, sum(amount_usd) as amount_usd
+from duckdata.data.house.disbursements.transactions
+where appropriation is null
+   or not regexp_matches(appropriation, 'REVOL|^NET EXP|^CHILD CARE|^HOUSE CHILD CARE|^HOUSE RECORDING')
+group by quarter
+order by quarter;
+```
 
 ## Members' allowances
 
@@ -121,6 +140,7 @@ Most books reprint mail or message tables of earlier quarters for the Members wh
 | 2014 Q3 | In the summary, six lines do not add up across, by $20.00 to $1,497.00, which cancel out | The column totals are right |
 | 2015 Q3, 2016 Q2 | Total funds available is not the sum of the lines above it: 849,513,125.60, not 578,225,470.43; 1,180,017,397.55, not 884,351,923.08 | The balances, which agree with the summary |
 | 2025 Q4 | The 2024 line of the Members' allowances begins $10.01 too high or ends as much too low, and the total before is $10.01 less than its column | Which is right is not stated |
+| 2009 Q3, 2019 Q3, 2019 Q4, 2020 Q2, 2020 Q3, 2021 Q1 | An appropriation heading is left out, so offices stand under the one before: CAO offices under House Leadership in 2009, 32,015 lines of Members' allowances under Intern Allowances in 2019 and 2020, 4,778 lines of committees under the Members' allowances in 2021 | `transactions.appropriation`, [mended](clean_tables.md#repairs) |
 | 2011 Q2 to 2011 Q4, 2013 Q1, 2014 | The allowance table lacks seats: one in 2011, three in 2013 Q1, two to four in 2014, two of them printed under another district (Bill Shuster `PA 01`, Trey Gowdy `SC 06`) | The table of a quarter without the gap |
 | 2017 Q2 | The allowance table has three caucuses, `AA CM`, with $1,342,633.00 | `state <> 'AA'` leaves them out |
 | 2011 Q2 to 2023 Q4 | 47 rows of mail or messages, in 14 books, have an average per address that does not fit the other, as Gary Peters in 2011 | `table_parses.failed_checks` has each |

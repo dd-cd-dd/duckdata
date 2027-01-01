@@ -234,7 +234,7 @@ When a Member dies or leaves, the rest of the allowance is spent at the directio
 
 ## The Senate
 
-The Senate is not in this data. The Secretary of the Senate reports on it each half year, April to September and October to March, under [2 U.S.C. 4108](https://uscode.house.gov/us/usc/t2/s4108/), on [govinfo](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc8) as Senate documents. It is not collected here. Beside the calendar, it has no CSV, and shows some classes of expense only in summary, so the two do not add up to "Congress" line by line.
+The Senate is not in this data. The Secretary of the Senate reports on it each half year, April to September and October to March, under [2 U.S.C. 4108](https://uscode.house.gov/us/usc/t2/s4108/), on [govinfo](https://www.govinfo.gov/app/details/GPO-CDOC-119sdoc8) as Senate documents. It is a report of its own, not in these tables. Beside the calendar, it has no CSV, and shows some classes of expense only in summary, so the two do not add up to "Congress" line by line.
 
 ## Sample queries
 

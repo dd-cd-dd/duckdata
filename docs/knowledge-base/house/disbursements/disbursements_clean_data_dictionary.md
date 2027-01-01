@@ -45,7 +45,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `organization_code` | varchar | 1,848,707. | Code of the office: LA04JOM is Louisiana 4 and three characters. Null before 2022Q4 and on rows without one, mostly government contributions. |
 | `member_name` | varchar | 5,922,970. | Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH DISTRICT OF TEXAS) included. |
 | `coded_district` | varchar | 1,567,985. | State and district in the code of a Member's or vacant seat's office: LA04, 00 at large, AQ American Samoa. Often a former district until 2025Q2: do not join on it before 2025Q3. Null for other offices and before 2022Q4. |
-| `appropriation` | varchar | 2,750,926. | Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it. |
+| `appropriation` | varchar | 7,412,430. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | Always. | Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. |
 | `program_code` | varchar | 1,950,764. | Code of program, as OTHER. Null before 2022Q4. |
 | `object_class` | varchar | Always. | Kind of spending, one of 14, single-spaced: TRAVEL, RENT COMMUNICATION UTILITIES (without the commas of the book). |
@@ -56,7 +56,8 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `transaction_code` | varchar | 6,606,475. | AP, AR or GL; null on pay before 2022Q4, GL after. Until 2010Q3 one of 31 older codes, as P1 or HV. |
 | `transaction_code_name` | varchar | 6,605,444. | Accounts Payable, Accounts Receivable or General Ledger; of an older code, what the House says replaced it. Null for IV, JV, P3 and VS, of which it says nothing. |
 | `voucher_no` | varchar | 6,312,686. | Voucher or document number. A GL charge's first letters say what for: EMS telecommunications, FLG flags. The book pads a number with zeros to 8 digits. |
-| `payee_name` | varchar | 6,497,721. | Who was paid: a vendor, an employee, a Member. Null on internal GL charges. Has spaces for commas from 2016Q1. Until 2010Q3 the book prints DO for the payee of the line above, filled in here but on 10 rows without one. |
+| `payee_name` | varchar | 6,497,721. | Who was paid: a vendor, an employee (last name first), a Member. Single-spaced, a space for a comma: SMITH JOHN A. Null on internal GL charges. |
+| `payee_printed` | varchar | 6,497,688. | payee_name as the book prints it, a comma after the last name: SMITH, JOHN A. Until 2010Q3 DO is the payee of the line above, filled in but on 10 rows. Null where payee_name or page_no is. |
 | `card_merchant` | varchar | 562,563. | Merchant of a House card purchase, where payee_name adds one to CITI PCARD or CITIBANK. Cut short by the source. |
 | `vendor_id` | varchar | 1,057,468. | House's number of the payee, zeros in front dropped; MEM, state, district and letters for a Member. Null for employees and before 2022Q4. 33707 is Citibank. |
 | `service_start_date` | date | 7,408,362. | First day the goods or services are for. Until 2015Q4 two digits of the year are printed: 70 to 99 are read as 19xx, all others as 20xx. |
@@ -65,7 +66,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `repair` | varchar | 12. | What the build mended in the row: cells_shifted (a comma in the payee had split it) or century (a service date sent with the year 0026, 1818 or 3019). Null where nothing. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents, pages and, with organization, office_pages. |
-| `page_no` | integer | 2,750,926. | Page of the book's PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages. |
+| `page_no` | integer | 7,412,430. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |
 
 ## `duckdata.data.house.disbursements.offices`
 
@@ -97,14 +98,14 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `budget_year` | integer | Always. | Budget year charged, from organization. Late bills are charged to earlier years than that of the quarter. |
 | `budget_year_type` | varchar | 284,692. | legislative (January 3 to January 2) or fiscal (from October 1). Null before 2022Q4 where organization does not tell: neither HON. nor FISCAL YEAR. |
 | `member_name` | varchar | 257,187. | Member whose office it is: office_name after HON. Null for every other office, caucuses and vacant seats (18TH DISTRICT OF TEXAS) included. |
-| `appropriation` | varchar | 106,363. | Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it. |
+| `appropriation` | varchar | 295,379. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | 295,397. | Program charged, single-spaced: OFFICIAL EXPENSES OF MEMBERS, INTERN ALLOWANCES. Null on 10 rows until 2010Q3, where the book prints none. |
 | `object_class` | varchar | Always. | Kind of spending, one of 14, single-spaced: TRAVEL, RENT COMMUNICATION UTILITIES (without the commas of the book). |
 | `amount_usd` | decimal(18,2) | Always. | Spent in the quarter, in dollars. |
 | `ytd_amount_usd` | decimal(18,2) | Always. | Spent of the budget year to the end of the quarter, in dollars. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents and pages. |
-| `page_no` | integer | 106,363. | Page of the book's PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages. |
+| `page_no` | integer | 295,379. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |
 
 ## `duckdata.data.house.disbursements.totals`
 
@@ -117,14 +118,14 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `organization` | varchar | Always. | Office under one budget year, as sent: 2026 HON. ADAM SMITH, FISCAL YEAR 2026 CLERK OF THE HOUSE. Has its commas until 2015Q4. |
 | `office_name` | varchar | Always. | organization without its year, single-spaced: groups an office over budget years. Spellings vary. |
 | `total_of` | varchar | Always. | What it adds up: object_class (within a program, detail only), program or office. |
-| `appropriation` | varchar | 227,356. | Heading of the book the office is under, as HOUSE LEADERSHIP. Null from 2016Q1: no CSV has it. |
+| `appropriation` | varchar | 683,156. | Heading of the book the row is under, as MEMBERS REPRESENTATIONAL ALLOW: the fund it is paid from. Spellings change. Six books leave headings out, put back here. Null on the few rows from 2016Q1 not found in the book. |
 | `program` | varchar | 547,900. | Program added up, single-spaced; null for an office. |
 | `object_class` | varchar | 401,021. | Kind of spending added up, single-spaced; null for a program or an office. |
 | `amount_usd` | decimal(18,2) | Always. | Total of the quarter, in dollars. |
 | `ytd_amount_usd` | decimal(18,2) | 105,162. | Total of the budget year to the end of the quarter; null where file_kind is detail. |
 | `file_name` | varchar | Always. | File the row is from, a CSV or to 2015Q4 the book; joins files, which has its address. |
 | `document_id` | varchar | Always. | Book that prints the row; joins documents and pages. |
-| `page_no` | integer | 227,356. | Page of the book's PDF, from 1, that prints the row; joins pages. Null from 2016Q1, see office_pages. |
+| `page_no` | integer | 683,156. | Page of the book's PDF, from 1, that prints the row; joins pages. Null where appropriation is. |
 
 ## `duckdata.data.house.disbursements.office_pages`
 
@@ -141,18 +142,20 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 |---|---|---|---|
 | `document_id` | varchar | Always. | PDF, as 2012Q3/single_volume; joins documents and pages. |
 | `quarter` | varchar | Always. | Calendar quarter of the report, as 2026Q3. |
-| `parse_status` | varchar | Always. | complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), lines_unread (see unread_lines), in_csvs (not read: its quarter has CSVs) or part_of_book (not read: a volume). |
-| `first_page` | integer | 26. | First page of the PDF with offices, from 1; null, as all counts, for a PDF not read. |
-| `last_page` | integer | 26. | Last page of the PDF with offices. The tables after them: table_parses. |
-| `transaction_count` | integer | 26. | Rows of transactions. |
-| `summary_count` | integer | 26. | Rows of summary. |
-| `total_count` | integer | 26. | Rows of totals. |
-| `office_count` | integer | 26. | Offices with transactions. |
-| `offices_reconciled` | integer | 26. | Of those, the offices whose transactions add up to every total printed for them, their programs and object classes. |
-| `sums_checked` | integer | 26. | Sums compared with the printed totals: of each office, program and object class of transactions and summary. |
-| `sums_reconciled` | integer | 26. | Of those, the ones equal to the cent. |
+| `parse_status` | varchar | Always. | complete (every line read, every sum right), totals_differ (every line read, a sum off: see unreconciled), lines_unread (see unread_lines) or part_of_book (a volume, not read). |
+| `first_page` | integer | 69. | First page of the PDF with offices, from 1; null, as all counts, for a PDF not read. |
+| `last_page` | integer | 69. | Last page of the PDF with offices. The tables after them: table_parses. |
+| `transaction_count` | integer | 69. | Lines of payments read. |
+| `summary_count` | integer | 69. | Lines of summaries read. |
+| `total_count` | integer | 69. | Totals read. |
+| `office_count` | integer | 69. | Offices with transactions. |
+| `offices_reconciled` | integer | 69. | Of those, the offices whose transactions add up to every total printed for them, their programs and object classes. |
+| `sums_checked` | integer | 69. | Sums compared with the printed totals: of each office, program and object class of transactions and summary. |
+| `sums_reconciled` | integer | 69. | Of those, the ones equal to the cent. |
 | `unreconciled` | varchar[] | Always. | Each of the others, with both figures. Empty if none. |
 | `unread_lines` | varchar[] | Always. | Page and text of each line among the offices that could not be read. Empty if none. |
+| `csv_row_count` | integer | 43. | Rows of transactions, summary and totals the quarter's CSVs gave. Null until 2015Q4 and for a volume. |
+| `csv_rows_located` | integer | 43. | Of those, the rows found as one line of the book, which have a page_no. |
 
 ## `duckdata.data.house.disbursements.allowances`
 
@@ -161,7 +164,8 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `quarter` | varchar | Always. | Calendar quarter of the book, as 2026Q3. |
 | `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
 | `allowance_year` | integer | Always. | Legislative year of the allowance, January 3 to January 2. |
-| `amends` | varchar | 450. | What a second, amended table of the book corrects: 2017Q3, or the year 2016. Null for the quarter's own table. |
+| `period_quarter` | varchar | Always. | Calendar quarter the amount is of: before quarter for an amended table, in 2017Q4 that of 2017Q3, in 2017Q3 four rows of the year 2016, given here as 2016Q4. |
+| `is_current` | boolean | Always. | Whether no later book amends this Member's amount of the quarter. |
 | `member_name` | varchar | Always. | Member as printed: Bishop, Sanford D. Jr. A vacant seat is 20th District of Florida; 2017Q2 has three caucuses. |
 | `state` | varchar | Always. | Postal code of the state or territory; AA for a caucus. AS and MP where the book has AQ and NMI. |
 | `district` | varchar | Always. | District as two digits, 00 at large; CM for a caucus. Misprinted in 2014 for Shuster (PA 01, not 09) and Gowdy (SC 06, not 04). |
@@ -200,7 +204,7 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `period_quarter` | varchar | Always. | Calendar quarter the summary is of: not that of the book where it corrects or repeats the one before. |
 | `line_no` | integer | Always. | Place of the row among those of the PDF, from 1. |
 | `is_current` | boolean | Always. | Whether no later book prints the summary of this quarter again. |
-| `appropriation` | varchar | Always. | Appropriation or fund, as printed: Members' Representational Allowance. Names change a little over the years. |
+| `appropriation` | varchar | Always. | Appropriation or fund, as printed: Members' Representational Allowance. Names change a little over the years. Two are printed Intern Allowance: here the one they stand under follows, as in Intern Allowance-House Leadership Offices. |
 | `available_years` | varchar | 3,263. | Fiscal years it can be spent for: 2026, 2026/2027 or no year. Null where none is printed. |
 | `opening_balance_usd` | decimal(18,2) | Always. | Balance before, in dollars. |
 | `transfers_usd` | decimal(18,2) | 3,342. | Appropriated or moved in, in dollars; below zero for what left. Turned to this sign until 2011Q1, which prints what left above zero. Null where the cell is blank. |
@@ -311,8 +315,8 @@ Derivation, joins, traps and checks: [clean_tables.md](clean_tables.md). Types f
 | `media_type` | varchar | Always. | application/pdf. |
 | `bytes` | bigint | Always. | Size of the file in bytes. |
 | `sha256` | varchar | Always. | Hash of the file, in hexadecimal. |
-| `page_count` | integer | All rows. | Pages of the PDF; null if it could not be read. |
-| `text_page_count` | integer | All rows. | Pages that have text. |
+| `page_count` | integer | 73. | Pages of the PDF; null if it could not be read. |
+| `text_page_count` | integer | 73. | Pages that have text. |
 | `text_status` | varchar | Always. | text (every page has some), partial (the others are blank), none, unreadable or not_pdf. |
 
 ## `duckdata.data.house.disbursements.pages`

@@ -1,6 +1,6 @@
 # Coverage and comparability
 
-What the 43 quarters of lines hold, and what stops two figures from comparing. Counts are of the landing of 2026-12-31, read through the current landing of each quarter.
+What the 69 quarters of lines hold, 43 from CSVs and 26 from books, and what stops two figures from comparing. Counts are of the landing of 2026-12-31, read through the current landing of each quarter.
 
 ## Every quarter
 
@@ -52,7 +52,38 @@ Sum of `DETAIL` is over all lines, [shifted rows](../../../sourcing/house/SOD_st
 | 2026Q2 | 123,701 | 457,449,563.64 | 6.0% | 449,333,548.30 | 8,116,015.34 | 2026-08-28 |
 | 2026Q3 | 118,534 | 493,976,895.02 | 4.8% | 483,868,499.87 | 10,108,395.15 | 2026-11-23 |
 
-No quarter is missing. Quarters 2009 Q3 to 2015 Q4 exist as books only; the clean tables have [their lines](clean_tables.md#books-read-for-their-lines).
+From books only, whose [lines are read](clean_tables.md#books-read-for-their-lines) into the clean tables. For 2010 Q4 the statement is that of the 2011 Q1 book, [corrected](printed_book.md#errors-in-the-books):
+
+| Quarter | Lines | Sum, $ | Statement of Accountability, $ | Difference, $ |
+|---|---:|---:|---:|---:|
+| 2009Q3 | 129,164 | 329,768,455.78 | 319,753,889.31 | 10,014,566.47 |
+| 2009Q4 | 120,840 | 350,845,765.28 | 344,118,314.31 | 6,727,450.97 |
+| 2010Q1 | 137,740 | 342,241,402.88 | 338,097,781.13 | 4,143,621.75 |
+| 2010Q2 | 131,352 | 336,409,109.27 | 331,138,297.88 | 5,270,811.39 |
+| 2010Q3 | 130,052 | 348,589,267.91 | 343,966,594.71 | 4,622,673.20 |
+| 2010Q4 | 101,711 | 344,548,845.45 | 336,557,012.30 | 7,991,833.15 |
+| 2011Q1 | 119,231 | 326,473,759.55 | 318,114,000.66 | 8,359,758.89 |
+| 2011Q2 | 112,857 | 310,503,590.58 | 304,027,488.83 | 6,476,101.75 |
+| 2011Q3 | 105,991 | 313,830,772.74 | 306,100,419.35 | 7,730,353.39 |
+| 2011Q4 | 103,582 | 349,204,839.81 | 344,163,238.53 | 5,041,601.28 |
+| 2012Q1 | 118,911 | 328,970,569.92 | 319,860,293.09 | 9,110,276.83 |
+| 2012Q2 | 102,790 | 303,522,955.07 | 296,981,090.05 | 6,541,865.02 |
+| 2012Q3 | 93,362 | 299,855,547.10 | 295,271,991.41 | 4,583,555.69 |
+| 2012Q4 | 90,338 | 321,236,046.77 | 315,794,596.50 | 5,441,450.27 |
+| 2013Q1 | 107,854 | 298,628,439.55 | 292,603,909.93 | 6,024,529.62 |
+| 2013Q2 | 95,638 | 282,702,564.17 | 276,589,381.37 | 6,113,182.80 |
+| 2013Q3 | 96,678 | 283,044,285.68 | 277,482,606.26 | 5,561,679.42 |
+| 2013Q4 | 88,786 | 297,638,929.05 | 295,587,623.98 | 2,051,305.07 |
+| 2014Q1 | 102,354 | 292,603,305.86 | 280,388,949.06 | 12,214,356.80 |
+| 2014Q2 | 94,473 | 276,522,438.51 | 270,393,820.17 | 6,128,618.34 |
+| 2014Q3 | 90,254 | 281,363,461.24 | 278,101,574.34 | 3,261,886.90 |
+| 2014Q4 | 91,132 | 308,734,485.20 | 303,762,098.12 | 4,972,387.08 |
+| 2015Q1 | 102,727 | 295,493,524.03 | 288,545,372.29 | 6,948,151.74 |
+| 2015Q2 | 95,497 | 277,219,383.07 | 271,300,082.05 | 5,919,301.02 |
+| 2015Q3 | 91,563 | 276,795,258.85 | 273,969,391.26 | 2,825,867.59 |
+| 2015Q4 | 96,049 | 313,939,151.11 | 310,936,919.50 | 3,002,231.61 |
+
+No quarter is missing since 2009 Q3.
 
 ## Which rows to add
 
@@ -102,13 +133,13 @@ Three ways to say "2025", all right for something: lines posted in 2025 ($1,878.
 
 ## Negative lines
 
-154,854 lines, -$400.5 million. House [FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions): a refund or an adjustment.
+Since 2016, 154,862 lines, -$400.5 million. House [FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions): a refund or an adjustment.
 
 | Kind | `data_source` | Lines | $ million |
 |---|---|---:|---:|
 | Charges moved between accounts, flag and mail credits, payroll moved | `GL` | 96,826 | -303.6 |
-| Refunds and corrected payments: airfare above all | `AP` | 43,495 | -79.0 |
-| Money received back: leave without pay, student loans | `AR` | 11,954 | -10.6 |
+| Refunds and corrected payments: airfare above all | `AP` | 43,503 | -79.0 |
+| Money received back: leave without pay, student loans | `AR` | 11,954 | -10.5 |
 | Payroll corrections until 2022 Q3 | blank | 2,579 | -7.4 |
 
 The correction can fall in a later quarter than the error and under another category, so a single quarter of one office can be negative. The largest: -$4,633,895.21 in 2023 Q3, a software purchase of the CAO. Franked mail is negative in most quarters for some offices: the post office's monthly estimate is settled later (inference).
@@ -122,7 +153,8 @@ No key exists. In the books, 11 to 39 lines a quarter repeat another from 2010 Q
 | From | What changes | Effect |
 |---|---|---|
 | 2009 Q3 | Books online | |
-| 2010 Q4 | New [transaction codes](codes_and_categories.md#transaction-code-data_source) | Mass mail, purchase orders and reimbursements are no longer told apart |
+| 2010 Q4 | New [transaction codes](codes_and_categories.md#transaction-code-data_source); [new descriptions](codes_and_categories.md#2010-q4) on 63% of lines; most [appropriations](codes_and_categories.md#appropriation-appropriation) and many programs renamed | Mass mail, purchase orders and reimbursements are no longer told apart; a series by `description` breaks |
+| 2014 Q1 | Benefits leave `ALLOWANCES & EXPENSES` for an appropriation of their own | Use the program `GOVERNMENT CONTRIBUTIONS` |
 | 2016 Q1 | CSV files | |
 | 2018 Q3 | Voucher numbers of seven digits | |
 | 2019 Q2 | `INTERN ALLOWANCES` | Staff lines and names up; interns leave the allowance |
@@ -135,7 +167,7 @@ No key exists. In the books, 11 to 39 lines a quarter repeat another from 2010 Q
 | 2024 Q4 | `vendor_id` and voucher numbers zero-padded, this quarter only | Joins fail unless trimmed |
 | 2025 Q3 | [District put right](offices_and_members.md#the-district-in-a-code-can-be-out-of-date) in 48 Member codes; software limit $1,000 | The same office changes code |
 
-2025 Q4 has the fewest lines since 2021 Q2 (94,238) and money 7% below 2024 Q4. The lapse in federal funding of autumn 2025 falls in it; that it is the cause is unverified.
+2025 Q4 has the fewest lines since 2021 Q2 (94,238) and money 7% below 2024 Q4. The House had no appropriation from October 1, 2025 until the lapse of that autumn ended. CHA's [guidance](https://cha.house.gov/sites/evo-subsites/republicans-cha.house.gov/files/migrated/documents/1F75839300447D671E74B1FA89853D136CB930A49F79B5A20DB7EE5655833BE0.legislative-operations-during-a-lapse-in-appropriation-10.29.25.pdf) stopped purchase cards on that day, held vouchers sent in after September 30 and student loan payments until it was resolved, and had staff paid afterwards. How much of the fall this explains is unverified.
 
 Amounts are dollars of the day, not adjusted for prices.
 
@@ -150,20 +182,11 @@ Amounts are dollars of the day, not adjusted for prices.
 Posted in a year, and charged to it, side by side:
 
 ```sql
-with lines as (
-    select quarter[1:4] as posted_year,
-           regexp_extract(organization, '(\d{4})', 1) as budget_year,
-           try_cast(replace(trim(amount), ',', '') as decimal(18, 2)) as usd
-    from duckdata.raw.house.disbursements.detail
-    where sort_sequence = 'DETAIL'
-      and (quarter, dd_sourced_at) in (
-          select (quarter, max(dd_sourced_at)) from duckdata.raw.house.disbursements.detail group by quarter
-      )
-)
 select year,
-       sum(usd) filter (where posted_year = year) as posted_usd,
-       sum(usd) filter (where budget_year = year) as charged_usd
-from lines cross join (select unnest(range(2016, 2027))::varchar as year)
+       sum(amount_usd) filter (where year(quarter_start) = year) as posted_usd,
+       sum(amount_usd) filter (where budget_year = year) as charged_usd
+from duckdata.data.house.disbursements.transactions
+cross join (select unnest(range(2010, 2027)) as year)
 group by year
 order by year;
 ```

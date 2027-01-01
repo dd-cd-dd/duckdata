@@ -94,6 +94,8 @@ Twelve categories, the same in all 43 quarters. The class is the first two digit
 | `EQUIPMENT` | 31 | 379.8 | 291.5 | Computers, furniture, maintenance, warranties |
 | `INSURANCE CLAIMS & INDEMNITIES` | 42 | 0.9 | 0.0 | Tort claims |
 
+The books add two, which the CSVs never have: `OFFICE SUPPLY I/O SALES` (59 lines, 2010 Q4 to 2015 Q2) and `TELECOMMUNICATIONS CHARGES` (30 lines, 2011 Q1 to 2012 Q2). So `object_class` in the clean tables has 14 values.
+
 Class `23` is two categories: group by the category, not the class. A House choice that federal tables do not share: franked mail stands apart, and software under the limit is a supply.
 
 ## Object code: `budget_object_code`
@@ -104,6 +106,8 @@ Class `23` is two categories: group by the category, not the class. A House choi
 - About 880 lines a quarter add a quantity: `OFFICE SUPPLIES (OUTSIDE) QTY - 10`.
 - `1104` accrued leave, `1106` bonus, `1107` severance and `1108` other lump sum are meant to be [masked as `1100`](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx). Seven lines of 2024 Q3 to 2025 Q2 stand under `1104` and `1106` all the same.
 - `2107` and `2109` are Members' own lodging and meals: 99.5% of their payees are `HON ...`, all in Member offices, against 2% to 4% under `2105` and `2110`. They start in 2023 Q2, when a [new rule](payees_and_pay.md#members-as-payees) let Members claim them in Washington. Inference: no document gives the codes' meaning.
+- The codes ending in `(TRANSFER)` are charges between House offices: one sells telephones, photographs, supplies or frames to the others and is credited what they pay ([glossary, Transfer](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/glossary-of-terms)).
+- Telephone codes, by the same glossary: `2320` equipment, voice mailboxes and the telephone system in Washington; `2321` lines there, for fax and modem too; `2322` **mobile phones**, data and aircards with them, beside long distance calls, calling cards and audio conferences; `2323` maintenance and payment plans of district office telephones; `2325` their long distance calls and network access. So `2322`, `DC TELECOM TOLLS`, is the mobile phone bill of the House, $29.5 million, by the look of the definition and its size against `2320` and `2321`.
 - `2602` is bottled water, `2340` news wires, `2619` goods the House's shops sell on, `1266` allowances in addition to salary.
 - In two lines, of 2023 Q3 and 2025 Q3, the code column holds a description: the [shifted rows](../../../sourcing/house/SOD_statement_of_disbursements.md#difficulties).
 
@@ -244,7 +248,53 @@ All 130 codes, 2022 Q4 to 2026 Q3. "All" is every one of the 16 quarters.
 
 ## Labels that changed
 
-`description` is the only object label before 2022 Q4. It changed in 2021 Q4, two quarters before the new categories were really used. In **2021 Q4 everything moved to one of the new labels**, and the split came in 2022 Q1:
+`description` is the only object label before 2022 Q4. It changed twice.
+
+### 2010 Q4
+
+With the new transaction codes came new labels. Of the 87 labels with more than 50 lines in the five quarters before, job titles apart, 47 never appear again: 361,824 of 574,090 lines, 63%. **A series by `description` over 2010 Q3 and Q4 breaks unless the two names are added up.** The pairs are read from the names, categories and sizes; no House list was found.
+
+| Until 2010 Q3 | From 2010 Q4 | Lines, 2009 Q3 to 2010 Q3 | Lines, 2010 Q4 to 2011 Q3 |
+|---|---|---:|---:|
+| `OFFICE SUPPLIES OUTSIDE` | `OFFICE SUPPLIES (OUTSIDE)` | 47,454 | 25,253 |
+| `STUDENT LOAN PAYMENT` | `STUDENT LOANS` | 40,616 | 29,330 |
+| `TELECOM SVC, EQUIP & TOLLS` | `TELECOMSRV/EQ/TOLL CHARGE` | 37,927 | 23,584 |
+| `PRIVATE OWNED VEHICLE MILEAGE` | `PRIVATE AUTO MILEAGE` | 30,947 | 22,932 |
+| `POSTAGE/COURIER/BOX RENTAL`, `POSTAGE, COURIER ETC` | `POSTAGE / COURIER / BOX RENTAL` | 29,371 | 31,428 |
+| `TAXI, PARKING, TOLLS` | `TAXI/PARKING/TOLLS` | 20,571 | 14,474 |
+| `PUBLICATION REF MATERIAL` | `PUBLICATIONS/REFERENCE MAT'L` | 19,530 | 14,226 |
+| `PRINTING AND REPRODUCTION` | `PRINTING & REPRODUCTION` | 19,305 | 12,635 |
+| `DISTRICT OFFICE RENT - PRIVATE` | `DISTRICT OFFICE RENT (PRIVATE)` | 13,425 | 10,245 |
+| `EQUIPMENT MAINTENANCE` | `MAINTENANCE / REPAIRS` | 12,904 | 9,889 |
+| `COMP HARDWARE PURCH - $25000` | `COMPUTER HARDW PURCH LESS THAN $25,000` | 10,535 | 1,898 |
+| `TRAVEL REIMBURSEMENT` | `TRAVEL SUBSISTENCE` | 10,161 | 7,394 |
+| `DC TEL TOLLS (TRANSFER)` | `DC TELECOM TOLLS (TRANSFER)` | 7,797 | 6,239 |
+| `DC TEL EQUIP (TRANSFER)` | `DC TELECOM EQUIP (TRANSFER)` | 7,788 | 6,077 |
+| `DC TEL SERVICE (TRANSFER)` | `DC TELECOM SERV (TRANSFER)` | 7,731 | 6,081 |
+| `WEB DEV,HOSTNG,EMAIL & REL SVC` | `WEB DEV HST,EMAIL & RLTD SERV` | 6,708 | 4,438 |
+| `DISTRICT OFC TEL TOLLS (TRFR)` | `DISTR OFF TELECOM TOLL (TRNSF)` | 6,666 | 5,305 |
+| `JANITORIAL & MAINTENANCE SVCS` | `JANITORIAL AND MAINT SERV` | 5,759 | 4,301 |
+| `DISTRICT OFC TEL EQUIP (TRFR)` | `DISTR OFF TELECOM EQ (TRANSF)` | 5,160 | 4,057 |
+| `NON-TECHNOLOGY SERVICE CONTRCT`, `NON TECHNOLOGY SERVICE CONTRCT` | `NON-TECHNOLOGY SERVICE CONTR` | 3,726 | 2,861 |
+| `EQUIPMENT PURCHASE - $25000` | `OFFICE EQUIP PURCH LESS THAN $25,000` | 2,103 | 700 |
+| `AUTOMOBILE LEASES` | `AUTOMOBILE LEASE` | 1,917 | 1,318 |
+| `HABITATION EXPENSES` | `HABITATION EXPENSE` | 1,847 | 1,349 |
+| `TRAINING EXPENSES` | `TRAINING` | 1,832 | 997 |
+| `RECORDING (TRANSFER)` | `RECORDING - (TRANSFER)` | 1,810 | 1,044 |
+| `DISTRICT OFFICE RENT - FEDERAL` | `DISTRICT OFFICE RENT (FEDERAL)` | 1,386 | 835 |
+| `FURNITURE - $25000` | `FURNITURE AND FIXTURE LESS THAN $25,000` | 1,155 | 237 |
+| `TRANSIT BENEFITS-DISTRICT OFC` | `TRANSIT BENEFITS-DSTR OFFICES` | 1,084 | 906 |
+| `AUTOMOBILE EXPENSES` | `AUTO EXPENSES` | 774 | 432 |
+| `EQUIPMENT RENTAL` | `EQUIP RENTAL (EFF 1/3/03)` | 713 | 458 |
+| `COMP SOFTWARE PURCH - $10000` | `COMPUTER SOFTW PURCH LESS THAN $10,000` | 631 | 224 |
+
+- From 2010 Q4 a quantity can hang on the label, `OFFICE SUPPLIES (OUTSIDE) QTY - 2`: cut it with `regexp_replace(description, ' QTY - .*', '')`. The right-hand counts are of the bare label.
+- `COMP HARDWARE PURCH` falls for another reason: until 2010 Q3 each computer had a line.
+- `BOTTLED WATER` becomes `WATER` in 2011 Q3.
+
+### 2021 Q4
+
+The labels changed a quarter before the new categories were really used. In **2021 Q4 everything moved to one of the new labels**, and the split came in 2022 Q1:
 
 | Until 2021 Q3 | In 2021 Q4 | From 2022 Q1 |
 |---|---|---|
@@ -261,7 +311,7 @@ Some labels are spelt with and without an apostrophe, a slash or double spaces. 
 
 ## Program: `program` and `program_code`
 
-What the money is for, one level below the office. The names exist in all quarters, 114 to 156 a year; the codes *from 2022 Q4*, when program and code go [one to one](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx), nearly: `COMMUNICATIONS`, `COMMUNICATION SERVICES` and `PROJECT MANAGEMENT` each have two codes, and `OCE00`, `10800` and `CXMXX` two names.
+What the money is for, one level below the office. 308 names in 69 quarters: 85 end before 2016, 117 go on over it and 106 start after. Those that end early are of 2009 and 2010 above all, such as `LEADERSHIP LUMP SUM PERSONNEL` and `NONPERSONNEL`, so a program is followed back to 2016 more easily than to 2009. The names exist in all quarters, 114 to 156 a year; the codes *from 2022 Q4*, when program and code go [one to one](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx), nearly: `COMMUNICATIONS`, `COMMUNICATION SERVICES` and `PROJECT MANAGEMENT` each have two codes, and `OCE00`, `10800` and `CXMXX` two names.
 
 - `OTHER`, `OFFICIAL EXPENSES OF MEMBERS`, is the Members' Representational Allowance: 79% of the lines and 44% of the money since 2022 Q4. It also holds [vacant seats and older caucus lines](offices_and_members.md#how-an-office-is-named).
 - `EXPEN` is the spending of committees and leadership, `SOEXP` salaries of officers and employees, `APEXP` the Appropriations Committee.
@@ -458,6 +508,84 @@ All 185 codes, 2022 Q4 to 2026 Q3:
 | `BARBA` | BARBER | 1 | 0.00 | 2023Q2 |
 | `B1050` | GENERAL EXPENSES | 9 | 0.00 | 2024Q1 to 2026Q3 |
 | `NAFI1` | NAFI RETIREMENT | 2 | 0.00 | 2025Q4 |
+
+## Appropriation: `appropriation`
+
+The level above the office, printed as a heading in the books and in no CSV. The clean tables have it for all quarters: of 4,661,539 lines since 2016, all but 35 are found in their book ([how](clean_tables.md#appropriation-and-page-from-2016)). It tells apart what office and program do not: a leader's own budget from interns' pay, an officer's salaries from money without a year.
+
+Headings stay as printed, so **one appropriation has several names**. Neighbours in a group below are the same money under another name where the quarters follow one another; the three spellings of officers' salaries were in use side by side. 54 headings, lines and dollars of all 69 quarters:
+
+| Group | `appropriation` | Lines | $ million | Quarters |
+|---|---|---:|---:|---|
+| Members | `MEMBERS REPRESENTATION ALLOW` | 493,248 | 792.3 | 2009Q3 to 2010Q3 |
+| | `MEMBERS REPRESENTATIONAL ALLOW` | 5,382,972 | 10,204.5 | 2010Q4 to 2026Q3 |
+| | `INTERN ALLOWANCES` | 59,411 | 91.7 | 2019Q2 to 2026Q3 |
+| Leadership | `HOUSE LEADERSHIP` | 39,053 | 229.8 | 2009Q3 to 2019Q4 |
+| | `LEADERSHIP` | 43,772 | 200.7 | 2020Q1 to 2026Q3 |
+| | `LEADERSHIP INTERN ALLOWANCES` | 174 | 0.3 | 2020Q3 to 2021Q4 |
+| Committees | `SPECIAL & SELECT COMMITTEES` | 301,973 | 2,450.3 | all |
+| | `COMMITTEES` | 3,294 | 38.7 | 2009Q3 to 2010Q3 |
+| | `APPROPRIATIONS COMMITTEE` | 21,767 | 395.8 | 2010Q4 to 2026Q3 |
+| | `HEARING ROOM ACTIVITIES` | 1,857 | 22.6 | 2009Q3 to 2020Q3 (44) |
+| | `SPECIAL & SELECT COMM-NO YEAR` | 1,826 | 26.5 | 2020Q4 to 2026Q3 |
+| | `COMMITTEE MAIL` | 323 | 0.0 | 2009Q3 to 2010Q3 |
+| | `ALLOWANCES & EXPENSES - C MAIL` | 78 | 0.0 | 2020Q1 to 2026Q3 (26) |
+| | `JOINT COMMITTEE ON TAXATION` | 13,674 | 192.4 | all |
+| Officers | `SALARIES OFFICERS & EMPLOYEES` | 114,085 | 1,088.4 | 2009Q3 to 2026Q3 (61) |
+| | `SALARIES, OFFICERS & EMPLOYEES` | 84,015 | 959.3 | 2010Q4 to 2021Q3 (27) |
+| | `SALARIES, OFFICERS AND EMPLOYEES` | 44,953 | 541.1 | 2010Q4 to 2015Q4 (18) |
+| | `CHIEF ADMINISTRATIVE OFFICER` | 76,986 | 933.4 | 2020Q2 to 2026Q3 |
+| | `SALARIES OFCR EMPL NO YR FUND` | 1,393 | 12.3 | 2009Q3 to 2010Q3 |
+| | `SOE NO YEAR` | 11,819 | 228.1 | 2010Q4 to 2026Q3 |
+| | `SERGEANT AT ARMS NO YEAR` | 34,231 | 106.4 | 2014Q4 to 2026Q3 |
+| | `LIFE CYCLE REPLACEMENT` | 627 | 8.1 | 2009Q3 to 2010Q3 |
+| | `LIFE-CYCLE REPLACEMENT` | 1,678 | 81.3 | 2010Q4 to 2026Q3 |
+| | `OEPPO` | 2,283 | 15.4 | 2009Q3 to 2014Q3 |
+| | `CANNON RENEWAL` | 1,673 | 22.8 | 2014Q2 to 2026Q3 (48) |
+| | `MODULAR FURNITURE PROGRAM NY` | 319 | 1.1 | 2009Q3 to 2010Q3 |
+| | `HIR MODERNIZATION INITIATIVES` | 317 | 8.8 | 2021Q2 to 2026Q3 (21) |
+| | `HOUSE TECHNICAL SUPPORT` | 22 | 0.0 | 2009Q3 to 2015Q3 (8) |
+| | `HOUSE WELLNESS PROGRAM` | 1 | 0.1 | 2020Q4 |
+| | `STAFF HR INFORMATION SYSTEM` | 1 | 0.0 | 2009Q4 |
+| | `ATTENDING PHYSICIAN` | 15,154 | 68.6 | all |
+| | `ATTENDING PHYSICIAN SUPPLEM` | 5 | -0.0 | 2009Q3 to 2010Q3 (2) |
+| | `ATTENDING PHYSICIAN SUPPLEMENT` | 158 | 2.1 | 2010Q4 to 2021Q3 (12) |
+| House-wide | `ALLOWANCES & EXPENSES` | 206,530 | 1,484.0 | all |
+| | `GOVERNMENT CONTRIBUTIONS` | 327,968 | 3,954.7 | 2014Q1 to 2026Q3 |
+| | `ALLOWANCES & EXPENSES-NO YEAR` | 17,950 | 65.1 | 2010Q4 to 2026Q3 |
+| | `ALLOWANCES & EXPENSES-C ETHICS` | 2,932 | 9.5 | 2020Q4 to 2026Q3 |
+| | `ALLW/EXP-TRANSITION ACTIVITIES` | 126 | 1.6 | 2009Q3 to 2010Q3 |
+| | `TRANSITION ACTIVITIES` | 8,037 | 76.2 | 2014Q3 to 2026Q3 |
+| | `MISC RECOVERIES & REFUNDS` | 2 | 0.0 | 2009Q3 to 2009Q4 |
+| Revolving funds | `STATIONERY REVOLVING FUND` | 50,888 | 74.8 | all |
+| | `NET EXPENSES OF EQUIPMENT` | 2,499 | 3.6 | 2009Q3 to 2010Q3 |
+| | `NET EXPENSES - EQUIP REVOL FND` | 24,366 | 61.7 | 2010Q4 to 2026Q3 |
+| | `NET EXP OF TELECOMMUNICATIONS` | 1,443 | 15.5 | 2009Q3 to 2010Q3 |
+| | `TELECOM REVOLVING FUND` | 4,465 | 179.3 | 2010Q4 to 2026Q3 |
+| | `HOUSE CHILD CARE CENTER` | 563 | 1.1 | 2009Q3 to 2010Q3 |
+| | `CHILD CARE` | 197 | 0.0 | 2010Q4 to 2011Q1 |
+| | `CHILD CARE REVOLVING FUND` | 9,610 | 36.9 | 2011Q1 to 2026Q3 |
+| | `HOUSE SERVICES REVOLVING FUND` | 1,093 | 12.3 | all |
+| | `HOUSE RECORDING STUDIO` | 34 | 0.4 | 2009Q3 to 2010Q3 |
+| | `RECORDING STUDIO REVOLVING FND` | 115 | 3.2 | 2011Q4 to 2026Q3 (24) |
+| | `PAGE REVOLVING FUND` | 286 | 0.5 | 2009Q3 to 2010Q3 |
+| | `PAGE SCHOOL REVOLVING FUND` | 175 | 0.3 | 2010Q4 to 2013Q3 |
+| | `PAGE DORM PHONE COSTS` | 9 | 0.0 | 2009Q4 |
+
+- Benefits stood under `ALLOWANCES & EXPENSES` until `GOVERNMENT CONTRIBUTIONS` began in 2014 Q1; some lines did to 2016 Q3. For benefits, use the program `GOVERNMENT CONTRIBUTIONS`, the same in all years.
+- The CAO's offices left the salaries heading for `CHIEF ADMINISTRATIVE OFFICER` in 2020 Q2.
+- Interns of leadership and committees are under the heading of their office since 2022: [who pays interns](member_allowances.md#interns).
+- The front of each book gives the balance of each appropriation under [other, shorter lists of names](printed_book.md#statement-of-accountability): all officers' headings, for one, are `Salaries, Officers and Employees`.
+
+To follow the allowance of Members over the change of 2010 Q4:
+
+```sql
+select quarter, sum(amount_usd) as amount_usd
+from duckdata.data.house.disbursements.transactions
+where appropriation like 'MEMBERS REPRESENTATION%'
+group by quarter
+order by quarter;
+```
 
 ## Sample query
 

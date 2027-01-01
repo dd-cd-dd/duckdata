@@ -13,7 +13,7 @@ One table per question, each row as wide as the source allows.
 | `summary` | What has an office spent in its budget year so far? | summary CSVs, lines; books to 2015 Q4 | 295,407 |
 | `totals` | What totals did the House print? | both CSVs, total rows; books to 2015 Q4 | 683,213 |
 | `office_pages` | On which pages of the book is an office? | `pages` and `offices` | 272,645 |
-| `parses` | Was a book read whole, and does it add up? | `pages` | 73 |
+| `parses` | Was a book read whole, does it add up, and are the rows of the CSVs in it? | `pages` and the CSVs | 73 |
 | `allowances` | What may a Member spend this year, and for which district? | `pages` | 30,936 |
 | `accountability` | What did the House have, get and spend in a quarter? | `pages` | 71 |
 | `appropriations` | What is left of each appropriation? | `pages` | 3,515 |
@@ -33,13 +33,14 @@ Before 2016 there are no CSVs: the rows of 2009 Q3 to 2015 Q4, 2,750,926 of `tra
 | Rule | Why |
 |---|---|
 | One shape for both layouts: what the files lack before 2022 Q4 is null | Those six columns cannot be told from the older rows, nor from the books |
-| `appropriation` and `page_no` are filled until 2015 Q4 only | The book prints both; no CSV has them |
+| `appropriation`, `page_no` and `payee_printed` come from the book in every quarter | No CSV has them: [how a row finds its line](#appropriation-and-page-from-2016) |
 | Totals have a table of their own | Left among the rows they triple every sum |
 | `organization` is as sent; `office_name` and `budget_year` are its two halves | The source puts the budget year in the name: `2026 HON. ADAM SMITH`, `FISCAL YEAR 2026 CLERK OF THE HOUSE` |
 | `budget_year_type` is the source's code from 2022 Q4. Before, `FISCAL YEAR` means fiscal and `HON.` legislative; the rest is null | Committees and leadership have no prefix, but so have 20 offices that turn out to be on the fiscal year |
 | `member_name` is what follows `HON.`, unless it is a vacant seat (`18TH DISTRICT OF TEXAS`) or, in 2022 Q4, a caucus | Filter `member_name is not null` for the offices of Members |
 | `coded_district` is the first four characters of a Member's `organization_code` | `LA04JOM` is Louisiana 4. It is the code's district and [often a former one until 2025 Q2](offices_and_members.md#the-district-in-a-code-can-be-out-of-date), hence the name |
-| `program`, `object_class` and `office_name` have single spaces | The CSVs put a space for a comma: `RENT  COMMUNICATION  UTILITIES`, and the books' commas become one here. So these names compare over 2016; `organization` and `payee_name` keep the commas of the book |
+| `program`, `object_class` and `office_name` have single spaces | The CSVs put a space for a comma: `RENT  COMMUNICATION  UTILITIES`, and the books' commas become one here. So these names compare over 2016; `organization` keeps the commas of the book |
+| `payee_name` has a space for a comma in all years, `SMITH JOHN A.`; `payee_printed` is the book's form, `SMITH, JOHN A.` | So a person has one name over 2016: of 11,774 names on the payroll for 2015, 9,343 are there for 2016 too, and hardly one before the commas went |
 | Padding goes, and a blank cell is null | The source fills blanks with spaces in some columns and files only |
 | `card_merchant` is what follows `CITI PCARD-` or `CITIBANK -` in `payee_name` | From 2016 Q1, 524,686 of the 1,026,216 rows paid by card name the merchant; before, 37,877 rows do |
 | An office's pages are found by its heading | See [Pages](#pages) |
@@ -55,7 +56,32 @@ All are made in the build, in rows of the CSVs; raw keeps what was sent. The 12 
 | `VENDOR ID` is padded with zeros to 10 digits in 2024 Q4: dropped | 60,365 | |
 | 2019 Q1 writes `28-MAR-2019`, the others `1-Jul-26`: both are dates | 108,131 | |
 
+One is made in `appropriation`, in rows of six books. A book prints an appropriation above its first office only, and where it leaves one out the offices after it stand under the one before. They are put back by program or office:
+
+| Book | Printed under | Put under | Rows |
+|---|---|---|---:|
+| 2009 Q3 | `HOUSE LEADERSHIP` | `SALARIES OFFICERS & EMPLOYEES`: the offices of the CAO | 3,803 |
+| 2019 Q3, 2019 Q4, 2020 Q2, 2020 Q3 | `INTERN ALLOWANCES` | `MEMBERS REPRESENTATIONAL ALLOW`: official expenses of Members | 32,015 |
+| 2021 Q1 | `MEMBERS REPRESENTATIONAL ALLOW` | `SPECIAL & SELECT COMMITTEES`: committees | 4,778 |
+
+So mended, the lines of each appropriation differ from the balances at the front of those books by no more than in other quarters.
+
 Nothing else is corrected: misspelt names, 175 services that end before they start, one that starts in 2048, and rows repeated in full are as the House sent them.
+
+### Appropriation and page, from 2016
+
+Each book since 2016 is read like the older ones, and each row of a CSV looked up in it: an office, program, category, voucher, description, dates, payee and amount that agree are the same line. Where several rows are alike in all of these, they are as many lines, in order.
+
+- **Found:** 4,661,504 of 4,661,539 rows of `transactions`, and 644,816 of 644,901 of `summary` and `totals`. `parses.csv_rows_located` has the count of each book.
+- **Not found:** 120 rows, 35 of them transactions, have no `appropriation` and no `page_no`. They are left null and not guessed.
+- **Only these three columns come from the book.** Amounts, codes and dates of these years are those of the CSV.
+
+```sql
+select quarter, csv_row_count - csv_rows_located as not_found
+from duckdata.data.house.disbursements.parses
+where csv_row_count > csv_rows_located
+order by quarter;
+```
 
 ### Books read for their lines
 
@@ -73,7 +99,7 @@ Nothing else is corrected: misspelt names, 175 services that end before they sta
 | Curly quotes and long dashes become plain ones | As in the CSVs; until 2010 Q3 a minus is a dash |
 | Where a summary prints no program, `program` is null | 10 rows of 2009 Q3 to 2010 Q3, one office |
 
-Every line between those pages was read in all 26 books. Each office's rows were added up against every total printed for it, its programs and its object classes:
+Every line between those pages was read in all 69 books. In the 26 that the rows come from, each office's rows were added up against every total printed for it, its programs and its object classes:
 
 | Year | Books | Rows | Offices | Add up to the cent | Books where all sums do |
 |---|---:|---:|---:|---:|---:|
@@ -86,7 +112,7 @@ Every line between those pages was read in all 26 books. Each office's rows were
 | 2015 | 4 | 385,836 | 3,804 | 3,804 | 2 |
 | All | 26 | 2,750,926 | 25,827 | 25,826 | 22 |
 
-With the summaries that is 255,321 sums, of which 11 are off. All are [errors of the House](printed_book.md#errors-in-the-books), and `parses.unreconciled` has each:
+With the summaries that is 255,321 sums, of which 11 are off. In the 43 books since 2016 all of 490,753 sums agree. The 11 are [errors of the House](printed_book.md#errors-in-the-books), and `parses.unreconciled` has each:
 
 ```sql
 select document_id, parse_status, unnest(unreconciled) as sum_off
@@ -112,7 +138,7 @@ Seven tables come from the pages before and after the offices, for all 69 quarte
 
 | Rule | Why |
 |---|---|
-| `is_current` marks the last printing of a statement, and of a Member's mail of a quarter | Books reprint both, amended: 818 rows of mail in 60 books. Filter it, or a quarter counts twice |
+| `is_current` marks the last printing of a statement, of a Member's mail of a quarter and of a Member's allowance as of a quarter | Books reprint them, amended: 818 rows of mail in 60 books, 450 allowances in two. Filter it, or a quarter counts twice |
 | `quarter` is the book, `period_quarter` what the table is of | The two differ in amended tables, and in the 2017 Q4 book |
 | The Total rows of the statements are checked and left out | The balances are in `accountability` |
 | `transfers_usd` is above zero for what came in | Books to 2011 Q1 print what left above zero |
@@ -136,7 +162,7 @@ Seven tables come from the pages before and after the offices, for all 69 quarte
 | `summary` | `organization`, `program`, `description`, `ytd_amount`, `qtd_amount` | `summary` or `totals`: `object_class` or `total_of`, `ytd_amount_usd`, `amount_usd` |
 | `detail`, `summary` | `quarter`, `row_no`, `url` | `quarter` and `quarter_start`, `line_no`, `file_name` (`files.url` has the address) |
 | `files` | all ten | `files`: `page` is `listed_on`, `row_no` is `listing_no`, `title` and `note` are `link_text` and `link_note`, `last_modified` is `last_modified_at` |
-| `documents` | all but the parts | `documents`; the text of `content` is in `pages`, and to 2015 Q4 its lines are in `transactions`, `summary` and `totals`, and its other tables in those [above](#books-read-for-their-other-tables) |
+| `documents` | all but the parts | `documents`; the text of `content` is in `pages`, its lines to 2015 Q4 in `transactions`, `summary` and `totals`, where they also give later rows their appropriation and page, and its other tables in those [above](#books-read-for-their-other-tables) |
 
 ## Querying the tables
 
@@ -147,7 +173,8 @@ Seven tables come from the pages before and after the offices, for all 69 quarte
 - **Names are no keys.** A Member's spelling changes, employees have no id, and two vendors can share a name. From 2022 Q4 use `vendor_id` for vendors and `organization_code` for offices, though [a Member's code can change](offices_and_members.md#the-district-in-a-code-can-be-out-of-date).
 - **It is gross.** Revolving funds buy what offices then pay them for, and both are rows, so the sums exceed the book's Statement of Accountability in every quarter ([why](printed_book.md#why-the-lines-add-up-to-more)).
 
-- **Filter `is_current`** in `accountability`, `appropriations`, `general_fund_receipts` and `mass_communications`, and `amends is null` in `allowances`.
+- **Filter `is_current`** in `accountability`, `appropriations`, `general_fund_receipts`, `mass_communications` and `allowances`.
+- **An office is not an allowance.** The same office holds a Member's allowance and the interns' money beside it, $16.8 million for 2025. To compare with `allowances`, filter `transactions` by `program = 'OFFICIAL EXPENSES OF MEMBERS'`, or by `appropriation`.
 
 What does the House spend on? In 2026 Q3, staff pay is $259.3 of $494.0 million.
 
@@ -163,41 +190,42 @@ Which Members' offices spent the most of their 2025 allowance, whenever the bill
 
 ```sql
 select office_name, sum(amount_usd) as amount_usd
-from duckdata.data.house.disbursements.offices
-where budget_year = 2025 and member_name is not null
+from duckdata.data.house.disbursements.transactions
+where budget_year = 2025 and member_name is not null and program = 'OFFICIAL EXPENSES OF MEMBERS'
 group by office_name
 order by amount_usd desc
 limit 10;
 ```
 
-How much of the 2025 allowance did each district's office use?
+How much of the 2025 allowance did each district's office use? None used more than it had.
 
 ```sql
 with spent as (
     select office_name, sum(amount_usd) as spent_usd
-    from duckdata.data.house.disbursements.offices
-    where budget_year = 2025
+    from duckdata.data.house.disbursements.transactions
+    where budget_year = 2025 and program = 'OFFICIAL EXPENSES OF MEMBERS'
     group by office_name
 )
 select a.state, a.district, a.member_name, a.amount_usd as allowance_usd, s.spent_usd
 from duckdata.data.house.disbursements.allowances as a
 inner join duckdata.data.house.disbursements.offices as o using (quarter, organization)
 inner join spent as s using (office_name)
-where a.quarter = '2025Q4' and a.allowance_year = 2025 and a.amends is null
+where a.quarter = '2025Q4' and a.allowance_year = 2025 and a.is_current
 order by a.state, a.district;
 ```
 
 ### Pages
 
-`document_id` is the book that prints a transaction. To 2015 Q4 `page_no` is its page; after, `office_pages` has the pages with its office, and a voucher number narrows it to the page; the book pads a number with zeros to 8 digits. Here, a payment of Speaker Johnson's office for advertisements:
+`document_id` is the book that prints a transaction and `page_no` its page. Here, a payment of Speaker Johnson's office for advertisements:
 
 ```sql
 select p.page_no, p.page_text
 from duckdata.data.house.disbursements.transactions as t
-inner join duckdata.data.house.disbursements.office_pages as o using (document_id, organization)
 inner join duckdata.data.house.disbursements.pages as p using (document_id, page_no)
-where t.quarter = '2026Q3' and t.line_no = 60023 and contains(p.page_text, lpad(t.voucher_no, 8, '0'));
+where t.quarter = '2026Q3' and t.line_no = 60023;
 ```
+
+`office_pages` has all pages of an office, also those without one of its lines.
 
 An office's heading is at the top of every left-hand page, with `—Con.` after it, and where the office begins. A right-hand page without one goes on with the last office of the page before. Of 2,232,368 pairs of an office and a voucher since 2016, all but 163 are on a page of that office; the rest are nearly all payroll and benefits entries. A page can also hold only an office's heading or totals.
 
@@ -215,7 +243,7 @@ The PDF's pages are counted from 1: page 20 of the file is printed 12. Volumes r
 
 ## How it is written
 
-`just build house disbursements` reads the books not read yet, then pins one lake snapshot and builds the quarters one by one from the current landing of each CSV, or from the book of a quarter that has none. On 2027-01-01 the 73 books took 42 minutes on a busy machine, and a build with none to read took three. The six tables of a quarter are replaced in one transaction, and after the last quarter the seven tables of [the books' other pages](#books-read-for-their-other-tables) with `table_parses`, in three more minutes. So a quarter that lands or is revised needs the same command again, and a build that is killed goes on with the books it had not read. A quarter whose book has not landed yet has no `office_pages`; the log says so.
+`just build house disbursements` reads the books not read yet, then pins one lake snapshot and builds the quarters one by one from the current landing of each CSV, or from the book of a quarter that has none. On 2027-01-01 the first build, with 73 books to read, took 33 minutes on a busy machine, and a build with none to read seven. The six tables of a quarter are replaced in one transaction, and after the last quarter the seven tables of [the books' other pages](#books-read-for-their-other-tables) with `table_parses`. So a quarter that lands or is revised needs the same command again, and a build that is killed goes on with the books it had not read. A quarter whose book has not landed yet has no `office_pages`; the log says so.
 
 ## What a person does when a check refuses
 
@@ -228,11 +256,12 @@ The command stops at the quarter it names and exits 1. Quarters before it are re
 | `total_known` | A total that is of no object class, program or office of its row | Read the row in raw; the House may print a new kind |
 | `totals_reconcile` | In the CSVs, rows that do not add up to the total printed for their object class, program or office. Has never happened | A cell misread, or an error of the House's: compare the book. If it is the House's, name the office in the check |
 | `book_adds_up` | A book with more than one office in 20 that misses a printed total, more unread lines than offices, or none | The layout or the text of `pages` has changed: read the lines the message quotes in the book. Fewer are logged and in `parses` |
-| `book_tables_read` | Of a table of a book, more than 20 lines unread or checks failed, and more than one in 20 rows | Read the lines the message quotes in `pages`: a layout has changed. Fewer are logged and in `table_parses`; so is a table that no page has |
+| `book_tables_read` | A table of a book, the excluded names apart, that no page has. More than 20 lines unread, and more than one in 20 rows; the same of checks failed in `mass_communications` and `employee_index`. Fewer than 430 of the 441 seats; more than half of the sums of `accountability` or the receipts wrong, or a fifth of those of `appropriations` | Read the lines the message quotes in `pages`: a layout has changed. Fewer are logged and in `table_parses` |
 | `budget_year_agrees` | A budget year code of another year than the office's name | Decide which of the two is right, or give the code's year a column |
 | `offices_unique` | An office under two budget year types or two districts | Read its codes in raw |
 | `members_have_districts` | From 2022 Q4, a name after `HON.` without a district, or the reverse | A caucus or the like: add it to `NO_PERSON` |
 | `files_agree` | More than one office in 20 whose sums differ between the two CSVs, or a book's lines and summary | One of them may be of another version or quarter. Fewer are logged: see below |
+| `rows_in_book` | More than one row in 20 of a quarter's CSVs that is not a line of its book. Fewer are logged | The book is another quarter's, or its layout has changed: compare a few rows with `pages` |
 | `offices_in_book` | More than one office in 20 without a heading in the book. Fewer are logged | The book is another quarter's, or its headings have changed. One office alone: find its voucher in `pages` and add the heading to `IN_BOOK` |
 | A conversion error | An amount or a date in a new form | Read the cell in raw |
 | A not-null constraint | A blank where there never was one | If the file is right, allow it in a new migration |
@@ -269,7 +298,6 @@ In 2021 Q2 and Q3 the summary has the difference under `FISCAL YEAR 2021 COMM ON
 - **Spaces** around cells, and double ones in `program`, `object_class` and `office_name`.
 - **Object class codes before 2022 Q4.** The names map one to one, but for `FRANKED MAIL` and `RENT COMMUNICATION UTILITIES`, both 23; the files did not state them.
 - **A check of `ytd_amount_usd` in the CSVs.** The lines of 25 offices do not add up to the total printed; those of the quarter all do. The books are checked.
-- **Which appropriation a row is of, from 2016.** An office or program can have several totals, each of another appropriation by the look of it, and two can follow each other with no row between: the source does not say which rows belong to which.
 - **Text of the books around their tables:** title, letter of submittal, contents, and the formula of the allowances. It is in `pages`.
 - **Superseded files.** Raw keeps every version landed; query it by `dd_sourced_at`.
 
