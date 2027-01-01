@@ -2,13 +2,13 @@
 
 Found through the Senate's [Post Employment page](https://www.senate.gov/legislative/Public_Disclosure/post-employment.htm) (needs the [US proxy](../../../infra/README.md)).
 
-Raw lake tables: `reports`, the list of files, `separations`, the people in them, and `pages`, their HTML as sent, in `duckdata.raw.senate.post_employment`, each ending with the three [lineage columns](#lineage-columns) (`incubator/V81__raw_senate_post_employment.sql`).
+Raw lake tables: `reports`, the list of files, `separations`, the people in them, and `pages`, their HTML as sent, in `duckdata.raw.senate.post_employment`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V81__raw_senate_post_employment.sql`). `just build senate post_employment` turns them into the four tables of `duckdata.data.senate.post_employment` (`incubator/V83__data_senate_post_employment.sql`): [how they are derived](../../knowledge-base/senate/post_employment/clean_tables.md), [every column](../../knowledge-base/senate/post_employment/post_employment_clean_data_dictionary.md). What the data means: [knowledge base](../../knowledge-base/senate/post_employment/README.md).
 
 **Modes:** `--from-scratch` and `--if-changed`, both with `--resume`: `just scrape --if-changed senate post_employment` ([what each does here](#landing)).
 
 One record is one person leaving one Senate office, and the period in which they may not lobby it: a year for staff, two for Senators. [Section 103 of Public Law 110-81](https://disclosures-clerk.house.gov/public_disc/PLAW-110publ81.txt) has the Secretary of the Senate tell them the dates and post them online. The House's counterpart is the [House post-employment notifications](../house/PEN_post_employment_notifications.md).
 
-Measured 2027-01-01: 22 files with 5,072 rows, 4,283 of them distinct, for periods that began from 2007-11-20 to 2026-12-15.
+Measured 2027-01-01: 22 files with 5,072 rows, 4,283 of them distinct, for periods that began from 2007-11-20 to 2026-12-15: [by year](../../knowledge-base/senate/post_employment/reports_and_coverage.md#separations-by-year).
 
 ## Access
 
@@ -61,7 +61,32 @@ A page and an XML file with the same people in the same order. The XML:
 - **Dates are corrected without a mark.** Lastre, one departure, begins on 01/30/2026 in `report2025.xml`, left as it was in February 2026, and on 02/02/2026 in `report2026.xml`.
 - **An archive is not strictly of its year:** 28 people of `2008/report2008.xml` left in 2007, and 26 in the other archives in the year before or after.
 
-## Landing
+## Raw tables
+
+Every column: [data dictionary](../../knowledge-base/senate/post_employment/post_employment_data_dictionary.md). `separations` and `pages` are current by `filename`, `reports` as a whole. The running reports repeat the archives, so take distinct people:
+
+```sql
+with separations as (
+    select *
+    from duckdata.raw.senate.post_employment.separations
+    qualify dd_sourced_at = max(dd_sourced_at) over (partition by filename)
+)
+select distinct first, middle, last, office_name, begin_date, end_date
+from separations
+where office_name like 'SENATOR COLLINS%'
+order by last, first;
+```
+
+The reports there are, and what became of each link:
+
+```sql
+select filename, label, served, people, last_modified
+from duckdata.raw.senate.post_employment.reports
+where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.post_employment.reports)
+order by row_no;
+```
+
+### Landing
 
 - **Every report that the pages link,** found by following the links from the front page. All are read, page and XML, before any lands.
 - **`reports`** lands whole: a row per link, dead ones with `served` false, with the XML's `Last-Modified`, size and SHA-256. An empty report is there with 0 `people`. A landing is what the Senate offered in that run.
@@ -87,6 +112,7 @@ The source states no totals. Each page's rows are checked against its XML's inst
 | Aspect | Detail |
 |---|---|
 | Update frequency | "Updated twice a month (every pay period)", the pages say |
+| Lag | About two weeks: the report of 2026, last changed on 2026-12-31, goes up to a period that begins on 2026-12-15 |
 | Revised in place | Yes: the running report is replaced, and [dates are corrected](#format). 372 of the 377 people of 2023 are in its archive alone |
 | Removed | The running reports of 2008 to 2022 are gone, their archives are not. Two people of a running report are in no later list |
 | Change detection | The rows; `Last-Modified` and SHA-256 of each XML are in `reports` |
