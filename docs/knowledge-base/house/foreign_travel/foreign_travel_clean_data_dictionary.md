@@ -64,8 +64,8 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `first_line` | integer | Always. | Its heading there. |
 | `last_line` | integer | Always. | The end of its notes and signature there. |
 | `text_url` | varchar | Always. | Address of that file. |
-| `document_id` | varchar | 3,919. Null: where the PDF has not landed. | The PDF of the same pages; joins `documents` and `pages`. |
-| `pdf_url` | varchar | 3,919. Null: where the PDF has not landed. | Address of the PDF. |
+| `document_id` | varchar | 3,919. Null: where none has landed, or none was published. | The PDF of the same pages; joins `documents` and `pages`. |
+| `pdf_url` | varchar | 3,919. Null: where none has landed, or none was published. | Address of the PDF. |
 
 ## `duckdata.data.house.foreign_travel.travel_lines`
 

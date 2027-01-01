@@ -542,9 +542,16 @@ def _texts(
 
 
 def _reports(
-    known: Sequence[Known], urls: Mapping[str, str]
+    known: Sequence[Known], printings: Sequence[Cells], urls: Mapping[str, str]
 ) -> list[tuple[Table, pl.DataFrame | list[Cells]]]:
-    """The tables of what the reports say, with ``urls`` those of the PDFs by ``document_id``."""
+    """The tables of what the reports say, with ``urls`` those of the PDFs by ``document_id``.
+
+    A report's PDF is that of the first of its ``printings`` that has one.
+    """
+    pdfs: dict[object, str] = {}
+    for name, _, _, _, _, report_id, *_ in printings:
+        if (pdf := re.sub(r"\.\w+$", ".pdf", str(name))) in urls:
+            pdfs.setdefault(report_id, pdf)
     reports: list[Cells] = []
     travel: list[Cells] = []
     totals: list[Cells] = []
@@ -605,7 +612,7 @@ def _reports(
         ]
         statuses: list[str] = [status for status in k.statuses if status != "blank"]
         whole: float | None = _whole(k.totals)
-        pdf: str = re.sub(r"\.\w+$", ".pdf", k.file.name)
+        document_id: str | None = pdfs.get(k.report_id)
         name, title, signed = _signer(k.report.signature)
         before, relation = followed.earlier.get(k.report_id, (None, None))
         sums: list[float] = _sums(k.lines)
@@ -624,7 +631,7 @@ def _reports(
                 len({name_of(line.traveler) for line in k.lines if line.traveler}),
                 *(*sums[:3], round(sum(spent), 2), whole),
                 *(k.file.name, k.report.first_line, k.report.last_line, k.file.url),
-                *((pdf, urls[pdf]) if pdf in urls else (None, None)),
+                *(document_id, urls[document_id] if document_id else None),
                 *k.file.lineage,
             )
         )
@@ -733,7 +740,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         ),
         *_texts(files, printings),
         (t.PRINTINGS, printings),
-        *_reports(known, urls),
+        *_reports(known, printings, urls),
         (t.SCANNED_REPORTS, _scanned(scans.collect())),
     ]
     built: dict[str, tuple[Table, pl.DataFrame]] = {
