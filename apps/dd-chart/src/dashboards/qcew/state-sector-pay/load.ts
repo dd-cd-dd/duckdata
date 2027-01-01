@@ -1,9 +1,11 @@
-import type { Float64, Int32, Utf8 } from "apache-arrow";
+import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import { SECTORS, loadNational, quantile, stateOf, type State } from "../data";
 
 /** A state's cell is too thin to plot below this many private jobs in the sector. */
 const MIN_JOBS = 1000;
+/** The share of a state's jobs its published sectors must hold for its pay to be split. */
+const COVERED = 0.95;
 
 /** One state on one row. */
 export interface Cell {
@@ -39,11 +41,10 @@ export interface Spread {
   readonly sectors: readonly Row[];
 }
 
-/** The latest of three years with under 2% of the state cells withheld: BLS withholds many more in some. */
+/** The latest year; BLS withholds some states' sectors, so a state is split only where few jobs are hidden. */
 export async function loadSpread(): Promise<Spread> {
   const { latest } = await loadNational();
   const read = await fetched<{
-    year: Int32;
     fips: Utf8;
     code: Utf8;
     name: Utf8;
@@ -51,25 +52,20 @@ export async function loadSpread(): Promise<Spread> {
     pay: Float64;
     national: Float64;
     mix: Float64;
+    covered: Float64;
   }>(
-    `with cells as (
-  select year, state_fips as fips, industry_code as code, n.industry_name as name,
-    s.avg_employment as jobs, s.avg_annual_pay as pay, n.avg_annual_pay as national
-  from lake.data.bls.qcew.state_annual s
-  join lake.data.bls.qcew.national_annual n using (year, ownership, industry_code)
-  where ownership = 'private' and s.aggregation_level in ('sector', 'ownership_total')
-    and in_us_total and industry_code <> '99' and year > ${String(latest - 3)}
-  qualify avg((pay is null)::int) over (partition by year) < 0.02
-)
-select year::int as year, fips, code, name, jobs::double as jobs, pay::double as pay,
-  national::double as national, sum(jobs * national) filter (code <> '10') over state
-    / sum(jobs) filter (code <> '10') over state as mix
-from cells where year = (select max(year) from cells) and pay is not null
-window state as (partition by fips)`,
-    { by: "year", values: [latest - 2, latest - 1, latest] },
+    `select state_fips as fips, industry_code as code, n.industry_name as name,
+  s.avg_employment::double as jobs, s.avg_annual_pay::double as pay,
+  n.avg_annual_pay::double as national, sum(jobs * national) filter (code <> '10') over state
+    / sum(jobs) filter (code <> '10') over state as mix,
+  sum(jobs) filter (code <> '10') over state / max(jobs) over state as covered
+from lake.data.bls.qcew.state_annual s
+join lake.data.bls.qcew.national_annual n using (year, ownership, industry_code)
+where year = ${String(latest)} and ownership = 'private' and industry_code <> '99' and in_us_total
+  and s.aggregation_level in ('sector', 'ownership_total') and s.avg_annual_pay is not null
+window state as (partition by state_fips)`,
+    { by: "year", values: [latest] },
   );
-  const [first] = read;
-  if (first === undefined) throw new Error("no year has nearly every state's sector pay");
 
   const row = (kind: Kind, label: string, title: string, rows: typeof read): Row => {
     const cells = rows
@@ -83,13 +79,14 @@ window state as (partition by fips)`,
     return { kind, label, title, cells, p10: quantile(ratios, 0.1), p90: quantile(ratios, 0.9) };
   };
   const totals = read.filter((r) => r.code === "10");
+  const split = totals.filter((r) => r.covered >= COVERED);
   const sectors = read.filter((r) => r.code !== "10" && r.jobs >= MIN_JOBS);
   return {
-    year: first.year,
+    year: latest,
     summary: [
       row("pay", "All private pay", "All private pay", totals),
-      row("within", "from pay in sectors", "Pay within its sectors", totals),
-      row("mix", "from sector mix", "Its mix of sectors", totals),
+      row("within", "from pay in sectors", "Pay within its sectors", split),
+      row("mix", "from sector mix", "Its mix of sectors", split),
     ],
     sectors: [...new Map(sectors.map((r) => [r.code, r.name]))]
       .map(([code, name]) =>
