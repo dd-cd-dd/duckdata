@@ -38,9 +38,9 @@ HEADS: Final[Mapping[str, tuple[str, str]]] = {
     "roll_call_members": ("roll_calls", "filename"),
     "gpo_record_members": ("gpo_records", "package_id"),
 }
-"""The raw tables of ``house.members`` whose unit another table heads,
-    and its key. A file may have no
-row in one, so it is read at the landing of its head: its own last could be an older one."""
+"""The raw tables of ``house.members`` whose unit another table heads, and its key. A
+file may have no row in one, so it is read at the landing of its head: its own last could be an
+older one."""
 STATES: Final[Mapping[str, str]] = {
     "AL": "Alabama", "AK": "Alaska", "AZ": "Arizona", "AR": "Arkansas", "CA": "California",
     "CO": "Colorado", "CT": "Connecticut", "DE": "Delaware", "FL": "Florida", "GA": "Georgia",
@@ -79,9 +79,8 @@ create or replace temp macro congress_start(n) as
 create or replace temp macro congress_of(d) as
     (year(d) - 1787) // 2 - (congress_start((year(d) - 1787) // 2) > d)::int;
 """  # noqa: E501
-"""``tidy``: text without spare spaces, null for none. ``name_key``: its letters alone,
-    in lower case
-and without accents. ``bare_name`` and the ``_part`` macros take ``Last, First M. "Nick", Jr.``
+"""``tidy``: text without spare spaces, null for none. ``name_key``: its letters alone, in lower
+case and without accents. ``bare_name`` and the ``_part`` macros take ``Last, First M. "Nick", Jr.``
 apart. ``name_words``: the keys of its words, initials and suffixes left out. A Congress
 began on March 4 of an odd year,
     and since the 74th begins on January 3 (the Twentieth Amendment)."""

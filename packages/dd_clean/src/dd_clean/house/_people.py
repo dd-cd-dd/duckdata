@@ -192,6 +192,8 @@ with book as (
     select b.bioguide_id, s.chamber, s.congress::smallint as congress, v.start_date, v.end_date,
         v.elected_as,
         v.dates_as_printed ilike '%present' as is_serving,
+        regexp_matches(v.passage || ' ' || v.dates_as_printed,
+            '(changed|switched).{{0,40}} (party|affiliation)|party affiliation') as is_party,
         b.states, b.name_as_printed, b.dd_effective_date, b.dd_as_at_date, b.dd_sourced_at
     from b_biographies as b join w_served as s using (biography_no) join b_services as v
         using (biography_no, service_no)
@@ -200,19 +202,22 @@ with book as (
     select bioguide_id, chamber, congress from book union
     select bioguide_id, chamber, congress from w_told where told_by = 'senate chronology'
 )
-select t.* from w_told as t left join w_born as n using (bioguide_id)
+select t.* exclude (times) from (
+    select *, count(distinct seen_date) over (partition by bioguide_id, chamber, congress) as times
+    from w_told
+) as t left join w_born as n using (bioguide_id)
 where told_by not in ('hearing', 'record')
     or congress_start(t.congress) >= coalesce(n.born_date + interval 24 year, date '1789-01-01')
     and ((t.bioguide_id, t.chamber, t.congress) in (select (bioguide_id, chamber, congress)
-        from stated)
-        or t.bioguide_id not in (select bioguide_id
-            from stated) or t.congress > 108 and t.chamber = 'house')
+            from stated)
+        or t.bioguide_id not in (select bioguide_id from stated)
+        or t.congress > 108 and t.chamber = 'house' or told_by = 'record' and times > 1)
 union all by name
 select bioguide_id, congress, chamber, s.code as state,
     case elected_as when 'Democrat' then 'D' when 'Republican' then 'R' when 'Independent'
         then 'I' end as party,
     greatest(start_date, congress_start(congress)) as start_date,
-    case when end_date <= congress_start(congress + 1) then end_date
+    case when end_date <= congress_start(congress + 1) and not is_party then end_date
         when end_date is not null or is_serving and congress < 108
             then congress_start(congress + 1) end as end_date,
     'biographical directory' as told_by, 3 as rank, {CARRIED}
@@ -220,7 +225,8 @@ from book left join w_states as s on len(states) = 1 and s.name = states[1]
 """  # noqa: S608
 """``w_told`` with the service the biographies state, less what GPO's records get wrong: a Member
 who was a child at the time, or whose service is stated and is of other Congresses or the other
-chamber."""
+chamber, unless the Record names them there on several days. A span the book ends with a change of
+party goes on."""
 
 
 def read_tenure(document: bytes) -> pl.DataFrame:

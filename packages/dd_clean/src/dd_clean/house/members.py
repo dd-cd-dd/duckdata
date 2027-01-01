@@ -244,32 +244,32 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("roll_call_id", "row_no"),
         f"""
         with voters as (
-            select v.*, r.congress::smallint as congress, regexp_replace(v.name, ' \\(..\\)$',
-                '') as bare,
-                name_key(split_part(bare, ',', 1)) as last_key, name_key(split_part(bare, ',',
-                    2)) as first_key
+            select v.*, r.congress::smallint as congress,
+                strptime(r.action_date, '%d-%b-%Y')::date as day,
+                regexp_replace(v.name, ' \\(..\\)$', '') as bare,
+                name_key(split_part(bare, ',', 1)) as last_key,
+                name_key(split_part(trim(split_part(bare, ',', 2)), ' ', 1)) as first_key
             from h_roll_call_members as v join h_roll_calls as r using (filename)
-        ), asked as (
-            select distinct congress, state, party, last_key, first_key from voters
-                where name_id is null
         ), found as (
-            select a.*, any_value(k.bioguide_id) as bioguide_id
-            from asked as a join name_keys as k on k.congress = a.congress and k.chamber = 'house'
-                and k.state = a.state and list_contains(k.last_name_keys, a.last_key)
-                and (a.first_key is null or list_contains(k.first_initials, a.first_key[1]))
-            group by all having count(distinct k.bioguide_id) = 1
+            select filename, row_no, any_value(bioguide_id) as bioguide_id from (
+                from voters as v join name_keys as k on k.chamber = 'house'
+                    and k.congress = v.congress and k.state = v.state
+                    and list_contains(k.last_name_keys, v.last_key)
+                    and v.day between k.valid_from and k.valid_to
+                    and (v.first_key is null or list_contains(k.first_initials, v.first_key[1]))
+                select v.filename, v.row_no, k.bioguide_id,
+                    coalesce(list_contains(k.first_name_keys, v.first_key), false) as is_named
+                where v.name_id is null
+                qualify is_named = bool_or(is_named) over (partition by v.filename, v.row_no)
+            ) group by filename, row_no having count(distinct bioguide_id) = 1
         )
         select v.filename as roll_call_id, v.row_no::smallint as row_no, v.congress,
             coalesce(v.name_id, f.bioguide_id) as bioguide_id,
             case when v.name_id is not null then 'source' when f.bioguide_id is not null
                 then 'name' end as bioguide_id_from,
-            v.name, v.unaccented_name, v.sort_field as sort_name, v.party, nullif(v.state,
-                'XX') as state, v.role, v.vote,
-            {CARRIED.replace("dd_", "v.dd_")}
-        from voters as v left join found as f on f.congress = v.congress and f.state = v.state
-            and f.party = v.party
-            and f.last_key = v.last_key and f.first_key is not distinct
-                from v.first_key and v.name_id is null
+            v.name, v.unaccented_name, v.sort_field as sort_name, v.party,
+            nullif(v.state, 'XX') as state, v.role, v.vote, {CARRIED.replace("dd_", "v.dd_")}
+        from voters as v left join found as f using (filename, row_no)
         """,  # noqa: S608
     ),
     "hearings": Build(

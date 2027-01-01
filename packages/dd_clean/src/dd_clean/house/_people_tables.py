@@ -56,8 +56,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
             arg_min(start_date, (rank, start_date)) as start_date,
             arg_min(told_by, (rank, start_date)) filter (where start_date is not null)
                 as start_date_from,
-            arg_max(end_date, (-rank, end_date)) as end_date,
-            arg_max(told_by, (-rank, end_date)) filter (where end_date is not null)
+            arg_max(end_date, (-rank, end_date)) filter (where is_last) as end_date,
+            arg_max(told_by, (-rank, end_date)) filter (where is_last and end_date is not null)
                 as end_date_from,
             min(seen_date) as first_seen_date, max(seen_date) as last_seen_date,
             congress = (select max(congress) from w_told where told_by in ('clerk', 'senate'))
@@ -68,7 +68,10 @@ PEOPLE: Final[Mapping[str, Build]] = {
             congress_start(congress) as congress_start_date,
                 congress_start(congress + 1) as congress_end_date,
             list_sort(list(distinct told_by)) as told_by, {LATEST}
-        from w_seats group by bioguide_id, congress, chamber
+        from (  -- who left and came back within a Congress ended with the last spell
+            select *, start_date is null or start_date = max(start_date)
+                over (partition by bioguide_id, congress, chamber, told_by) as is_last from w_seats
+        ) group by bioguide_id, congress, chamber
         """,  # noqa: S608
     ),
     "persons": Build(
@@ -157,15 +160,26 @@ PEOPLE: Final[Mapping[str, Build]] = {
                     filter (where nickname_part(variant) is not null))
                     as nicknames
             from said group by 1
+        ), heard as (  -- "Bono", "Rodgers (WA)", "Chenoweth": shorter than any list has them
+            select bioguide_id, list(distinct name_key(
+                regexp_replace(split_part(name, ',', 1), '( \\(| of ).*$', ''))) as heard_keys
+            from (
+                select name_id as bioguide_id, name from h_roll_call_members
+                union all select bioguide_id, name_parsed from h_gpo_record_members
+                where chamber is not null
+                    and not regexp_matches(name_parsed, '^(Mr|Mrs|Ms|Miss|Dr)\\b')
+            ) where bioguide_id is not null and name is not null group by 1
         ), rows as (
-            select t.bioguide_id, t.congress, t.chamber, k.last_name_key, k.last_name_keys,
-                k.first_name_keys,
+            select t.bioguide_id, t.congress, t.chamber, k.last_name_key,
+                list_sort(list_distinct(k.last_name_keys || coalesce(h.heard_keys, [])))
+                    as last_name_keys, k.first_name_keys,
                 k.first_initials, k.last_name, k.suffix, k.nicknames, t.state, t.district, t.party,
                 coalesce(t.start_date, t.congress_start_date) as valid_from,
                 coalesce(t.end_date, t.congress_end_date) as valid_to,
                 t.start_date is not null and (t.end_date is not null or t.is_current) as is_stated,
                 t.dd_effective_date, t.dd_as_at_date, t.dd_sourced_at
             from terms as t join keys as k using (bioguide_id)
+                left join heard as h using (bioguide_id)
         )
         select r.* exclude ({CARRIED}),
             (count(*) over (partition by congress, chamber, last_name_key,
