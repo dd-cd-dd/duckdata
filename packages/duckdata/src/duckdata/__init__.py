@@ -66,6 +66,13 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "senate.post_employment.pages": ("filename",),
     "house.foreign_travel": (),
     "house.foreign_travel.report_texts": ("filename",),
+    "senate.lobbying_disclosures": ("filing_uuid",),
+    "senate.lobbying_disclosures.registrants": ("id",),
+    "senate.lobbying_disclosures.clients": ("id",),
+    "senate.lobbying_disclosures.lobbyists": ("id",),
+    "senate.lobbying_disclosures.constants": ("list",),
+    "senate.lobbying_disclosures.listings": ("listing",),
+    "senate.lobbying_disclosures.unlisted": ("endpoint", "id"),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
@@ -88,6 +95,7 @@ _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
         "house.post_employment",
         "senate.post_employment",
         "house.foreign_travel",
+        "senate.lobbying_disclosures",
         "orcl.rcl",
         "ukec.pef",
     }
