@@ -66,7 +66,7 @@ The five with [schedules](schedules_and_value_bands.md).
 | `T` | A | The current year to the day of leaving, and the year before if its report is not filed | 30 days after leaving |
 | `H` | B | The calendar year before | May 15 |
 | `C` | B | From January 1 of the year before to a day at most 30 days before filing | 30 days after passing $5,000 or May 15, the later, but 30 days before an election at the latest |
-| `A` | That of the report amended, or a letter | That of the report amended | None |
+| `A` | That of the report amended, or a letter | That of the report amended | [Timely to the end of the year](law_and_deadlines.md#amendments) of the original |
 
 The rules are in [law and deadlines](law_and_deadlines.md); the source is the [guide for 2025](https://ethics.house.gov/wp-content/uploads/2026/07/7-8-2026-2025-Published-Instruction-Guide.pdf).
 
@@ -81,11 +81,11 @@ The rules are in [law and deadlines](law_and_deadlines.md); the source is the [g
 
 ## Notices
 
-One page each, with no assets on them.
+One page each, with no assets on them. What the e-filed ones say is in `duckdata.data.house.financial_disclosures.notices`, a row each ([how they are read](clean_tables.md#how-the-letters-are-read)).
 
 | Code | What the PDF states | Example | Form |
 |---|---|---|---|
-| `X` | Request date, length in days, old and new due date, type and year of the report due | [30000435](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2013/30000435.pdf) | [Members and staff](https://ethics.house.gov/wp-content/uploads/2026/02/FINAL-CY-2025-Extension-Request-for-Members_Officers_and_Employees-1.pdf), [candidates](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Extension-Request-for-Candidates-1.pdf) |
+| `X` | Request date, length in days, old and new due date, type and year of the report due; of a leaver, the last day in office | [30000435](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2013/30000435.pdf) | [Members and staff](https://ethics.house.gov/wp-content/uploads/2026/02/FINAL-CY-2025-Extension-Request-for-Members_Officers_and_Employees-1.pdf), [candidates](https://ethics.house.gov/wp-content/uploads/2026/02/Final-CY-2025-Extension-Request-for-Candidates-1.pdf) |
 | `D` | "I have not yet raised ... or spent in excess of $5,000 for my campaign" | | [Campaign notice](https://ethics.house.gov/wp-content/uploads/2025/04/Withdraw-Under-5000-1.pdf) |
 | `W` | Withdrawal under the laws of a state, on a date. A report already due is still owed | | The same form |
 | `G` | The date the Committee waived the gift rule, the occasion and its date | [50000145](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2021/50000145.pdf) | [Waiver request](https://ethics.house.gov/wp-content/uploads/2024/11/FD-waiver-form-2023-new-logo.pdf) |
@@ -94,7 +94,8 @@ One page each, with no assets on them.
 | `R` | The Committee's letter to the Clerk, naming the trusts freed from PTRs | [8210783](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2013/8210783.pdf) | None |
 
 - **An `X` is a request.** By the [guide](https://ethics.house.gov/wp-content/uploads/2026/07/7-8-2026-2025-Published-Instruction-Guide.pdf) the Clerk must post notices of the extensions of Members and candidates. No list says whether one was refused.
-- **`X` says a report is coming,** not that it came. Match it on person and year to the `O`, `C` or `T`.
+- **`X` says a report is coming,** not that it came. Match it on person and year to the `O`, `C` or `T` ([query](clean_tables.md#who-filed-late)).
+- **One report can have several `X`.** A second asks for more days on top of the first, so `New Due Date` can be later than `Original Due Date` and the length together.
 - **`D` is not proof of a small campaign.** It is true on the day it is signed; the same person may file a `C` later.
 - **`W` has the worst data:** 659 of 1,155 rows have no date and 495 no seat, all with 7-digit ids. The 464 with 4-digit ids have both. The paper form asks for state, district and date, so the scan may have what the row lacks: [9109411](https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2016/9109411.pdf) says Texas 32, filed May 2016.
 - **`B` is the trust's paperwork,** and 19 of the 25 are of one Member, Phillips of MN03. The holdings of a [qualified blind trust](law_and_deadlines.md#trusts) stay secret even from its owner.

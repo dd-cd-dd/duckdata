@@ -1,6 +1,6 @@
 # House financial disclosures: clean tables data dictionary (`duckdata.data.house.financial_disclosures.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comments: [V43](../../../../incubator/V43__data_house_financial_disclosures.sql), for the PTRs [V44](../../../../incubator/V44__data_house_ptr_transactions.sql), and for the reports with schedules [V45](../../../../incubator/V45__data_house_report_schedules.sql). Counts are of the lists read on 2026-12-31.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comments: [V43](../../../../incubator/V43__data_house_financial_disclosures.sql), for the PTRs [V44](../../../../incubator/V44__data_house_ptr_transactions.sql), and for the reports with schedules and the letters [V45](../../../../incubator/V45__data_house_report_schedules.sql). Counts are of the lists read on 2026-12-31.
 
 ## Tables
 
@@ -21,8 +21,9 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | [`duckdata.data.house.financial_disclosures.schedule_h_travel`](#duckdatadatahousefinancial_disclosuresschedule_h_travel) | One row per trip that others paid for. Key as above. | 409 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.schedule_i_charity_payments`](#duckdatadatahousefinancial_disclosuresschedule_i_charity_payments) | One row per payment to a charity instead of a fee. Key as above. | 1 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.schedule_j_compensation`](#duckdatadatahousefinancial_disclosuresschedule_j_compensation) | One row per payer of over $5,000. Key as above. | 1,686 in folder years 2025 and 2026 | `documents` |
-| [`duckdata.data.house.financial_disclosures.investment_vehicles`](#duckdatadatahousefinancial_disclosuresinvestment_vehicles) | One row per account, trust or company listed at the end of such a report. Key as above. | 6,906 in folder years 2025 and 2026 | `documents` |
+| [`duckdata.data.house.financial_disclosures.investment_vehicles`](#duckdatadatahousefinancial_disclosuresinvestment_vehicles) | One row per account, trust or company listed at the end of such a report or of a PTR. Key as above. | 8,015 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.schedule_reports`](#duckdatadatahousefinancial_disclosuresschedule_reports) | One row per such report held, scans too: `document_id`. | One per report landed | `documents` |
+| [`duckdata.data.house.financial_disclosures.notices`](#duckdatadatahousefinancial_disclosuresnotices) | One row per letter held (types `X`, `W`, `D`, `E`, `G`, `R`, `B`), scans too: `document_id`. | 1,362 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.asset_types`](#duckdatadatahousefinancial_disclosuresasset_types) | One row per asset code: `asset_type_code`. | 48 | `asset_type_codes` |
 
 | All tables | |
@@ -124,7 +125,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `document_id` | varchar | Always. | The PTR. Joins `ptr_reports` and `filings`, which has the `filing_date`. |
 | `transaction_no` | bigint | Always. | Place in the PTR, from 1. |
 | `page_no` | bigint | Always. | Page of the PDF on which the trade begins; joins `pages`. |
-| `filer_name` | varchar | Always. | As printed on the PTR, with the title: `Hon. Julia Letlow`. |
+| `printed_name` | varchar | Always. | As printed on the PTR, with the title: `Hon. Julia Letlow`. |
 | `filer_status` | varchar | Always. | As printed: `Member`, `Former Member`. |
 | `state_district` | varchar | Always. | As printed: `LA05`. |
 | `transaction_id` | varchar | On the 27 that amend or delete. | Ten digits, the filing system's number of the trade that is corrected. The original does not show it. |
@@ -134,7 +135,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `asset` | varchar | Always. | The whole cell as one line, ticker and code included: `3M Company Common Stock (MMM) [ST]`. |
 | `asset_type_code` | varchar | On all of 2025 and 2026. By one sample a year, not on the forms to January 2018, and on those since February 2019. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset`, chosen by the filer: `ST` 13,540, `GS` 879, `OT` 238. |
 | `asset_type_name` | varchar | As `asset_type_code`, if it is in `asset_types`. | The House's words for it. |
-| `ticker` | varchar | 13,684: every `ST` and `OP`, 70 of the 238 `OT`. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
+| `ticker` | varchar | 13,683: every `ST` and `OP`, 70 of the 238 `OT`. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
 | `transaction_type_code` | varchar | Always. | As written: `P` 7,690, `S` 4,372, `S (partial)` 2,924, `E` 72. |
 | `transaction_type_name` | varchar | Always. | `purchase`, `sale`, `partial sale`, `exchange`. |
 | `transaction_date` | date | Always. | Day of the trade as typed: one is in 2028. |
@@ -143,7 +144,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `amount_low` | double | Always. | Lower end in dollars. For `Over $1,000,000` it is 1000000; for an exact amount, that. |
 | `amount_high` | double | Null where the band is "over". | Upper end in dollars. For an exact amount the same as `amount_low`. |
 | `capital_gain_over_200` | boolean | On all of 2025 and 2026. Null where the form has no such box: by the samples, to January 2018. | Whether the box "Cap. Gains > $200?" is ticked: 2,522. |
-| `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `>` between levels: `W.S.B Trust > UBS Financial Services 26`. |
+| `subholding_of` | varchar | 13,241. | Account or vehicle the asset is held in, as the filer names it, with `⇒` between levels: `W.S.B Trust ⇒ UBS Financial Services 26`. The `vehicle` of a row in `investment_vehicles`, without exception so far. |
 | `description` | varchar | 2,020. | The filer's words, as one line: terms of an option, rate of a bond. |
 | `location` | varchar | 267. | Place of an asset, mostly just `US`. |
 | `comments` | varchar | 306. | The filer's words on this trade, as one line. |
@@ -160,7 +161,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | `parse_problems` | varchar | Where the status is `parsed_with_gaps` or `unparsed_layout`. | What was not understood, a line each, with the page. |
 | `transaction_count` | bigint | Always. | Its rows in `ptr_transactions`. 0 on a PTR that was not parsed, which does have trades. |
 | `is_amendment` | boolean | Null on a PTR not parsed, or whose statuses were not all read. | Whether any of its trades is `Amended` or `Deleted`. True on 20 of 915. |
-| `filer_name` | varchar | On parsed PTRs, as all below. | As printed, with the title. |
+| `printed_name` | varchar | On parsed PTRs, as all below. | As printed, with the title. |
 | `filer_status` | varchar | On parsed PTRs. | `Member` 914, `Former Member` 1. |
 | `state_district` | varchar | On parsed PTRs. | As printed: `LA05`. |
 | `signed_by` | varchar | On parsed PTRs. | Name under "Digitally Signed". |
@@ -179,14 +180,14 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `document_id` | varchar | Always. | The report. Joins `schedule_reports` and `filings`. |
+| `document_id` | varchar | Always. | The report. Joins `schedule_reports` and `filings`; in `investment_vehicles` it can be a PTR, and then joins `ptr_reports`. |
 | `line_no` | bigint | Always. | Place in the schedule, from 1; in `investment_vehicles`, in that list. Key with `document_id`. |
 | `page_no` | bigint | Always. | Page of the PDF on which the line begins; joins `pages`. |
-| `filer_name` | varchar | Always. | As printed on the report, with the title: `Hon. John Kevin Ellzey Sr`. |
+| `printed_name` | varchar | Always. | As printed on the report, with the title: `Hon. John Kevin Ellzey Sr`. |
 | `filer_status` | varchar | Always. | As printed: `Member`, `Former Member`, `Congressional Candidate`. |
 | `state_district` | varchar | Always. | As printed: `TX06`. On 34 of 2,400 reports the index has another district. |
-| `report_type` | varchar | Always. | As printed: `Annual Report`, `Amendment Report`, `Candidate Report`, `New Filer Report`, `Terminated Filer Report`. [An amendment repeats the report](clean_tables.md#querying-the-tables). |
-| `filing_year` | bigint | Always. | As printed: the year an annual report covers; on others mostly the year of filing. |
+| `report_type` | varchar | Always, but null for an account of a PTR. | As printed: `Annual Report`, `Amendment Report`, `Candidate Report`, `New Filer Report`, `Terminated Filer Report`. [An amendment repeats the report](clean_tables.md#querying-the-tables). |
+| `filing_year` | bigint | As `report_type`. | As printed: the year an annual report covers; on others mostly the year of filing. |
 | `dd_effective_date` | date | Always. | That of the filing: the day the report was filed. |
 | `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
 | `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
@@ -199,7 +200,7 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 | `subholding_of` | varchar | 57,213. | Account or vehicle that holds it, as the filer names it, with `⇒` between levels; the `vehicle` of a row in `investment_vehicles`. |
 | `asset_type_code` | varchar | Where filed since 2018-04-22, by 2,995 reports read. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset`, chosen by the filer. |
 | `asset_type_name` | varchar | As `asset_type_code`. | The House's words for it, from `asset_types`. |
-| `ticker` | varchar | 49,865. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
+| `ticker` | varchar | 49,792. | What stands in parentheses at the end of `asset`, where it has [the form of a ticker](clean_tables.md#how-the-trades-are-read). Not checked against any list. |
 | `owner_code` | varchar | 27,608. | `SP` 13,141, `JT` 10,848, `DC` 3,619. [Blank need not mean the filer](schedules_and_value_bands.md#owner-labels). |
 | `owner_name` | varchar | As `owner_code`. | `spouse`, `joint`, `dependent child`. |
 | `value` | varchar | Always. | As written: a [band](schedules_and_value_bands.md#value-bands), on 173 an exact amount, `None` on 4,762, `Undetermined` on 536. |
@@ -331,13 +332,13 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `vehicle` | varchar | Always. | As the filer names it, with those that hold it before it and `⇒` between: what `subholding_of` has in schedules A and B. |
-| `owner_code` | varchar | 2,654. | `SP`, `JT` or `DC`, as printed after the name. [Blank need not mean the filer](schedules_and_value_bands.md#owner-labels). |
+| `vehicle` | varchar | Always. | As the filer names it, with those that hold it before it and `⇒` between: what `subholding_of` has in the schedules A and B and the PTR of the same `document_id`. |
+| `owner_code` | varchar | 2,654 of the 6,906 in reports, 456 of the 1,109 in PTRs. | `SP`, `JT` or `DC`, as printed after the name. [Blank need not mean the filer](schedules_and_value_bands.md#owner-labels). |
 | `owner_name` | varchar | As `owner_code`. | `spouse`, `joint`, `dependent child`. |
-| `interest_percent` | double | 234. | Share that is owned, as printed after the name: `(50% Interest)`. |
-| `location` | varchar | 1,784. | As written. |
-| `description` | varchar | 1,034. | The filer's words, as one line. |
-| `comments` | varchar | 25. | The filer's words, as one line. |
+| `interest_percent` | double | 234 in reports, 82 in PTRs. | Share that is owned, as printed after the name: `(50% Interest)`. |
+| `location` | varchar | 1,784 in reports, 401 in PTRs. | As written. |
+| `description` | varchar | 1,034 in reports, 120 in PTRs. | The filer's words, as one line. |
+| `comments` | varchar | 25, in reports. | The filer's words, as one line. |
 
 ## `duckdata.data.house.financial_disclosures.schedule_reports`
 
@@ -347,7 +348,7 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 | `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps`, `unparsed_scan`, `unparsed_layout` or `unparsed_file`: [what each means](clean_tables.md#how-the-trades-are-read). |
 | `parse_problems` | varchar | Where the status is `parsed_with_gaps` or `unparsed_layout`. | What was not understood, a line each, with the page. |
 | `form` | varchar | On parsed reports, as all below. | `A`: with schedules A to I, 479. `B`: with A, C to F and J, 1,921. Amendments use either. |
-| `filer_name` | varchar | On parsed reports. | As printed, with the title. |
+| `printed_name` | varchar | On parsed reports. | As printed, with the title. |
 | `filer_status` | varchar | On parsed reports. | `Congressional Candidate` 1,916, `Member` 435, `Former Member` 49. |
 | `state_district` | varchar | On parsed reports. | As printed: `TX06`. |
 | `report_type` | varchar | On parsed reports. | As in the tables of the schedules. |
@@ -373,6 +374,41 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 | `schedule_i_rows` | bigint | On form A. | Its rows in `schedule_i_charity_payments`. 0 where the report says "None disclosed." |
 | `schedule_j_rows` | bigint | On form B. | Its rows in `schedule_j_compensation`. 0 where the report says "None disclosed." |
 | `investment_vehicle_rows` | bigint | On parsed reports. | Its rows in `investment_vehicles`. |
+| `sha256` | varchar | Always. | Of the PDF that was read, as in `documents`. |
+| `parser_version` | bigint | Always. | Of our parser. |
+| `dd_effective_date` | date | Always. | That of the filing. |
+| `dd_as_at_date` | timestamptz | Always. | As in `documents`. |
+| `dd_sourced_at` | timestamptz | Always. | As in `documents`. |
+
+## `duckdata.data.house.financial_disclosures.notices`
+
+Counts are of the 1,062 letters that could be read of folder years 2025 and 2026: 795 extensions, 168 `below_threshold`, 96 withdrawals and 3 exemptions. "Always" is for a letter with `parse_status` `parsed`, but for the keys, the status and the lineage.
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | Key. Joins `filings`, `documents` and `pages`. |
+| `parse_status` | varchar | Always. | `parsed`, `parsed_with_gaps`, `unparsed_scan`, `unparsed_layout` or `unparsed_file`: [what each means](clean_tables.md#how-the-trades-are-read). |
+| `parse_problems` | varchar | Where the status is `parsed_with_gaps` or `unparsed_layout`. | What was not understood, a line each. |
+| `notice_type` | varchar | Always. Null on a scan: take `filings.filing_type_code`. | `extension`, `withdrawal`, `below_threshold`, `termination_exemption` or `gift_waiver`: [the letter and columns of each](clean_tables.md#how-the-letters-are-read). |
+| `printed_name` | varchar | Always. | As printed, with the title. |
+| `filer_status` | varchar | Always. | `Congressional Candidate` 806, `Member` 227, `Former Member` 29. |
+| `state_district` | varchar | Always. | As printed: `VA05`. The seat in `filings` on all but one. |
+| `request_date` | date | On extensions. | Day it was asked for. The index dates 549 of the 795 later. |
+| `extension_days` | bigint | 741 extensions. Null where the letter leaves the number out. | Days asked for: 90 on 553, 30 on 111, 60 on 71. |
+| `original_due_date` | date | On extensions. | Day the report was due before any extension. |
+| `new_due_date` | date | On extensions. | Day it is due now. On 63 not `original_due_date` and `extension_days` together, as a second request adds to the first. |
+| `report_type_due` | varchar | On extensions. | As printed: `Candidate Report` 542, `Original Report` 223 (the annual one), `Terminated Filer Report` 25, `New Filer Report` 5. |
+| `filing_year` | bigint | On extensions. | Of the report due, as printed: the year an annual one covers. |
+| `termination_date` | date | 25, the extensions of who left office. | Last day in office. |
+| `withdrawal_state` | varchar | On withdrawals. | State under whose laws the candidate withdrew, in words: `Texas`. |
+| `withdrawal_date` | date | On withdrawals. | Day of it. |
+| `new_position` | varchar | 3, the exemptions. | Federal post that exempts from a last report, as typed: `U.S. Senate`. |
+| `position_start` | date | As `new_position`. | First day in it. |
+| `waiver_granted_date` | date | On gift waivers. The five of 2025 and 2026 are scans. | Day the Committee on Ethics waived the gift rule. |
+| `occasion` | varchar | On gift waivers. | Of the gifts: `Wedding/Engagement`. |
+| `occasion_date` | date | On gift waivers. | Day of it, or the day expected. |
+| `signed_by` | varchar | On all but extensions, which are not signed. | Name under the letter. |
+| `signed_date` | date | As `signed_by`. | Day under it. The index's `filing_date` is another day on 215 of the 267. |
 | `sha256` | varchar | Always. | Of the PDF that was read, as in `documents`. |
 | `parser_version` | bigint | Always. | Of our parser. |
 | `dd_effective_date` | date | Always. | That of the filing. |

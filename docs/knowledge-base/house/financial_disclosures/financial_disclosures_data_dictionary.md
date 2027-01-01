@@ -88,7 +88,7 @@ The PDFs. One row per part of at most 4 MiB; the unit is a `document_id`. Count 
 
 ## `documents_missing`
 
-PDFs the lists name and the Clerk does not have. One row per PDF and scrape that asked; the unit is a `document_id`. A row stays after the PDF appears, so a filing lacks its PDF only where `documents` has no row for it.
+PDFs the lists name and the Clerk does not have. One row when a PDF is first found missing, and another only if `documents` has landed a version of it since: not a log of requests. The unit is a `document_id`. A row stays after the PDF appears, so a filing lacks its PDF only where `documents` has no row for it.
 
 | Field | Type | Meaning | Presence |
 |---|---|---|---|
@@ -97,4 +97,4 @@ PDFs the lists name and the Clerk does not have. One row per PDF and scrape that
 | `status` | integer | `404` or `410` | Always |
 | `dd_effective_date` | date | Filing date by the index, or the upper bound | Always |
 | `dd_as_at_date` | timestamptz | When the Clerk gave that answer | Always |
-| `dd_sourced_at` | timestamptz | Start of the scrape that asked | Always |
+| `dd_sourced_at` | timestamptz | Start of the scrape that first found it missing | Always |

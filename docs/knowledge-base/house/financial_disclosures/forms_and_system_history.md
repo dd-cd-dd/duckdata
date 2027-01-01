@@ -10,22 +10,24 @@ What changed in the law, the forms, the guidance and the filing system, and what
 | 2007-09-14 | [Pub. L. 110-81](https://www.law.cornell.edu/uscode/text/2/4712): Members' reports received from this day go online, the first by August 2008 | The lists begin with folder 2008 |
 | 2012-04-04 | [STOCK Act](https://www.govinfo.gov/content/pkg/PLAW-112publ105/html/PLAW-112publ105.htm) signed. [Members' home mortgages](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf) from the reports filed in May 2012; notices of extensions public | Schedule of debts grows for Members; type `X` begins |
 | 2012-07-03 | [PTRs begin](https://ethics.house.gov/wp-content/uploads/2012/04/Stock-Act-Pink-Sheet.pdf), for trades from this day by the filer, alone or jointly | First PTRs, in the searches only |
+| 2012-08-16 | [Pub. L. 112-173](https://www.govinfo.gov/content/pkg/PLAW-112publ173/html/PLAW-112publ173.htm) puts off the STOCK Act's online access to September 30, 2012, and has PTRs to the Clerk cover spouse and children from that day. [Pub. L. 112-178](https://www.govinfo.gov/content/pkg/PLAW-112publ178/html/PLAW-112publ178.htm) of September 28 puts it off to December 8, but not for Members and candidates | |
 | 2012-09-30 | PTRs [cover spouse and dependent children](https://ethics.house.gov/wp-content/uploads/2012/09/stock-act-sept-28-pink-sheet.pdf) | More trades per filer |
-| 2013-01 | ["Self-directed" test dropped](https://ethics.house.gov/wp-content/uploads/2013/01/fd-pink-sheet-2013_0.pdf): a fund or account not excepted must list what it holds | Reports on 2012 list more assets than those on 2011, for the same wealth |
+| 2013-01 | ["Self-directed" test dropped](https://ethics.house.gov/wp-content/uploads/2013/01/fd-pink-sheet-2013_0.pdf): a fund or account not excepted must list what it holds. Excepted is a fund that is public or "widely diversified": at most 5% in one issuer and 20% in one sector or region | Reports on 2012 list more assets than those on 2011, for the same wealth |
 | 2013-04-15 | [Pub. L. 113-7](https://www.govinfo.gov/content/pkg/PLAW-113publ7/html/PLAW-113publ7.htm) limits online access to Members and candidates | No staff reports |
 | 2013-06-26 | Same-sex spouses [count as spouses](https://ethics.house.gov/wp-content/uploads/2013/07/Pink-Sheet_1.pdf) | |
 | 2013, reports on | [New forms](https://ethics.house.gov/wp-content/uploads/2023/12/CY-2013-FD-Briefing-Handout_0.pdf): schedules A to J instead of I to IX | [Two numberings](#the-schedules-changed-names) |
 | 2014-01-02 | [E-filing opens](https://ethics.house.gov/wp-content/uploads/2014/01/Pink-Sheet-20140114.pdf) at fd.house.gov, by choice; the law had asked for it by January 1, 2014 | Text PDFs, 8-digit ids; index year [changes meaning](coverage_and_gaps.md#what-year-means); names no longer in capitals; `C` and `H` get codes of their own |
 | 2014 | Amended PTRs are no longer labelled in the search | [Amendments hidden](periodic_transaction_reports.md#amendments) |
 | 2015-03 | [Second PTR form](https://ethics.house.gov/wp-content/uploads/2023/12/Updated-93-812-4-1-2015No-CropsCX_0-2_0.pdf) and guide | |
-| 2018, February to May | Asset codes in brackets appear on e-filed reports (samples) | Assets can be classed from here on |
+| 2018, between April 15 and 22 | Asset codes in brackets appear on e-filed reports (595 sampled) | Assets can be classed from here on |
 | 2018-06-18 | [Cryptocurrency](https://ethics.house.gov/wp-content/uploads/2018/06/Cryptocurrencies-Pink-Sheet.pdf) is to be reported, also on PTRs. The [guide for 2017](https://ethics.house.gov/wp-content/uploads/2023/12/CY-2017-Instruction-Guide-for-Financial-Disclosure-Statements-and-PTRs_0_0.pdf) had it already | Code `CT` |
 | 2020-04, 2021-04 | Every annual report [gets 90 days](law_and_deadlines.md#deadlines) | Reports on 2019 and 2020 come in August |
 | 2020-06-11 | PTRs [certify](https://ethics.house.gov/wp-content/uploads/2020/04/STOCK-Act-6.11.2020-Final.pdf) that all trades due under the STOCK Act are disclosed | The sentence is on e-filed PTRs since |
-| 2021 to 2022 | PTRs gain "Cap. Gains > $200?"; new program makes the PDFs | [Labels lose more letters](reading_the_pdfs.md#text-of-e-filed-pdfs) |
+| Between 2018-01 and 2019-02 | PTRs gain the box "Cap. Gains > $200?" (samples) | `capital_gain_over_200` is null before |
+| 2022, between March 29 and April 10 | A new program makes the PDFs (samples) | [Labels lose more letters](reading_the_pdfs.md#text-of-e-filed-pdfs) |
 | 2022-12-27 | [Pub. L. 117-286](https://www.law.cornell.edu/uscode/text/5/13103) moves the Act from the appendix into title 5 | Citations only |
 | 2023-01 | [PTR due date calculator](https://ethics.house.gov/wp-content/uploads/2023/01/FINAL-PTR-Due-Date-Pink-Sheet.pdf) | |
-| 2023 | Guide for [2022](https://ethics.house.gov/wp-content/uploads/2024/11/Updated-Final-Combined-2023-Instruction-Guide_1.pdf) adds stablecoins, NFTs and a definition of "widely diversified" | |
+| 2023 | Guide for [2022](https://ethics.house.gov/wp-content/uploads/2024/11/Updated-Final-Combined-2023-Instruction-Guide_1.pdf) adds stablecoins and NFTs. A fund is now "widely diversified" if it has no stated policy of concentrating on an industry, a business or a country, instead of by the 5% and 20% of 2013 | More private funds can stand as one line, without what they hold |
 | 2026-04-02 | Members who are [doctors or dentists](https://ethics.house.gov/wp-content/uploads/2026/04/FINAL-Doctors-pink-sheet.pdf) may earn from patients, by a law of November 2025 | Schedule C from the reports on 2025 or 2026 on; unverified which |
 
 ## The schedules changed names

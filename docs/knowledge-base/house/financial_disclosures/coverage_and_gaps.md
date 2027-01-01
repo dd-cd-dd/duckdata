@@ -53,9 +53,37 @@ Twelve amendments, in folders 2003 to 2007 and a mistyped 2103. Each was filed l
 
 521 of the 557 are withdrawals (`W`), mostly without a date or a seat. The others are 23 extensions, 8 `D`, 3 `C` and 2 `G`, and the Clerk answers 404 for the PDFs of all 36, so they look like filings taken down in one place and not in the other (inference).
 
+## Against the Committee's own counts
+
+The Clerk states no totals. The Committee on Ethics does: its [summary of activities](https://ethics.house.gov/summary-of-activities/) for each Congress says how many reports the Clerk passed on to it in each year. Beside them, the filings here by `filing_date`:
+
+| Filed in | PTRs of Members, Committee | `P` here | Candidates' reports, Committee | `C` here | PTRs of staff, Committee |
+|---|---:|---:|---:|---:|---:|
+| 2014 | 559 | 675 | 754 | 775 | 787 |
+| 2015 | 554 | 731 | 339 | 284 | 639 |
+| 2016 | 818 | 777 | 820 | 820 | 1,198 |
+| 2017 | 803 | 803 | 761 | 761 | 1,303 |
+| 2018 | 831 | 832 | 1,288 | 1,290 | 1,374 |
+| 2019 | 689 | 691 | 729 | 729 | 1,163 |
+| 2020 | 669 | 735 | 968 | 968 | 1,204 |
+| 2021 | 653 | 683 | 643 | 643 | 861 |
+| 2022 | 590 | 621 | 999 | 1,002 | 807 |
+| 2023 | 450 | 469 | 567 | 483 | 886 |
+| 2024 | 423 | 445 | 885 | 793 | 1,016 |
+| 2025 | 518 | 518 | 721 | 723 | 927 |
+| 2026 | 489 | 545 | 1,173 | 1,183 | 923 |
+
+- **Many years meet.** Trade reports differ by 2 at most in 2017, 2018, 2019 and 2025, candidates' reports by 3 at most in eight of the thirteen years. In those years the lists lack no large part of what Members and candidates file.
+- **Why the others differ is not known.** The lists have 19 to 177 trade reports more in 2014, 2015, 2020 to 2024 and 2026, and 41 fewer in 2016. They have 55 to 92 candidates' reports fewer in 2015, 2023 and 2024.
+- **Staff file more trade reports than Members,** 64% of those of 2025. None is online: this dataset has about a third to a half of the trade reports the Clerk receives.
+- **For 2013** the Committee counts 697 trade reports of Members; the search has 780 in that folder, without a date. For 2012 it counts 141, before the year was over; the searches have 198.
+- **The Committee's figures do not always add up.** For 2024 it writes 3,046 statements of Members and staff and 885 of candidates, and 3,591 in all; for 2026 it has 1,173 candidates' reports in the text and 1,143 in the table.
+
+Sources: the summaries for the [112th](https://www.govinfo.gov/content/pkg/CRPT-112hrpt739/pdf/CRPT-112hrpt739.pdf), [113th](https://www.govinfo.gov/content/pkg/CRPT-113hrpt727/pdf/CRPT-113hrpt727.pdf), [114th](https://www.govinfo.gov/content/pkg/CRPT-114hrpt910/pdf/CRPT-114hrpt910.pdf), [115th](https://www.govinfo.gov/content/pkg/CRPT-115hrpt1125/pdf/CRPT-115hrpt1125.pdf), [116th](https://www.govinfo.gov/content/pkg/CRPT-116hrpt703/pdf/CRPT-116hrpt703.pdf), [117th](https://ethics.house.gov/wp-content/uploads/2023/01/CRPT-117hrpt706_0.pdf), [118th](https://ethics.house.gov/wp-content/uploads/2025/01/Summary-of-Activities-118th.pdf), [119th](https://ethics.house.gov/wp-content/uploads/2026/12/Summary-of-Activities-119th-Congress.pdf) Congress.
+
 ## Listed but not served
 
-The Clerk lists a filing whose PDF is not there. `documents_missing` holds each such answer, with the day it was asked. Known by samples: all 36 above, and some 4-digit `W`, 9 of 132 asked. A filing in neither `documents` nor `documents_missing` has not been asked for yet: the first crawl of the PDFs began on 2026-12-31, newest first. To see how far it is:
+The Clerk lists a filing whose PDF is not there. `documents_missing` holds each such answer, with the day it was asked. Known so far: all 36 above, by samples, and some 4-digit `W`, 11 of the 161 asked of folder years 2024 to 2026. A filing in neither `documents` nor `documents_missing` has not been asked for yet: the first crawl of the PDFs began on 2026-12-31, newest first. To see how far it is:
 
 ```sql
 select split_part(document_id, '/', 1) as folder, split_part(document_id, '/', 2) as year,

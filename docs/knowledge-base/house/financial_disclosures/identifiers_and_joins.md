@@ -45,7 +45,7 @@ The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) 
 
 | Filers | Matched | Not matched |
 |---|---:|---|
-| 118 with a PTR in 2026 | 114 | Delaney (the name), Hern (had left), McBath and McCormick (an old seat) |
+| 117 with a PTR in 2026 | 113 | Delaney (the name), Hern (had left), McBath and McCormick (an old seat) |
 | 506 spellings of name and seat marked `Hon.` under 2025 and 2026 | 428 | Mostly Members who left in January 2025 |
 
 - **The list is of today.** For earlier years use one of that Congress. [congress-legislators](https://github.com/unitedstates/congress-legislators) has past terms with seats, and FEC numbers; it is a third party's.

@@ -18,8 +18,9 @@ Why `duckdata.data.house.financial_disclosures` has its shape, the rules that tu
 | `schedule_e_positions`, `schedule_f_agreements` | Which posts do they hold, what have they agreed on with an employer? |
 | `schedule_g_gifts`, `schedule_h_travel`, `schedule_i_charity_payments` | What gifts and trips did they take, which fees went to charity? |
 | `schedule_j_compensation` | Who paid a candidate or new filer over $5,000? |
-| `investment_vehicles` | Which accounts, trusts and companies hold the assets? |
+| `investment_vehicles` | Which accounts, trusts and companies hold the assets and the shares traded, and whose are they? |
 | **`schedule_reports`** | **Was a report read, what kind is it, how many lines has each schedule, what did the filer answer?** |
+| **`notices`** | **Who asked for more time and until when, who withdrew, who says to be under $5,000? A row per letter** |
 | `asset_types` | What does `[ST]` after an asset stand for? |
 
 The Clerk lists the filings three times: an index file per year, a search for Members and a search for candidates. None has all of them, so `filings` unites the three and says how often each names a filing.
@@ -61,7 +62,10 @@ A filing has one PDF, so the address of the PDF is the key of all tables but `as
 | A label in lost capitals is known by its first letter and the lengths of its words | Since 2022 `Filing Status` is an `F`, five letters without a name, an `S` and five more |
 | To 2021 a capital that the file calls `g` is read as `G` where the number of its glyph says so | The file spells General Electric's ticker `gE`; the page shows `GE` |
 | `amount` stays as written; `amount_low` and `amount_high` are its ends | `Over $50,000,000` has no upper end. An exact amount is both ends |
-| `ticker` is what ends `asset` in parentheses, before the code, if it is one to five capitals, with at most one more part as in `BRK.B` or `EFC$D`; `(Ticker: CCLFX)` and `(Symbol: CWGIX)` count | No list of tickers is asked, so nothing says that it is right. `ETF - TNA` without parentheses gives none, nor does a word such as `NYSE` |
+| `ticker` is what ends `asset` in parentheses, before the code, if it is one to five capitals, with at most one more part as in `BRK.B` or `EFC$D`; `(Ticker: CCLFX)` and `(Symbol: CWGIX)` count | No list of tickers is asked, so nothing says that it is right. `ETF - TNA` without parentheses gives none, nor does a word such as `NYSE` or `IRA`, a plan such as `401(K)`, or the line's own code. Letters that are also a code or an owner, such as `SP` or `RE`, count only where the line is a share, an option or a stock unit, or has no code |
+| The list of accounts below the trades ("Investment Vehicle Details", to 2021 "Asset Class Details") goes to `investment_vehicles` | It gives owner, place and share of an account that the trades only name. Join on `document_id` and `vehicle = subholding_of` |
+| ` > ` in `subholding_of` of a trade becomes ` ⇒ ` | The line "Subholding Of" has the sign where the list below it and the other reports have the arrow. So all 15,362 names of accounts beside trades of 2024 to 2026 are in the list |
+| A blank `owner_code` stays blank, also where the account has an owner | The filer left it so. Of the 6,912 such trades of 2025 and 2026, the account has an owner on 177; where both are filled, they never differ |
 | `capital_gain_over_200` is null where the form has no such box | The forms to early 2018 have none |
 | A value that is not understood is null, and `ptr_reports.parse_problems` names it | Nothing is guessed |
 
@@ -90,11 +94,12 @@ Of the PDFs held on 2027-01-01, while the crawl was still running:
 |---|---:|---:|---:|---:|---:|
 | 2026 | 539 | 539 | 466 | 73 | 7,391 |
 | 2025 | 515 | 515 | 449 | 66 | 7,667 |
-| 2012 to 2024 | 8,449 | 0 | | | |
+| 2024 | 451 | 451 | 394 | 57 | 2,738 |
+| 2012 to 2023 | 7,998 | 0 | | | |
 
-- **All 915 e-filed reports held are `parsed`,** none with gaps. Counted another way, by pairs of dates and by status lines in `page_text`, they have the same 15,058 trades, report by report.
-- **The day signed is the index's `filing_date` on all 915,** and the seat and last name are the index's.
-- **Before 2025 the parser has met one e-filed report a year,** 2014 to 2024, and read all eleven whole. Both layouts are among them, but rarer forms of the years to 2021 may turn up as `parsed_with_gaps` or `unparsed_layout`.
+- **All 1,309 e-filed reports held are `parsed`,** none with gaps. Counted another way, by pairs of dates in `page_text`, they have the same 17,796 trades, report by report.
+- **The day signed is the index's `filing_date` on all 1,309,** and the seat and last name are the index's.
+- **Before 2024 the parser has met one e-filed report a year,** 2014 to 2023, and read all ten whole. Both layouts are among them, but rarer forms of the years to 2021 may turn up as `parsed_with_gaps` or `unparsed_layout`.
 
 This gives the table as it stands now:
 
@@ -152,13 +157,17 @@ Of the PDFs in the lake on 2027-01-01, while the crawl was still running:
 | 2025 | `C` | 930 | 930 | 904 | 0 | 26 | 19,606 | |
 | 2025 | `A` | 136 | 136 | 129 | 0 | 7 | 6,439 | 620 |
 | 2025 | `H`, `T` | 56 | 56 | 51 | 0 | 5 | 2,216 | 1,191 |
-| 2003 to 2024 | all | 21,311 | 0 | | | | | |
+| 2024 | `O` | 372 | 372 | 344 | 0 | 28 | 13,296 | 7,594 |
+| 2024 | `C` | 666 | 666 | 637 | 0 | 29 | 15,506 | |
+| 2024 | `A` | 143 | 143 | 129 | 0 | 14 | 5,213 | 1,308 |
+| 2024 | `H`, `T` | 73 | 73 | 72 | 0 | 1 | 5,981 | 78 |
+| 2003 to 2023 | all | 20,057 | 0 | | | | | |
 
-- **2,398 of the 2,400 e-filed reports are `parsed`.** In the two others the filer's form itself lacks something: two trades without a type, and a sale without its box.
-- **595 more, of folder years 2013 to 2024, were read outside the lake,** 33 to 53 a year, all types among them, and all are `parsed`: 24,181 assets and 9,235 trades. They are a sample of 13,650, so rarer forms may still turn up.
+- **3,580 of the 3,582 e-filed reports are `parsed`.** In the two others the filer's form itself lacks something: two trades without a type, and a sale without its box.
+- **595 of folder years 2013 to 2024 were read ahead of the crawl,** 33 to 53 a year, all types among them, and all are `parsed`: 24,181 assets and 9,235 trades. They are a sample of 13,650, so rarer forms may still turn up.
 - **By the kind of `doc_id`, 16,050 of the 23,822 reports listed can be read.** The other 7,772 are scans, among them every report to folder year 2012, three in four of 2013, and fewer than one in ten since 2020.
-- **Nothing is lost between page and table.** On all 2,995, the letters of the schedules and those of the rows were counted against each other: they differ only in parts of a footnote that the end of a page cuts.
-- **The reports agree with the lists.** The day filed is the index's on 2,399 of 2,400, one day off on the other; the last name on all. The seat differs on 34: the index has another district, on two of them in another state.
+- **Nothing is lost between page and table.** On 2,995 of them, the letters of the schedules and those of the rows were counted against each other: they differ only in parts of a footnote that the end of a page cuts.
+- **The reports agree with the lists.** The day filed is the index's on 3,581 of 3,582, one day off on the other; the last name on all. The seat differs on 45: the index has another district, on three of them in another state.
 - **They agree with the PTRs.** Of 7,014 trades in shares with a ticker that Members dated 2025 on a PTR, Schedule B of the same Member's annual report has 6,984 with the same day, type and ticker.
 
 This gives the table as it stands now:
@@ -181,6 +190,25 @@ group by f.folder_year, f.filing_type_code
 order by f.folder_year desc, f.filing_type_code;
 ```
 
+## How the letters are read
+
+The one-page letters of types `X`, `W`, `D`, `E`, `G`, `R` and `B` are in `notices`, a row per PDF held ([`_notices.py`](../../../../packages/dd_clean/src/dd_clean/house/financial_disclosures/_notices.py)). `notice_type` says which columns are filled:
+
+| `notice_type` | Letter | Columns |
+|---|---|---|
+| `extension` | `X` | `request_date`, `extension_days`, `original_due_date`, `new_due_date`, `report_type_due`, `filing_year`; for who left office `termination_date` |
+| `withdrawal` | `W` | `withdrawal_state`, `withdrawal_date` |
+| `below_threshold` | `D` | None: the letter has only a name, a seat and a signature |
+| `termination_exemption` | `E` | `new_position`, `position_start` |
+| `gift_waiver` | `G` | `waiver_granted_date`, `occasion`, `occasion_date` |
+
+All but the extension also have `signed_by` and `signed_date`. `B` and `R` are free letters, found as scans only. `parse_status` has the meanings above: a scan is `unparsed_scan`, with no `notice_type`, and its letter is in `filings.filing_type_code`. A letter is `parsed` only if each label on it is known and what the form needs is there.
+
+- **A few letters leave something out** and count as read: 54 of the 795 extensions of 2025 and 2026 have no length, but all have the new day.
+- **Take the last `new_due_date` of a filer.** A second request adds to the first: on 63 of the 795 the new day is not the old one and `extension_days` together.
+- **The day of a letter is not the day in the lists.** The index dates 549 of the 795 extensions after the `request_date`, and gives 215 of the 267 signed letters another day than `signed_date`.
+- **They agree with the lists on who it is.** Of 1,062 letters read, one has another seat and one another last name.
+
 ## Querying the tables
 
 - **Take the year from `filing_date`, not from `folder_year`.** An annual report from 2014 on is filed under the year it covers and handed in the year after.
@@ -189,7 +217,8 @@ order by f.folder_year desc, f.filing_type_code;
 - **Compare names with `ilike`.** Up to 2012 all are in capitals, and a person's name is typed in several ways. The Clerk gives no id of a person: use the name with `state_district`, and expect the district to change.
 - **Count trades where `filing_status = 'New'`.** An `Amended` row repeats a trade with its correction, and a `Deleted` one withdraws it. Nothing in the source links either to the trade it means: its `transaction_id` is not printed on the original. So the trade as first reported stays among the `New`, at times with another amount: [20035444](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2026/20035444.pdf) puts at $250,001 to $500,000 what [20030610](https://disclosures-clerk.house.gov/public_disc/ptr-pdfs/2025/20030610.pdf) had put at $1,000,001 to $5,000,000.
 - **Count the scans beside the trades.** Who files on paper has no row in `ptr_transactions`, which is not the same as no trades.
-- **Take a filer's last report of a year.** An amendment mostly repeats the whole report: of 93 compared with the first one, 90 had at least half of its assets. Adding reports up counts most assets twice.
+- **Take a filer's last report of a year.** An amendment mostly repeats the whole report: of 93 compared with the first one, 90 had at least half of its assets. Adding reports up counts most assets twice. `printed_name` with `state_district` is good enough for that with Members only: a candidate may write both otherwise from one report to the next ([query](#a-candidates-last-report)).
+- **Match people by the names in `filings`.** `printed_name`, in the tables from PDFs, has a title and another spelling: `Hon. Julia Letlow`. `document_id` leads from it to `filings.last_name`.
 - **Tell Members from candidates by `filer_status`,** in every table of a schedule. Four in five reports read are of candidates.
 - **Do not add `schedule_b_transactions` to `ptr_transactions`.** A Member's trade in shares is in both.
 - **Add up `amount_low` and `amount_high`, never a middle,** and say how many rows have no `amount_high`.
@@ -234,7 +263,7 @@ Which shares did most Members' households buy in 2026, in the reports that could
 ```sql
 select
     ticker,
-    count(distinct filer_name) as filers,
+    count(distinct printed_name) as filers,
     count(*) as purchases,
     sum(amount_low) as at_least,
     sum(amount_high) as at_most
@@ -255,12 +284,12 @@ with last_report as (
     from duckdata.data.house.financial_disclosures.schedule_reports
     where filing_year = 2025 and form = 'A' and filer_status = 'Member'
     qualify row_number() over (
-        partition by filer_name, state_district order by filing_date desc, document_id desc
+        partition by printed_name, state_district order by filing_date desc, document_id desc
     ) = 1
 )
 
 select
-    a.filer_name,
+    a.printed_name,
     a.state_district,
     count(*) as assets,
     sum(a.value_low) as at_least,
@@ -268,12 +297,77 @@ select
     count(*) filter (where a.value_high is null) as without_upper_end
 from last_report as r
 inner join duckdata.data.house.financial_disclosures.schedule_a_assets as a on r.document_id = a.document_id
-group by a.filer_name, a.state_district
+group by a.printed_name, a.state_district
 order by at_least desc
 limit 5;
 ```
 
-How much of a year can be read?
+### A candidate's last report
+
+Take the name from `filings`, without case, by the first word of `first_name`, and the state without the district:
+
+```sql
+select r.document_id, f.filer_name, f.state_district, r.filing_date, r.schedule_a_rows
+from duckdata.data.house.financial_disclosures.schedule_reports as r
+inner join duckdata.data.house.financial_disclosures.filings as f on r.document_id = f.document_id
+where r.filer_status = 'Congressional Candidate' and r.filing_year = 2025
+qualify row_number() over (
+    partition by upper(f.last_name), upper(split_part(f.first_name, ' ', 1)), f.state_code
+    order by r.filing_date desc, r.document_id desc
+) = 1
+order by r.schedule_a_rows desc
+limit 5;
+```
+
+By `printed_name` and `state_district` ten candidates of the filing years 2025 and 2026 would be there twice, most of them with a report that was replaced: Robert Tyler MacAllister, later Macallister, with 0 assets and with 83, or Jim Desmond, once under CA48 and once under CA49. This key is a guess too: two people of one name in a state would become one.
+
+### Who filed late
+
+The day it was due is in the last extension. An extension on paper is a scan, so its day is not known. For the annual reports for 2025:
+
+```sql
+with extensions as (
+    select
+        f.last_name,
+        f.state_code,
+        max(n.new_due_date) as due,
+        bool_or(n.parse_status = 'unparsed_scan') as on_paper
+    from duckdata.data.house.financial_disclosures.notices as n
+    inner join duckdata.data.house.financial_disclosures.filings as f on n.document_id = f.document_id
+    where
+        f.filing_type_code = 'X' and f.folder_year = 2025
+        and (n.report_type_due = 'Original Report' or n.report_type_due is null)
+    group by f.last_name, f.state_code
+)
+
+select
+    case
+        when r.filing_date <= '2026-05-15' then 'by May 15'
+        when r.filing_date <= e.due then 'within an extension'
+        when e.due is not null then 'after the extended day'
+        when e.on_paper then 'extension on paper'
+        else 'no extension found'
+    end as filed,
+    count(*) as reports,
+    max(r.filing_date - coalesce(e.due, '2026-05-15'::date)) as most_days_after
+from duckdata.data.house.financial_disclosures.filings as r
+left join extensions as e on r.last_name = e.last_name and r.state_code = e.state_code
+where r.filing_type_code = 'O' and r.folder_year = 2025
+group by filed
+order by reports desc;
+```
+
+| filed | reports | most_days_after |
+|---|---:|---:|
+| within an extension | 206 | 0 |
+| by May 15 | 167 | 0 |
+| extension on paper | 46 | 152 |
+| after the extended day | 8 | 72 |
+| no extension found | 4 | 77 |
+
+The fee of $200 begins [30 days after the due date](law_and_deadlines.md). Look at the PDFs before saying of anybody that a report was late.
+
+### How much of a year can be read
 
 ```sql
 select f.pdf_status, d.text_status, count(*) as filings, sum(d.page_count) as pages
@@ -291,9 +385,9 @@ Of the 539, 466 have text (1,338 pages) and 73 are scans (490 pages).
 just build house financial_disclosures
 ```
 
-A build first reads the PDFs that are new in raw or replaced there, then builds `filings` and `asset_types` anew from one lake snapshot and replaces the two together. Then it reads the PTRs and the reports with schedules that are new, 500 at a time, in 20 to 45 seconds each. Last, it gives the tables made from PDFs the `dd_effective_date` of their filing where theirs differs. With no new PDF it takes 3 seconds. A change of a parser raises `PARSER_VERSION` in `_ptrs.py` or `_reports.py`, and the next build reads every PTR or report again. It can run while a crawl is landing PDFs: a PDF not yet asked for is `not_fetched`, and a later build takes it up. A build that is stopped goes on where it was.
+A build first reads the PDFs that are new in raw or replaced there, then builds `filings` and `asset_types` anew from one lake snapshot and replaces the two together. Then it reads the PTRs, the reports with schedules and the letters that are new, 500 at a time, in 10 to 50 seconds each, the letters in 3. Last, it gives the tables made from PDFs the `dd_effective_date` of their filing where theirs differs. With no new PDF it takes 3 seconds. A change of a parser raises `PARSER_VERSION` in `_ptrs.py`, `_reports.py` or `_notices.py`, and the next build reads every PTR, report or letter again. It can run while a crawl is landing PDFs: a PDF not yet asked for is `not_fetched`, and a later build takes it up. A build that is stopped goes on where it was.
 
-A filing that the Clerk takes off all three lists leaves `filings` with the next build, while its PDF stays in `documents` and `pages`. Raw keeps every version of the lists.
+A filing that the Clerk takes off all three lists leaves `filings` with the next build, and its trades, lines, accounts and letter leave their tables, with a warning. The same goes for one whose type changes to another kind of form: it is then read as that. Its PDF stays in `documents` and `pages`. Raw keeps every version of the lists.
 
 ## What a person does when a check refuses
 
@@ -307,12 +401,12 @@ The command logs the check with the first rows that fail it and exits 1. `filing
 | `one_search` | A filing in both searches | As above |
 | `types_known` | A letter or label of a filing that is new, or a pair of them that is | Find out what it is, and add it to `FILING_TYPES` |
 | `offices_known` | A state, a form of a seat, or words before a seat that are new | Add it to `STATES`, `SEAT` or `ROLES` |
-| `names_parsed` | A name that only a search has and that does not come apart, or a rule for names that no longer gives the parts the index has | Add the new prefix or suffix to `NAME`. A name with two commas needs a decision |
+| `names_parsed` | A name that only a search has and that does not come apart | Add the new prefix or suffix to `NAME`. A name with two commas needs a decision |
 | `years_read` | A "Filing Year" that is not a year or two | Read the row in raw |
 | `rows_reconcile` | Counts that do not add up to the rows of a list | An error in the build |
 | A conversion error | A date or an election year in another form | Read the row in raw |
 
-A PDF that cannot be read stops nothing: it gets its `parse_status`. After a build, look for those to teach the parsers, in `_forms.py`, `_trades.py` or `_schedules.py`:
+A PDF that cannot be read stops nothing: it gets its `parse_status`. After a build, look for those to teach the parsers, in `_forms.py`, `_trades.py`, `_schedules.py` or `_notices.py`:
 
 ```sql
 select document_id, parse_status, parse_problems
@@ -321,10 +415,18 @@ where parse_status not in ('parsed', 'unparsed_scan')
 union all
 select document_id, parse_status, parse_problems
 from duckdata.data.house.financial_disclosures.schedule_reports
+where parse_status not in ('parsed', 'unparsed_scan')
+union all
+select document_id, parse_status, parse_problems
+from duckdata.data.house.financial_disclosures.notices
 where parse_status not in ('parsed', 'unparsed_scan');
 ```
 
-One finding is logged as a warning and refuses nothing: filings whose name or seat differs between a search and the index. Today there is none.
+Three findings are logged as warnings and refuse nothing:
+
+- **Filings whose name or seat differs** between a search and the index. Today there is none.
+- **Names that `NAME` takes apart otherwise than the index does.** The index is followed, so no row is wrong; but the rule also serves the names that only a search has. Today there is none.
+- **Rows deleted** because their filing is listed no longer, or as another type.
 
 ## Deliberately left out
 
@@ -333,9 +435,8 @@ One finding is logged as a warning and refuses nothing: filings whose name or se
 - **`content`**: the bytes of the PDFs stay in raw, in parts of at most 4 MiB.
 - **The filing that an amendment amends.** Neither the lists nor the PTRs say. Filings of the same person and `folder_year` are the place to look.
 - **An id of a person.** The source has none, and a match by name would be a guess.
-- **OCR.** A scan has `text_status` `none`, and as a PTR or a report with schedules `parse_status` `unparsed_scan`.
-- **The list of accounts below the trades of a PTR** ("Investment Vehicle Details", to 2021 "Asset Class Details"), with their owners and places. It is in `pages`; each trade has the name of its account in `subholding_of`.
-- **The fields of the letters**: extensions, withdrawals and notices of types `X`, `W` and `D`, blind trusts and waivers. They are in `pages`, where they have text.
+- **OCR.** A scan has `text_status` `none`, and as a PTR, a report with schedules or a letter `parse_status` `unparsed_scan`.
+- **What blind trusts and the Committee's letters on them say** (`B`, `R`): scans only.
 
 ## Reference figures
 
@@ -352,8 +453,11 @@ A later landing moves them; no check holds them.
 | `asset_types` | 48 |
 | `ptr-pdfs/2026`: `documents`, `pages`, `ptr_transactions` | 539, 1,828, 7,391 |
 | `ptr-pdfs/2025`: `documents`, `ptr_transactions` | 515, 7,667 |
-| Trades of both years by type: `P`, `S`, `S (partial)`, `E` | 7,690, 4,372, 2,924, 72 |
+| `ptr-pdfs/2024`: `documents`, `ptr_transactions` | 451, 2,738 |
+| Trades of 2025 and 2026 by type: `P`, `S`, `S (partial)`, `E` | 7,690, 4,372, 2,924, 72 |
 | Of them `Amended`, `Deleted` | 22, 5, in 20 reports |
 | `schedule_reports` of folder years 2025 and 2026 | 2,511 |
 | Rows of their schedules A to J | 73,550, 17,414, 4,870, 4,374, 4,734, 790, 7, 409, 1, 1,686 |
-| `investment_vehicles` of them | 6,906 |
+| `investment_vehicles` of them; of the PTRs of both years | 6,906; 1,109 |
+| `schedule_reports` of folder year 2024; rows of their schedules A, B | 1,254; 39,996, 8,980 |
+| `notices` of folder years 2024, 2025 and 2026; `parsed` of them | 598, 907, 455; 469, 734, 328 |

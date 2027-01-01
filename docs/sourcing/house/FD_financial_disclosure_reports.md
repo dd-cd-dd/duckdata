@@ -2,7 +2,7 @@
 
 Found through the House Clerk's [financial disclosure page](https://disclosures-clerk.house.gov/FinancialDisclosure): a [search](https://disclosures-clerk.house.gov/FinancialDisclosure/ViewSearch) and [yearly downloads](https://disclosures-clerk.house.gov/FinancialDisclosure/ViewReport).
 
-Raw lake tables: six in `duckdata.raw.house.financial_disclosures`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V42__raw_house_financial_disclosures.sql`). `just build house financial_disclosures` turns them into `duckdata.data.house.financial_disclosures` (`incubator/V43__data_house_financial_disclosures.sql`): [how they are derived](../../knowledge-base/house/financial_disclosures/clean_tables.md), [every column](../../knowledge-base/house/financial_disclosures/financial_disclosures_clean_data_dictionary.md). What the filings mean: [knowledge base](../../knowledge-base/house/financial_disclosures/README.md).
+Raw lake tables: six in `duckdata.raw.house.financial_disclosures`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V42__raw_house_financial_disclosures.sql`). `just build house financial_disclosures` turns them into `duckdata.data.house.financial_disclosures` (`incubator/V43__data_house_financial_disclosures.sql`; trades in V44, schedules and letters in V45): [how they are derived](../../knowledge-base/house/financial_disclosures/clean_tables.md), [every column](../../knowledge-base/house/financial_disclosures/financial_disclosures_clean_data_dictionary.md). What the filings mean: [knowledge base](../../knowledge-base/house/financial_disclosures/README.md).
 
 **Modes:** `--from-scratch` and `--if-changed`, for all PDFs or those of a folder, a folder's year or one filing: `just scrape --if-changed house financial_disclosures [ptr-pdfs | financial-pdfs/2020 | ptr-pdfs/2024/20024612]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). `--resume` goes on with a run that stopped.
 
@@ -77,6 +77,7 @@ All on `disclosures-clerk.house.gov`; the asset codes are on `fd.house.gov`. No 
 ### Not collected
 
 - **Printed reports, 1983 to 1992:** eight Serial Set volumes on [govinfo](https://www.govinfo.gov/) (`collection:(SERIALSET) AND title:("financial disclosure")`), 535 to 811 MB each and not a full run. Text quality unverified.
+- **Board members of the Office of Congressional Ethics:** they file with the Clerk each year by [House Rule 26, clause 3](https://clerk.house.gov/legislative/house-rules.pdf), on a form of their own. The Clerk has the reports printed, not put in this database, and they are neither Members nor candidates. On govinfo (`collection:(CDOC) AND title:("financial disclosure report")`) are those printed in [2009](https://www.govinfo.gov/content/pkg/CDOC-111hdoc76/pdf/CDOC-111hdoc76.pdf), [2019](https://www.govinfo.gov/content/pkg/CDOC-116hdoc49/pdf/CDOC-116hdoc49.pdf), [2024](https://www.govinfo.gov/content/pkg/CDOC-118hdoc154/pdf/CDOC-118hdoc154.pdf) and [2025](https://www.govinfo.gov/content/pkg/CDOC-119hdoc70/pdf/CDOC-119hdoc70.pdf), 2 to 4 MB each; no others were found.
 - **Staff reports:** not online.
 - **Blank forms, guides and memoranda** of the Committee on Ethics: linked in the knowledge base.
 - **The overview page:** it only links the ZIPs. A run keeps it in its cache.

@@ -38,7 +38,7 @@ A purchase, sale or exchange of over $1,000, gross, whatever the gain or loss. E
 | Subholding of | Account or vehicle | "Merrill Lynch Investment Account #025" |
 | Description, Location, Comments | Free text | The guide asks for an option's strike price, expiry and put or call, in the asset or here |
 
-Below the trades: the vehicles' details, a question on initial public offerings, the certification and "Digitally Signed", with the date of signature.
+Below the trades: the accounts' names, owners and places (in `investment_vehicles`), a question on initial public offerings, the certification and "Digitally Signed", with the date of signature.
 
 ## Amendments
 

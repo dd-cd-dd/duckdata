@@ -95,7 +95,7 @@ Types of income: None, Dividends, Rent, Interest, Capital Gains, Excepted/Blind 
 | `JT` | Joint, with spouse or child |
 | blank | The filer, or not stated: the labels are optional |
 
-Of the 7,391 trades on the e-filed PTRs of 2026: `SP` 3,399, blank 2,944, `JT` 636, `DC` 412. One filing makes [3,013 of them](periodic_transaction_reports.md#when-trades-reach-the-list), 2,616 of those `SP`; without it blank is 58%.
+Of the 7,391 trades on the e-filed PTRs of 2026: `SP` 3,399, blank 2,944, `JT` 636, `DC` 412. One filing makes [3,013 of them](periodic_transaction_reports.md#when-trades-reach-the-list), 2,616 of those `SP`; without it blank is 58%. Where the trade is in an account, the list of accounts below the trades may name the owner that the trade does not: it does for 177 of the 6,912 blank ones of 2025 and 2026 ([`investment_vehicles`](financial_disclosures_clean_data_dictionary.md#duckdatadatahousefinancial_disclosuresinvestment_vehicles)).
 
 ## Asset codes
 
