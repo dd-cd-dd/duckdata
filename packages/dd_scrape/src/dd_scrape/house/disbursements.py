@@ -557,7 +557,6 @@ DATASET: Final = Dataset(
     "the Statement of Disbursements of the House: its quarterly CSVs from 2016 and PDFs from 2009 "
     "(about 320 requests, 1.6 GB unpacked, 8 min; 160 requests and 3 min where nothing changed)",
     _tasks,
-    clean=False,
     resumes=True,
     stops=True,
 )
