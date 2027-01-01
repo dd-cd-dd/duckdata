@@ -652,15 +652,24 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
         .unique()
         .sort("listed_name"),
     )
-    # the list's number of an amendment stands: on a few pages it is one higher
+    # the list's number of an amendment stands: on a few pages it is one higher. Of an extension the
+    # page's does: the list has Alsobrooks' of 2024 as 1, 2, 2 and 4
     number: pl.Expr = pl.col("heading").str.extract(AMENDMENT).str.strip_chars().cast(pl.Int64)
-    for row in of.filter(number != pl.col("amendment_no")).collect().iter_rows(named=True):
+    extension: str = r" Extension (\d+)"
+    renumbered: pl.Expr = pl.col("heading").str.extract(extension) != pl.col("title").str.extract(
+        extension
+    )
+    for row in (
+        of.filter((number != pl.col("amendment_no")) | renumbered).collect().iter_rows(named=True)
+    ):
         logger.warning(f"{row['report_id']}: {row['title']!r} in the list, {row['heading']!r} read")
     told: str = r" for(?: (?:CY|Calendar))?(?: \d\d/\d\d/\d{4}| \d{4})?( |$)"
 
     def alike(heading: pl.Expr) -> pl.Expr:
-        """``heading`` without the period and the number of the amendment."""
-        unnumbered: pl.Expr = heading.str.replace(r"\(Amendment \d+\)$", "(Amendment)")
+        """``heading`` without the period and the number of the amendment or the extension."""
+        unnumbered: pl.Expr = heading.str.replace(r"\(Amendment \d+\)$", "(Amendment)").str.replace(
+            extension, " Extension"
+        )
         return unnumbered.str.replace(told, "$1").str.strip_chars()
 
     refuse(
@@ -724,7 +733,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
                 .str.extract(r"^(.+?) Report")
                 .str.to_lowercase()
                 .str.replace(" ", "_"),
-                extension_no=pl.col("title").str.extract(r"Extension (\d+)").cast(pl.Int64),
+                extension_no=pl.col("heading").str.extract(extension).cast(pl.Int64),
                 notice_form=pl.col("url").str.extract(r"/extension-notice/([a-z]+)/"),
                 **of_page,
             ),

@@ -78,7 +78,7 @@ Types from [V46](../../../../incubator/V46__raw_senate_financial_disclosures.sql
 |---|---|---|---|
 | `document_id` | varchar | Always. | `paper/<report_id>/<page>`, pages from 1, or `attachment/<report_id>/<file>.pdf`. |
 | `url` | varchar | Always. | Address without its signature. Those of attachments answer 403 as they stand. |
-| `media_type` | varchar | Always. | `image/gif` (pages of paper reports) or `application/pdf` (attachments). |
+| `media_type` | varchar | Always. | As served: `image/gif` (pages of paper reports), `application/pdf` (attachments) or `binary/octet-stream` (6 attachments, PDFs put on S3 without a type). |
 | `bytes` | bigint | Always. | Size of the whole file. A page has a median of 122,420. |
 | `sha256` | varchar | Always. | Hash of the whole file. |
 | `part_no` | integer | Always. | Place of the part, from 1. |
