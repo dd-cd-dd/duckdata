@@ -1,36 +1,30 @@
 """The Report of the Secretary of the Senate into ``lake.raw.senate.disbursements``.
 
-The Senate's page names the reports since April 2011, packages of GPO's govinfo; the scans of
-older ones are packages that no page lists (``SERIAL_SET``). A run reads that page and the two
-records of every package, its catalogue entry (MODS) and the size and SHA-256 of its files
-(PREMIS), and lands them together. Then it lands the files the lake lacks, those whose hash is not
-the one recorded.
+Two lists name the reports, all of them packages of GPO's govinfo: the Senate's page those since
+April 2011, and GPO's browse pages the scans of older ones, among the other Senate documents of the
+Congressional Serial Set (``reports``). A run reads both and the two records of every report, its
+catalogue entry (MODS) and the size and SHA-256 of its files (PREMIS), and lands all that together.
+Then it lands the files the lake lacks, those whose hash is not the one recorded.
 See ``docs/sourcing/senate/RSS_report_of_the_secretary_of_the_senate.md``.
 """
 
 import gzip
 import html
-import importlib.metadata
 import re
-import time
-from collections.abc import Iterator
-from datetime import UTC, date, datetime, timedelta
-from email.utils import parsedate_to_datetime
+from collections.abc import Iterable, Iterator
+from datetime import date, datetime, timedelta
 from functools import partial
 from itertools import pairwise
 from pathlib import Path
-from threading import Lock
 from typing import Final, NamedTuple
+from urllib.parse import quote
 from xml.etree import ElementTree as ET
 
-import niquests
 import polars as pl
 from loguru import logger
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
 from dd_flock.staging import transaction
-from dd_scrape import _proxy
-from dd_scrape._documents import Document, held_documents, land_documents
+from dd_scrape._documents import MEDIA, Document, held_documents, land_documents
 from dd_scrape._lineage import stamp
 from dd_scrape._run import (
     RUN_STAMP,
@@ -43,9 +37,17 @@ from dd_scrape._run import (
     Task,
     insert,
     landed,
-    refused,
 )
-from dd_scrape.senate._serial_set import SERIAL_SET
+from dd_scrape.senate._govinfo import (
+    GOVINFO,
+    LISTED,
+    SESSION,
+    File,
+    ask,
+    kept,
+    serial_set,
+    taken,
+)
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, claim, current, open_lake
 from duckdata.registry import KnownDatasetName, table
 
@@ -53,11 +55,11 @@ NAME: Final[KnownDatasetName] = "senate.disbursements"
 REPORT_FILES: Final = table("raw", NAME, "report_files")
 PACKAGES: Final = table("raw", NAME, "packages")
 PACKAGE_FILES: Final = table("raw", NAME, "package_files")
+SERIAL_SET: Final = table("raw", NAME, "serial_set")
 
 PAGE: Final = "https://www.senate.gov/legislative/common/generic/report_secsen.htm"
 PAGE_ID: Final = "report_secsen.htm"
 """The page's ``document_id``; every other is the name of a file in ``package_files``."""
-GOVINFO: Final = "https://www.govinfo.gov"
 MODS: Final = "{http://www.loc.gov/mods/v3}"
 PREMIS: Final = "{info:lc/xmlns/premis-v2}"
 FILES: Final = pl.Schema(
@@ -76,10 +78,26 @@ FILES: Final = pl.Schema(
 )
 DATES: Final = pl.Schema({"effective": pl.Date(), "as_at": pl.Datetime("us", "UTC")})
 """What ``stamp`` makes a row's lineage of."""
-KEPT: Final = ("application/pdf", "text/html")
-"""The files landed as documents: not a scan's thumbnails, nor its OCR by page, which its PDF has
-as text."""
-_TURN: Final = Lock()
+KEPT: Final = ("application/pdf", "text/html", "text/xml")
+"""The files landed as documents, the last the OCR of a scan's page: not its thumbnail."""
+LOT: Final = 256 << 20
+"""Bytes of documents to a transaction, five minutes' worth."""
+
+
+_HIS: Final = (
+    r"(?:secretar(?:y|ies),?(?: of)?(?: the)?(?: united states)? senate"
+    r"|(?:financial clerk|disbursing agent) of the senate)"
+)
+REPORT: Final = re.compile(
+    r"(?is)(?!.*(?:submitted|reported) (?:for consideration )?the following)"  # by a committee
+    rf"(?:.*{_HIS}.*(?:receipts and expenditures|contin?gent fund|sums? (?:paid|received)"
+    r"|amount paid|payment of|persons employed|employes|propert(?:y|ies))"
+    rf"|.*(?:receipts and expenditures|property).*{_HIS}"
+    rf"|report of (?:the )?{_HIS}[,.]? (?:from )?(?:january|april|july|october) 1"
+    r"|annual report for (?:the )?fiscal year ended june 30, 190[34];)"
+)
+"""Matches the title in ``serial_set`` of each report, and of no other Senate document: the
+Secretary's statements of receipts, payments, staff and, until 1927, property."""
 
 
 class Package(NamedTuple):
@@ -93,71 +111,6 @@ class Package(NamedTuple):
     files: pl.DataFrame
     """``FILES``."""
     files_as_at: datetime
-
-
-def _paced(_: niquests.PreparedRequest | niquests.Response) -> None:
-    with _TURN:  # held while it sleeps: one request in three seconds, of whichever host
-        time.sleep(3)
-
-
-SESSION: Final = niquests.Session(
-    headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"},
-    timeout=120,
-    hooks={"pre_request": [_paced]},
-)
-_proxy.mount(SESSION, "www.senate.gov")
-
-
-@retry(
-    stop=stop_after_attempt(4),
-    wait=wait_exponential_jitter(multiplier=5, max=120),
-    retry=retry_if_exception(
-        lambda e: isinstance(e, niquests.exceptions.RequestException) and not refused(e)
-    ),
-    reraise=True,
-)
-def ask(url: str, since: datetime | None = None) -> tuple[bytes, datetime] | None:
-    """What is served at ``url`` and when it was last modified; ``None`` if not after ``since``.
-
-    ``FileNotFoundError`` where nothing is: govinfo sends such a request on to its error page, the
-    Senate to its own, and both answer that with a 200.
-    """
-    headers = {"If-Modified-Since": f"{since:%a, %d %b %Y %H:%M:%S} GMT"} if since else {}
-    resp: niquests.Response = SESSION.get(url, headers=headers, allow_redirects=False)
-    resp.raise_for_status()
-    if resp.status_code == 304:
-        return None
-    if resp.is_redirect:
-        raise FileNotFoundError(f"{url}: sent on to {resp.headers.get('Location')}")
-    if resp.status_code != 200 or not resp.content:
-        raise ValueError(f"{url}: HTTP {resp.status_code}, {len(resp.content or b''):,} B")
-    as_at = resp.headers.get("Last-Modified") or resp.headers["Date"]  # the page has no former
-    return resp.content, parsedate_to_datetime(as_at).astimezone(UTC)
-
-
-def kept(into: Path, stem: str, url: str, since: datetime | None = None) -> RawFile | None:
-    """``ask``, the answer kept in ``into``: a run that is resumed, or replayed, has it from there.
-
-    So for a package that is not there, a name without a stamp.
-    """
-    absent: Path = into / f"{stem}.absent"
-    if held := sorted(into.glob(f"{stem}_*T*Z.gz")):
-        stamped: str = held[0].name.removesuffix(".gz").rpartition("_")[2]
-        return RawFile(held[0], datetime.strptime(stamped, RUN_STAMP).replace(tzinfo=UTC))
-    if absent.exists():
-        raise FileNotFoundError(f"{url}: not there when this run began")
-    into.mkdir(parents=True, exist_ok=True)
-    try:
-        answer: tuple[bytes, datetime] | None = ask(url, since)
-    except FileNotFoundError:
-        absent.touch()
-        raise
-    if answer is None:
-        return None
-    body, as_at = answer
-    part: Path = into / f"{stem}.part"
-    part.write_bytes(gzip.compress(body, 6, mtime=as_at.timestamp()))
-    return RawFile(part.replace(into / f"{stem}_{as_at:{RUN_STAMP}}.gz"), as_at)
 
 
 def read_page(page: str) -> pl.DataFrame:
@@ -264,7 +217,7 @@ def read_package(package_id: str, mods: RawFile, premis: RawFile) -> Package:
     if named != package_id or issued is None:
         raise ValueError(f"{mods.path}: the record of {named}, issued {issued}")
     urls = {u.text for u in root.iter(f"{MODS}url") if u.get("access") == "raw object"}
-    listed = {*rows.filter(pl.col("media_type").is_in(KEPT))["url"]}
+    listed = {*rows.filter(pl.col("media_type").is_in(KEPT[:2]))["url"]}
     # the MODS of CDOC-118sdoc13 names none
     if (urls and urls != listed) or not listed or rows["file_name"].n_unique() != rows.height:
         raise ValueError(
@@ -273,54 +226,94 @@ def read_package(package_id: str, mods: RawFile, premis: RawFile) -> Package:
     return Package(package_id, date.fromisoformat(issued), sent, mods.as_at, rows, premis.as_at)
 
 
-def packages(into: Path, listed: frozenset[str], mode: Mode) -> Iterator[Package]:
-    """Every package, read from govinfo; with ``if-changed`` those whose records have changed.
+def reports(scans: pl.DataFrame) -> list[str]:
+    """The packages among GPO's scans that are a report of the Secretary's, by their titles."""
+    return [
+        package_id
+        for package_id, title in scans.select("package_id", "title").iter_rows()
+        if REPORT.match(title)
+    ]
 
-    Besides those the page lists, the ``CDOC-`` package of the same document where govinfo has
-    one, and ``SERIAL_SET``.
+
+def packages(into: Path, ids: Iterable[str], mode: Mode) -> Iterator[Package]:
+    """The packages ``ids``, read from govinfo; with ``if-changed`` those whose records differ.
+
+    Besides ``ids``, the ``CDOC-`` package of the same document as a ``GPO-CDOC-`` one, where
+    govinfo has it.
     """
-
-    def held(name: str) -> dict[str, datetime]:
-        if mode == "from-scratch":
-            return {}
+    was: dict[str, tuple[str, datetime, datetime]] = {}
+    had: dict[str, pl.DataFrame] = {}
+    if mode == "if-changed":
         with open_lake() as con:
-            dated = con.sql(f"select distinct package_id, {AS_AT_DATE} from {current(name)}")  # noqa: S608
-            return dict(pl.DataFrame(dated).iter_rows())
-
-    mods_held, files_held = held(PACKAGES), held(PACKAGE_FILES)
-    twins = [package_id.removeprefix("GPO-") for package_id in sorted(listed, reverse=True)]
-    ids = [*sorted(listed, reverse=True), *twins, *SERIAL_SET]
-    for done, package_id in enumerate(ids):
+            for package_id, mods, *read in con.sql(
+                f"select p.package_id, mods, p.{AS_AT_DATE}, max(f.{AS_AT_DATE}) "  # noqa: S608
+                f"from (from {current(PACKAGES)}) p join (from {current(PACKAGE_FILES)}) f "
+                "using (package_id) group by all"
+            ).fetchall():
+                match package_id, mods, read:
+                    case str(), str(), [datetime() as mods_as_at, datetime() as files_as_at]:
+                        was[package_id] = mods, mods_as_at, files_as_at
+            files = pl.DataFrame(con.sql(f"from {current(PACKAGE_FILES)}")).select(FILES.names())
+        had = {rows["package_id"][0]: rows for rows in files.partition_by("package_id")}
+    asked: list[str] = [*ids]
+    twins = [i.removeprefix("GPO-") for i in asked if i.startswith("GPO-")]
+    asked += twins
+    for done, package_id in enumerate(asked):
         if done % 25 == 0:
-            logger.info(f"{done} of {len(ids)} packages asked for")
-        at: str = f"{GOVINFO}/metadata/pkg/{package_id}"
-        mods_in, premis_in = into / "mods", into / "premis"
+            logger.info(f"{done} of {len(asked)} packages asked for")
+        _, *dates = was.get(package_id, ("", None, None))
+        records: list[RawFile | None] = []
         try:
-            mods = kept(mods_in, package_id, f"{at}/mods.xml", mods_held.get(package_id))
+            for name, since in zip(("mods", "premis"), dates, strict=True):
+                url: str = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
+                records.append(kept(into / name, package_id, url, "application/xml", since))
+            if records == [None, None]:
+                continue
+            for n, name in enumerate(("mods", "premis")):  # one has changed: both are wanted
+                url = f"{GOVINFO}/metadata/pkg/{package_id}/{name}.xml"
+                (into / name / f"{package_id}.unchanged").unlink(missing_ok=True)
+                records[n] = kept(into / name, package_id, url, "application/xml")
         except FileNotFoundError:
             if package_id not in twins:
                 raise
             continue
-        premis = kept(premis_in, package_id, f"{at}/premis.xml", files_held.get(package_id))
-        if mods is None and premis is None:
-            continue
-        mods = mods or kept(mods_in, package_id, f"{at}/mods.xml")
-        premis = premis or kept(premis_in, package_id, f"{at}/premis.xml")
-        if mods is None or premis is None:
-            raise ValueError(f"{package_id}: HTTP 304 without a date given")
-        yield read_package(package_id, mods, premis)
+        match records:
+            case [RawFile() as mods_file, RawFile() as premis_file]:
+                package: Package = read_package(package_id, mods_file, premis_file)
+            case _:
+                raise ValueError(f"{package_id}: HTTP 304 without a date given")
+        same: bool = package_id in was and was[package_id][0] == package.mods
+        if same and had[package_id].sort("url").equals(package.files.sort("url")):
+            continue  # GPO has dated anew what it had
+        yield package
 
 
 def land_index(run: Run, page: RawFile, listed: pl.DataFrame, mode: Mode) -> list[Landed]:
-    """The page's list and the records of the packages, in one transaction: all, or what is new.
+    """The two lists and the records of the packages, in one transaction: all, or what is new.
 
     A ``ValueError``, nothing landed, where the page lists a file that its package does not have.
     """
-    new: list[Package] = [*packages(run.dir(NAME), frozenset(listed["package_id"]), mode)]
+    into: Path = run.dir(NAME)
+
+    def had(name: str) -> pl.DataFrame:
+        """What the lake has in the table ``name``, without the lineage it has there."""
+        with open_lake() as con:
+            return pl.DataFrame(
+                con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(name)}")  # noqa: S608
+            )
+
+    old: pl.DataFrame = LISTED.to_frame()
+    if mode == "if-changed":
+        with open_lake() as con:
+            rows = pl.DataFrame(con.sql(f"from {current(SERIAL_SET)}"))
+        old = rows.select(
+            pl.col(AS_AT_DATE).alias(c) if c == "as_at" else pl.col(c) for c in LISTED
+        ).cast(LISTED)
+    scans: pl.DataFrame = serial_set(into / "serial_set", old)
+    new: list[Package] = [
+        *packages(into, [*sorted({*listed["package_id"]}, reverse=True), *reports(scans)], mode)
+    ]
     with open_lake() as con:
-        was = pl.DataFrame(
-            con.sql(f"select * exclude ({', '.join(LINEAGE)}) from {current(REPORT_FILES)}")  # noqa: S608
-        )
         held = pl.DataFrame(
             con.sql(f"select package_id, url, {EFFECTIVE_DATE} from {current(PACKAGE_FILES)}")  # noqa: S608
         )
@@ -350,20 +343,22 @@ def land_index(run: Run, page: RawFile, listed: pl.DataFrame, mode: Mode) -> lis
     dated = listed.join(known, on=["package_id", "url"], how="left").with_columns(as_at=page.as_at)
     if strays := dated.filter(pl.col("effective").is_null())["url"].to_list():
         raise ValueError(f"{PAGE} lists {strays}, which govinfo's records do not")
-    fresh: bool = mode == "from-scratch" or not listed.sort("url").equals(was.sort("url"))
-    landings: list[tuple[str, pl.DataFrame, dict[str, tuple[str, ...]]]] = [
-        *[(REPORT_FILES, dated.cast(DATES), dict[str, tuple[str, ...]]())] * fresh,
-        *(
-            (name, rows, {"package_id": tuple(p.id for p in new)})
-            for name, rows in ((PACKAGES, records), (PACKAGE_FILES, files))
-            if new
-        ),
-    ]
+    whole: bool = mode == "from-scratch"
+    everything: dict[str, tuple[str, ...]] = {}
+    unit = {"package_id": tuple(p.id for p in new)}
+    landings: list[tuple[str, pl.DataFrame, dict[str, tuple[str, ...]]]] = []
+    if whole or not listed.sort("url").equals(had(REPORT_FILES).sort("url")):
+        landings.append((REPORT_FILES, dated.cast(DATES), everything))
+    if whole or not scans.sort("package_id").equals(old.sort("package_id")):
+        issued: pl.Expr = pl.col("publish_date").str.to_date("%B %-d, %Y")
+        landings.append((SERIAL_SET, scans.with_columns(effective=issued), everything))
+    if new:
+        landings += [(PACKAGES, records, unit), (PACKAGE_FILES, files, unit)]
     if not landings:
         return []
     with open_lake("write") as con, transaction(con):
-        for name, _, unit in landings:
-            claim(con, name, run.sourced_at, **unit)
+        for name, _, of in landings:
+            claim(con, name, run.sourced_at, **of)
         return [
             insert(
                 con,
@@ -383,58 +378,60 @@ def land_index(run: Run, page: RawFile, listed: pl.DataFrame, mode: Mode) -> lis
 def scrape(asked: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     """Land what is published, then the files the lake lacks: of the packages ``asked``, or all."""
     into: Path = run.dir(NAME)
+    began: Path = into / "if-changed"  # the mode a run began in is its own, resumed or replayed
+    if mode == "if-changed" and not (into / "documents").exists():
+        began.touch()
+    mode = "if-changed" if began.exists() else "from-scratch"
     # kept where, and named as, land_documents keeps a document: the page read is the page landed
-    page: RawFile | None = kept(into / "documents", f"{PAGE_ID}.html", PAGE)
+    page: RawFile | None = kept(into / "documents", f"{PAGE_ID}.html", PAGE, "text/html")
     if page is None:
         raise ValueError(f"{PAGE}: HTTP 304 without a date given")
     listed: pl.DataFrame = read_page(gzip.decompress(page.path.read_bytes()).decode())
-    ids: set[str] = {*listed["package_id"], *SERIAL_SET}
-    if unknown := {*asked} - ids - {i.removeprefix("GPO-") for i in listed["package_id"]}:
-        raise ValueError(f"no such package: {', '.join(sorted(unknown))}")
     done: list[Landed] = []
-    if not any(landed(name, run) for name in (REPORT_FILES, PACKAGES, PACKAGE_FILES)):
+    if not any(landed(name, run) for name in (REPORT_FILES, SERIAL_SET, PACKAGES, PACKAGE_FILES)):
         done = land_index(run, page, listed, mode)
     with open_lake() as con:
         files = pl.DataFrame(
             con.sql(
-                f"select package_id, file_name, url, bytes, sha256, {EFFECTIVE_DATE} "  # noqa: S608
-                f"from {current(PACKAGE_FILES)} and media_type in {KEPT} "
-                "order by package_id like 'SERIALSET-%', bytes, file_name"
+                f"select * from {current(PACKAGE_FILES)} and media_type in {KEPT} "  # noqa: S608
+                "order by package_id like 'SERIALSET-%', "
+                f"{EFFECTIVE_DATE} desc, package_id, file_name"
             )
         )
     if asked:
         files = files.filter(pl.col("package_id").is_in(asked))
-    held = held_documents(NAME)
-    lacking: list[bool] = [
-        (have := held.get(name)) is None or have.sha256 != sha256
-        for name, sha256 in files.select("file_name", "sha256").iter_rows()
-    ]
-    todo = files.filter(pl.Series(lacking, dtype=pl.Boolean()))
-    size: int = sum(todo["bytes"].to_list())
-    logger.info(f"{todo.height} of {files.height} files to read, {size / 1e9:.1f} GB")
+        if unknown := {*asked} - {*files["package_id"]}:
+            raise ValueError(f"no report is in {', '.join(sorted(unknown))}")
+    have: dict[str, str] = {name: held.sha256 for name, held in held_documents(NAME).items()}
+    wanted: dict[str, Document] = {}
+    todo: list[File] = []
+    for package_id, name, url, media_type, size, sha256, issued, as_at in files.select(
+        *FILES.names()[:6], EFFECTIVE_DATE, AS_AT_DATE
+    ).iter_rows():
+        if have.get(name) != sha256:
+            suffix: str = f"{MEDIA[media_type]}_{as_at:{RUN_STAMP}}.gz"
+            dest: Path = into / "documents" / f"{quote(name, safe='')}.{suffix}"
+            todo.append(File(package_id, name, url, media_type, size, sha256, dest, as_at))
+            wanted[name] = Document(name, url, issued)
+    size: int = sum(file.bytes for file in todo)
+    logger.info(f"{len(todo):,} of {files.height:,} files to read, {size / 1e9:.1f} GB")
+
+    def land(documents: list[Document]) -> list[Landed]:
+        return land_documents(run, NAME, documents, SESSION, media_types=KEPT)
+
+    done += land([Document(PAGE_ID, PAGE, page.as_at.date())])
     before: int = len([*into.glob("documents/*.gz")])
-    done += land_documents(
-        run,
-        NAME,
-        [
-            Document(PAGE_ID, PAGE, page.as_at.date()),
-            *(
-                Document(name, url, issued)
-                for name, url, issued in todo.select("file_name", "url", EFFECTIVE_DATE).iter_rows()
-            ),
-        ],
-        SESSION,
-        media_types=KEPT,
-    )
-    held = held_documents(NAME)
-    for name, sha256 in todo.select("file_name", "sha256").iter_rows():
-        if name not in held or held[name].sha256 != sha256:
-            logger.warning(
-                f"{name} is not the file of GPO's record: replaced since this run read that. "
-                "Scrape --if-changed for the record and file of now"
-            )
+    lot: list[File] = []
+    try:
+        for files_taken in taken(into / "parts", todo):
+            lot += files_taken
+            if sum(file.bytes for file in lot) >= LOT:
+                done += land([wanted[file.name] for file in lot])
+                lot.clear()
+    finally:  # also what came before the failure
+        done += land([wanted[file.name] for file in lot])
     if len([*into.glob("documents/*.gz")]) > before:  # not for a run replayed from its cache
-        now: tuple[bytes, datetime] | None = ask(PAGE)
+        now: tuple[bytes, datetime] | None = ask(PAGE, "text/html")
         if now and not read_page(now[0].decode()).equals(listed):
             logger.warning(f"{PAGE} has changed since this run read it: scrape --if-changed")
     return done

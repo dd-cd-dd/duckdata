@@ -1,5 +1,6 @@
-"""``dd_scrape.senate.disbursements``: GPO's records land together, a file when its hash is new."""
+"""``dd_scrape.senate.disbursements``: the reports land together, then each file by its hash."""
 
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -12,8 +13,9 @@ import pytest
 from canned import Canned, Sent
 
 from dd_scrape._run import Run
-from dd_scrape.senate import disbursements
-from dd_scrape.senate.disbursements import GOVINFO, PAGE, read_page, scrape
+from dd_scrape.senate import _govinfo, disbursements
+from dd_scrape.senate._govinfo import GOVINFO
+from dd_scrape.senate.disbursements import PAGE, read_page, scrape
 
 type Lake = Callable[[str], pl.DataFrame]
 type Site = Callable[..., Sent]
@@ -21,6 +23,8 @@ type Site = Callable[..., Sent]
 RAW: Final = "lake.raw.senate.disbursements"
 NEW: Final = "GPO-CDOC-119sdoc8"
 SCAN: Final = "SERIALSET-00089_00_00-005-0004-0000"
+LATER: Final = "SERIALSET-00125_00_00-003-0001-0000"
+OTHER: Final = "SERIALSET-00089_00_00-006-0005-0000"
 SPRING: Final = ("April 1, 2026 to September 30, 2026", NEW)
 WINTER: Final = ("October 1, 2025 to March 31, 2026", "GPO-CDOC-119sdoc6")
 
@@ -40,8 +44,35 @@ def listing(*reports: tuple[str, str]) -> str:
     )
 
 
+def browsed(*package_ids: str) -> dict[str, bytes]:
+    """GPO's browse pages: a Congress with one volume, and in that ``package_ids`` and another."""
+    volume = {"browsePathAlias": "18/89", "browsePath": "18;/Serial No. 89 - Senate Documents;"}
+    size: dict[str, object] = {"docCount": len(package_ids) + 1}
+    titles = dict.fromkeys(package_ids, "Report of the Secretary of the Senate, of sums paid")
+    nodes = {
+        "?fetchChildrenOnly=0": [{"browsePathAlias": "18", "browsePath": "18;"} | size],
+        "/18?fetchChildrenOnly=1": [volume | size],
+        "/18/89?fetchChildrenOnly=1": [
+            {
+                "packageid": package_id,
+                "title": title,
+                "browseline1": f'<span class="results-line1">S. Doc. 18-4 - {title}</span>',
+                "publishdate": "December 2, 1823",
+                "pdfsize": "1.9 MB",
+            }
+            for package_id, title in ({OTHER: "Report on the Secretary's desk"} | titles).items()
+        ],
+    }
+    return {
+        f"{GOVINFO}/wssearch/rb/serialset{at}": json.dumps(
+            {"childNodes": [{"childNodes": [], "nodeValue": value} for value in values]}
+        ).encode()
+        for at, values in nodes.items()
+    }
+
+
 def records(package_id: str, body: bytes) -> tuple[bytes, bytes]:
-    """The MODS and the PREMIS of a package of one PDF."""
+    """The MODS and the PREMIS of a package of one PDF of ``body``."""
     mods = (
         '<mods xmlns="http://www.loc.gov/mods/v3"><originInfo>'
         '<dateIssued encoding="w3cdtf">2026-11-20</dateIssued></originInfo>'
@@ -66,25 +97,28 @@ def records(package_id: str, body: bytes) -> tuple[bytes, bytes]:
 @pytest.fixture
 def site(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Site:
     """``site({package_id: pdf})``: what the two hosts answer from now on, none a 304."""
-    monkeypatch.setattr(disbursements, "SERIAL_SET", (SCAN,))
 
-    def serve(files: dict[str, bytes], page: str = listing(SPRING)) -> Sent:
+    def serve(files: dict[str, bytes], recorded: bytes = b"") -> Sent:
         sent: Sent = []
         modified = {"Last-Modified": "Tue, 24 Nov 2026 15:16:47 GMT"}
+        dated = {"Date": "Fri, 01 Jan 2027 01:00:00 GMT"}
+        xml, as_pdf, as_json, as_html = (
+            {"Content-Type": f"{kind}"}
+            for kind in ("application/xml", "application/pdf", "application/json", "text/html")
+        )
         session = niquests.Session()
         session.mount(f"{GOVINFO}/", Canned(302, {"Location": f"{GOVINFO}/error"}, b"", sent))
-        kind = {"Date": "Fri, 01 Jan 2027 01:00:00 GMT", "Content-Type": "text/html"}
-        session.mount(PAGE, Canned(200, kind, page.encode(), sent))
+        session.mount(PAGE, Canned(200, dated | as_html, listing(SPRING).encode(), sent))
+        for url, body in browsed(*(i for i in files if i != NEW)).items():
+            session.mount(url, Canned(200, dated | as_json, body, sent))
         for package_id, body in files.items():
             at = f"{GOVINFO}/metadata/pkg/{package_id}"
-            for name, record in zip(
-                ("mods.xml", "premis.xml"), records(package_id, body), strict=True
-            ):
-                session.mount(f"{at}/{name}", Canned(200, modified, record, sent))
-            session.mount(
-                pdf(package_id),
-                Canned(200, modified | {"Content-Type": "application/pdf"}, body, sent),
-            )
+            mods, premis = records(package_id, recorded or body)
+            session.mount(f"{at}/mods.xml", Canned(200, modified | xml, mods, sent))
+            session.mount(f"{at}/premis.xml", Canned(200, modified | xml, premis, sent))
+            size = {"Content-Length": f"{len(body)}"}
+            session.mount(pdf(package_id), Canned(200, modified | as_pdf | size, body, sent))
+        monkeypatch.setattr(_govinfo, "SESSION", session)
         monkeypatch.setattr(disbursements, "SESSION", session)
         return sent
 
@@ -103,6 +137,7 @@ def test_the_records_land_with_every_file_they_name(lake: Lake, site: Site) -> N
     scrape((), run(1), "from-scratch")
     assert lake(f"from {RAW}.report_files")["package_id"].to_list() == [NEW]
     assert {*lake(f"from {RAW}.packages")["package_id"]} == {NEW, SCAN}
+    assert {*lake(f"from {RAW}.serial_set")["package_id"]} == {SCAN, OTHER}
     joined = f"""
         select package_id, content from {RAW}.package_files f
         join {RAW}.documents d on d.document_id = f.file_name and d.sha256 = f.sha256
@@ -122,17 +157,26 @@ def test_a_run_goes_on_from_its_cache(lake: Lake, site: Site) -> None:
     assert lake(f"from {RAW}.packages").height == 2
 
 
-def test_a_file_gpo_replaces_is_read_again(lake: Lake, site: Site) -> None:
+def test_what_has_changed_is_read_again(lake: Lake, site: Site) -> None:
     site({NEW: b"%PDF new", SCAN: b"%PDF scan"})
     scrape((), run(1), "from-scratch")
-    sent = site({NEW: b"%PDF again", SCAN: b"%PDF scan"})
+    sent = site({NEW: b"%PDF again", SCAN: b"%PDF scan", LATER: b"%PDF later"})
     scrape((), run(8), "if-changed")
-    assert [url for _, url, _ in sent if "/content/" in url] == [pdf(NEW)]
+    assert [url for _, url, _ in sent if "/content/" in url] == [pdf(NEW), pdf(LATER)]
+    landed = f"select package_id from {RAW}.packages where dd_sourced_at > '2027-01-02'"  # noqa: S608
+    assert {*lake(landed)["package_id"]} == {NEW, LATER}
     contents = lake(
         f"select content from {RAW}.documents where document_id = '{NEW}.pdf' "  # noqa: S608
         "order by dd_sourced_at"
     )
     assert contents.rows() == [(b"%PDF new",), (b"%PDF again",)]
+
+
+def test_a_file_that_is_not_the_recorded_one_does_not_land(lake: Lake, site: Site) -> None:
+    site({NEW: b"%PDF new", SCAN: b"%PDF scan"}, recorded=b"%PDF old")
+    with pytest.raises(ValueError, match=f"scrape --if-changed for {NEW}"):
+        scrape((), run(1), "from-scratch")
+    assert lake(f"from {RAW}.documents")["document_id"].to_list() == ["report_secsen.htm"]
 
 
 def test_a_report_govinfo_does_not_have_stops_the_run(lake: Lake, site: Site) -> None:
