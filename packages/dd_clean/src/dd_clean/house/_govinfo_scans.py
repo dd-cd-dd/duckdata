@@ -787,8 +787,9 @@ def build[V: pl.DataFrame](
             ),
         )
     )
+    target: str = table("data", dataset, "files")
     counts: dict[str, int] = write_documents(con, dataset, workers=WORKERS)
-    files: pl.LazyFrame = numbered(read(con, raw_files, columns=raw_files.schema.names()))
+    files: pl.LazyFrame = numbered(target, read(con, raw_files, columns=raw_files.schema.names()))
     if files.collect().is_empty():
         raise ValueError(
             f"{raw_files.name} is empty: just scrape {dataset.replace('.', ' ')} --from-scratch"
@@ -807,7 +808,7 @@ def build[V: pl.DataFrame](
         version=version,
     )  # fmt: skip
     files = (
-        numbered(sent_files)
+        numbered(target, sent_files)
         .join(
             documents.select("document_id", "sha256", is_landed=pl.lit(value=True)),
             on=["document_id", "sha256"],
@@ -901,7 +902,7 @@ def build[V: pl.DataFrame](
         ),
         (
             Table(
-                table("data", dataset, "files"),
+                target,
                 columns(Files),
                 ("document_id",),
                 frozenset({"page_no", "volume_image_no"}),
@@ -925,14 +926,15 @@ def build[V: pl.DataFrame](
     return counts | {of.name: rows.height for of, rows in built}
 
 
-def numbered(sent: pl.LazyFrame) -> pl.LazyFrame:
+def numbered(target: str, sent: pl.LazyFrame) -> pl.LazyFrame:
     """Raw ``files`` with the kind of each and, of a page's, the page of the PDF it is of.
 
+    ``CheckError``, as of ``target``, for a file that is no PDF, page's text or page's thumbnail.
     GPO numbers the images through the bound volume, some reports from 23 and some from 551 on,
     so the n-th of a package is page n.
     """
-    image: pl.Expr = pl.col("file_name").str.extract(r"-(\d{4})\.(?:xml|gif)$").cast(pl.Int32)
-    return (
+    image: pl.Expr = pl.col("file_name").str.extract(r"-(\d+)\.(?:xml|gif)$").cast(pl.Int32)
+    files: pl.LazyFrame = (
         sent.with_columns(
             file_kind=pl.col("media_type").replace_strict(
                 {
@@ -951,15 +953,8 @@ def numbered(sent: pl.LazyFrame) -> pl.LazyFrame:
         )
         .rename({"file_name": "document_id"})
     )  # fmt: skip
-
-
-def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame) -> None:
-    """``CheckError`` unless the files, the catalogue and the PDFs say the same of each package.
-
-    What has not landed is no fault: only what has is compared.
-    """
     refuse(
-        table("data", dataset, "files"),
+        target,
         "known_files",
         "every file is a package's PDF, or the text or thumbnail of a numbered page.",
         files.filter(
@@ -971,6 +966,14 @@ def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame)
             )
         ).select("document_id", "media_type"),
     )
+    return files
+
+
+def check(dataset: KnownDatasetName, volumes: pl.LazyFrame, files: pl.LazyFrame) -> None:
+    """``CheckError`` unless the files, the catalogue and the PDFs say the same of each package.
+
+    What has not landed is no fault: only what has is compared.
+    """
     refuse(
         table("data", dataset, "volumes"),
         "one_pdf",

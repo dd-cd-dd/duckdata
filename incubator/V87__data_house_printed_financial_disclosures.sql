@@ -49,7 +49,8 @@ comment on table lake.data.house.printed_financial_disclosures.volumes is
 
 One row per volume scanned: package_id. Its text is in pages.
 Which Member a page is of has to be read on the page.
-There are gaps: none of 1983 and 1986, and volumes missing of others.
+There are gaps: no 1983, 1986 or 1990, and only one volume each of
+1987 to 1989 and of 1991.
 Read garbled_word_share before a search.';
 comment on column lake.data.house.printed_financial_disclosures.volumes.package_id is
 'govinfo package; joins every other table here';

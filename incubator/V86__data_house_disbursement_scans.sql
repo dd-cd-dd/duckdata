@@ -72,7 +72,7 @@ comment on column lake.data.house.disbursement_scans.volumes.congress is
 comment on column lake.data.house.disbursement_scans.volumes.session is
 'Session of the Congress';
 comment on column lake.data.house.disbursement_scans.volumes.citation is
-'H. Doc. 99-76. Null for a committee print';
+'H. Doc. 99-76; no key, as numbers begin anew. Null for a committee print';
 comment on column lake.data.house.disbursement_scans.volumes.document_kind_code is
 'HDOC, HMDOC or HPRT';
 comment on column lake.data.house.disbursement_scans.volumes.document_kind_name is
