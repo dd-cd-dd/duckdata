@@ -687,8 +687,8 @@ create table lake.data.house.members.directory_members (
     granule_id varchar not null,
     issued_date date not null,
     bioguide_id varchar,
-    display_name varchar not null,
-    name_parsed varchar not null,
+    display_name varchar,
+    name_parsed varchar,
     name_first_last varchar,
     name_last_first varchar,
     names_other varchar[] not null,
@@ -719,9 +719,9 @@ comment on column lake.data.house.members.directory_members.issued_date is
 comment on column lake.data.house.members.directory_members.bioguide_id is
 'Bioguide ID by GPO; null for a vacant seat and in a few other rows';
 comment on column lake.data.house.members.directory_members.display_name is
-'The name GPO shows';
+'The name GPO shows; null for some vacant seats';
 comment on column lake.data.house.members.directory_members.name_parsed is
-'The name as printed, the surname in capitals';
+'The name as printed, the surname in capitals; null for some vacant seats';
 comment on column lake.data.house.members.directory_members.name_first_last is
 'GPO''s standard name, first name first; null where GPO did not match the row';
 comment on column lake.data.house.members.directory_members.name_last_first is
@@ -779,10 +779,10 @@ create table lake.data.house.members.roll_calls (
     sitting_as varchar not null,
     in_committee boolean not null,
     measure varchar,
-    vote_question varchar not null,
+    vote_question varchar,
     vote_type varchar not null,
     vote_result varchar not null,
-    description varchar not null,
+    description varchar,
     amendment_no integer,
     amendment_author varchar,
     yeas smallint,
@@ -814,13 +814,13 @@ comment on column lake.data.house.members.roll_calls.in_committee is
 comment on column lake.data.house.members.roll_calls.measure is
 'Bill or resolution, such as H R 5110; null for none';
 comment on column lake.data.house.members.roll_calls.vote_question is
-'What was asked: On Passage';
+'What was asked: On Passage; null in one';
 comment on column lake.data.house.members.roll_calls.vote_type is
 'YEA-AND-NAY, RECORDED VOTE, 2/3 YEA-AND-NAY, QUORUM';
 comment on column lake.data.house.members.roll_calls.vote_result is
 'Passed, Agreed to, Failed';
 comment on column lake.data.house.members.roll_calls.description is
-'Title of the measure or what the vote was on';
+'Title of the measure or what the vote was on; null where the Clerk gives none';
 comment on column lake.data.house.members.roll_calls.amendment_no is
 'Number of the amendment; null where none was voted on';
 comment on column lake.data.house.members.roll_calls.amendment_author is
@@ -930,7 +930,7 @@ create table lake.data.house.members.biography_service (
     first_congress smallint,
     last_congress smallint,
     dates_as_printed varchar not null,
-    passage varchar not null,
+    passage varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -956,7 +956,7 @@ comment on column lake.data.house.members.biography_service.last_congress is
 comment on column lake.data.house.members.biography_service.dates_as_printed is
 'The dates in the book''s words';
 comment on column lake.data.house.members.biography_service.passage is
-'The words before them, which say what of';
+'The words before them, which say what of; null where the dates open the sentence';
 comment on column lake.data.house.members.biography_service.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.house.members.biography_service.dd_as_at_date is
@@ -1059,7 +1059,7 @@ comment on column lake.data.house.members.terms.end_date_from is
 comment on column lake.data.house.members.terms.first_seen_date is
 'First day a list, a roll call or the Record has the person; null for none';
 comment on column lake.data.house.members.terms.last_seen_date is
-'Last such day; null for none';
+'Last such day, after end_date where the Record still names who has left; null for none';
 comment on column lake.data.house.members.terms.is_current is
 'Whether the person sits today';
 comment on column lake.data.house.members.terms.congress_start_date is
@@ -1098,7 +1098,7 @@ create table lake.data.house.members.persons (
     relatives varchar,
     in_house boolean not null,
     in_senate boolean not null,
-    states varchar[],
+    states varchar[] not null,
     first_congress smallint not null,
     last_congress smallint not null,
     is_current boolean not null,
@@ -1143,7 +1143,7 @@ comment on column lake.data.house.members.persons.in_house is
 comment on column lake.data.house.members.persons.in_senate is
 'Whether ever in the Senate, by terms';
 comment on column lake.data.house.members.persons.states is
-'States represented; null for two whose sources give none';
+'States represented; empty where no source gives one';
 comment on column lake.data.house.members.persons.first_congress is
 'First Congress in terms';
 comment on column lake.data.house.members.persons.last_congress is
@@ -1376,7 +1376,7 @@ comment on column lake.data.house.members.hearings.sudocs is
 comment on column lake.data.house.members.hearings.serial_nos is
 'The committee''s serial numbers, as Congress-number';
 comment on column lake.data.house.members.hearings.hasc_no is
-'Number of the House Armed Services Committee; null for none';
+'Number of the House Armed Services Committee, as Congress-number; null for none';
 comment on column lake.data.house.members.hearings.other_hosts is
 'Who else held it, in words';
 comment on column lake.data.house.members.hearings.witnesses is
@@ -1500,7 +1500,7 @@ comment on column lake.data.house.members.hearing_references.name is
 comment on column lake.data.house.members.hearing_references.position is
 'What the nominee was named for; null for others';
 comment on column lake.data.house.members.hearing_references.places is
-'Sections, parts or pages; empty for none';
+'Chapter, section, part or pages of it, such as section 1395; empty for none';
 comment on column lake.data.house.members.hearing_references.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.house.members.hearing_references.dd_as_at_date is

@@ -33,7 +33,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
             s.end_date,
             congress_of(s.start_date)::smallint as first_congress,
             congress_of(greatest(s.end_date - 1, s.start_date))::smallint as last_congress,
-            s.dates_as_printed, s.passage, {CARRIED}
+            tidy(s.dates_as_printed) as dates_as_printed, tidy(s.passage) as passage,
+            {CARRIED}
         from b_services as s join b_biographies as b using (biography_no)
         """,  # noqa: S608
     ),
@@ -109,7 +110,8 @@ PEOPLE: Final[Mapping[str, Build]] = {
         ), served as (
             select bioguide_id, min(congress) as first_congress, max(congress) as last_congress,
                 bool_or(chamber = 'house') as in_house, bool_or(chamber = 'senate') as in_senate,
-                list_sort(list(distinct state) filter (where state is not null)) as states,
+                coalesce(list_sort(list(distinct state) filter (where state is not null)),
+                    []) as states,
                     bool_or(is_current) as is_current
             from terms group by 1
         ), dead as (

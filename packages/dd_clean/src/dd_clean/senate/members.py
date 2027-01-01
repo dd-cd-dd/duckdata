@@ -73,8 +73,8 @@ BUILDS: Final[Mapping[str, Build]] = {
         f"""
         select coalesce(subcommittee_code, committee_code) as committee_code,
             case when subcommittee_code is null then 'committee' else 'subcommittee' end as kind,
-            coalesce(subcommittee_name, committee_name) as committee_name,
-            committee_code as parent_committee_code, committee_name as parent_committee_name,
+            tidy(coalesce(subcommittee_name, committee_name)) as committee_name,
+            committee_code as parent_committee_code, tidy(committee_name) as parent_committee_name,
             majority_party, {CARRIED}
         from s_committees
         """,  # noqa: S608
@@ -90,7 +90,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         )
         select coalesce(s.code, c.code) as committee_code,
             case when s.subcommittee_code is null then 'committee' else 'subcommittee' end as kind,
-            coalesce(n.subcommittee_name, n.committee_name, c.name) as committee_name,
+            tidy(coalesce(n.subcommittee_name, n.committee_name, c.name)) as committee_name,
             coalesce(s.committee_code, c.code) as parent_committee_code,
             coalesce(s.bioguide_id, c.bioguide_id) as bioguide_id,
             coalesce(tidy(s.last), tidy(l.last)) as last_name,

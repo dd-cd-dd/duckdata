@@ -164,11 +164,13 @@ BUILDS: Final[Mapping[str, Build]] = {
         f"""
         select e.package_id, title, congress::smallint as congress, congress_years,
             session::tinyint as session,
-            edition, date_issued::date as issued_date, close_date::date as closed_date,
+            tidy(edition) as edition, date_issued::date as issued_date,
+                close_date::date as closed_date,
             is_digitized::boolean as is_digitized, is_interim::boolean as is_interim,
             is_current_edition::boolean as is_current_edition, coalesce(m.members,
                 0)::int as listed_members,
-            publisher, digital_origin, extent, sudocs, ils_system_id, isbn, former_package_id,
+            publisher, digital_origin, extent, tidy(sudocs) as sudocs, ils_system_id, isbn,
+                former_package_id,
                 preferred_citation,
             wais_database_name, date_ingested::date as ingested_date,
                 record_creation_date::date as record_created_date,
@@ -188,12 +190,13 @@ BUILDS: Final[Mapping[str, Build]] = {
     "directory_sections": Build(
         ("package_id", "granule_id"),
         f"""
-        select package_id, granule_id, row_no::int as section_no, title, part_name, granule_class,
+        select package_id, granule_id, row_no::int as section_no, tidy(title) as title, part_name,
+            granule_class,
             sub_granule_class,
             state, state_type, try_cast(replace(state_population, ',',
                 '') as bigint) as state_population,
             state_name, territory_name, graphics_in_pdf::boolean as graphics_in_pdf,
-                trim(search_title, E' \\n\\t') as search_title,
+                tidy(search_title) as search_title,
             former_granule_id, preferred_citation, details_url, pdf_url, html_url, {CARRIED}
         from h_directory_granules
         """,  # noqa: S608
@@ -202,7 +205,8 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id", "granule_id"),
         f"""
         select m.package_id, m.granule_id, e.date_issued::date as issued_date, m.bioguide_id,
-            m.display_name, m.name_parsed, m.name_first_last,
+            tidy(m.display_name) as display_name, tidy(m.name_parsed) as name_parsed,
+                m.name_first_last,
             m.name_last_first, from_json(m.names_other, '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' else 'house' end as chamber, m.member_type,
             m.affiliation, m.congress::smallint as congress, m.party, m.state,
@@ -232,7 +236,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             strptime(action_date, '%d-%b-%Y')::date as voted_date, majority as majority_party,
             coalesce(chamber, committee) as sitting_as, committee is not null as in_committee,
                 legis_num as measure,
-            vote_question, vote_type, vote_result, vote_desc as description,
+            tidy(vote_question) as vote_question, vote_type, vote_result,
+                tidy(vote_desc) as description,
                 amendment_num::int as amendment_no,
             amendment_author, yea_total::smallint as yeas, nay_total::smallint as nays,
             present_total::smallint as present, not_voting_total::smallint as not_voting, {CARRIED}
@@ -275,7 +280,7 @@ BUILDS: Final[Mapping[str, Build]] = {
     "hearings": Build(
         ("package_id",),
         f"""
-        select package_id, title, doc_class, lower(chamber) as chamber,
+        select package_id, tidy(title) as title, doc_class, lower(chamber) as chamber,
             congress::smallint as congress,
             session::tinyint as session, date_issued::date as issued_date,
             list_sort(list_distinct(list_transform({_all("heldDate")},
@@ -288,14 +293,17 @@ BUILDS: Final[Mapping[str, Build]] = {
             coalesce({_said("partNumber")}, part_number) as part,
                 {_said("volumeNumber")} as volume, {_said("bookNumber")} as book,
             {_said("number")} as document_no, {_said("preferredCitation")} as preferred_citation,
-            {_said("jacketId")} as jacket_id, {_said("classification")} as sudocs,
+            tidy({_said("jacketId")}) as jacket_id, tidy({_said("classification")}) as sudocs,
             list_transform(list_filter(elements, lambda e: e->>'tag' = 'congSerial'),
                 lambda e: concat_ws(' ',
                 nullif(e->>'prefix', ''), (e->>'congress') || '-' || (e->>'number'),
                     nullif(e->>'detail', ''))) as serial_nos,
-            {_said("congHASC", "number")} as hasc_no, {_all("otherHostingOrg")} as other_hosts,
+            {_said("congHASC", "congress")} || '-'
+                || {_said("congHASC", "number")} as hasc_no,
+                    {_all("otherHostingOrg")} as other_hosts,
                 {_all("witness")} as witnesses,
-            pages, {_said("searchTitle")} as search_title, {_said("granuleClass")} as granule_class,
+            pages, tidy({_said("searchTitle")}) as search_title,
+                {_said("granuleClass")} as granule_class,
             {_said("submittedMetadata")} as submitted_metadata,
                 {_said("waisDatabaseName")} as wais_database_name,
             {_said("graphicsInPDF")}::boolean as graphics_in_pdf,
@@ -318,12 +326,12 @@ BUILDS: Final[Mapping[str, Build]] = {
                 when 'H' then 'house'
                 when 'J' then 'joint' end as chamber,
             (c->>'congress')::smallint as congress, c->>'type' as committee_type,
-            coalesce(list_filter(json_extract(c, '$.children[*]'),
+            tidy(coalesce(list_filter(json_extract(c, '$.children[*]'),
                 lambda n: n->>'type' = 'authority-standard')[1]->>'text',
                 list_filter(json_extract(c, '$.children[*]'),
-                    lambda n: n->>'type' = 'parsed')[1]->>'text') as committee_name,
-            list_filter(json_extract(c, '$.children[*]'),
-                lambda n: n->>'type' = 'authority-short')[1]->>'text' as short_name,
+                    lambda n: n->>'type' = 'parsed')[1]->>'text')) as committee_name,
+            tidy(list_filter(json_extract(c, '$.children[*]'),
+                lambda n: n->>'type' = 'authority-short')[1]->>'text') as short_name,
             json_extract_string(list_filter(json_extract(c, '$.children[*]'),
                 lambda n: n->>'tag' = 'subCommittee')::json,
                 '$[*].children[*].text') as subcommittees, {CARRIED}
@@ -341,8 +349,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             e->>'tag' as element, coalesce(e->>'type', case when e->>'tag' = 'law' then
                 case when (e->>'isPrivate')::boolean then 'PRIVATE' else 'PUBLIC' end end)
                     as document_type,
-            (e->>'congress')::smallint as congress, coalesce(e->>'number', e->>'title',
-                e->>'volume') as number,
+            (e->>'congress')::smallint as congress, tidy(coalesce(e->>'number',
+                e->>'title', e->>'volume')) as number,
             e->>'context' as context, e->>'chamber' as chamber, e->>'state' as state,
             list_filter(json_extract(e, '$.children[*]'),
                 lambda n: n->>'tag' = 'name')[1]->>'text' as name,
@@ -350,7 +358,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 lambda n: n->>'tag' = 'position')[1]->>'text' as position,
             list_transform(list_filter(json_extract(e, '$.children[*]'),
                 lambda n: n->>'tag' not in ('name', 'position')), lambda n: concat_ws(' ',
-                    n->>'number', n->>'pages', n->>'detail'))
+                    n->>'tag', n->>'number', n->>'pages', n->>'detail'))
                 as places, {CARRIED}
         from (
             select *, list_filter(elements, lambda e: e->>'tag' in ('agency', 'bill', 'nominee',
@@ -363,13 +371,14 @@ BUILDS: Final[Mapping[str, Build]] = {
     "hearing_members": Build(
         ("package_id", "row_no"),
         f"""
-        select package_id, m.row_no::int as row_no, m.bioguide_id, m.name_parsed,
+        select package_id, m.row_no::int as row_no, m.bioguide_id,
+            tidy(m.name_parsed) as name_parsed,
             m.name_first_last, m.name_last_first,
             from_json(m.names_other, '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
             r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
                 m.state, m.role,
-            m.ids_other->>'authorityId' as gpo_authority_id, m.ids_other->>'gpoId' as gpo_id,
+            m.ids_other->>'authorityId' as gpo_authority_id, tidy(m.ids_other->>'gpoId') as gpo_id,
             nullif(m.ids_other, '{{}}') as ids_other, m.mentions::int as mentions,
                 {CARRIED.replace("dd_", "m.dd_")}
         from h_gpo_record_members as m join h_gpo_records as r using (package_id)
@@ -397,13 +406,13 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("package_id", "row_no"),
         f"""
         select package_id, m.row_no::int as row_no, r.date_issued::date as issued_date,
-            m.bioguide_id, m.name_parsed,
+            m.bioguide_id, tidy(m.name_parsed) as name_parsed,
             m.name_first_last, m.name_last_first, from_json(m.names_other,
                 '["varchar"]') as names_other,
             case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
             r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
                 m.state, m.role,
-            m.ids_other->>'authorityId' as gpo_authority_id, m.ids_other->>'gpoId' as gpo_id,
+            m.ids_other->>'authorityId' as gpo_authority_id, tidy(m.ids_other->>'gpoId') as gpo_id,
             nullif(m.ids_other, '{{}}') as ids_other, m.mentions::int as mentions,
                 {CARRIED.replace("dd_", "m.dd_")}
         from h_gpo_record_members as m join h_gpo_records as r using (package_id)
@@ -535,8 +544,8 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     """Bring the documents' text up to date, then replace the other tables as one; their rows.
 
     A failed check raises and those tables keep their rows. Needs the raw tables of
-    ``senate.members`` too. The Biographical Directory is read from the clean ``pages``, of which
-    the first step has just read its 2,218.
+    ``senate.members`` too. The Biographical Directory is read from the clean ``pages``, which
+    the first step has just brought up to date.
     """
     con.execute("set memory_limit = '6GB'; set threads = 4")
     rows: dict[str, int] = {

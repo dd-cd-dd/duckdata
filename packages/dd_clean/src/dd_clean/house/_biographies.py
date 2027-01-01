@@ -56,7 +56,8 @@ _SPAN: Final = re.compile(
 Ill., July 9, 1906``."""
 _OTHER_OFFICE: Final = re.compile(
     r"^(?!.*to the .*(?:Congress|States Senate)).*"
-    r"(?:President|[Gg]overnor|Secretary|[Mm]ayor|Attorney General)"
+    r"(?:President|(?<!by the )[Gg]overnor(?! until)|Secretary|[Mm]ayor|"
+    r"Attorney General|Ambassador)"
 )
 """What a clause has whose ``served from`` is of another office than a seat in Congress."""
 _PARTY: Final = re.compile(
@@ -186,13 +187,23 @@ def read_biographies(pages: Mapping[int, str]) -> Books:  # noqa: PLR0915 - one 
         spans: list[re.Match[str]] = [
             found
             for found in _SPAN.finditer(prose)
-            if not found["since"]
+            if (
+                not found["since"]
+                and not re.search(r"National Commission\b[^;(]*\(?$", prose[: found.start()])
+            )
             or (
-                re.search(
-                    r"Congress|States Senate", prose[max(0, found.start() - 400) : found.start()]
-                )
-                and not _OTHER_OFFICE.search(
-                    prose[prose.rfind("; ", 0, found.start()) : found.start()]
+                found["since"]
+                and (
+                    re.search(
+                        r"Congress|States Senate",
+                        prose[max(0, found.start() - 400) : found.start()],
+                    )
+                    # "reelected in 1864 and served from": to what, the clause before it says
+                    and not _OTHER_OFFICE.search(
+                        re.split(r"; (?!reelected in)", prose[: found.start()])[-1].split(
+                            "but was elected "
+                        )[-1]
+                    )
                 )
             )
         ]

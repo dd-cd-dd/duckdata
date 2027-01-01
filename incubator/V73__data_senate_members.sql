@@ -160,7 +160,7 @@ comment on column lake.data.senate.members.committee_assignments.first_names is
 comment on column lake.data.senate.members.committee_assignments.state is
 'State represented';
 comment on column lake.data.senate.members.committee_assignments.party is
-'Party as the source codes it: D, R, I';
+'D or R, the side the seat is counted to: D for an independent too';
 comment on column lake.data.senate.members.committee_assignments.position is
 'Chairman, Ranking, Vice Chairman, Cochairman, Ex Officio, Member';
 comment on column lake.data.senate.members.committee_assignments.lis_position is
