@@ -1,21 +1,25 @@
 # Quality and traps
 
-Errors in the reports as printed, and how the reports relate to other datasets. Counts are of the daily Record's texts of 1994 to 2026 landed 2027-01-01, by a rough reading, so "about".
+Errors in the reports as printed, and how the reports relate to other datasets. Counts are of the Record's texts of 1994 to 2026 landed 2027-01-01. Those with "about" are of a rough reading of the texts, the others of the [clean tables](clean_tables.md).
 
 ## The same report twice
 
 | Case | Size | Example |
 |---|---|---|
-| Amended, corrected or added to | 219 reports | `AMENDED REPORT OF EXPENDITURES ...` |
-| Two sections of one day with the same reports | 21 reports | 2010-05-24 |
+| Amended, corrected or added to | 220 reports | `AMENDED REPORT OF EXPENDITURES ...` |
+| Two sections of one day with the same reports | 23 reports | 2010-05-24 |
 | Printed again on a later day, word for word | 11 reports | 1999-02-04 and 1999-02-08; 2020-09-21 and 2020-09-29 |
-| The Clerk's file of the same day | 470 days | `report_texts` holds both publishers' |
+| The Clerk's file of the same day | 470 files, 3 of which hold the reports of another day | `report_texts` holds both publishers' |
+| A trip of one traveler or delegation in a committee's report too | 428 lines | Frank Wolf's trips of 2007 and 2008, also in the Appropriations Committee's |
+| A cost of the whole group printed beside each traveler | 25 lines | 41,060.28 on 15 lines of 2006-12-05-28 |
 
-222 titles occur more than once, in 470 reports, up to five times. In 89 of them no copy is marked as amended. To count spending once, do not simply keep the last printing: about half of the amended reports [name only some of the travelers, or only new ones](what_a_report_says.md#amended-reports). Match the rows by traveler, dates and country.
+74 headings occur more than once after the two publishers' copies are joined, and 62 of the 178 reports that a later one replaces are replaced by one not marked as amended. To count spending once, do not simply keep the last printing: two in five of the amended reports [name only some of the travelers, or only new ones](what_a_report_says.md#amended-reports). `travel_lines.is_counted` [matches them line by line](clean_tables.md#later-reports).
+
+Some pairs are a judgement, above all the 137 that `add to` an earlier report: whether the lines left out of the later one were withdrawn, the Record does not say. They are counted.
 
 ## Amounts
 
-Of 3,057 reports with a readable total, 2,313 equal the sum of their rows to the dollar. In about 69,000 rows with a total, 64,600 add across. Part of the rest is our reading, most of it is in the Record:
+Of 3,053 reports with a total, 2,644 equal what their lines spent, to the dollar. In about 69,000 rows with a total, 64,600 add across. Part of the rest is our reading, most of it is in the Record:
 
 | Error | Example | Where |
 |---|---|---|
@@ -29,7 +33,8 @@ Of 3,057 reports with a readable total, 2,313 equal the sum of their rows to the
 - **An amount can stand on the next line.** Where a traveler flew both ways, the cell is `(\3\)/` and the fare is alone on the line below: 1,528.10 for per diem, 368.19 below it, 1,896.29 in total (2026-04-16, Peru). 39 rows, all but one printed in 2026. About 90 lines hold nothing but amounts.
 - **Dropping commas is not enough:** it turns `1,161,36` into 116,136 and adds millions to a sum. Two digits after the last comma are cents.
 - **Check by adding across.** The parts and the total rarely carry the same error.
-- **Negative amounts** are refunds: `-387.20` for `Unused per diem refunded to State`. Parentheses are used for refunds and for footnotes both.
+- **Dollars can stand under foreign currency,** a column to the left, without a word: 318 lines. `spent_usd` has them, the column as printed too.
+- **Negative amounts** are refunds: `-387.20` for `Unused per diem refunded to State`, on 87 lines. Parentheses are used for refunds and for footnotes both.
 - **Foreign currency cells** are not in dollars. Never add them to the others.
 - **Nothing is adjusted for inflation.** The maxima for per diem move with exchange rates too.
 
@@ -38,13 +43,13 @@ Of 3,057 reports with a readable total, 2,313 equal the sum of their rows to the
 - **No year in a row.** Take it from the period in the title. A trip over New Year has both (`12/29` to `1/5`).
 - **About 180 impossible dates** among 147,000, mostly day before month (`22/11` for 22 November, 2001-02-08), some slips (`3/39`).
 - **About 110 rows leave before they arrive,** outside of New Year: `11/16` to `11/11`.
-- **The period can be wrong too:** a trip to Kyoto of December `1977` printed on 1998-02-24, and a quarter of `Oct. 1 and Dec. 31, 2009` printed on 2009-01-08. 18 reports end after the day they were printed.
+- **The period can be wrong too:** a trip to Kyoto of December `1977` printed on 1998-02-24, and a quarter of `Oct. 1 and Dec. 31, 2009` printed on 2009-01-08. 12 reports end after the day they were printed, by weeks: a quarter reported before it was over.
 - **Impossible days in titles:** `SEPT. 31`, `JUNE 31`.
 - **Days are not nights.** Arrival and departure on one day is a visit, or a change of planes.
 
 ## Countries
 
-About 1,000 spellings, a third of them used once.
+1,055 spellings, a third of them used once.
 
 | Trap | Examples |
 |---|---|
@@ -63,7 +68,7 @@ CRS lists the destinations and how often the House went to each, 1993 to 2010, i
 
 ## Names
 
-About 8,800 spellings of names for a much smaller number of people.
+7,115 spellings of names, without title and remarks, for a much smaller number of people.
 
 - **`Hon.` marks a Member,** on two rows in five. It is missing for some (`Christopher H. Smith, MC`, `Rep. Darrell Issa`), and it is given to some who are none (`Hon. Christopher Hixon`, a name also printed without it). Delegates, former officials and senators on joint bodies may have it.
 - **Spellings of one person:** `Hon. Darrell Issa`, `Hon. Darrell E. Issa`, `Hon. Darrel E. Issa`, `Hon. Darryl Issa`. `Hon. Sheila Jackson-Lee`, `Hon. Shelia Jackson-Lee`, `Hon. Jackson Lee`.

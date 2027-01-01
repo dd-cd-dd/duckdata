@@ -1,6 +1,6 @@
 # What a report says
 
-What a report and each of its columns state, and what they do not. Counts are of the Record's own texts, 1994 to 2026, landed 2027-01-01, by a rough reading of title lines and tables. The [clean tables](clean_tables.md) have the exact ones.
+What a report and each of its columns state, and what they do not. Counts are of the 4,048 reports of the [clean tables](clean_tables.md) built 2027-01-01, or where they say "about" or speak of lines of a text, of a rough reading.
 
 ## Who reports
 
@@ -8,12 +8,11 @@ A section of the Record, `EXPENDITURE REPORTS CONCERNING OFFICIAL FOREIGN TRAVEL
 
 | Reporter in the title | Reports | Period | Who authorizes, who signs |
 |---|---:|---|---|
-| A committee: standing, select or joint | 2,735 | A calendar quarter | The chair does both |
-| `DELEGATION TO <countries>` | 690 | The days of the trip | The Speaker authorizes. The leader of the group signs, in recent years mostly the Speaker |
-| One traveler by name, or `TRAVEL TO <countries>` | 522 | The days of the trip | The Speaker authorizes. The traveler signs, in recent years mostly the Speaker |
-| The Commission on Security and Cooperation in Europe | 96 | A quarter | Its chair or co-chair from the House |
-| An interparliamentary group, such as `MEXICO-U.S. INTERPARLIAMENTARY GROUP` | 33 | The trip, or a calendar year | The chair of the House's side |
-| A committee `FOR TRAVEL AUTHORIZED BY THE SPEAKER` | 3 | A quarter | The chair |
+| A committee: standing, select or joint | 2,702 | A calendar quarter | The chair does both |
+| `DELEGATION TO <countries>`, `TRAVEL TO <countries>` | 707 | The days of the trip | The Speaker authorizes. The leader of the group signs, in recent years mostly the Speaker |
+| One traveler by name | 430 | The days of the trip | The Speaker authorizes. The traveler signs, in recent years mostly the Speaker |
+| The Commission on Security and Cooperation in Europe, and other commissions | 108 | A quarter | Its chair or co-chair from the House |
+| An interparliamentary group, such as `MEXICO-U.S. INTERPARLIAMENTARY GROUP` or the NATO Parliamentary Assembly | 101 | The trip, or a calendar year | The chair of the House's side |
 
 - **Committee or trip follows from who authorized it,** not from who traveled: a chair can only authorize members and staff of the committee ([22 U.S.C. 1754(b)(1)(B)](https://uscode.house.gov/us/usc/t22/s1754/)). Everybody else needs the Speaker.
 - **Personal staff and officers** of the House stand in the Speaker's reports: `CHAPLAIN MARGARET KIBBEN` (trip of December 2024) and `DR. BRIAN MONAHAN` (2023) have reports of their own.
@@ -76,14 +75,13 @@ A committee that spent nothing sends the form with a box ticked. It is printed a
 
 > Please Note: If there were no expenditures during the calendar quarter noted above, please check the box at right to so indicate and return. x
 
-- **817 reports** have it, the first on 1998-05-05. None of them has a traveler row. Of the reports printed in 2020 to 2022, the years of the pandemic, they are three in five: 167 of 272.
-- **The `x`** cannot be read in 7, four of them printed on 1999-08-05. They have no rows either.
+- **828 reports** have it, the first on 1998-05-05, as `reports.parse_status` `nothing spent`. None of them has a traveler row. Of the reports printed in 2020 to 2022, the years of the pandemic, they are three in five: 167 of 272.
 - **No report is not nil.** Nothing marks a committee that did not file, and before 1998 nobody printed a nil report.
 - **Nearly all are of committees.** A few are of the Commission on Security and Cooperation in Europe, a task force, an interparliamentary group or a traveler.
 
 ## Amended reports
 
-219 titles begin `AMENDED`, `(AMENDED)`, `(ADDENDUM)`, `CORRECTED` or `AMENDMENT TO`.
+220 titles begin `AMENDED`, `(AMENDED)`, `(ADDENDUM)`, `CORRECTED` or `AMENDMENT TO`. In the clean tables 116 of them replace an earlier report, 74 add to one, and 30 follow none that was found.
 
 - **It may replace the first report or add to it,** and its heading does not say which. CRS found both kinds ([R41388](https://www.everycrsreport.com/reports/R41388.html), note 11). Compare the travelers. Of 90 pairs of a first report and one amended report of the same title, printed later:
 
@@ -96,23 +94,27 @@ A committee that spent nothing sends the form with a box ticked. It is printed a
 
 - **Why they come:** costs recognized later, such as "receptions, ground transportation, security", are to be reported "in the form of an amended report" ([handbook of 2022](https://democrats-cha.house.gov/sites/evo-subsites/democrats-cha.house.gov/files/evo-media-document/2022_117th_committees_congressional_handbook_10_256.pdf), page 34). So first figures are more often too low.
 - **They do not name what they replace.** Match them by reporter and period. A few correct the title itself, so the pair differs.
-- **Some corrections are not marked.** 222 titles, so reporter and period, are printed more than once, and in 89 of them no copy is marked.
+- **Some corrections are not marked.** 62 of the 178 reports that a later one replaces are replaced by one without such a word.
 
 ## The signature
 
 Under the table stands who sent it, and when: `HON. GLEN THOMPSON, Apr. 23, 2024.`
 
-- **From 2026-02-11** some reports are signed by staff: a box `FOR HOUSE STAFF SIGNERS`, then the staff member's name, and `On Behalf Of:` the chair. 18 of the 105 reports printed since that day.
-- **The date is typed,** with slips: years of 1012 and 3015 (printed 2012-07-17 and 2015-11-18), and 12 signatures dated after the printing.
+- **From 2026-02-11** some reports are signed by staff: a box `FOR HOUSE STAFF SIGNERS`, then the staff member's name, and `On Behalf Of:` the chair. 19 of the 105 reports printed since that day.
+- **The date is typed,** with slips: years of 1012 and 3015 (printed 2012-07-17 and 2015-11-18), and 11 signatures dated after the printing.
 
 ## What is left out
 
-[CRS](https://www.everycrsreport.com/reports/IF10142.html) calls the reports "the largest publicly available component of official congressional international travel expenditures", and of limited use, because these are not in them:
+[CRS IF10142](https://www.everycrsreport.com/reports/IF10142.html) calls the reports what appears to be "the largest publicly available component of official congressional international travel expenditures", and of limited use, because these are not in them:
 
-- **Military aircraft.** The report says that one was used, never what it cost. A bill of 2009 to have the Defense Department state it, H.R. 3036, was not acted on ([R41388](https://www.everycrsreport.com/reports/R41388.html), page 9). A delegation by military plane therefore looks cheaper than one by airline.
-- **The State Department's and embassies' own costs,** unless charged to the delegation.
-- **The House's own support:** leadership, committees and officers, the Attending Physician, the Capitol Police.
-- **Spouses.** They may come "when necessary for protocol purposes only and at no cost to the federal government", by the Speaker's rules of 2010 as CRS gives them. The reports do not say whether one did.
-- **Purpose, people met, findings.** A committee may publish a trip report elsewhere.
+- **What the executive branch spends:** the State Department, which arranges trips, staffs them and hosts travelers, and the Defense Department, with its aircraft and other support.
+- **What the legislative branch spends in support:** leadership, committees and officers, the Attending Physician, the Capitol Police.
+- **"Arguably, any costs for international travel by Congress using appropriated funds paid in U.S. dollars."** The [law](law_and_deadlines.md#the-duty-today) does ask for dollars from appropriated funds, and the form for "U.S. currency", and airfares bought in dollars do stand in the reports. Whether all are there cannot be told from them.
 
-From fiscal year 2004 on, the sums obligated in the House's Treasury account are larger than those reported: $11 million against $9.4 million in 2009 (R41388, table 2).
+Further gaps, from [R41388](https://www.everycrsreport.com/reports/R41388.html) and the reports themselves:
+
+- **The price of a military flight.** The report says that an aircraft was used, never what it cost. A bill of 2009 to have the Defense Department state it, H.R. 3036, was not acted on (R41388, page 9). A delegation by military plane therefore looks cheaper than one by airline.
+- **Spouses.** They may come "when necessary for protocol purposes only and at no cost to the federal government", by the Speaker's rules of 2010 as R41388 gives them. The reports do not say whether one did.
+- **Purpose, people met, findings.** The form has no place for them. A committee may publish a trip report elsewhere.
+
+From fiscal year 2004 on, the sums obligated in the House's Treasury account are larger than those reported: $11 million against $9.4 million in 2009 (R41388, table 2). In 2025 the account paid out $13 million, and the reports come to $8 million: [the account by year](clean_tables.md#how-well-it-reconciles).

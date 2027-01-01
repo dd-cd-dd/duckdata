@@ -14,7 +14,7 @@ One report is a table of what a House committee, delegation or traveler spent on
 | `search_results` | The days listed, with the addresses of their files | The same | 473 |
 | `record_sections` | The sections of the Record with such reports | One search of govinfo for each year and edition | 1,655 |
 | `report_texts` | The texts of both publishers, one file to a row | One request each | 972 listed |
-| `documents` | The PDFs of both publishers, and the scans of 267 days of the bound Record | One request each | 1,222 listed: 955 of 0.2 GB, the scans 8.5 GB |
+| `documents` | The PDFs of both publishers, and the scans of 267 days of the bound Record | One request each | 1,224 listed: 957 of 0.2 GB, the scans 8.5 GB |
 
 Measured 2027-01-01, unless dated otherwise.
 
@@ -71,8 +71,10 @@ The Clerk's text is GPO's, saved by hand, and the two agree line by line on most
 
 - **Cut lines:** the Clerk's texts of 1998-03-11 and 1998-05-05 differ from GPO's in 46 and 52 lines, most of them cut short, amounts included. GPO's are whole. Prefer GPO's.
 - **Another text:** the Clerk's of 2012-12-11 was copied out of the PDF, so its columns are lost and it is in Windows-1252.
+- **Another day:** the Clerk's text of 1995-02-09 holds the 34 reports of 1995-01-11, that of 1995-12-13 the 7 of 1995-05-17, and that of 1997-04-23 the 27 of 1997-02-06. That of 2020-12-02 holds executive communications and no report. GPO has the right ones of all four days.
+- **Tags:** 18 of the Clerk's texts have GPO's `<strong>` around a heading.
 - **Byte order mark:** on the Clerk's text of 2005-04-06.
-- **No PDF:** for the five days of 1994 the cell says `Not available`; the links of 2005-04-06 and 2008-09-22 are empty. GPO has the second as a section, and for 1994 only the scanned bound volumes.
+- **No PDF:** for the five days of 1994 the cell says `Not available`; the links of 2005-04-06 and 2008-09-22 are empty. GPO has the second as a section, and for 1994 only the scanned bound volumes. `2003q4nov10.pdf` is served with a 200 and no byte, which the scraper takes for a 404; GPO has the section.
 - **Whole issues:** of 2005-04-06 and 2026-01-22 neither publisher offers the section as a PDF, so the scraper takes that of the day's whole Record, `/pdf/{package_id}.pdf`: `CREC-2005-04-06.pdf` has the reports on its pages 56 to 60, `CREC-2026-01-22.pdf` on 173 and 174. The days of 1994 have no such file: GPO redirects to an error page.
 - **Header lines:** the Clerk's files of 1994 and 1995 read have none, later ones have GPO's, with volume, number, date and pages.
 - **The table** is 192 characters wide: name, arrival, departure, country, then foreign currency and US dollars for per diem, transportation, other purposes and total. Some tables of six days are 232 wide, with the same columns: 1994-05-17, 2008-12-10, 2010-11-18, 2019-12-12, 2023-09-08 and 2025-06-26. Dots fill empty cells. Column positions differ a little between tables, those of 1994 and 1995 most. `[[Page H76]]` interrupts a table at a page's end.
@@ -109,7 +111,7 @@ limit 10;
 - **`--if-changed`** leaves out a list whose rows equal the current landing's, and a file the lake holds. It cannot see a file replaced at the same address.
 - **`--from-scratch`** lands the lists whatever they say, and asks each file held for its `Last-Modified`. It downloads one whose date moved and lands it if its `sha256` changed.
 - **`--resume`** goes on with a stopped run under its `dd_sourced_at`, and only with the arguments it began with.
-- **A file that answers 404** is logged and left out; the next run asks again.
+- **A file that answers 404,** or 200 with nothing, is logged and left out; the next run asks again.
 
 ### Lineage columns
 

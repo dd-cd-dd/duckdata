@@ -26,15 +26,15 @@ Until January 2012 introductions to the sections still spoke of a "consolidated 
 
 ## How timely the reports are
 
-Measured 2027-01-01 on the reports printed in the daily Record. Signature dates are as typed; 223 reports have none that could be read.
+Measured on the clean tables of 2027-01-01. Signature dates are as typed; 246 reports have none that could be read.
 
 | From | To | Median | Nine in ten within |
 |---|---|---:|---:|
-| End of the period in the title | Printing | 50 days | 131 days |
-| Signature | Printing | 20 days | 68 days |
+| End of the period in the title | Printing | 50 days | 132 days |
+| Signature | Printing | 20 days | 66 days |
 
-- **Trips of the Speaker's kind, due in 30 days:** of about 1,100 reports of delegations and travelers, two in three are signed within 30 days of the trip's last day.
-- **Faster now:** from signature to printing the median was 71 days in 2006 and 15 in 2026.
+- **Trips of the Speaker's kind, due in 30 days:** of 1,180 reports of delegations and travelers, two in three are signed within 30 days of the trip's last day.
+- **Faster now:** from signature to printing the median was 75 days in 2006 and 15 in 2026.
 - **The latest:** on 2011-03-09 the Small Business Committee's reports of eleven quarters were printed at once, the oldest of 2007, and on 2011-09-12 two of the House Administration Committee for 2008.
 - **Recent quarters are incomplete** for about half a year.
 
@@ -59,8 +59,8 @@ From the [amendment notes](https://uscode.house.gov/us/usc/t22/s1754/) to the se
 |---|---|---|---|
 | 1954 | Mutual Security Act, section 502 | Local currency may be used for committees' expenses | |
 | 1958 | [85-477](https://www.govinfo.gov/content/pkg/STATUTE-72/pdf/STATUTE-72-Pg261.pdf) | Members and staff report to the chair; a yearly consolidated report, due in the first 60 days of a session, **is printed** | From early 1959, for travel in 1958 |
-| 1960 | 86-472, 86-628 | Also dollars from appropriated funds, and each traveler | In 1968 the title reads "foreign currencies and appropriated funds", and the rows are travelers |
-| 1964 | 88-633 | At most $50 a day | |
+| 1960 | 86-472, 86-628 | Also dollars from appropriated funds, and each traveler | From 1961 the title reads "foreign currencies and appropriated funds", and the rows are travelers: [the tables of the time](coverage_and_comparability.md#what-each-period-holds) |
+| 1964 | 88-633 | At most $50 a day | From 1965 the rows give days and a daily rate |
 | 1973, 18 October | [93-126](https://www.govinfo.gov/content/pkg/STATUTE-87/pdf/STATUTE-87-Pg451.pdf), section 5 | $75 a day. The State Department reports to the committees instead. **Printing ends** | Last on 1973-04-30 |
 | 1974 | [93-371](https://www.govinfo.gov/content/pkg/STATUTE-88/pdf/STATUTE-88-Pg424.pdf), section 107 | Chairs report again, to the Clerk. No printing | None |
 | 1975 | [94-59](https://www.govinfo.gov/content/pkg/STATUTE-89/pdf/STATUTE-89-Pg269.pdf), section 1105 | To the Committee on House Administration, open to inspection; per diem defined as lodging and meals | None |
