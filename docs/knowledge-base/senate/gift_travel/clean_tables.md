@@ -27,7 +27,7 @@ Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, wh
 | `parse_status` | Meaning | PDFs |
 |---|---|---:|
 | `unparsed_scan` | No form of the PDF has text, so the forms are images. `text_page_nos` has the pages of other papers that do | 1,992 |
-| `unparsed_form` | The text of a page has the title of a form, in `form_page_nos`. Nothing reads it yet; the build logs a warning | 0 |
+| `unread_form` | The text of a page has the title of a form, in `form_page_nos`. Nothing reads it yet; the build logs a warning | 0 |
 | `unparsed_text` | Page 1, which is a form, has text, but no page the title of one. The build warns likewise | 0 |
 | `unparsed_file` | The file cannot be read as a PDF: `documents.text_status` is `unreadable` or `not_pdf` | 0 |
 

@@ -22,7 +22,7 @@ from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
 type FilerRole = Literal["member", "employee"]
-type ParseStatus = Literal["unparsed_scan", "unparsed_form", "unparsed_text", "unparsed_file"]
+type ParseStatus = Literal["unparsed_scan", "unread_form", "unparsed_text", "unparsed_file"]
 """No form of the PDF has text, so they are images; one has, and nothing reads it yet; page 1, which
 is a form, has text without its title; the PDF itself could not be read."""
 
@@ -314,7 +314,7 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
     )
     status: dict[ParseStatus, pl.Expr] = {
         "unparsed_file": pl.col("text_status").is_in(["unreadable", "not_pdf"]),
-        "unparsed_form": pl.col("form_page_nos").list.len() > 0,
+        "unread_form": pl.col("form_page_nos").list.len() > 0,
         "unparsed_text": pl.col("text_page_nos").list.contains(1),
     }
     scan: ParseStatus = "unparsed_scan"
@@ -341,7 +341,7 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
         raise ValueError(f"{TRIP_DOCUMENTS.name} has drifted from its schema: {built.schema}")
     unique_key(TRIP_DOCUMENTS.name, TRIP_DOCUMENTS.key, built.lazy())
     if with_text := built.filter(
-        pl.col("parse_status").is_in(["unparsed_form", "unparsed_text"])
+        pl.col("parse_status").is_in(["unread_form", "unparsed_text"])
     ).height:
         logger.warning(f"{TRIP_DOCUMENTS.name}: {with_text:,} PDFs have a form with text to parse")
     return built

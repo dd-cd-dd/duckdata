@@ -79,7 +79,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | Joins `filings`, `documents` and `pages`. |
-| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unparsed_form`: a form has text that nothing reads yet; none. `unparsed_text`: page 1 has text without the title of a form; none. `unparsed_file`: not readable as a PDF; none. |
+| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unread_form`: a form has text that nothing reads yet; none. `unparsed_text`: page 1 has text without the title of a form; none. `unparsed_file`: not readable as a PDF; none. |
 | `form_page_nos` | integer[] | Always; empty on all 1,992. | Pages whose text has the title of a form. |
 | `text_page_nos` | integer[] | Always; empty on 1,991. | Pages with any text. `[11, 18]` of `2023/KgTaIVKRp06skdkXdFxaew`: an invitation and an agenda. |
 | `sha256` | varchar | Always. | Of the PDF looked at; that of `documents`. |

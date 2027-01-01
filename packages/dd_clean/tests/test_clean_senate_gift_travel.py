@@ -88,7 +88,7 @@ def test_a_pdf_says_whether_a_form_of_it_has_text() -> None:
         "order by document_id"
     ) == [
         ("2023/first", "unparsed_scan", [], []),
-        ("2023/member", "unparsed_form", [2], [1, 2]),
+        ("2023/member", "unread_form", [2], [1, 2]),
     ]
 
 
