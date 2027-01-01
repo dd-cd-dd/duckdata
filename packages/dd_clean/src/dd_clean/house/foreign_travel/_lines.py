@@ -183,6 +183,33 @@ def _days(row: Row, period: Period, printed: date) -> tuple[date | None, date | 
     return at[0], at[1]
 
 
+def _summed(row: Row, lines: Sequence[Line], *, last: bool) -> int | None:
+    """Of the lines above ``row``, which names nobody, the first of those that it adds up, if any.
+
+    Its dollars are those of the lines down to it, or its lone total near to all of their costs. A
+    row of all three costs under a whole table is its total though the sum be wrong, and so is one
+    of two costs, one of them that of three lines or more.
+    """
+    *costs, total = (m.amount or 0.0 for m in row.money[1::2])
+    filled: int = sum(map(bool, costs))
+    sums: list[float] = [0.0, 0.0, 0.0]
+    near: int | None = None
+    for n in range(len(lines) - 1, -1, -1):
+        sums = [
+            before + (m.amount or 0.0)
+            for before, m in zip(sums, lines[n].row.money[1:6:2], strict=True)
+        ]
+        over: int = len(lines) - n
+        right: list[bool] = [abs(a - b) < 1.01 for a, b in zip(costs, sums, strict=True)]
+        if filled and all(right) and (over > 1 or filled > 1):
+            return n
+        if total and not filled and abs(total - sum(sums)) < max(1.01, total / 1000):
+            return n
+        if filled > 1 and over > 2 and any(a and ok for a, ok in zip(costs, right, strict=True)):
+            near = n if near is None else near
+    return near if near is not None else 0 if last and filled == 3 and len(lines) > 2 else None
+
+
 def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[Line], list[Total]]:
     """The lines of a report and its printed totals, in order.
 
@@ -190,14 +217,14 @@ def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[
     """
     lines: list[Line] = []
     totals: list[Total] = []
-    visit, traveler, item, under, since = "", "", "", 0, 0
+    visit, traveler, item, under, since, summed = "", "", "", 0, 0, 0
 
-    for row in rows:
+    for row, after in zip(rows, [*rows, None][1:], strict=True):
         label: str = re.sub(r"^(?:COM\d+\*|-+)|[\-}]+$", "", row.label).strip()
         label = label if re.search(r"[A-Za-z]", label) else ""
         if TOTAL.match(label):
             totals.append(Total(row, since, len(lines)))
-            since, visit, traveler, item = len(lines), "", "", ""
+            since, summed, visit, traveler, item = len(lines), len(lines), "", "", ""
             continue
         if label.startswith("(") and row.empty and lines:
             lines[-1] = lines[-1]._replace(remark=f"{lines[-1].remark} {label}".strip())
@@ -212,6 +239,13 @@ def read_rows(rows: Sequence[Row], period: Period, printed: date) -> tuple[list[
             visit, label = who_of["visit"], who_of["who"]
         somewhere: bool = bool(row.country or row.arrival)
         who: str = traveler
+        if not (label or somewhere) and any(m.amount for m in row.money[1::2]):
+            last: bool = after is None or bool(TOTAL.match(after.label))
+            start: int | None = _summed(row, lines[summed:], last=last)
+            if start is not None:
+                totals.append(Total(row, summed + start, len(lines)))
+                summed = len(lines)
+                continue
         if label:
             cost: bool = bool(
                 _COST.search(label)

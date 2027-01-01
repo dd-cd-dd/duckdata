@@ -111,10 +111,25 @@ def _unread(money: Sequence[Money]) -> str | None:
     )
 
 
-def _spent(line: Line) -> float | None:
-    """The dollars of a line: of its three costs, or its total where none of them is printed."""
+def spent_on(line: Line) -> float | None:
+    """The dollars of a line: of its three costs, or its total where none of them is printed.
+
+    Or where the total shows one of them to have a digit too many or its point lost: 1,600,000 and
+    6,845.60, which make 8,445.60.
+    """
     parts: list[float] = [m.amount for m in line.row.money[1:6:2] if m.amount is not None]
-    return round(sum(parts), 2) if parts else line.row.money[7].amount
+    total: float | None = line.row.money[7].amount
+    if not parts:
+        return total
+    added: float = round(sum(parts), 2)
+    for part in parts if total and added > total else []:
+        meant: float = round(part - (added - (total or 0.0)), 2)
+        if meant >= 1 and (
+            any(abs(part / 10**places - meant) < 1.01 for places in (1, 2, 3))
+            or re.fullmatch(rf"\d{{1,2}}0*{re.escape(f'{meant:.2f}')}", f"{part:.2f}")
+        ):
+            return total
+    return added
 
 
 def _sums(lines: Sequence[Line]) -> list[float]:
@@ -170,10 +185,32 @@ def _known(file: File, report: Report, number: int) -> Known:
                 total.row.first_line,
             )
         )
+    final: int = max((n for n, status in enumerate(statuses) if status != "blank"), default=0)
+    compared = [  # a total is of the whole report where no other follows
+        (*of[:2], "section" if n < final else of[2], *of[3:]) for n, of in enumerate(compared)
+    ]
     return Known(
         f"{file.printed:%Y-%m-%d}-{number:02d}",
         *(number, file, report, heading, lines, compared, statuses),
     )
+
+
+def _whole(totals: Sequence[Cells]) -> float | None:
+    """The US dollars that the totals of a report give for all of it, if they do.
+
+    The last of them, and where that is of a part, those of the parts before it too: some reports
+    are two tables, each with its total.
+    """
+    dollars: float = 0.0
+    until: int | None = None
+    for _, _, _, first, last, *_, amount in reversed([total[:14] for total in totals]):
+        if not isinstance(amount, float) or not amount or until not in {None, last}:
+            continue
+        dollars += amount
+        if not isinstance(first, int) or first == 1:
+            return round(dollars, 2)
+        until = first - 1
+    return None
 
 
 def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
@@ -256,7 +293,7 @@ def _follow(known: Sequence[Known]) -> Followed:
 
     def said(line: Line) -> Cells:
         where: Cells = (_letters(line.row.country), line.arrival or line.row.arrival)
-        cost: Cells = (_letters(line.item), _spent(line)) if line.kind == "cost" else ()
+        cost: Cells = (_letters(line.item), spent_on(line)) if line.kind == "cost" else ()
         return (_letters(name_of(line.traveler)), *where, *cost)
 
     in_order: list[Known] = sorted(  # an amended report may be set above the one it amends
@@ -531,7 +568,7 @@ def _reports(
                 )
             )
             marked.update(marks)
-            dollars: float | None = _spent(line)
+            dollars: float | None = spent_on(line)
             spent.append(dollars or 0.0)
             by: str = " ".join(
                 [
@@ -566,9 +603,7 @@ def _reports(
             for n, (mark, words) in enumerate(k.report.notes, 1)
         ]
         statuses: list[str] = [status for status in k.statuses if status != "blank"]
-        whole: list[object] = [
-            total[13] for total in k.totals if total[2] == "report" and total[13]
-        ]
+        whole: float | None = _whole(k.totals)
         pdf: str = re.sub(r"\.\w+$", ".pdf", k.file.name)
         name, title, signed = _signer(k.report.signature)
         before, relation = followed.earlier.get(k.report_id, (None, None))
@@ -586,7 +621,7 @@ def _reports(
                 ),
                 len(k.lines),
                 len({name_of(line.traveler) for line in k.lines if line.traveler}),
-                *(*sums[:3], round(sum(spent), 2), whole[-1] if whole else None),
+                *(*sums[:3], round(sum(spent), 2), whole),
                 *(k.file.name, k.report.first_line, k.report.last_line, k.file.url),
                 *((pdf, urls[pdf]) if pdf in urls else (None, None)),
                 *k.file.lineage,

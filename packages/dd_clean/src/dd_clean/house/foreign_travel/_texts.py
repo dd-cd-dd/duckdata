@@ -31,7 +31,10 @@ _MARK: Final = re.compile(r"\( ?\\([\w*]+)\\ ?\)|\\([\w*]+)\\|(?<![\w*])(\*+)|(\
 _NEXT: Final = re.compile(r"\\(\d+)\\ *(?=[A-Z])")
 """A footnote that goes on in the line of the one before."""
 _MONEY_MARK: Final = re.compile(r"\( ?\\([\w*]+)\\ ?\)|\\([\w*]+)\\|(\*+)|\((\d)\)")
-TOTAL: Final = re.compile(r"(?!.*\(Airfare)(?:.*\btota[l;]s?(?!\w)|Committee$)", re.IGNORECASE)
+TOTAL: Final = re.compile(
+    r"(?!.*\(Airfare)(?:.*\b(?:sub-?)?tota[l;]s?(?!\w)|Committee$)",
+    re.IGNORECASE,
+)
 """The label of a printed total."""
 _DAY: Final = re.compile(r"(\d{1,2})/(\d{1,2})(?!\d)")
 _GRID: Final[tuple[Span, ...]] = (

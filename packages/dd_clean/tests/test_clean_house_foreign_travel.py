@@ -9,8 +9,9 @@ from seed_house_foreign_travel import report
 from dd_clean import cli
 from dd_clean._polars import CheckError
 from dd_clean.house.foreign_travel import build
-from dd_clean.house.foreign_travel._lines import read_heading
+from dd_clean.house.foreign_travel._lines import read_heading, read_rows
 from dd_clean.house.foreign_travel._texts import read_text
+from dd_clean.house.foreign_travel._write import spent_on
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -98,3 +99,36 @@ def test_a_name_goes_on_in_the_line_below() -> None:
     at: int = next(n for n, line in enumerate(lines) if name in line)
     read = read_text("\n".join([*lines[: at + 1], " in CODEL Dreier).", *lines[at + 1 :]]))
     assert [row.label for row in read.reports[0].rows] == [f"{name} in CODEL Dreier)"]
+
+
+def test_a_row_that_adds_up_those_above_it_is_no_cost() -> None:
+    table: str = report(
+        "COMMITTEE ON RULES",
+        [
+            ("Tim Reif", "5/24", "5/27", "Jordan", "300.00", "1,000.00", "", "1,300.00"),
+            ("", "5/27", "5/28", "Israel", "200.00", "", "", "200.00"),
+            ("", "", "", "", "500.00", "1,000.00", "", "1,500.00"),
+            ("    Commercial airfare", "", "", "", "", "1,000.00", "", "1,000.00"),
+        ],
+    )
+    period: tuple[date, date] = (date(2013, 4, 1), date(2013, 6, 30))
+    lines, totals = read_rows(read_text(table).reports[0].rows, period, date(2013, 9, 11))
+    assert [line.kind for line in lines] == ["visit", "visit", "cost"]
+    assert [(total.first_line, total.lines) for total in totals] == [(0, 2)]
+
+
+@pytest.mark.parametrize(
+    ("cells", "spent"),
+    [
+        (("1,600,000", "6,845.60", "", "8,445.60"), 8445.6),  # a cost that lost its point
+        (("480.00", "", "", "9,999.00"), 480.0),  # the total of a trip, on its last line
+        (("245.00", "14,716.10", "", "245.00"), 14961.1),  # a total that leaves the fare out
+    ],
+)
+def test_the_dollars_of_a_line_that_does_not_add_up(
+    cells: tuple[str, str, str, str], spent: float
+) -> None:
+    table: str = report("COMMITTEE ON RULES", [("Tim Reif", "5/24", "5/27", "Jordan", *cells)])
+    period: tuple[date, date] = (date(2013, 4, 1), date(2013, 6, 30))
+    lines, _ = read_rows(read_text(table).reports[0].rows, period, date(2013, 9, 11))
+    assert spent_on(lines[0]) == spent
