@@ -1,0 +1,106 @@
+# Senate gift rule travel: how the clean tables are derived
+
+Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](gift_travel_clean_data_dictionary.md). The DDL and comments are [V55](../../../../incubator/V55__data_senate_gift_travel.sql), the build is [`gift_travel.py`](../../../../packages/dd_clean/src/dd_clean/senate/gift_travel.py), the raw tables are in the [sourcing file](../../../sourcing/senate/GRT_gift_rule_travel_filings.md#raw-tables). Counts are of the index of 2026-12-31. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+
+## Shape
+
+| Table | What it answers |
+|---|---|
+| `filings` | Who travelled, for which Senator, when, and when it was disclosed |
+| `documents` | Whether the lake has the PDF, how large it is and whether it has text |
+| `pages` | What a page says. All but 2 of the 43,700 pages are scans without text, so they are empty: there is no OCR |
+
+| Rule of `filings` | Why |
+|---|---|
+| A row for every filing that any landing of the index lists | The Senate drops a filing four years after receipt. A table of the current index would forget it, though the lake has its PDF |
+| The row says what the last landing that lists the filing says | The Senate can correct a row. `index_version_count` is above 1 where it has, `in_index` false where it has dropped the filing |
+| `filer_role` is read from `report_title` | The title is the only sign of a Member. On all 107 of their filings the office is their own |
+| `senator_bioguide_id` stands beside `office_name` | Names are no key: `BUTLER, LAPHONZA` and `BUTLER., LAPHONZA` are one Senator. The build has the ID of each office, from the Senate's lists of [Senators](https://www.senate.gov/general/contact_information/senators_cfm.xml) and [former Senators](https://www.senate.gov/senators/Biographical/former_senators_alphabetical.htm), and Lindsey Graham's from GPO's [Congressional Directory](https://www.govinfo.gov/app/collection/cdir) |
+| `trip_filing_no` and `trip_filing_count` number the filings of a trip | The index does not mark amendments. Same filer, office and dates is the nearest it comes: 84 trips have several filings |
+| Names, titles and dates are as sent | A correction would be a guess, for the PDF is a scan |
+
+## Querying
+
+- **Count trips with `trip_filing_no = 1`,** filings without it.
+- **Group by `senator_bioguide_id`,** not by `office_name`.
+- **That Senator signed as supervisor.** Staff of a committee are under one too, and the index does not tell them from the Senator's own ([the office](names_and_joins.md#the-office-is-a-senator)).
+- **A later filing need not replace an earlier one.** Many are a cover sheet with the one page that was wrong, others the whole form again, and two of 8 May 2023 are the same papers stamped twice ([first](https://giftrule-disclosure.senate.gov/media/2023/sa9yNvU4UqtcJ89vc2GQ.pdf), [second](https://giftrule-disclosure.senate.gov/media/2023/YQsVOhihf0eeSSUSQ1HdQ.pdf)). Read both.
+- **Some amendments stand alone,** with `trip_filing_count` 1: the first filing came before 2023, or the Senate typed [other dates](coverage_and_quality.md#wrong-dates).
+- **A filer is a name** ([the traveller](names_and_joins.md#the-traveller)).
+- **Use a left join to `documents`.** A PDF can be missing at the Senate or not landed yet: `pdf_held` says so.
+- **The bytes are in raw** ([how to put them together](../../../dev/extraction-patterns.md#documents)).
+
+Whose offices took the most trips?
+
+```sql
+select senator_bioguide_id, any_value(office_name) as office, count(*) as trips
+from duckdata.data.senate.gift_travel.filings
+where trip_filing_no = 1 and senator_bioguide_id is not null
+group by senator_bioguide_id
+order by trips desc
+limit 5;
+```
+
+On 2026-12-31: Bill Cassidy 82, Martin Heinrich 58, Mike Lee 55, Ted Cruz 53, Chris Coons 49.
+
+Which filings of Senators are there, with the size of the PDF?
+
+```sql
+select f.filer_last_name, f.begin_travel_date, f.end_travel_date, f.date_received, d.page_count, d.bytes, f.pdf_url
+from duckdata.data.senate.gift_travel.filings as f
+left join duckdata.data.senate.gift_travel.documents as d on f.document_id = d.document_id
+where f.filer_role = 'member'
+order by f.date_received desc;
+```
+
+## How it is written
+
+```sh
+just scrape --if-changed senate gift_travel
+just build senate gift_travel
+```
+
+A build first reads the PDFs that landed since the last one, a transaction per GiB of them, then builds `filings` whole. It can run while a crawl does: `pdf_held` is false for what has not landed. Killed, it goes on where it stopped. Reading 1 GiB of PDFs took 20 to 30 seconds with two processes, so all 91 GB take about 40 minutes, once; a build with no new PDF takes seconds.
+
+`filings` reads every landing of the index at one snapshot of the lake, where other builds read the current landing alone.
+
+## What a person does when a check refuses
+
+The command logs the check with the first rows that fail it and exits 1. `filings` keeps its rows. PDFs read before it stay read.
+
+| Check | Refuses | What to do |
+|---|---|---|
+| `offices_known` | An office that is neither a Senator's in `SENATORS` nor in `OTHER_OFFICES` | Expect this when a Senator takes office, or the Senate spells one in a new way. Add the name as sent, with the [Bioguide ID](https://www.senate.gov/general/contact_information/senators_cfm.xml), to `gift_travel.py` |
+| `titles_known` | A `report_title` that is not one of the two | Look at a PDF to see who files it, and add it to `ROLES` |
+| `members_in_their_own_office` | A Member's filing under the office of someone else | Look at the PDF. If the Senate does this now, `filer_role = 'member'` no longer means the Senator of `senator_bioguide_id` |
+| `documents_listed` | A PDF without a filing | Raw lands the index first, so a landing of the index is missing: compare `raw.senate.gift_travel.documents` with `filings` |
+| `unique_key` | A filing twice in one landing | Look at the landing in raw |
+| `parts_whole` | A PDF with a part missing or twice in raw | Look at its rows in `raw.senate.gift_travel.documents` |
+| `holds nothing: just scrape ...` | Raw without any index | Run the command it gives |
+
+## Deliberately left out
+
+- **What the index said earlier of a filing,** where `index_version_count` is above 1. None has yet. Raw has it: query `raw.senate.gift_travel.filings` by `document_id`.
+- **Earlier versions of a PDF,** and all bytes. Raw has them.
+- **When each index was landed.** A row has the last that lists it.
+- **What is in the PDFs:** sponsor, destination, purpose, cost, committee, whether it is an amendment. They are scans.
+- **An ID of the filer.** The Senate gives none.
+- **Party and state.** They are the Senator's, and party changes: join on `senator_bioguide_id`.
+
+## Reference figures
+
+Of the index of 2026-12-31. No check holds them.
+
+| Figure | Value |
+|---|---|
+| Filings, and distinct `document_id` in all landings of raw | 1,992 |
+| `filer_role`: `employee`, `member` | 1,885, 107 |
+| Trips (`trip_filing_no = 1`) | 1,905 |
+| Trips with 2 and 3 filings | 81, 3 |
+| Filer names, `office_name`, `senator_bioguide_id` | 1,076, 119, 117 |
+| Sum of `page_count` in `filings` | 43,700 |
+| The same by year of `date_received`, 2023 to 2026 | 10,555, 10,082, 7,882, 15,181 |
+| Filings whose `page_count` differs from that in `documents` | 0 |
+| `documents`, and sum of `bytes` | 1,992, 90,792,965,952 |
+| `text_status`: `none`, `partial` | 1,991, 1 |
+| `pages`, and those with text | 43,700, 2, both of `2023/KgTaIVKRp06skdkXdFxaew` |
