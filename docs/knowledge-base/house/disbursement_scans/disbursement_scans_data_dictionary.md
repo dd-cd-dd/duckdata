@@ -9,7 +9,7 @@ Types from [V84](../../../../incubator/V84__raw_house_disbursement_scans.sql). H
 | [`duckdata.raw.house.disbursement_scans.listing`](#duckdatarawhousedisbursement_scanslisting) | Package, as GPO's browse pages list it | `package_id`; or `browse_path`, `row_no` | 230 |
 | [`duckdata.raw.house.disbursement_scans.packages`](#duckdatarawhousedisbursement_scanspackages) | Package, with its catalogue record | `package_id` | 230 |
 | [`duckdata.raw.house.disbursement_scans.files`](#duckdatarawhousedisbursement_scansfiles) | File GPO serves | `file_name` | 215,952 |
-| [`duckdata.raw.house.disbursement_scans.documents`](#duckdatarawhousedisbursement_scansdocuments) | Part of a landed PDF or page text | `document_id`, `part_no` | 1,104 of 564 files on 2027-01-01; 109,853 files are listed |
+| [`duckdata.raw.house.disbursement_scans.documents`](#duckdatarawhousedisbursement_scansdocuments) | Part of a landed PDF or page text | `document_id`, `part_no` | 4,660 of 4,120 files on 2027-01-01; 109,853 files are listed |
 
 | All tables | |
 |---|---|

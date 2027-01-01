@@ -48,15 +48,15 @@ So the number says when a claim was entered, and the date beside it when it was 
 
 By the page files read, the text of 1971 was made with [Tesseract](https://github.com/tesseract-ocr/tesseract) 5.1.0 and that of the 1969 committee print with ABBYY FineReader (`softwareName` in the ALTO). Two programs state their confidence each in its own way, so compare `WC` within one of them. Amounts that are malformed are 0.4% in the 1969 sample, 15.5% in 1971, 0.9% in 1989 and 0.8% in 1994 ([sourcing](../../../sourcing/house/SDS_disbursement_scans.md#format)).
 
-Page texts landed by 2027-01-01 of two reports:
+Page texts landed by 2027-01-01 of four reports:
 
-| | January to June 1969 | January to June 1971 |
-|---|---:|---:|
-| Pages | 192 | 365 |
-| Without a word | 5 | 1 |
-| Words on the median page | 530 | 662 |
-| Mean confidence, `WC`, over pages | 0.81 | 0.66 |
-| Pages under 0.5 | 0 | 81 |
+| | January to June 1969 | January to June 1971 | 1989 Q4 | 1993 Q4 |
+|---|---:|---:|---:|---:|
+| Pages | 192 | 365 | 1,690 | 1,866 |
+| Without a word | 5 | 1 | 4 | 5 |
+| Words on the median page | 530 | 662 | 479 | 486 |
+| Mean confidence, `WC`, over pages | 0.81 | 0.66 | 0.89 | 0.89 |
+| Pages under 0.5 | 0 | 81 | 0 | 0 |
 
 What goes wrong, as seen:
 

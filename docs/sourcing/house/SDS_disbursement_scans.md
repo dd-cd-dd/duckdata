@@ -92,7 +92,7 @@ Text quality, by sample:
 |---|---|---:|---:|---:|---:|---:|---:|
 | `CPRT-91HPRT32075` | January to June 1969 | 192 | 69 MB | 98,252 | 0.82 | 0.77 | 0.4% |
 | `SERIALSET-12948_02_00-002-0155-0000` | January to June 1971 | 365 | 182 MB | 256,297 | 0.72 | 0.45 | 15.5% |
-| `SERIALSET-13990_00_00-002-0153-0000` | October to December 1989 | 1,690 | 946 MB | about 800,000, counted in the PDF | Its texts are not landed | | 0.9% |
+| `SERIALSET-13990_00_00-002-0153-0000` | October to December 1989 | 1,690 | 946 MB | 803,707 | 0.89 | 0.86 | 0.9% |
 | `SERIALSET-14250_00_00-013-0337-0000` | July to September 1994 | 1,863 | 1,075 MB | about 870,000, counted in the PDF | Its texts are not landed | | 0.8% |
 
 A malformed amount ends its line and is not a number with commas in their places: `49447.90` for 4,447.90.

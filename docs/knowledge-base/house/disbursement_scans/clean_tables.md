@@ -4,7 +4,7 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 
 **The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Payees, purposes and amounts still stand in that text: [what reading them out would take](#what-line-items-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 5 of the 230 PDFs and 559 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-01, when 5 of the 230 PDFs and 4,115 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.disbursement_scans.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 
@@ -14,10 +14,10 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 |---|---|---:|
 | **`volumes`** | **Which reports there are, what days each covers, and how well it was read. Start here** | 230 |
 | `pages` | The text of each page of their PDFs | 4,112 † |
-| `documents` | Every file landed, and whether its text could be read | 564 † |
-| `scanned_pages` | The text of each page, as GPO's program read it | 559 † |
-| `scanned_words` | Each word of those, with its place on the page and its confidence | 355,152 † |
-| `scanned_layout` | The blocks, lines and rules of those pages | 115,912 † |
+| `documents` | Every file landed, and whether its text could be read | 4,120 † |
+| `scanned_pages` | The text of each page, as GPO's program read it | 4,115 † |
+| `scanned_words` | Each word of those, with its place on the page and its confidence | 2,049,032 † |
+| `scanned_layout` | The blocks, lines and rules of those pages | 1,056,440 † |
 | `files` | Every file GPO has of the reports, with size and hash | 215,952 |
 | `listing` | GPO's list of the reports, as its browse page words it | 230 |
 | `catalogue_fields` | GPO's catalogue record of every report, value by value | 36,592 |
@@ -88,7 +88,7 @@ Nobody has corrected these texts. Three measures in `volumes` say what to expect
 |---|---|---:|---:|
 | `text_page_share` | Share of the PDF's pages with any text | 1.00: the rest are blank | |
 | `garbled_word_share` | Share of words that no one would write | 0.002, January to June 1969 | 0.043, January to June 1971 |
-| `mean_confidence` | How sure the program was, where the page texts have landed | 0.81, the same | 0.64, the same |
+| `mean_confidence` | How sure the program was, where the page texts have landed | 0.81, the same; 0.88 and 0.89 in two quarters of 1989 and 1993 | 0.64, the same |
 
 - **A garbled word** has five consonants in a row (`y` and `x` not counted), or the same vowel three times (four for `i`); a word is anything with two letters side by side. It counts lines of dots read as `cccesccsssccss` above all. Some names have it too (Armstrong), so 0 is no goal.
 - **It does not see** a wrong digit, a wrong letter or a word left out. In the 1971 report about one amount in six is malformed; in that of 1969 under one in 200.
@@ -199,7 +199,7 @@ just build house disbursement_scans
 ```
 
 1. `documents` and `pages` take in the files landed since the last build. This is the slow part: some 500 pages a minute with two processes on a busy machine, so three to four hours for all 109,623 pages.
-2. The three `scanned_` tables do the same, 2,000 page texts to a transaction: 559 took four seconds.
+2. The three `scanned_` tables do the same, 2,000 page texts to a transaction: 3,556 took 12 seconds.
 3. The other four are made from one snapshot of the lake, checked, and replaced together.
 
 **Run it whenever files have landed.** It takes what is there, whole reports or not, and never refuses because something is missing. It may run while the scrape does, and a build that is stopped goes on where it was. With nothing new it takes three seconds.
@@ -270,6 +270,6 @@ A scan GPO adds moves them; no check holds them.
 | Date, title and link in GPO's list and in its records | The date and the PDF's link are the same for all 230. A listed title of the Serial Set has the volume after it, which that of a committee print has not |
 | Size listed against bytes | 0.95 to 1.04 |
 | Periods, against the [list of the series](series_and_periods.md) | The same for all 165 annual, committee, semiannual and quarterly reports there |
-| Words in the page texts landed, raw and clean † | 355,152 and 355,152 |
-| Blocks, lines and other boxes of them, raw and clean † | 115,912 and 115,912 |
+| Words in the page texts landed, raw and clean † | 2,049,032 and 2,049,032 |
+| Blocks, lines and other boxes of them, raw and clean † | 1,056,440 and 1,056,440 |
 | Pages of the PDFs landed, and of them with text † | 4,112 and 4,099 |
