@@ -4,8 +4,8 @@ The API serves 25 records a page. ``count``, on every page, is how many a listin
 a reading is checked against. Two things shape how one is read:
 
 - Filings and contribution reports can be ordered only by ``dt_posted``, and records that share one
-  come in an order that differs from request to request: page 400 of the filings of 1999, asked 12
-  times, was three different sets of 25. Pages alone then lose some and repeat others. So a reading
+  come in an order that differs from request to request: one page of a firm's filings, asked 7
+  times, was 7 different sets of 25. Pages alone then lose some and repeat others. So a reading
   counts distinct records, and settles the ones that share an instant across two pages (``read``).
 - New records arrive all day. So a listing by date ends the day before the run began: it is closed,
   and one whose count moves while it is read is read again from its start.
@@ -48,7 +48,7 @@ value. One with no key is a list of plain values. A null may stand for any."""
 BASE: Final = "https://lda.gov/api/v1/"
 KEY: Final = os.environ.get("LDA_API_KEY", "")
 """Optional: registering for one takes a person."""
-PAUSE: Final = 0.55 if KEY else 4.1
+PAUSE: Final = 0.55 if KEY else 4.25
 """Seconds from one request's start to the next's: 120 a minute are allowed with a key and 15
 without, for which robots.txt asks for 4 seconds."""
 PAGE: Final = 25
@@ -295,6 +295,9 @@ class Listing(NamedTuple):
     last: date
 
 
+EMPTY: Final[dict[str, Record]] = {}
+
+
 class Read(NamedTuple):
     """Some records of a listing, or all: ``read``'s one, a page of ``by_id``."""
 
@@ -470,9 +473,9 @@ def records(endpoint: Endpoint, page: Page) -> list[Record]:
     return found
 
 
-def _read(listing: Listing, cache: Cache) -> Read:
+def _read(listing: Listing, cache: Cache, known: dict[str, Record]) -> Read:
     """``read``, once: ``MovedError`` where the listing changed meanwhile."""
-    found: dict[str, Record] = {}
+    found: dict[str, Record] = known.copy()
     instants: list[datetime] = []
     counts: set[int] = set()
     asked: int = 0
@@ -495,6 +498,8 @@ def _read(listing: Listing, cache: Cache) -> Read:
     instants += (record.instant for record in ask(1))
     count: int = max(counts)
     for number in range(2, -(-count // PAGE) + 1):
+        if len(found) == count:
+            return Read(found, asked, count, 0, as_at, whole=True)
         instants += (record.instant for record in ask(number))
     if instants != sorted(instants):
         raise MovedError(f"{listing.query}: its records are not in the order asked for")
@@ -507,21 +512,20 @@ def _read(listing: Listing, cache: Cache) -> Read:
         for at in range(PAGE, count, PAGE)
         if instants[at - 1] == instants[at]
     }
-    again: list[int] = []
-    for start, end in shared.values():
-        if len(found) == count:
-            break
-        for size in range(PAGE, end - start - 1, -1):
-            if start // size == (end - 1) // size:
-                ask(start // size + 1, size)  # holds all of them, whatever their order
-                break
-        else:
-            again += range(start // PAGE + 1, (end - 1) // PAGE + 2)
-    for _ in range(100):
-        for number in dict.fromkeys(again):
-            if len(found) == count:
-                break
-            ask(number)
+    for _ in range(60):
+        for instant, (start, end) in shared.items():
+            whole: list[int] = [
+                size
+                for size in range(PAGE, end - start - 1, -1)
+                if start // size == (end - 1) // size
+            ]
+            size: int = whole[0] if whole else PAGE
+            for number in range(start // size + 1, (end - 1) // size + 2):
+                if len(found) == count or end - start == sum(
+                    record.instant == instant for record in found.values()
+                ):
+                    break
+                ask(number, size)
     if len(found) != count:
         raise MovedError(
             f"{listing.query}: {len(found):,} distinct records where it states {count:,}"
@@ -529,17 +533,18 @@ def _read(listing: Listing, cache: Cache) -> Read:
     return Read(found, asked, count, 0, as_at, whole=True)
 
 
-def read(listing: Listing, cache: Cache) -> Read:
+def read(listing: Listing, cache: Cache, known: dict[str, Record] = EMPTY) -> Read:
     """All of a listing by date: as many distinct records as every one of its pages states.
 
     Records that share an instant come in no fixed order, but always between the same places. So
-    where two pages part such a group, and records are missing, the group is asked for again: on one
-    page of a size that holds it whole, or, where it is too long, page by page until none is
-    missing. A listing that moved is forgotten and read again, three times at most.
+    where two pages part such a group, and some of it is missing, it is asked for again: on one page
+    of a size that holds it whole, or, where it is too long, page by page until none is missing.
+    ``known`` are records of it read elsewhere. A listing that moved is forgotten and read again,
+    three times at most.
     """
     for restarts in range(3):
         try:
-            return _read(listing, cache)._replace(restarts=restarts)
+            return _read(listing, cache, known)._replace(restarts=restarts)
         except MovedError as e:
             logger.warning(f"{e}: the listing is read again from its start")
             cache.forget(listing.name)

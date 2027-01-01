@@ -22,7 +22,7 @@ import pytest
 from canned import Canned, Sent
 
 from dd_scrape._run import RUN_STAMP, Run
-from dd_scrape.senate.lobbying_disclosures import _lake, _source
+from dd_scrape.senate.lobbying_disclosures import _lake, _source, parts
 from dd_scrape.senate.lobbying_disclosures._source import (
     SHAPES,
     Cache,
@@ -39,6 +39,8 @@ type Lake = Callable[[str], pl.DataFrame]
 SERVED: Final = datetime(2026, 12, 31, 20, 0, 0, tzinfo=UTC)
 RUNS: Final = [SERVED + timedelta(days=n) for n in range(4)]
 YEAR: Final = _lake.Part("filings_2016", "filings", 2016)
+STATES: Final[dict[int, Json]] = {1: "CA", 2: "CA", 3: "NY"}
+"""Of the clients: the others have none."""
 RAW: Final = "lake.raw.senate.lobbying_disclosures"
 
 
@@ -53,8 +55,10 @@ def blank(endpoint: Endpoint, **values: Json) -> dict[str, Json]:
     return {**texts, **typed, **values}
 
 
-def filing(n: int, posted: str, *, income: str = "10000.00", name: str = "FIRM") -> dict[str, Json]:
-    """The ``n``-th filing of 2016, of the registrant 7 as ``name``."""
+def filing(
+    n: int, posted: str, *, income: str = "10000.00", name: str = "FIRM", client_id: int = 9
+) -> dict[str, Json]:
+    """The ``n``-th filing of 2016, of the registrant 7 as ``name`` for one of its clients."""
     firm = blank("registrants", id=7, name=name)
     client: dict[str, Json] = dict.fromkeys(SHAPES["clients"].keys() - {"registrant"}, None)
     return blank(
@@ -64,7 +68,7 @@ def filing(n: int, posted: str, *, income: str = "10000.00", name: str = "FIRM")
         dt_posted=posted,
         income=income,
         registrant=firm,
-        client={**client, "id": 9},
+        client={**client, "id": client_id, "state": STATES.get(client_id)},
     )
 
 
@@ -74,6 +78,7 @@ class Api:
     def __init__(self) -> None:
         self.filings: list[dict[str, Json]] = []
         self.registrants: list[dict[str, Json]] = []
+        self.clients: list[dict[str, Json]] = []
         self.asked: list[str] = []
         self.before: Callable[[int], None] = lambda _: None
         """Called with the number of a request before it is answered."""
@@ -83,11 +88,19 @@ class Api:
         self.before(len(self.asked) + 1)
         self.asked.append(url)
         asks = dict(parse_qsl(urlsplit(url).query))
-        found = self.registrants if "/registrants/" in url else self.filings
+        endpoint = urlsplit(url).path.split("/")[-2]
+        found = {"registrants": self.registrants, "clients": self.clients}.get(
+            endpoint, self.filings
+        )
         found = [
             r
             for r in self.random.sample(found, len(found))
             if asks.get("filing_year", "") in ("", str(r.get("filing_year")))
+            and all(
+                isinstance(client := r.get("client"), dict) and str(client[key]) == asks[ask]
+                for ask, key in (("client_state", "state"), ("client_id", "id"))
+                if ask in asks
+            )
             and asks.get("filing_dt_posted_after", "") <= str(r.get("dt_posted", ""))
             and str(r.get("dt_posted", "")) <= asks.get("filing_dt_posted_before", "9")
         ]
@@ -180,9 +193,7 @@ def test_a_page_that_is_not_json_is_asked_for_again_and_never_held(
     with pytest.raises(niquests.exceptions.HTTPError):  # refused: asked once
         _source.download(url, tmp_path / "a")
     assert len(sent) == 13
-    monkeypatch.setitem(
-        _source.SESSION.adapters, "https://", Canned(200, headers, b'{"a":1}', sent)
-    )
+    monkeypatch.setitem(_source.SESSION.adapters, "https://", Canned(200, headers, b"{}", sent))
     held = _source.download(url, tmp_path / "a")
     assert (held.name, gzip.decompress(held.read_bytes())) == ("a_20261231T200000Z.gz", b"{}")
     assert min(naps[-1:]) > 4  # the pace
@@ -234,3 +245,21 @@ def test_a_run_lands_only_what_is_new_or_changed(
     assert lake(f"select id from {RAW}.unlisted").rows() == [("uuid-0000",)]  # noqa: S608
     total = f"select count, records from {RAW}.listings where kind = 'total' order by dd_sourced_at"  # noqa: S608
     assert lake(total).rows() == [(100, 100), (101, 101), (100, 100)]
+
+
+def test_a_firm_with_many_filings_on_one_day_is_read_by_client(
+    api: Api, lake: Lake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    firm = blank("registrants", id=7, dt_updated="2020-01-01T00:00:00-05:00")
+    api.registrants = [firm]
+    client: dict[str, Json] = dict.fromkeys(SHAPES["clients"], "")
+    client |= {"client_id": None, "client_government_entity": None, "client_self_select": None}
+    api.clients = [
+        client | {"id": n, "state": STATES.get(n), "registrant": firm} for n in range(1, 21)
+    ]
+    api.filings = [filing(n, "1999-08-16T00:00:00-04:00", client_id=n % 20 + 1) for n in range(300)]
+    run = Run(RUNS[0], Path(".cache"))
+    for part in ("registrants", "clients", "filings_early"):
+        _lake.scrape(parts()[part], run, "from-scratch")
+    sql = f"select count, records from {RAW}.listings where part = 'filings_early'"  # noqa: S608
+    assert lake(f"{sql} order by kind").rows() == [(300, 300), (300, 300)]

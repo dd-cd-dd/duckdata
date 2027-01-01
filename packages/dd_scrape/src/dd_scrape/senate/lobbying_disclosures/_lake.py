@@ -54,6 +54,8 @@ SINCE: Final[dict[Reports, date]] = {
 DAY: Final = timedelta(days=1)
 BATCH_REQUESTS: Final = 500
 """Half an hour's: what a transaction holds, and a listing's end may add to."""
+SPLIT: Final = 200
+"""The early filings a registrant may have to be read in one listing."""
 LISTS: Final = (
     "filing/filingtypes",
     "filing/lobbyingactivityissues",
@@ -170,12 +172,25 @@ def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
     """The filings posted before 2007, by registrant, until they are as many as ``total`` states.
 
     In the order of the ids: the registrants of those years have the low ones, so that the rest of
-    the list is not asked for.
+    the list is not asked for. A firm files for all its clients on one day, in no fixed order, so
+    the filings of one with many are read first by the state of the client, and by client where
+    that has none, which few enough share a day to be found.
     """
     with open_lake() as con:
         ids: list[tuple[str]] = con.sql(
             f"select id::varchar from {held('registrants')} order by h.id"  # noqa: S608
         ).fetchall()
+        clients: list[tuple[str, str, str]] = con.sql(
+            "select distinct registrant->>'$.id', coalesce(state, ''), "  # noqa: S608
+            f"if(state is null, id::varchar, '') from {held('clients')} order by all"
+        ).fetchall()
+    if not ids or not clients:
+        raise ValueError("filings_early is read by registrant and client: scrape those parts first")
+    parts: dict[str, list[tuple[str, str]]] = {}
+    for registrant, state, client in clients:
+        name = f"{registrant}_{state or client}"
+        asks = f"client_state={state}" if state else f"client_id={client}"
+        parts.setdefault(registrant, []).append((name, asks))
     first, last = date(1900, 1, 1), SINCE["filings"] - DAY
     count: int = cache.page("total", total, size=1).count
     seen: int = 0
@@ -184,9 +199,18 @@ def early(cache: Cache, total: str) -> Iterator[tuple[Listing, Read]]:
             return
         query: str = f"filings/?registrant_id={registrant}&{posted(first, last)}&ordering=dt_posted"
         listing = Listing("filings", f"registrant_{registrant}", query, first, last)
-        got: Read = read(listing, cache)
+        known: dict[str, Record] = {}
+        asked: int = 0
+        of: int = cache.page(f"{listing.name}.00001", query).count
+        for name, asks in parts.get(registrant, []) if of > SPLIT else []:
+            if len(known) == of:
+                break
+            part = read(listing._replace(name=f"registrant_{name}", query=f"{query}&{asks}"), cache)
+            known |= part.records
+            asked += part.requests
+        got: Read = read(listing, cache, known)
         seen += got.count
-        yield listing, got
+        yield listing, got._replace(requests=got.requests + asked)
 
 
 def plan(part: Part, cache: Cache, last: date, since: date | None) -> Plan:
