@@ -2,11 +2,11 @@
 
 Found on the Clerk of the House's [Foreign Travel Reports](https://disclosures-clerk.house.gov/ForeignTravel) page, one of those in its [public disclosure index](https://disclosures-clerk.house.gov/PublicDisclosure), and in the [Congressional Record](https://www.govinfo.gov/app/collection/crec) at the Government Publishing Office (GPO), which prints the reports.
 
-Raw lake tables: five in `duckdata.raw.house.foreign_travel`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V76__raw_house_foreign_travel.sql`).
+Raw lake tables: five in `duckdata.raw.house.foreign_travel`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V76__raw_house_foreign_travel.sql`). What the reports mean, the law behind them and their traps: [knowledge base](../../knowledge-base/house/foreign_travel/README.md).
 
 **Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is years or days of the Record, whose files to land: `just scrape --if-changed house foreign_travel [2025 2022-01-12]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). The lists are always read whole.
 
-One report is a table of what a House committee, delegation or traveler spent on official foreign travel in a quarter: per traveler and country, the dates, per diem, transportation and other costs. [22 U.S.C. 1754](https://uscode.house.gov/us/usc/t22/s1754/) requires it and its printing in the Record. A day's Record holds from 1 to 27 of them in the days read, and both publishers offer them by day.
+One report is a table of what a House committee, delegation or traveler spent on official foreign travel in a quarter: per traveler and country, the dates, per diem, transportation and other costs. [22 U.S.C. 1754](https://uscode.house.gov/us/usc/t22/s1754/) requires it and its printing in the Record. A section of the Record holds 5 of them in the median and 54 at most, and both publishers offer them by day.
 
 | Table | What | From | Rows |
 |---|---|---|---:|
@@ -24,10 +24,10 @@ Measured 2027-01-01, unless dated otherwise.
 - **Days the Clerk lacks:** the daily Record has 499 sections on 496 days, 26 of them not at the Clerk's: three of 1994, 2019-01-04, 2019-04-30, four of 2020, six of 2021, six of 2022 (five of them in its first quarter), one each of 2023 and 2024 and three of 2026. So the scraper takes both.
 - **Days only the Clerk has:** 1994-07-27 is the Record's 26 July, and 2020-11-20 was printed on 30 November. Of 1995-01-26 GPO's daily edition has no section, its sections of the House end at page H700: the report is only in the PDF of the whole issue, and the Clerk has both files.
 - **1959 to 1993:** the [bound Record](https://www.govinfo.gov/app/collection/crecb), scanned, is the only copy at either publisher: 248 days of the House found by search, 48 of them before 1979. Each file is a whole day, 32 MB on average and 198 MB at most. Another 19 such days are of 1994 and 1995, where the Clerk or the daily Record lack a file of some.
-- **How the years differ:** the first reports are of early 1959, for travel in 1958. To 1973 most of a year's stand on a few days between February and April, under "Report of expenditure of foreign currencies and appropriated funds". None was found in 1975 and 1976. They come every quarter from 1979.
-- **Days without a report** are among those of the bound Record, as the search is loose: 1967-06-14 and 1979-05-24 only speak of such travel, and some of January and February hold a committee's rules.
+- **How the years differ:** the first reports are of early 1959, for travel in 1958. To 1973 most of a year's stand on a few days between February and April, under "Report of expenditure of foreign currencies and appropriated funds". None was found between 1973-04-30 and 1977-03-22: a [law of October 1973](../../knowledge-base/house/foreign_travel/law_and_deadlines.md#how-the-law-changed) ended the printing, and one of July 1976 restored it. They come every quarter from 1979, by a law of September 1978.
+- **Days without a report** are among those of the bound Record, as the search is loose: 1967-06-14, 1974-12-17, 1978-09-07 and 1979-05-24 only speak of such travel or of the law on it, and some of January and February hold a committee's rules.
 - **Days the search may miss:** it reads the text layer of the scans, which is poor. Of the 18 days of 1994 and 1995 that the daily edition or the Clerk has it finds every one, and other wordings tried on 1959 to 1978 (22 more days read) found no further report. Of 1951 to 1958, seven days with such words were read, and have none.
-- **The Senate** prints its own reports. They are not searched for.
+- **The Senate** prints its own reports, in its part of the Record. They are not searched for.
 
 ## Links
 
