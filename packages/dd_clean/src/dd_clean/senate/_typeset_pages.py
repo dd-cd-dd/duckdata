@@ -6,6 +6,7 @@ text as runs of letters beside each other. The letters are decoded by pypdf and 
 its plain mode, which passes over nothing.
 """
 
+from collections import Counter
 from typing import Final, NamedTuple
 
 from pypdf import PageObject
@@ -16,6 +17,10 @@ GAP: Final = 2.5
 """Between two columns at least, in points: a space is some 1.3 wide, and a letter under 5 high."""
 SPACE: Final = 0.9
 """Between two words, where the file moves on and writes no space."""
+
+
+DRAWN: Final = 1000
+"""Curves on a page at least where its letters are shapes: one that is read has a few lines."""
 
 
 class Run(NamedTuple):
@@ -154,3 +159,20 @@ def read_page(page: PageObject, faces: dict[int, Face]) -> list[Run]:  # noqa: P
 
     page.extract_text(visitor_operand_before=follow)
     return [run._replace(text=text) for run in runs if (text := " ".join(run.text.split()))]
+
+
+def is_picture(page: PageObject) -> bool:
+    """Whether ``page`` may say something that is not text: it has an image, or letters drawn."""
+    operators: Counter[bytes] = Counter()
+    page.extract_text(visitor_operand_before=lambda operator, *_: operators.update([operator]))
+    resources = page["/Resources"]
+    listed = resources.get("/XObject") if isinstance(resources, DictionaryObject) else None
+    objects = listed.get_object() if listed else None
+    return operators[b"c"] >= DRAWN or (
+        isinstance(objects, DictionaryObject)
+        and any(
+            isinstance(shown := at.get_object(), DictionaryObject)
+            and shown.get("/Subtype") == "/Image"
+            for at in objects.values()
+        )
+    )

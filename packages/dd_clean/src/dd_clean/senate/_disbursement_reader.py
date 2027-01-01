@@ -1,14 +1,15 @@
 """The accounts, payments and salaries of a typeset report of the Secretary of the Senate.
 
 ``read_report`` reads the pages of a report since April 2011, as ``_typeset_pages.read_page`` gives
-them: a balance sheet for each account, its lines below it and on the pages after. Each kind of
-expense ends with the sum of its lines, and the sheet has it again, so the reader adds up what it
-has read. What it has no place for it keeps as ``unread``, and it corrects nothing.
+them: a balance sheet for each account, its lines below it and on the pages after, and the mail
+tables at the end. Each kind of expense ends with the sum of its lines, and the sheet has it again,
+so the reader adds up what it has read. What it has no place for it keeps as ``unread``.
 """
 
 import re
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from itertools import pairwise
 from typing import Final, Literal, NamedTuple
 
 from dd_clean.senate._typeset_pages import Run
@@ -40,6 +41,11 @@ WORKED: Final = re.compile(
     r"(?:(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]{0,6}\.? ?\d|\d\d?/\d)"
 )
 """Where a position ends and the days begin that a part of the period was worked."""
+PAY: Final = re.compile(r"PERSONNEL|ANNUITANT|ACTUALLY EMPLOYED|^BENEFITS FOR|WITHHOLDINGS$")
+"""What a class of pay is called: no line of a voucher, also where it stands right below one."""
+MAIL: Final = re.compile(r"OFFICIAL MAIL ALLOCATIONS .* QUARTER ENDING (\d\d?)/(\d\d)/\d\d")
+FIGURE: Final = re.compile(r"\$?[\d,]*\.?\d+")
+"""Of a mail table: dollars, pieces, or a share by head of the state."""
 
 
 class Sheet(NamedTuple):
@@ -125,6 +131,22 @@ class Appropriation(NamedTuple):
     balance: int
 
 
+class Mail(NamedTuple):
+    """An office's line in the mail table of a quarter."""
+
+    page_no: int
+    quarter: tuple[int, int]
+    """The month and day it ended. The year in the heading is an old one in S. Doc. 117-5."""
+    office: str
+    allocation: int | None
+    """Of the whole fiscal year, in cents. Only a Senator's office has one, and the shares."""
+    pieces: int
+    pieces_per_head: float | None
+    cost: int
+    """In cents."""
+    cost_per_head: float | None
+
+
 class Report(NamedTuple):
     """What is read of a report."""
 
@@ -134,6 +156,8 @@ class Report(NamedTuple):
     lines: list[Line]
     salaries: list[Salary]
     subtotals: list[Subtotal]
+    mail: list[Mail]
+    """With the line of their sums, whose office is TOTALS, where one is printed."""
     unread: list[tuple[int, str]]
     """The page and the text of what has no place in the others."""
 
@@ -159,7 +183,9 @@ def _summary(
 ) -> tuple[list[Appropriation], str, str, list[tuple[int, str]]]:
     """The lines of a page of the summary, the appropriation it ends with, and what is unread.
 
-    ``number`` and ``title`` are of the appropriation the page before ended with.
+    ``number`` and ``title`` are of the appropriation the page before ended with. Two reports have
+    figures that are misprinted, or misread by a machine: ``13,070.028.09``, ``531 '1 01.19``. Such
+    a line is taken by its digits alone if it then adds up.
     """
     found: list[Appropriation] = []
     unread: list[tuple[int, str]] = []
@@ -180,6 +206,13 @@ def _summary(
                 row.append(run._replace(text=text))
         sums: list[int] = [cents(r.text) for r in row if MONEY.fullmatch(r.text)]
         words: list[str] = [r.text for r in row if not MONEY.fullmatch(r.text)]
+        if sums and len(words) > 1:
+            digits: list[int] = [
+                int(re.sub(r"\D", "", r.text) or 0) * (1 if r.text[0] in "$0123456789" else -1)
+                for r in row[1:]
+            ]
+            if len(digits) in {6, 7} and sum(digits[:-1]) == digits[-1]:
+                words, sums = words[:1], digits
         match words, sums:
             case [year], [  # the sums come after the last appropriation, and are not its own
                 available,
@@ -190,6 +223,7 @@ def _summary(
                 *receipts,
                 balance,
             ] if len(receipts) < 2:
+                year = re.sub(r"^\W+", "", year)  # a speck the machine took for a sign
                 is_total: bool = year.upper() == "TOTALS"
                 found.append(
                     Appropriation(
@@ -369,15 +403,58 @@ def _cells(
     return [sorted(row, key=lambda of: of[1].left) for row in rows], lost
 
 
-def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: PLR0915
-    """What the pages of a typeset report say, each with its number, in their order."""
-    report: Report = Report([], [], [], [], [], [])
+def _mail(
+    page_no: int, runs: Iterable[Run], quarter: tuple[int, int]
+) -> tuple[list[Mail], list[tuple[int, str]]]:
+    """The lines of a page of a mail table below its heading, and what is unread."""
+    found: list[Mail] = []
+    unread: list[tuple[int, str]] = []
+    rows: list[list[Run]] = _rows(runs)
+    for above, below in pairwise([*rows]):
+        if len(above) == 5 and len(below) == 1:  # from 2017 to 2019 one a page has its pieces lower
+            above[2:2] = below
+            rows.remove(below)
+    for row in rows:
+        figures: list[str] = []
+        for run in reversed(row):
+            if not FIGURE.fullmatch(text := run.text.replace(" ", "")):
+                break
+            figures.insert(0, text.replace(",", ""))
+        office: str = " ".join(r.text for r in row[: len(row) - len(figures)])
+        match figures:
+            case [given, pieces, each, cost, a_head] if office and pieces.isdigit():
+                found.append(
+                    Mail(
+                        page_no, quarter, office, cents(given), int(pieces), float(each),
+                        cents(cost), float(a_head),
+                    )
+                )  # fmt: skip
+            case [pieces, cost] if office and pieces.isdigit():
+                found.append(
+                    Mail(page_no, quarter, office, None, int(pieces), None, cents(cost), None)
+                )
+            case []:
+                pass
+            case _:
+                unread.append((page_no, " | ".join(r.text for r in row)))
+    return found, unread
+
+
+def read_report(pages: Iterable[tuple[int, Sequence[Run], bool]]) -> Report:  # noqa: PLR0915
+    """What the pages of a typeset report say, in their order.
+
+    Of each its number, its text, and whether it is a picture: one among the offices could be a
+    balance sheet, and the lines after it are then counted to the office before. It is ``unread``.
+    """
+    report: Report = Report([], [], [], [], [], [], [])
     number, title = "", ""
     group: list[Line] = []
     """The lines since the last printed sum. Those of pay are of people first and then, again and as
     the sum adds them up, of the classes of pay."""
     classes: list[int] = []
     """Which of the group are set in from the others, as the classes of pay are since 2021."""
+    voucher: Line | None = None
+    """The last line of a document in the account: the next kind of expense can go on with it."""
     detail: list[str] = []
 
     def told() -> None:
@@ -393,12 +470,17 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
             kind is None and not any(line.document for line in group)
         )
         lines: list[Line] = []
+        vouchers: list[Line] = [
+            line for line in group if line.document and not PAY.search(line.description or "")
+        ]
+        # a voucher among the pay that is taken back there is of a kind without a sum of its own
+        is_void: bool = is_pay and sum(line.cents for line in vouchers) == 0
         for n, line in enumerate(group):
             # a name with a position and nothing else is a person, also where pages are out of order
             is_bare: bool = bool(line.payee) and not (
                 line.document or line.posted or line.start or line.end
             )
-            if is_bare or (is_pay and classes and n not in classes):
+            if is_bare or (is_pay and classes and n not in classes and not line.document):
                 position: str = line.description or ""
                 worked = WORKED.search(position)
                 report.salaries.append(
@@ -412,7 +494,7 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
                     )
                 )
             else:
-                lines.append(line._replace(kind=kind))
+                lines.append(line._replace(kind=None if is_void and line in vouchers else kind))
         report.lines.extend(lines)
         if kind == "Personnel Compensation":
             lines = [*group]
@@ -420,7 +502,7 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
         classes.clear()
         return sum(line.cents for line in lines), len(lines)
 
-    for page_no, runs in pages:
+    for page_no, runs, is_picture in pages:
         heads: list[Run] = [r for r in runs if r.text.startswith("DOCUMENT NO")]
         days: list[Run] = [
             r for name in ("POSTED", "START", "END") for r in runs if r.text == name and r.bold
@@ -432,6 +514,15 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
                 found, number, title, left = _summary(page_no, runs, number, title)
                 report.appropriations.extend(found)
                 report.unread.extend(left)
+            for run in runs:
+                if of := MAIL.match(run.text):
+                    lines_of_mail, left = _mail(
+                        page_no, (r for r in runs if r.top > run.top), (int(of[1]), int(of[2]))
+                    )
+                    report.mail.extend(lines_of_mail)
+                    report.unread.extend(left)
+            if report.accounts and is_picture:
+                report.unread.append((page_no, "a picture"))
             continue
         above: list[Run] = [r for r in runs if r.top < heads[0].top - LINE]
         if any(r.text.startswith("NET FUNDS") for r in above):
@@ -440,6 +531,7 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
             if account is None:
                 raise ValueError(f"page {page_no}: a balance sheet unlike the others")
             report.accounts.append(account)
+            voucher = None
         elif not report.accounts:
             raise ValueError(f"page {page_no}: lines before the first balance sheet")
         account_no: int = len(report.accounts)
@@ -472,32 +564,32 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run]]]) -> Report:  # noqa: 
                     report.unread.append((page_no, shown))
             else:
                 told()
+                text: str = " ".join(said[c] for c in ("class", "description") if c in said)
                 follows: Line | None = (
-                    group[-1]
-                    if group
-                    and group[-1].document_line_no
-                    and said.keys() <= {"class", "description", "amount"}
+                    voucher
+                    if said.keys() <= {"class", "description", "start", "end", "amount"}
+                    and not PAY.search(text)
                     else None
                 )
                 line: Line = Line(
                     account_no, page_no, None, 1 if "document" in said else None,
                     said.get("document"), said.get("posted"), said.get("payee"),
                     said.get("start"), said.get("end"),
-                    " ".join(said[c] for c in ("class", "description") if c in said) or None,
-                    None, amount,
+                    text or None, None, amount,
                 )  # fmt: skip
                 if "class" in said:
                     classes.append(len(group))
-                group.append(
-                    line
-                    if follows is None
-                    else follows._replace(
+                if follows:
+                    line = follows._replace(
                         page_no=page_no,
                         document_line_no=(follows.document_line_no or 0) + 1,
+                        start=line.start or follows.start,
+                        end=line.end or follows.end,
                         description=line.description,
-                        detail=None,
                         cents=amount,
                     )
-                )
+                group.append(line)
+                if line.document:
+                    voucher = line
     close(None)
     return report

@@ -7,8 +7,7 @@ full, ``senate_documents`` its list of all Senate documents. These five are repl
 ``scanned_layout`` (``dd_clean.senate._disbursement_scans``) follow the files as they land, and so
 do ``accounts``, ``lines``, ``salaries`` and the others of ``dd_clean.senate._disbursement_lines``,
 read from the PDFs that are not scans. The columns: ``incubator/V91__data_senate_disbursements.sql``
-and ``incubator/V92__data_senate_disbursements_lines.sql``; the rules:
-``docs/knowledge-base/senate/disbursements/clean_tables.md``.
+to ``V93``; the rules: ``docs/knowledge-base/senate/disbursements/clean_tables.md``.
 """
 
 import html
@@ -627,10 +626,11 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     numbered: re.Pattern[str] = re.compile(r"-(\d{4})\.(?:xml|gif)$")
     counts: dict[str, int] = write_documents(con, NAME, workers=2)
     records: pl.LazyFrame = read(con, RAW_PACKAGE_FILES, columns=RAW_PACKAGE_FILES.schema.names())
-    if records.collect().is_empty():
-        raise ValueError(
-            f"{RAW_PACKAGE_FILES.name} is empty: just scrape --from-scratch senate disbursements"
-        )
+    for needed in (RAW_PACKAGE_FILES, RAW_REPORT_FILES, RAW_PACKAGES):
+        if read(con, needed, columns=["package_id"]).limit(1).collect().is_empty():
+            raise ValueError(
+                f"{needed.name} is empty: just scrape --from-scratch senate disbursements"
+            )
     files: pl.LazyFrame = (
         records.rename(
             {"file_name": "document_id", "object_id": "gpo_object_id"}
@@ -820,6 +820,12 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         .sort("congress", "url")
         .collect()
     )
+    refuse(
+        FILES.name,
+        "known_packages",
+        "every file is of a package whose record has landed.",
+        files.join(packages, on="package_id", how="anti").select("document_id", "package_id"),
+    )
     check(reports, report_parts, files, links, read(con, SCANNED_PAGES, version=version,
           columns=["package_id", "page_no", "page_text"]))  # fmt: skip
     built: list[tuple[Built, pl.DataFrame]] = [
@@ -833,7 +839,8 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
         unique_key(of.name, of.key, rows.lazy())
     replace_together(con, built)
     counts |= {of.name: rows.height for of, rows in built}
-    return counts | write_lines(con, report_parts)
+    periods: pl.DataFrame = reports.select("report_id", "period_start", "period_end")
+    return counts | write_lines(con, report_parts.join(periods, on="report_id"))
 
 
 def check(
@@ -895,7 +902,7 @@ def check(
             on="report_id",
             how="left",
         )
-        .filter(pl.col("counted").fill_null(0) != pl.col("numbers"))
+        .filter(pl.col("counted").is_null() | (pl.col("counted") != pl.col("numbers")))
         .select("report_id", "counted", "numbers"),
     )
     refuse(

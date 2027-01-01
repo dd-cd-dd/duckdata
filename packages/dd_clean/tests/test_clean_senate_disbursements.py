@@ -4,10 +4,13 @@ from collections.abc import Callable
 from datetime import date
 
 import pytest
-from seed_senate_disbursements import SCAN, SIGNED, VOLUME_1, VOLUME_2
+from seed_senate_disbursements import SCAN, SERIES, SIGNED, VOLUME_1, VOLUME_2
 
 from dd_clean import cli
 from dd_clean._polars import CheckError
+from dd_clean.senate._disbursement_lines import funding_years
+from dd_clean.senate._disbursement_pictures import typed
+from dd_clean.senate._disbursement_reader import read_report
 from dd_clean.senate.disbursements import Period, build, period
 from duckdata import open_lake
 
@@ -22,7 +25,7 @@ def built(sql: str) -> list[tuple[object, ...]]:
 
 def test_editions_and_volumes_of_a_report_are_one_row(lake: Execute) -> None:
     assert built("select report_id, package_count, page_count from reports order by all") == [
-        (SIGNED, 2, 2),
+        (SIGNED, 2, 3),
         (SCAN, 1, 1),
         (VOLUME_1, 2, 2),
     ]
@@ -92,10 +95,47 @@ def test_a_report_is_read_line_by_line(lake: Execute) -> None:
              "TRAIN", "WASHINGTON TO DOVER", 40),
             ("Travel and Transportation of Persons", "DV1", 2, "CITIBANK", date(2026, 4, 2),
              "TAXI", None, 20),
+            (None, "DV2", 1, "THE SERGEANT", None, "TAXI", None, 5),
+            (None, "DV2", 2, "THE SERGEANT", None, "TAXI", None, -5),
             ("Net Payroll Expenses", None, None, None, None,
              "PERSONNEL COMP. FULL-TIME PERMANENT", None, 700),
         )
     ]  # fmt: skip
+
+
+def test_the_mail_is_by_office_and_quarter(lake: Execute) -> None:
+    assert built(
+        "select quarter_end, office, allocation_usd, pieces, pieces_per_capita, cost_usd "
+        "from mail_allocations order by line_no"
+    ) == [
+        (date(2026, 6, 30), "ROE", 41_000, 1_200, 0.01, 20.5),
+        (date(2026, 6, 30), "RULES COMMITTEE", None, 0, None, 0),
+    ]
+
+
+def test_an_account_has_the_number_and_years_of_its_money(lake: Execute) -> None:
+    assert (
+        built(
+            "select appropriation_no, first_funding_year, last_funding_year from accounts "
+            "union all by name from appropriations select appropriation_no, first_funding_year, "
+            "last_funding_year where not is_total"
+        )
+        == [("0130", 2026, 2026)] * 2
+    )
+
+
+@pytest.mark.parametrize(
+    ("printed", "until", "years"),
+    [("1115", 2013, (2011, 2015)), ("2022", 2021, (2020, 2022)), ("2022", 2022, (2022, 2022)),
+     ("X (NO-YEAR)", 2022, None)],
+)  # fmt: skip
+def test_funding_years(printed: str, until: int, years: tuple[int, int] | None) -> None:
+    assert funding_years(printed, until, "0127") == years
+
+
+def test_a_page_typed_by_hand_has_its_figures() -> None:
+    found = read_report((n, runs, False) for n, runs in typed("GPO-CDOC-118sdoc8").items())
+    assert sum(line.cents for line in found.lines) == 61_855_38
 
 
 def test_pay_is_by_person(lake: Execute) -> None:
@@ -129,6 +169,20 @@ def test_gpos_list_is_read(lake: Execute) -> None:
     assert built(
         "select citation, title, serial_set_volume, pdf_mib, report_id from senate_documents"
     ) == [("S. Doc. 29-28", "Report: of expenditures", "Serial Set No. 494 - Documents", 0.5, SCAN)]
+
+
+@pytest.mark.parametrize(
+    ("delete", "message"),
+    [
+        (f"package_files where file_name = '{SCAN}.pdf'", "each report has PDFs to count"),
+        (f"packages where package_id = '{SERIES}'", "whose record has landed"),
+        ("report_files", "report_files is empty"),
+    ],
+)
+def test_a_report_without_its_files_is_refused(lake: Execute, delete: str, message: str) -> None:
+    lake(f"delete from lake.raw.senate.disbursements.{delete}")  # noqa: S608
+    with open_lake("write") as con, pytest.raises((CheckError, ValueError), match=message):
+        build(con)
 
 
 def test_a_period_the_senate_gives_otherwise_is_refused(lake: Execute) -> None:

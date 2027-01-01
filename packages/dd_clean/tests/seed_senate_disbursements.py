@@ -141,7 +141,7 @@ _SHEET: Final = """
 86 450 04/01/2026 THRU|b
 94 450 09/30/2026|b
 86 40 Funding Year 2026|b
-102 40 SENATORS OFFICIAL PERSONNEL|b
+102 40 SENATORS OFFICIAL PERSONNEL AND OFFICE EXPENSE ACCOUNT|b
 102 240 Authorization
 102 380 1,000.00
 110 240 Supplementals
@@ -183,15 +183,35 @@ _SHEET: Final = """
 236 550 20.00
 244 300 TRAVEL AND TRANSPORTATION OF PERSONS|b
 244 550 60.50|b
-260 190 DOE, JOHN Q
-260 420 CLERK FROM JUL. 1
-260 550 700.00
-268 300 PERSONNEL COMP. FULL-TIME PERMANENT
+252 40 DV2
+252 120 05/07/2026
+252 190 THE SERGEANT
+252 420 TAXI
+252 550 5.00
+260 420 TAXI
+260 550 -5.00
+268 190 DOE, JOHN Q
+268 420 CLERK FROM JUL. 1
 268 550 700.00
-276 300 NET PAYROLL EXPENSES|b
-276 550 700.00|b"""
+276 300 PERSONNEL COMP. FULL-TIME PERMANENT
+276 550 700.00
+284 300 NET PAYROLL EXPENSES|b
+284 550 700.00|b"""
+_MAIL: Final = """
+50 200 OFFICIAL MAIL ALLOCATIONS AND MASS MAIL VOLUMES AND COSTS FOR THE QUARTER ENDING 6/30/25
+70 30 OFFICE
+70 180 FY 2026
+90 30 ROE
+90 180 $41,000.00
+90 380 0.010000
+90 480 20.50
+90 550 0.002500
+92 280 1,200
+100 30 RULES COMMITTEE
+100 280 0
+100 480 0.00"""
 """The pages of a report: how far down and across each text is, and whether it is bold. The sum for
-travel is half a dollar more than its lines."""
+travel is half a dollar more than its lines, and the heading for mail has the wrong year."""
 
 
 def _report() -> bytes:
@@ -206,7 +226,7 @@ def _report() -> bytes:
                 NameObject("/Encoding"): NameObject("/WinAnsiEncoding"),
             }
         )
-    for placed in (_SUMMARY, _SHEET):
+    for placed in (_SUMMARY, _SHEET, _MAIL):
         page = writer.add_blank_page(612, 792)
         shown: str = ""
         for line in placed.strip().splitlines():
@@ -226,7 +246,7 @@ def _report() -> bytes:
 _FILES: Final[list[tuple[str, str, bytes]]] = [
     (SIGNED, f"{SIGNED}.pdf", _report()),
     (SIGNED, f"{SIGNED}-1.pdf", pdf(["Part I"])),
-    (SIGNED, f"{SIGNED}-2.pdf", pdf(["Part II"])),
+    (SIGNED, f"{SIGNED}-2.pdf", pdf(["Part II"], ["Section D"])),
     (SERIES, f"{SERIES}-pt1.pdf", pdf(["Part I of the series"])),
     (SERIES, f"{SERIES}-pt1.htm", _COVER),
     (SCAN, f"{SCAN}.pdf", pdf(["Expenditures"])),

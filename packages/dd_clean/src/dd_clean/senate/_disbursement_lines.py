@@ -1,15 +1,16 @@
-"""The lines of the typeset reports: each payment, each person's pay and the accounts they are in.
+"""The lines of the typeset reports: payments, each person's pay, balance sheets and mail.
 
 ``_disbursement_reader`` reads a PDF, and the tables here hold what it found, with what the report
 adds up to beside what was read. They depend on the files alone and a report takes a minute, so as
 the documents (``dd_clean._documents``) they are not replaced whole: a build reads the reports
 landed since the last one, and all of them again when ``PARSER`` is raised. The columns:
-``incubator/V92__data_senate_disbursements_lines.sql``; the rules:
+``incubator/V92__data_senate_disbursements_lines.sql`` and ``V93``; the rules:
 ``docs/knowledge-base/senate/disbursements/clean_tables.md``.
 """
 
 import hashlib
 import logging
+import re
 from collections import defaultdict
 from collections.abc import Iterator, Sequence
 from concurrent.futures import Future, ProcessPoolExecutor, as_completed
@@ -26,6 +27,7 @@ from loguru import logger
 
 from dd_clean._lake import Declared, LakeFrame, Table, columns, landed
 from dd_clean._polars import read, replace_together, snapshot
+from dd_clean.senate._disbursement_pictures import typed
 from dd_clean.senate._disbursement_reader import (
     SUMMED,
     Line,
@@ -35,7 +37,7 @@ from dd_clean.senate._disbursement_reader import (
     read_report,
 )
 from dd_clean.senate._disbursement_scans import NAME
-from dd_clean.senate._typeset_pages import Face, Run, read_page
+from dd_clean.senate._typeset_pages import Face, Run, is_picture, read_page
 from dd_scrape._documents import COLUMNS
 from duckdata import LINEAGE
 from duckdata.registry import table
@@ -51,7 +53,25 @@ SOMETIMES: Final = (
     "WHEN ACTUALLY EMPLOYED (WAE)",
 )
 """The classes of pay whose people a report names, always and in some accounts."""
-PARSER: Final = 1
+NUMBERS: Final = (
+    ("COMPENSATION OF MEMBERS", "0100"), ("ALLOWANCES OF THE VICE PRES", "0107"),
+    ("REPRESENTATION ALLOWANCES", "0108"), ("SALARIES, OFFICERS", "0110"),
+    ("NEXT OF KIN", "0115"), ("MISCELLANEOUS ITEMS", "0123"),
+    ("SECRETARIES FOR THE MAJORITY", "0172"), ("BUSINESS CONTINUITY", "0175"),
+    ("FELLOWSHIPS", "0176"), ("SECRETARY OF THE SENATE", "0126"),
+    ("SERGEANT AT ARMS AND DOORKEEPER", "0127"), ("INQUIRIES AND INVESTIGATIONS", "0128"),
+    ("NARCOTICS", "0129"), ("PERSONNEL AND OFFICE EXPENSE", "0130"), ("STATIONERY", "0140"),
+    ("LEGAL COUNSEL", "0171"), ("CAPITOL GUIDE", "0174"), ("JOINT ECONOMIC", "0181"),
+    ("SETTLEMENTS", "0184"), ("LEGISLATIVE COUNSEL", "0185"), ("INAUGURAL", "0186"),
+    ("ACCESSIBILITY", "0190"), ("STATEMENT OF APPROPRIATIONS", "0199"),
+    ("COMPUTER CENTER", "4046"), ("TH PROMOTION", "4051"), ("PUBLIC RECORDS", "4052"),
+    ("GIFT SHOP", "4062"), ("PHOTOGRAPHIC", "4086"), ("RECORDING STUDIO", "4087"),
+    ("PAGE RESIDENCE", "4101"), ("HAIR CARE", "4326"),
+)  # fmt: skip
+"""What the titles on the balance sheets have in them, which have no number, and the number of the
+appropriation in the summary; the first that fits."""
+INAUGURATION: Final = "0186"
+PARSER: Final = 2
 """To be raised with every change of what the reader finds: a build then reads all reports again."""
 type ParseStatus = Literal["exact", "differs", "failed", "not parsed", "not landed"]
 """Every line has a place and every printed sum is that of its lines; not so; the reader gave up; a
@@ -90,6 +110,8 @@ class Appropriations(TypedDict, closed=True):
     appropriation_no: nw.String
     appropriation: nw.String
     funding_year: nw.String
+    first_funding_year: nw.Int32
+    last_funding_year: nw.Int32
     is_total: nw.Boolean
     available_usd: nw.Float64
     supplementals_usd: nw.Float64
@@ -111,9 +133,13 @@ class Accounts(TypedDict, closed=True):
     page_no: nw.Int32
     period_start: nw.Date
     period_end: nw.Date
+    sheet_period_end: nw.Date
     office: nw.String
+    appropriation_no: nw.String
     appropriation: nw.String
     funding_year: nw.String
+    first_funding_year: nw.Int32
+    last_funding_year: nw.Int32
     funding_title: nw.String
     authorization_usd: nw.Float64
     supplementals_usd: nw.Float64
@@ -197,12 +223,31 @@ class Salaries(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
+class MailAllocations(TypedDict, closed=True):
+    """The columns of ``lake.data.senate.disbursements.mail_allocations``."""
+
+    document_id: nw.String
+    line_no: nw.Int32
+    page_no: nw.Int32
+    quarter_end: nw.Date
+    office: nw.String
+    allocation_usd: nw.Float64
+    pieces: nw.Int32
+    pieces_per_capita: nw.Float64
+    cost_usd: nw.Float64
+    cost_per_capita_usd: nw.Float64
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
 type ParsedDocumentsRows = Annotated[pl.DataFrame, ParsedDocuments]
 type AppropriationsRows = Annotated[pl.DataFrame, Appropriations]
 type AccountsRows = Annotated[pl.DataFrame, Accounts]
 type AccountExpensesRows = Annotated[pl.DataFrame, AccountExpenses]
 type LinesRows = Annotated[pl.DataFrame, Lines]
 type SalariesRows = Annotated[pl.DataFrame, Salaries]
+type MailAllocationsRows = Annotated[pl.DataFrame, MailAllocations]
 
 PARSED_DOCUMENTS: Final = Table[LakeFrame, ParsedDocumentsRows](
     table("data", NAME, "parsed_documents"),
@@ -214,14 +259,18 @@ APPROPRIATIONS: Final = Table[LakeFrame, AppropriationsRows](
     table("data", NAME, "appropriations"),
     columns(Appropriations),
     ("document_id", "line_no"),
-    frozenset({"appropriation_no", "appropriation", "receipts_usd"}),
+    frozenset(
+        {"appropriation_no", "appropriation", "receipts_usd"}
+        | {"first_funding_year", "last_funding_year"}
+    ),
 )
 ACCOUNTS: Final = Table[LakeFrame, AccountsRows](
     table("data", NAME, "accounts"),
     columns(Accounts),
     ("document_id", "account_no"),
     frozenset(
-        {"funding_year", "funding_title", "rescissions_usd"}
+        {"appropriation_no", "funding_year", "funding_title", "rescissions_usd"}
+        | {"first_funding_year", "last_funding_year"}
         | {"lines_match", "sheet_matches", "salaries_match"}
     ),
 )
@@ -249,7 +298,13 @@ SALARIES: Final = Table[LakeFrame, SalariesRows](
     ("document_id", "salary_no"),
     frozenset({"funding_year", "employee", "position", "days_worked"}),
 )
-FOUND: Final = (APPROPRIATIONS, ACCOUNTS, ACCOUNT_EXPENSES, LINES, SALARIES)
+MAIL_ALLOCATIONS: Final = Table[LakeFrame, MailAllocationsRows](
+    table("data", NAME, "mail_allocations"),
+    columns(MailAllocations),
+    ("document_id", "line_no"),
+    frozenset({"allocation_usd", "pieces_per_capita", "cost_per_capita_usd"}),
+)
+FOUND: Final = (APPROPRIATIONS, ACCOUNTS, ACCOUNT_EXPENSES, LINES, SALARIES, MAIL_ALLOCATIONS)
 """The tables of what is in a report, in the order of ``Found.rows``; changed with ``PARSED``."""
 
 
@@ -278,14 +333,30 @@ def _day(printed: str | None) -> date | None:
     return datetime.strptime(printed, "%m/%d/%Y").date() if printed else None  # noqa: DTZ007
 
 
-def tabulate(report: Report) -> Found:
-    """The rows of a report, and whether they add up to what it says itself."""
+def funding_years(printed: str | None, until: int, number: str | None) -> tuple[int, int] | None:
+    """The first and last year of ``printed``, in a report of the fiscal year ``until``.
+
+    ``2026``, ``2026-2028`` and ``2628`` are years, and ``X`` is none. ``2022`` has been both: a
+    year, or 2020 to 2022 in a report before it began. The inauguration has always had two years.
+    """
+    match re.findall(r"\d+", printed or ""):
+        case [year] if 2000 <= int(year) <= until and number != INAUGURATION:
+            return int(year), int(year)
+        case [years] if len(years) == 4:
+            return 2000 + int(years[:2]), 2000 + int(years[2:])
+        case [first, last]:
+            return int(first), int(last)
+        case _:
+            return None
+
+
+def tabulate(report: Report, start: date, end: date) -> Found:
+    """The rows of a report on ``start`` to ``end``, and whether they add up to what it says."""
     if not report.accounts:
         raise ValueError("no balance sheet found")
     sums: defaultdict[int, list[tuple[object, ...]]] = defaultdict(list)
     accounts: list[tuple[object, ...]] = []
     office: dict[int, tuple[str, str | None]] = {}
-    period: dict[int, tuple[date | None, date | None]] = {}
     lines_of: defaultdict[int, list[Line]] = defaultdict(list)
     people_of: defaultdict[int, list[int]] = defaultdict(list)
     printed_of: defaultdict[int, list[Subtotal]] = defaultdict(list)
@@ -299,7 +370,7 @@ def tabulate(report: Report) -> Found:
     for account in report.accounts:
         no: int = account.account_no
         office[no] = (account.office, account.funding_year)
-        period[no] = (_day(account.period_start), _day(account.period_end))
+        number: str | None = next((n for of, n in NUMBERS if of in account.appropriation), None)
         by_label: dict[str, Sheet] = {s.label.partition(" AS OF ")[0]: s for s in account.sheet}
         funds: list[int | None] = [
             next((s.funds for label, s in by_label.items() if label.startswith(start)), None)
@@ -352,8 +423,10 @@ def tabulate(report: Report) -> Found:
         ]  # fmt: skip
         accounts.append(
             (
-                no, account.page_no, *period[no], account.office, account.appropriation,
-                account.funding_year, account.funding_title, *(_usd(f) for f in funds),
+                no, account.page_no, start, end, _day(account.period_end), account.office, number,
+                account.appropriation, account.funding_year,
+                *(funding_years(account.funding_year, end.year, number) or (None, None)),
+                account.funding_title, *(_usd(f) for f in funds),
                 _usd(total.period), _usd(total.to_date),
                 _usd(by_label["UNEXPENDED BALANCE"].to_date), len(lines), len(people),
                 _usd(sum(people)),
@@ -362,7 +435,7 @@ def tabulate(report: Report) -> Found:
                 and sum(f or 0 for f in funds[:4]) == funds[4],
                 lines_match if has_lines else None,
                 sheet_matches if has_lines else None,
-sum(people) in pay if people else None,
+                sum(people) in pay if people else None,
             )
         )  # fmt: skip
     matched: int = sum(s.cents == s.read_cents for s in report.subtotals)
@@ -385,7 +458,9 @@ sum(people) in pay if people else None,
             [
                 (
                     n, a.page_no, a.appropriation_no, a.title,
-                    a.funding_year, a.funding_year == "TOTALS", *map(_usd, a[4:]),
+                    a.funding_year,
+                    *(funding_years(a.funding_year, end.year, a.appropriation_no) or (None, None)),
+                    a.funding_year == "TOTALS", *map(_usd, a[4:]),
                 )
                 for n, a in enumerate(report.appropriations, 1)
             ],
@@ -401,31 +476,53 @@ sum(people) in pay if people else None,
             ],
             [
                 (
-                    n, s.page_no, s.account_no, *office[s.account_no], *period[s.account_no],
+                    n, s.page_no, s.account_no, *office[s.account_no], start, end,
                     s.employee, s.position, s.worked, _usd(s.cents),
                 )
                 for n, s in enumerate(report.salaries, 1)
+            ],
+            [
+                (
+                    n, m.page_no,
+                    date((end if m.quarter[0] <= end.month else start).year, *m.quarter), m.office,
+                    _usd(m.allocation), m.pieces, m.pieces_per_head, _usd(m.cost), m.cost_per_head,
+                )
+                for n, m in enumerate(report.mail, 1)
             ],
         ),
     )  # fmt: skip
 
 
-def parse(file: Path) -> Found:
+def parse(file: Path, package_id: str, start: date, end: date) -> Found:
     """What ``file`` comes to, in a process of its own; ``failed`` where the reader gives up."""
     logging.getLogger("pypdf").setLevel(logging.CRITICAL)
     reader = pypdf.PdfReader(file)
     faces: dict[int, Face] = {}
+    by_hand: dict[int, list[Run]] = typed(package_id)
 
-    def pages() -> Iterator[tuple[int, list[Run]]]:
+    def pages() -> Iterator[tuple[int, list[Run], bool]]:
         for page_no, page in enumerate(reader.pages, 1):
-            yield page_no, read_page(page, faces)
+            runs: list[Run] = read_page(page, faces)
+            if page_no in by_hand:
+                yield page_no, by_hand[page_no], False
+            else:  # a page with text beside its folio is none that is looked at
+                yield page_no, runs, len(runs) < 3 and is_picture(page)
             if page_no % 64 == 0:  # it keeps every object it has read
                 reader.resolved_objects.clear()
 
     try:
-        return tabulate(read_report(pages()))
+        found: Found = tabulate(read_report(pages()), start, end)
     except Exception as e:  # noqa: BLE001 - a bad file can raise anything
         return Found("failed", f"{type(e).__name__}: {e}", NO_COUNTS, None, ([],) * len(FOUND))
+    if shown := [page_no for page_no, runs in by_hand.items() if runs]:
+        found = found._replace(
+            note="; ".join(
+                part
+                for part in (found.note, f"pages {shown} are pictures, typed by a person")
+                if part
+            )
+        )
+    return found
 
 
 def write_lines(
@@ -433,9 +530,10 @@ def write_lines(
 ) -> dict[str, int]:
     """Bring the tables up to the counted PDFs of ``report_parts``; the rows each then has.
 
-    Read are the signed reports that have landed and that the tables lack, or hold of another file
-    or parser; of every other PDF ``parsed_documents`` says why it is not read. A transaction per
-    report, and a build killed goes on where it stopped. A script that calls this needs
+    ``report_parts`` has the ``period_start`` and ``period_end`` of its report too. Read are the
+    signed reports that have landed and that the tables lack, or hold of another file or parser; of
+    every other PDF ``parsed_documents`` says why it is not read. A transaction per report, and a
+    build killed goes on where it stopped. A script that calls this needs
     ``if __name__ == "__main__"``.
     """
     raw: Table = landed(table("raw", NAME, "documents"), COLUMNS)
@@ -446,6 +544,8 @@ def write_lines(
         .select(
             *key,
             "page_count",
+            "period_start",
+            "period_end",
             parser_version=pl.lit(PARSER, pl.Int32()),
             parse_status=pl.when(~pl.col("is_landed")).then(pl.lit("not landed"))
             .when(pl.col("edition") == "scan").then(pl.lit("not parsed")),
@@ -518,8 +618,8 @@ def write_lines(
     ):
         for lot in reports.iter_slices(workers * 2):
             waiting: dict[Future[Found], str] = {}
-            for n, (document_id, sha256) in enumerate(
-                lot.select("document_id", "sha256").iter_rows()
+            for n, (document_id, sha256, start, end) in enumerate(
+                lot.select("document_id", "sha256", "period_start", "period_end").iter_rows()
             ):
                 parts: pl.DataFrame = (
                     read(
@@ -537,7 +637,9 @@ def write_lines(
                     raise ValueError(f"{document_id} has been put together wrong")
                 file: Path = Path(aside, str(n))
                 file.write_bytes(sent)
-                waiting[pool.submit(parse, file)] = document_id
+                waiting[pool.submit(parse, file, document_id.removesuffix(".pdf"), start, end)] = (
+                    document_id
+                )
             for done in as_completed(waiting):
                 found: Found = done.result()
                 document_id = waiting[done]

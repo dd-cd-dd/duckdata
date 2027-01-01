@@ -34,7 +34,7 @@ comment on column lake.data.senate.disbursements.parsed_documents.report_id is
 comment on column lake.data.senate.disbursements.parsed_documents.parse_status is
 'exact, differs, failed, not parsed (a scan) or not landed';
 comment on column lake.data.senate.disbursements.parsed_documents.status_note is
-'Why it failed, or what it lacks';
+'Why it failed, what it lacks, or which pages a person typed';
 comment on column lake.data.senate.disbursements.parsed_documents.parser_version is
 'Version of the reader; a newer one reads the PDF again';
 comment on column lake.data.senate.disbursements.parsed_documents.sha256 is
@@ -54,7 +54,7 @@ comment on column lake.data.senate.disbursements.parsed_documents.matched_sum_co
 comment on column lake.data.senate.disbursements.parsed_documents.summary_matches is
 'Whether appropriations come to the total below them; null if none was read';
 comment on column lake.data.senate.disbursements.parsed_documents.unread_count is
-'Lines of print that fit no column';
+'Lines of print that fit no column, and pages that are pictures';
 comment on column lake.data.senate.disbursements.parsed_documents.unread_text is
 'Those lines, each after its page number';
 comment on column lake.data.senate.disbursements.parsed_documents.dd_effective_date is
@@ -71,6 +71,8 @@ create table lake.data.senate.disbursements.appropriations (
     appropriation_no varchar,
     appropriation varchar,
     funding_year varchar not null,
+    first_funding_year integer,
+    last_funding_year integer,
     is_total boolean not null,
     available_usd double not null,
     supplementals_usd double not null,
@@ -101,6 +103,10 @@ comment on column lake.data.senate.disbursements.appropriations.appropriation is
 'Title of the appropriation; null for the total';
 comment on column lake.data.senate.disbursements.appropriations.funding_year is
 '2026, 2628 for 2026 to 2028, X for no year, or TOTALS';
+comment on column lake.data.senate.disbursements.appropriations.first_funding_year is
+'First fiscal year the money is for; null if for no year';
+comment on column lake.data.senate.disbursements.appropriations.last_funding_year is
+'Last fiscal year the money is for; null if for no year';
 comment on column lake.data.senate.disbursements.appropriations.is_total is
 'Whether it is the report''s sum of the other rows';
 comment on column lake.data.senate.disbursements.appropriations.available_usd is
@@ -130,9 +136,13 @@ create table lake.data.senate.disbursements.accounts (
     page_no integer not null,
     period_start date not null,
     period_end date not null,
+    sheet_period_end date not null,
     office varchar not null,
+    appropriation_no varchar,
     appropriation varchar not null,
     funding_year varchar,
+    first_funding_year integer,
+    last_funding_year integer,
     funding_title varchar,
     authorization_usd double not null,
     supplementals_usd double not null,
@@ -166,15 +176,23 @@ comment on column lake.data.senate.disbursements.accounts.account_no is
 comment on column lake.data.senate.disbursements.accounts.page_no is
 'Page of the PDF the sheet is on, from 1';
 comment on column lake.data.senate.disbursements.accounts.period_start is
-'First day of the period, as the sheet says';
+'First day of the report''s period';
 comment on column lake.data.senate.disbursements.accounts.period_end is
-'Last day of the period, as the sheet says';
+'Last day of the report''s period';
+comment on column lake.data.senate.disbursements.accounts.sheet_period_end is
+'Last day as the sheet has it, a misprint where not period_end';
 comment on column lake.data.senate.disbursements.accounts.office is
 'Senator, committee, officer or fund, as printed; spelling varies';
+comment on column lake.data.senate.disbursements.accounts.appropriation_no is
+'Its number in appropriations, which the sheet lacks; found by its title';
 comment on column lake.data.senate.disbursements.accounts.appropriation is
 'Appropriation it is paid from, as printed on the sheet';
 comment on column lake.data.senate.disbursements.accounts.funding_year is
 '2026, 2628 or 2026-2028, X for no year; null if a resolution is named';
+comment on column lake.data.senate.disbursements.accounts.first_funding_year is
+'First fiscal year the money is for; null if no year or a resolution';
+comment on column lake.data.senate.disbursements.accounts.last_funding_year is
+'Last fiscal year the money is for; null if no year or a resolution';
 comment on column lake.data.senate.disbursements.accounts.funding_title is
 'Resolution or committee funding printed instead of a year';
 comment on column lake.data.senate.disbursements.accounts.authorization_usd is
@@ -188,9 +206,9 @@ comment on column lake.data.senate.disbursements.accounts.rescissions_usd is
 comment on column lake.data.senate.disbursements.accounts.available_usd is
 'Net funds available, in dollars: the four before it';
 comment on column lake.data.senate.disbursements.accounts.net_expenditures_usd is
-'Net expenditures of the period, in dollars';
+'Net expenditures of the period, in dollars; negative is spent';
 comment on column lake.data.senate.disbursements.accounts.net_expenditures_to_date_usd is
-'Net expenditures of the funding year so far, in dollars';
+'Net expenditures of the funding year so far, in dollars; negative is spent';
 comment on column lake.data.senate.disbursements.accounts.unexpended_usd is
 'Unexpended balance at the end, in dollars';
 comment on column lake.data.senate.disbursements.accounts.line_count is
@@ -303,7 +321,7 @@ comment on column lake.data.senate.disbursements.lines.office is
 comment on column lake.data.senate.disbursements.lines.funding_year is
 'Funding year of that account';
 comment on column lake.data.senate.disbursements.lines.expense_kind is
-'Name of the sum below it; null if none is printed';
+'Name of the sum below it; null if it is in none';
 comment on column lake.data.senate.disbursements.lines.document_number is
 'The Senate''s number for the voucher or payment';
 comment on column lake.data.senate.disbursements.lines.document_line_no is
@@ -365,9 +383,9 @@ comment on column lake.data.senate.disbursements.salaries.office is
 comment on column lake.data.senate.disbursements.salaries.funding_year is
 'Funding year of that account';
 comment on column lake.data.senate.disbursements.salaries.period_start is
-'First day of the account''s period';
+'First day of the report''s period';
 comment on column lake.data.senate.disbursements.salaries.period_end is
-'Last day of the account''s period';
+'Last day of the report''s period';
 comment on column lake.data.senate.disbursements.salaries.employee is
 'LAST, FIRST MIDDLE as printed; null for pay with no name';
 comment on column lake.data.senate.disbursements.salaries.position is

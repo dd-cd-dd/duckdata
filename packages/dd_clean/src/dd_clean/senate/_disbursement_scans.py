@@ -20,6 +20,7 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._documents import documents_table
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace_together, snapshot
 from dd_scrape._documents import COLUMNS
@@ -324,9 +325,9 @@ def write_scans(
     """Bring ``SCANS`` up to the page texts that have landed; the rows each then has.
 
     ``files`` has the ``document_id``, ``package_id``, ``page_no`` and ``sha256`` of each page text
-    GPO now records. Read are those whose file has landed and which the tables lack, or hold of
-    another landing or as another page; those GPO has no more are deleted. Elements and attributes
-    of a file that no column has are logged, with their number: they stay in raw.
+    GPO now records. Read are those whose file is in ``documents`` and which the tables lack, or
+    hold of another landing or as another page; those GPO has no more are deleted. Elements and
+    attributes of a file that no column has are logged, with their number: they stay in raw.
     """
     raw: Table = landed(table("raw", NAME, "documents"), COLUMNS)
     version: int = snapshot(con)
@@ -340,6 +341,15 @@ def write_scans(
             rowid="row_id",
         )
         .join(files, on=["document_id", "sha256"])
+        .join(
+            read(
+                con,
+                documents_table(NAME),
+                columns=["document_id", "sha256", "dd_sourced_at"],
+                version=version,
+            ),
+            on=["document_id", "sha256", "dd_sourced_at"],
+        )
         .collect()
     )
     refuse(
