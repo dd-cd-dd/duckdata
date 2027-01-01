@@ -197,8 +197,8 @@ def test_the_next_run_lands_only_the_new_report_and_a_resumed_one_asks_for_nothi
         Landed(RESULTS, 1),
         Landed(SECTIONS, 2),
         Landed(TEXTS, 1),
-        Landed(TEXTS, 1),
         Landed(PDFS, 1),
+        Landed(TEXTS, 1),
         Landed(PDFS, 1),
     ]
     sent.clear()

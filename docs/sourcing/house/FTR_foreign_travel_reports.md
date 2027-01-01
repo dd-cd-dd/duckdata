@@ -102,7 +102,7 @@ limit 10;
 ### Landing
 
 - **One snapshot:** the Clerk's quarters are read oldest first. Then the form and the quarters of its two newest years are asked for again, until they read as before, at most three times. A day added to an older quarter meanwhile is found by the next run.
-- **The three lists land together,** in one transaction. Then, newest first: GPO's texts and the Clerk's, 100 to a transaction; GPO's PDFs of the daily edition; the Clerk's; the scans, in batches of 512 MB.
+- **The three lists land together,** in one transaction. Then the texts and the PDFs of GPO's daily edition, those of the Clerk, and the scans, the newest day first in each: texts 100 to a transaction, PDFs up to 512 MB.
 - **The two publishers are compared,** and a run logs the days that only one of them has.
 - **Units:** in `report_texts` a `filename`, in `documents` a `document_id`, in the others the whole list. The [current](../../dev/ARCHITECTURE.md#landings) landing is the one with the greatest `dd_sourced_at`.
 - **`--if-changed`** leaves out a list whose rows equal the current landing's, and a file the lake holds. It cannot see a file replaced at the same address.

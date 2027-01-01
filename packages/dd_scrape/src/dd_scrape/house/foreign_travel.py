@@ -557,11 +557,11 @@ def land_lists(run: Run, mode: Mode) -> tuple[pl.DataFrame, pl.DataFrame, list[L
 
 
 def chosen(results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...]) -> list[File]:
-    """Every file of the days ``wanted``, or of all: texts, then PDFs, then scans of whole days.
+    """Every file of the days ``wanted``, or of all, so that a run that stops has the most used.
 
-    Of both the texts and the PDFs the Record's come before the Clerk's, and the newest day first,
-    so that a run that stops has the most used. Of the bound Record a file is a whole day of the
-    House, some 30 MB, in which the reports are a few pages.
+    The daily Record's come first, then the Clerk's, each with its texts before its PDFs, then the
+    bound Record's, of which a file is a whole day of the House, some 30 MB, in which the reports
+    are a few pages. The newest day is the first of each.
     """
     files: set[File] = set()
     for day, *hrefs in results.select("printed", "pdf_href", "txt_href").iter_rows():
@@ -588,10 +588,10 @@ def chosen(results: pl.DataFrame, sections: pl.DataFrame, wanted: tuple[str, ...
     )
 
 
-def _group(file: File) -> tuple[bool, int]:
-    """Whether it is a PDF, and its place among the publishers' files: see ``chosen``."""
+def _group(file: File) -> tuple[int, bool]:
+    """Its publisher's place in the order of ``chosen``, and whether it is a PDF."""
     place: int = 0 if file.name.startswith("CREC-") else 2 if file.name.startswith("GPO-") else 1
-    return file.name.endswith(".pdf"), place
+    return place, file.name.endswith(".pdf")
 
 
 def due(
@@ -704,7 +704,7 @@ def scrape(wanted: tuple[str, ...], run: Run, mode: Mode) -> list[Landed]:
     with open_lake() as con:
         lakes.require(con, "lake.raw.house.foreign_travel")
     results, sections, done = land_lists(run, mode)
-    for (is_pdf, _), group in groupby(chosen(results, sections, wanted), _group):
+    for (_, is_pdf), group in groupby(chosen(results, sections, wanted), _group):
         files: list[File] = [*group]
         if not is_pdf:
             done += land_texts(run, mode, files)
