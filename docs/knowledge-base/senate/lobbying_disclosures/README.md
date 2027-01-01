@@ -21,7 +21,7 @@ The House has the same filings: [its copy](../../house/lobbying_disclosures/READ
 
 1. **Amendments stand beside what they amend,** without naming it. Take the last by client and period, or one $2.6 million quarter counts as $36 million. [Amendments](amounts.md#amendments-stand-beside).
 2. **Income and expenses overlap.** An organisation's expenses include the fees that its firms report as income. [What must not be added](amounts.md#what-must-not-be-added).
-3. **A null amount is not zero.** It is under $5,000, or no activity, or for filings of before 2008 perhaps an amount that nobody copied from the page. [A null amount](amounts.md#a-null-amount).
+3. **A null amount is not zero.** It is under $5,000 ($10,000 to 2007), or no activity, or for filings of 2003 to 2007 perhaps an amount that nobody copied from the page. [A null amount](amounts.md#a-null-amount).
 4. **An amount is per client and period,** never per issue or lobbyist. [What the figure is](amounts.md#what-the-figure-is).
 5. **Registrant and client are as they stand today,** name included, in the oldest filing too. [Today's](identifiers_and_matching.md#the-registrant-and-client-are-todays).
 6. **Agencies are of the filing, not of the issue,** in all that was posted before 2021-02-14, though they stand under each issue. [Agencies](reading_the_fields.md#agencies-are-of-the-filing).

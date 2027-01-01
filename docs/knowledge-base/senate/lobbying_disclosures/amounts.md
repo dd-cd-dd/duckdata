@@ -47,9 +47,19 @@ For a lower bound count the first as 0, for an upper one as $5,000. Never drop t
 
 ### Amounts that are only in the document
 
-For old filings a null can also mean that **nobody copied the amount from the page**. Of the 22,582 reports with activity for 1999, 6,687 have none, and the record does not tell "less than $10,000" from "not transcribed". The [document](../../../sourcing/senate/LDA_lobbying_disclosure.md#not-collected) does, a PDF of page images.
+For old filings a null can also mean that **nobody copied the amount from the page**, and the record does not tell which. The [document](../../../sourcing/senate/LDA_lobbying_disclosure.md#not-collected) does, a PDF of page images. On 2027-01-01 we read 84 of those without an amount:
 
-By the API's counts of 2026-12-31, of 1,603,119 activity reports with activity 223,436 have no amount. Some 30,500 of those were posted before April 2008, when paper was still about: 27,044 to the end of 2007 and 3,537 in the three months after. Those depend on their document. There are some more, as PDFs were still posted in 2009, and how many of them truly state an amount is unverified. For the years in the lake, this counts them by kind of document:
+| Reports for | Read | How chosen | "Less than $10,000" | An amount | Neither |
+|---|---:|---|---:|---:|---:|
+| 1999 | 50 | At random from 6,687 | 49 | **0** | 1 |
+| 2000 to 2007 | 28 | All we had met, in clusters of one filer or day | 13 | **8**, of $20,000 to $100,000 | 7 |
+| 2008 by the record, posted in 2007 | 6 | All we had met | 6 | **0** | 0 |
+
+- **For 1999 a null is "less than $10,000",** as good as always: with none in 50, at most some 6% can have an amount.
+- **For 2003 to 2007 some amounts are missing from the record.** The eight are reports of 2003, 2005, 2006 and 2007. How many there are in all is unverified: 28 reports, four of them one firm's on one day, do not give a share.
+- **The type of an old record is not sure either.** Two of the 50 for 1999 have "No Lobbying Activity" ticked too, yet are typed as with activity; and among those for 2000 to 2007 are two letters and a blank registration form, filed as reports.
+
+How many there can be at most, by the API's counts of 2026-12-31: of 1,603,119 activity reports with activity 223,436 have no amount. Some 30,500 of those were posted before April 2008, when paper was still about: 27,044 to the end of 2007 and 3,537 in the three months after. There are some more, as PDFs were still posted in 2009. For the years in the lake, this counts them by kind of document:
 
 ```sql
 select
@@ -67,7 +77,7 @@ group by all
 order by all;
 ```
 
-**So totals for the years to 2007 are too low** by an unknown amount. Registrations never have one: the form does not ask.
+**So totals for 2003 to 2007 are too low,** by an unknown amount, and those for 1999 hardly. Registrations never have one: the form does not ask.
 
 ## Amendments stand beside
 
@@ -111,8 +121,10 @@ group by all;
 
 | Million dollars | All reports: income | Last reports: income | All reports: expenses | Last reports: expenses |
 |---|---:|---:|---:|---:|
-| 1999 | 890.2 | 834.8 | 919.7 | 844.6 |
+| 1999 | 890.2 | 834.7 | 919.7 | 844.6 |
 | 2016 | 1,460.6 | 1,385.9 | 2,644.9 | 2,344.8 |
+
+Reports for 1999 have a day and no time, and which of several of one day is last is arbitrary. Another tie-break moves the sums for 1999 by about a million: the clean tables, which [take the amendment first](clean_tables.md#which-filing-counts), give 834.5 and 845.5.
 
 The House's copy gives [1,388 and 2,348 for 2016](../../house/lobbying_disclosures/amounts.md#amendments-replace).
 
@@ -122,6 +134,7 @@ The House's copy gives [1,388 and 2,348 for 2016](../../house/lobbying_disclosur
 - **Subcontracts.** Firm A pays firm B to work for P. Both report, and P's money is in both.
 - **Dues.** An association's lobbying is in its expenses and, as the lobbying share of dues, in its members'.
 - **Methods.** Expenses by [method B or C](codes.md#expense-methods) take in state and grass-roots lobbying. 23% of the reports for 2016 that state a method use one of them.
+- **Contingent fees.** A fee that depends on the outcome is reported whole in the quarter it falls due, and as "less than $5,000" in those before, though the work was done in them ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), section 5). A single high quarter can be that.
 - **Half-years and quarters.** An amount for a period to 2007 is for six months.
 
 ## Impossible amounts

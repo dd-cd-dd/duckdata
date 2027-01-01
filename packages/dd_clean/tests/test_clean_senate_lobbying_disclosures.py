@@ -75,6 +75,12 @@ def test_a_part_read_to_its_end_with_a_record_missing_is_not_whole(lake: Execute
     ) == [(False, 1)]
 
 
+def test_a_crawl_that_has_only_landed_the_codes_builds(lake: Execute) -> None:
+    for leaf in ("filings", "contributions", "registrants", "clients", "lobbyists", "listings"):
+        lake(f"delete from lake.raw.{SENATE}.{leaf}")  # noqa: S608
+    assert built("select bool_or(is_complete), sum(records_here) from coverage") == [(False, 0)]
+
+
 def test_a_type_that_its_letters_do_not_say_is_refused(lake: Execute) -> None:
     lake(f"update lake.raw.{SENATE}.filings set filing_type_display = 'Recall'")  # noqa: S608
     with pytest.raises(SystemExit):

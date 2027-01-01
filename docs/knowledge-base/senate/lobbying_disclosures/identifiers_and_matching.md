@@ -29,13 +29,16 @@ Every filing repeats its registrant and client in full, **as they stand when the
 - **A name is not a key:** 42 names have more than one id.
 - **Numbers** run from 11 to 40,049,385 for 8,942 registrants and from 400,262,200 to 401,111,562 for 8,680.
 - **`dt_updated` begins with 2022-01-13,** when all entries were written anew (inference).
+- **After a merger** the firm that is left files the other's last reports in its name, and registers anew if it is a new body; a mere change of name goes on an LD-2, as "J&K, formerly reported as J" ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), section 5). So a client can move to another `registrant.id`, or a registrant change its name, without any change in who lobbies.
 - **An organisation and a firm are one kind.** Whether a registrant lobbies for itself is told by its filings: `expenses`, or `income`.
 
 ## Two numbers for a client
 
 - **`client.id` is LDA.gov's own,** one for each pair of registrant and client: 14,169 pairs for 1999, 18,516 for 2016, and no two alike.
 - **`client.client_id` is the number on the form.** The [Senate ID](https://www.senate.gov/legislative/Public_Disclosure/FAQs.htm) is `registrant-client`, such as `401103443-42725`. Alone it says nothing: `12` stands for a client of 5,713 registrants, and the 18,516 clients of 2016 have 1,848 numbers. With `registrant.id` it is unique.
-- **For clients entered since about 2022 the two are equal:** 12,474 of the 12,475 with the highest ids.
+- **New clients have the lower ids.** Those entered since mid-February 2022 count up from 44,400 and had reached 76,568 on 2027-01-01; the older ones have 100,000 to 213,852. So a high `client.id` is an old client.
+- **For the new ones the two numbers are equal:** 24,517 of the 24,535 on 2027-01-01, and one client has `13`.
+- **The other 17 have the text `New`** in place of `client_id`, which is why the raw column is text. 12 of them are the newest of all, and none was named by the filings read so far. They are probably clients whose registration is not done yet (inference). In the clean tables `client_senate_id` is then null.
 - **The same client at two firms has two ids.** In 2016 Comcast was the client of 36 registrants.
 
 ## One client, several registrants

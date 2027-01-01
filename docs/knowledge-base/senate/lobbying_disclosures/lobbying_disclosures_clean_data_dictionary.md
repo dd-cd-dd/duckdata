@@ -1,6 +1,6 @@
 # Senate lobbying disclosures: clean tables data dictionary (`duckdata.data.senate.lobbying_disclosures.*`)
 
-Derivation rules, checks, safe querying and what is left out: [clean_tables.md](clean_tables.md). Types from [V67](../../../../incubator/V67__data_senate_lobbying_disclosures.sql). Rows and shares are of a build on 2027-01-01 that had the filings for 1999 and 2016 and the contribution reports for 2016 alone: fields that few filings of 1999 fill are null in fewer once all years are in. "Raw" is the column, or the key inside its JSON, of [`duckdata.raw.senate.lobbying_disclosures`](lobbying_disclosures_data_dictionary.md) that a field is from.
+Derivation rules, checks, safe querying and what is left out: [clean_tables.md](clean_tables.md). Types from [V67](../../../../incubator/V67__data_senate_lobbying_disclosures.sql). Rows and shares are of a build on 2027-01-01 that had the filings for 1999 and 2016, the contribution reports for 2016 alone, all registrants, and 24,950 clients of LDA.gov's list: fields that few filings of 1999 fill are null in fewer once all years are in. "Raw" is the column, or the key inside its JSON, of [`duckdata.raw.senate.lobbying_disclosures`](lobbying_disclosures_data_dictionary.md) that a field is from.
 
 ## Tables
 
@@ -16,17 +16,17 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | [`duckdata.data.senate.lobbying_disclosures.contribution_reports`](#duckdatadatasenatelobbying_disclosurescontribution_reports) | Half-yearly reports of political giving (LD-203). One row per LD-203 report: `filing_uuid`. | 33,129 | `contributions` |
 | [`duckdata.data.senate.lobbying_disclosures.contributions`](#duckdatadatasenatelobbying_disclosurescontributions) | Political gifts by lobbyists and registrants. One row per gift and report: `filing_uuid`, `contribution_no`. | 182,253 | `contributions.contribution_items` |
 | [`duckdata.data.senate.lobbying_disclosures.registrants`](#duckdatadatasenatelobbying_disclosuresregistrants) | Firms and organisations that lobby. One row per registrant: `registrant_id`. | 17,622 | `registrants`, and `registrant` of the other four |
-| [`duckdata.data.senate.lobbying_disclosures.clients`](#duckdatadatasenatelobbying_disclosuresclients) | For whom registrants lobby. One row per client of a registrant: `client_id`. | 43,096 | `clients`, and `client` of `filings` |
+| [`duckdata.data.senate.lobbying_disclosures.clients`](#duckdatadatasenatelobbying_disclosuresclients) | For whom registrants lobby. One row per client of a registrant: `client_id`. | 55,396 | `clients`, and `client` of `filings` |
 | [`duckdata.data.senate.lobbying_disclosures.lobbyists`](#duckdatadatasenatelobbying_disclosureslobbyists) | People who lobby. One row per lobbyist of a registrant: `lobbyist_id`. | 27,501 | `lobbyists`, and `lobbyist` of `filings` and `contributions` |
 | [`duckdata.data.senate.lobbying_disclosures.codes`](#duckdatadatasenatelobbying_disclosurescodes) | Every code of LDA.gov, in words. One row per code of a list: `list`, `code`. | 731 | `constants` |
 | [`duckdata.data.senate.lobbying_disclosures.coverage`](#duckdatadatasenatelobbying_disclosurescoverage) | Which part of LDA.gov is here, and is it whole. One row per part of the crawl: `part`. | 53 | `listings` |
 | [`duckdata.data.senate.lobbying_disclosures.documents`](#duckdatadatasenatelobbying_disclosuresdocuments) | The filings as LDA.gov shows them. One row per document: `document_id`. | 0 | `documents` |
-| [`duckdata.data.senate.lobbying_disclosures.pages`](#duckdatadatasenatelobbying_disclosurespages) | The text of those documents. One row per page with text: `document_id`, `page_no`. | 0 | `documents` |
+| [`duckdata.data.senate.lobbying_disclosures.pages`](#duckdatadatasenatelobbying_disclosurespages) | The text of those documents. One row per page of a PDF: `document_id`, `page_no`. | 0 | `documents` |
 
 | All tables | |
 |---|---|
 | Rebuilt | The first 14 from one lake snapshot, replaced whole in one transaction; `documents` and `pages` after them, for the documents that are new or landed again. |
-| Text | As sent, less the white space around it. No table holds an empty string: null instead. |
+| Text | As sent, less the white space around it. No table holds an empty string, null instead, but for `pages.page_text`: a page without text has `''`. |
 | Versions | `is_latest` is false on a filing that a later one replaced, and on its items. Filter it. |
 | Item numbers | The place in the filing's own list, from 1, without gaps. |
 | Names | Of registrants, clients and lobbyists: those of today, the same in every table. |
@@ -88,7 +88,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `is_registrant_address_changed` | boolean | Null in 34%. | Whether the filing says that the address is new. | `registrant_different_address` |
 | `document_url` | varchar | Always. | The filing as a web page or PDF; equals documents.url. | `filing_document_url` |
 | `document_media_type` | varchar | Always. | What that address serves: text/html or application/pdf. | `filing_document_content_type` |
-| `dd_effective_date` | date | Always. | UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day it was posted. Kept as sent where that day cannot be: 1905-06-24 on one filing. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with it. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -116,7 +116,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `lobbyists` | bigint | Always. | How many lobbyists are named. | `lobbyists` |
 | `foreign_entity_interest` | varchar | Null in 97.6%. | Interest of foreign entities in the issue, in the filer's words. | `foreign_entity_issues` |
 | `is_foreign_interest_asked` | boolean | Always. | False on LD-1, which does not ask, and on filings of before 2008. | `foreign_entity_issues` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -140,7 +140,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `lobbyist_name` | varchar | Null in <0.1%. | Their name now, as in lobbyists. | `lobbyist` |
 | `covered_position` | varchar | Null in 50%. | Former public office, in the filer's words; can be N/A. [How to read it](reading_the_fields.md#covered-positions). | `covered_position` |
 | `is_new` | boolean | Null in 33%. | Whether new on this filing; null where not stated. | `new` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -163,7 +163,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `entity_code` | varchar | Always. | LDA.gov's number of the body: 1 the Senate, 2 the House. [Most frequent](codes.md#houses-and-agencies). | `id` |
 | `entity_name` | varchar | Always. | The body, such as Treasury, Dept of. | `name` |
 | `has_entities_by_issue` | boolean | Always. | False if the bodies are those of the whole filing, as before 2021-02-14. [Why](reading_the_fields.md#agencies-are-of-the-filing). | `dt_posted` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -195,7 +195,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `principal_state_name` | varchar | Null in 95.2%. | That state in words. | `ppb_state_display` |
 | `principal_country_code` | varchar | Null in 0.2%. | Country of the main place of business. | `ppb_country` |
 | `principal_country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `ppb_country_display` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -230,7 +230,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `principal_state_name` | varchar | Null in 32%. | That state in words. | `ppb_state_display` |
 | `principal_country_code` | varchar | Null in 0.3%. | Country of the main place of business. | `ppb_country` |
 | `principal_country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `ppb_country_display` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -253,7 +253,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `conviction_date` | date | Can be null. | Day of the conviction; null if none or an impossible one is given. | `date` |
 | `conviction_date_text` | varchar | Can be null. | As sent. | `date` |
 | `conviction_description` | varchar | Can be null. | The offence, in the filer's words. | `description` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -301,7 +301,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `country_name` | varchar | Null in 0.3%. | That country in words. | `country_display` |
 | `document_url` | varchar | Always. | The report as a web page or PDF; equals documents.url. | `filing_document_url` |
 | `document_media_type` | varchar | Always. | What that address serves: text/html or application/pdf. | `filing_document_content_type` |
-| `dd_effective_date` | date | Always. | UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day it was posted. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with it. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -327,7 +327,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `amount_usd` | double | Can be null; none is. | The amount as reported; can be 0 or negative, a refund. [Impossible amounts](amounts.md#impossible-amounts). | `amount` |
 | `contribution_date` | date | Can be null; none is. | Day given; null if none or an impossible one is given. | `date` |
 | `contribution_date_text` | varchar | Can be null; none is. | As sent. | `date` |
-| `dd_effective_date` | date | Always. | As of its filing: UTC day of the API's answer. | `dd_effective_date` |
+| `dd_effective_date` | date | Always. | Eastern day its filing was posted, as sent. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov answered with its filing. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |
 
@@ -365,23 +365,23 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | Field | Type | Presence | Semantics | Raw |
 |---|---|---|---|---|
 | `client_id` | bigint | Always. | LDA.gov's id of the client at this registrant. | `id` |
-| `client_senate_id` | varchar | Can be null; none is. | Number of the client within its registrant; null while it has none. [Two numbers](identifiers_and_matching.md#two-numbers-for-a-client). | `client_id` |
+| `client_senate_id` | varchar | Null in <0.1%. | Number of the client within its registrant; null while it has none. [Two numbers](identifiers_and_matching.md#two-numbers-for-a-client). | `client_id` |
 | `client_name` | varchar | Always. | The client. | `name` |
 | `registrant_id` | bigint | Always. | Who lobbies for it; joins registrants. | `registrant.id` |
-| `registrant_house_id` | varchar | Null in 21%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |
+| `registrant_house_id` | varchar | Null in 23%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |
 | `registrant_name` | varchar | Always. | That registrant's name now. | `registrant.name` |
-| `client_description` | varchar | Null in 41%. | Its business, in the filer's words. | `general_description` |
-| `is_self_lobbying` | boolean | Null in 49%. | Whether the registrant lobbies for itself; null where not stated. | `client_self_select` |
-| `is_client_government_entity` | boolean | Null in 53%. | Whether it is a state or local government; null where not stated. | `client_government_entity` |
-| `effective_date` | date | Null in 10%. | The client's effective date today; null if none or an impossible one is given. | `effective_date` |
+| `client_description` | varchar | Null in 32%. | Its business, in the filer's words. | `general_description` |
+| `is_self_lobbying` | boolean | Null in 38%. | Whether the registrant lobbies for itself; null where not stated. | `client_self_select` |
+| `is_client_government_entity` | boolean | Null in 63%. | Whether it is a state or local government; null where not stated. | `client_government_entity` |
+| `effective_date` | date | Null in 8.1%. | The client's effective date today; null if none or an impossible one is given. | `effective_date` |
 | `effective_date_text` | varchar | Null in 0.2%. | As sent: 1899-12-30 and 1950-12-30 stand for no date. | `effective_date` |
-| `state_code` | varchar | Null in 16%. | State of its address. | `state` |
-| `state_name` | varchar | Null in 16%. | That state in words. | `state_display` |
-| `country_code` | varchar | Null in 1.0%. | Country of its address. | `country` |
+| `state_code` | varchar | Null in 13%. | State of its address. | `state` |
+| `state_name` | varchar | Null in 13%. | That state in words. | `state_display` |
+| `country_code` | varchar | Null in 0.8%. | Country of its address. | `country` |
 | `country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `country_display` |
-| `principal_state_code` | varchar | Null in 32%. | State of its main place of business. | `ppb_state` |
-| `principal_state_name` | varchar | Null in 32%. | That state in words. | `ppb_state_display` |
-| `principal_country_code` | varchar | Null in 1.0%. | Country of its main place of business. | `ppb_country` |
+| `principal_state_code` | varchar | Null in 26%. | State of its main place of business. | `ppb_state` |
+| `principal_state_name` | varchar | Null in 26%. | That state in words. | `ppb_state_display` |
+| `principal_country_code` | varchar | Null in 0.8%. | Country of its main place of business. | `ppb_country` |
 | `principal_country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `ppb_country_display` |
 | `is_in_list` | boolean | Always. | Whether the API's own list had it; if not, a filing did. | computed |
 | `unlisted_date` | date | Null in all so far. | Day a later scrape no longer found it at LDA.gov; null while listed. | `unlisted` |
@@ -431,7 +431,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `part` | varchar | Always. | The endpoint and, of filings and contributions, the year. | `part` |
 | `endpoint` | varchar | Always. | filings, contributions, registrants, clients or lobbyists. | `part` |
 | `report_year` | bigint | Null in 11%. | Year of its filings; null for the directories. | `part` |
-| `is_complete` | boolean | Always. | Whether all of it has landed. If not, sums and is_latest can change. | `kind` |
+| `is_complete` | boolean | Always. | Whether it was read to its end and no record LDA.gov counts was missing then. If not, sums and is_latest can change. | `kind`, `count`, `records` |
 | `posted_through_date` | date | Null in 94.3%. | Last day of posting asked for; null for the directories. | `posted_to` |
 | `records_stated` | bigint | Null in 92.5%. | How many records LDA.gov said it has; null until complete. | `count` |
 | `records_missing` | bigint | Null in 92.5%. | How many of those it did not show; null until complete. | `count`, `records` |
@@ -465,7 +465,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 |---|---|---|---|---|
 | `document_id` | varchar | Always. | The filing_uuid of its filing or contribution report. | `document_id` |
 | `page_no` | integer | Always. | Page of the document, from 1. | computed |
-| `page_text` | varchar | Always. | Its text. | computed |
+| `page_text` | varchar | Always. | Its text, `''` where the page holds none. | computed |
 | `dd_effective_date` | date | Always. | UTC day of dd_as_at_date. | `dd_effective_date` |
 | `dd_as_at_date` | timestamptz | Always. | When LDA.gov served the document. | `dd_as_at_date` |
 | `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed it. | `dd_sourced_at` |

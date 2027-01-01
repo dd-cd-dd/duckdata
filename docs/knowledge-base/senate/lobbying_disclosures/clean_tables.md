@@ -44,9 +44,25 @@ Columns that the [House's tables](../../house/lobbying_disclosures/clean_tables.
 
 - **The amendment box is not asked for.** Of the 4,953 reports that a later one replaced, 971 were replaced by one without it. This is our reading; the Senate states no rule.
 - **Filings of 1999 have a day and no time.** Of two on one day, an amendment counts as the later. What that leaves open goes by `filing_uuid`, which says nothing about time, and `is_version_order_known` is false: 158 of the latest reports for 1999, none for 2016.
-- **Some of those are no versions of each other.** Liz Robbins Associates filed ten reports for Final Analysis for the second half of 1999, mostly on one day, eight of them with an amount and no two alike. Only the last counts, of $0. To see such groups, filter `not is_version_order_known`.
+- **Some of the replaced are no versions of each other,** and their money is lost to `is_latest`. Liz Robbins Associates filed ten reports for Final Analysis for the second half of 1999, mostly on one day, eight of them with an amount and no two alike. Only the last counts, of $0. Two filters find what to look at:
+  - `not is_version_order_known`: posted on one day.
+  - A report replaced by one that is not marked an amendment, in the query below. There are 300 for 1999, of $15.2 million, and 495 for 2016, of $12.2 million. Many of them only say the same again: 42 and 24 differ in amount from the one that counts.
+- **A report filed a season later may be for another year,** its year mistyped (inference). 118 of the 300 for 1999 were replaced 150 days later or more, $8.2 million in all.
 - **A filing posted on a day that cannot be** goes first, or last if it is an amendment, with `is_version_order_known` false.
 - **It needs the whole year.** While `coverage.is_complete` is false for a year, a later filing can still turn up.
+
+```sql
+-- reports that a later one replaced without being marked an amendment: new versions, or matters of their own?
+select
+    a.registrant_name, a.client_name, a.report_period, a.posted_date,
+    coalesce(a.income_usd, a.expenses_usd) as replaced_usd,
+    b.posted_date as next_posted_date,
+    coalesce(b.income_usd, b.expenses_usd) as next_usd
+from duckdata.data.senate.lobbying_disclosures.filings as a
+join duckdata.data.senate.lobbying_disclosures.filings as b on b.filing_uuid = a.replaced_by_filing_uuid
+where a.form = 'LD-2' and a.report_year = 1999 and a.is_version_order_known and not b.is_amendment
+order by replaced_usd desc nulls last;
+```
 
 ## Querying safely
 
@@ -58,7 +74,7 @@ Columns that the [House's tables](../../house/lobbying_disclosures/clean_tables.
 - **Count bodies by filing, not by issue,** where `has_entities_by_issue` is false: each issue then repeats the [bodies of the whole filing](reading_the_fields.md#agencies-are-of-the-filing). For 2016 that is 537,670 rows for 172,130 contacts.
 - **`lobbyist_id` is not a person,** and the same company at two firms is two `client_id` ([identifiers](identifiers_and_matching.md)).
 - **Look at the top of a ranking.** Some [amounts](amounts.md#impossible-amounts) cannot be right, and stay as filed.
-- **Ask `coverage` first** whether the years you want are whole.
+- **Ask `coverage` first** whether the years you want are whole. `is_complete` is false until a part was read to its end with none of the records LDA.gov counts missing; `records_missing` says how many were.
 
 ```sql
 select part, is_complete, records_here, records_stated, posted_through_date
@@ -171,21 +187,21 @@ Every raw table and column goes somewhere, but for those [left out](#deliberatel
 | `filing_type` | The code as sent, its name, `form`, `is_amendment`, `is_termination`, `is_no_activity` |
 | `dt_posted`, `dt_updated` | New York time, which is the offset they are sent in. `posted_at` is null before 1996 or after the day it was read: one filing for 1999, of `1905-06-24` |
 | `dt_posted` before the period it is for | Kept, with `is_posted_before_period`. Either the day or the year is wrong, or the client left and was reported ahead (inference) |
-| `client.effective_date`, `termination_date`, `contribution_items[].date`, `conviction_disclosures[].date` | The day, and the text. Null before 1996 (convictions: 1950) or more than two years after it was read (gifts, convictions: after it was read). `1899-12-30` and `1950-12-30` stand for no date on 4,374 clients |
+| `client.effective_date`, `termination_date`, `contribution_items[].date`, `conviction_disclosures[].date` | The day, and the text. Null before 1996 (convictions: 1950) or more than two years after it was read (gifts, convictions: after it was read). `1899-12-30` and `1950-12-30` stand for no date on 4,377 clients |
 | `income`, `expenses`, `amount`, `contribution`, `ownership_percentage` | Numbers; the cents are kept |
 | `expenses_method`, `expenses_method_display` | One letter, `A` to `C`, which old filings have in capitals and newer ones not; and a short name of ours |
 | `registrant_country`, `registrant_ppb_country`, `registrant_state` | Sent as a name or a code alone; the other is looked up in `codes`. Canadian provinces are in no list, so their code is their name |
 | `lobbying_activities[].foreign_entity_issues` | The text, and `is_foreign_interest_asked`, which tells a blank answer from a form that does not ask |
 | `client.client_id` | `client_senate_id`. LDA.gov writes `New` for a client that has no number yet, which is null here |
 | `constants` | `codes` |
-| `listings` | `coverage`, a row per part. Parts that have not landed are in it |
+| `listings` | `coverage`, a row per part. Parts that have not landed are in it. The codes are not: `constants` lands whole, or not at all, and has no row in `listings` |
 | `unlisted` | `unlisted_date` on the record itself. It stays, and is not `is_latest` |
-| `documents` | `documents`, and `pages` with their text |
+| `documents` | `documents`, and `pages` with the text of PDFs. A web page has the `text_status` `not_pdf` and no pages |
 | Lineage | As in raw. In a directory that of the record that gave the state; of registrants, the effective day is that of `updated_at` |
 
 ## How it is written
 
-`just build senate lobbying_disclosures` reads one snapshot of the lake, and of each record the current landing, and replaces the 14 tables in one transaction. It builds from whatever has landed: after a crawl that stopped half-way it is right for what is there, and a table that nothing feeds is empty. It took 10 s and 1.8 GB for the 103,691 filings here. With 15 times as many, near the number of all years, the same selects took 40 s and 4.1 GB; DuckDB spills to disk beyond.
+`just build senate lobbying_disclosures` reads one snapshot of the lake, and of each record the current landing, and replaces the 14 tables in one transaction. It builds from whatever has landed: after a crawl that stopped half-way it is right for what is there, and a table that nothing feeds is empty. It took 10 s and 1.8 GB for the 103,691 filings here. With nothing but `constants` landed it builds too, and every other table is empty. With 15 times as many, near the number of all years, the same selects took 40 s and 4.1 GB; DuckDB spills to disk beyond.
 
 ```sh
 just scrape --if-changed senate lobbying_disclosures

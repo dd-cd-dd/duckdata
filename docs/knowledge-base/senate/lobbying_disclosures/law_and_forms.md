@@ -103,7 +103,12 @@ Lines of the [printed form](https://lda.gov/filings/public/filing/1ac8f302-e755-
 
 ### What the API leaves out
 
-No key of a filing holds lines 23, 24, 26 and 28. So **the API does not say when a lobbyist stopped working for a client**, and the last report that names one is the best sign of it. The lines are in the filing's [document](../../../sourcing/senate/LDA_lobbying_disclosure.md#not-collected), and as columns in the House's copy, `updates_inactive_lobbyists` and its neighbours ([House dictionary](../../house/lobbying_disclosures/lobbying_disclosures_data_dictionary.md)).
+No key of a filing holds lines 23, 24, 26 and 28. So **the API does not say when a lobbyist stopped working for a client**, and the last report that names one is the best sign of it. It is a weak one, for two reasons:
+
+- **A lobbyist who did nothing in a quarter is left off that report** without having left, if more work is expected ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), section 6). Look for the name in later quarters before taking it as gone.
+- **Who leaves in a quarter is on its report all the same** if they lobbied in it: [listed and delisted at once](https://www.senate.gov/legislative/common/generic/deregistration.htm). A termination delists everybody.
+
+The lines are in the filing's [document](../../../sourcing/senate/LDA_lobbying_disclosure.md#not-collected), and as columns in the House's copy, `updates_inactive_lobbyists` and its neighbours ([House dictionary](../../house/lobbying_disclosures/lobbying_disclosures_data_dictionary.md)).
 
 ## LD-203: contribution report
 

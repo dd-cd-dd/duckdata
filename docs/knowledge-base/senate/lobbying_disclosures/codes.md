@@ -58,6 +58,8 @@ The methods of expenses, the periods and the types of contribution reports have 
 
 One report has a capital `A`. Method A counts federal lobbying of covered officials. B and C take figures made for the tax return, and with them **state and grass-roots lobbying**, so amounts by different methods are not alike ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), section 6).
 
+**Agencies and lobbyists are not alike either.** For the executive branch a filer by B or C must take the tax code's definition of a covered official, which fewer people meet. So there may be [fewer lobbyists and fewer contacts on the report](https://lobbyingdisclosure.house.gov/ldaguidance.pdf) (section 4). For Congress all three methods use the Act's definitions.
+
 ## Issue areas
 
 `lobbying_activities[].general_issue_code`, 79 codes, the last added on [2009-09-22](https://lobbyingdisclosure.house.gov/092209_TARIssueCode.pdf): `TAR`. A filer picks as many as apply, none of them the main one, and near ones overlap: health is spread over `HCR`, `MMM`, `MED` and `PHA`. A code stands once at most on a filing, so these are counts of reports. `HOM` and `INT` do not occur for 1999.

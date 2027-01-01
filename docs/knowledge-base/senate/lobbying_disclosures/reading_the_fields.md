@@ -51,6 +51,7 @@ The form asks on each issue's page which houses and agencies were contacted. For
 - **Count agencies by filing,** not by issue, or a filing with ten issues counts ten times.
 - **The House's copy has them per issue** for its years: 56% of its reports of before then with several issues [name different agencies on different issues](../../house/lobbying_disclosures/reading_the_fields.md#federal_agencies).
 - **Late filings for old years do not help much:** the 44 for 2016 posted since 2021-02-14 with several issues also have one list each.
+- **The expense method matters.** Filers by [method B or C](codes.md#expense-methods) count fewer officials of the executive branch, and may list fewer agencies and lobbyists for the same work.
 - **Empty** on 1,762 of 135,136 issues of reports for 2016: nobody was contacted. Registrations never have any.
 
 ## Specific issues
@@ -65,7 +66,7 @@ The form asks on each issue's page which houses and agencies were contacted. For
 
 `lobbying_activities[].lobbyists[]` has the `lobbyist`, a `covered_position` and `new`.
 
-- **By issue:** of 30,757 reports for 2016 with several issues, 11,715 name different lobbyists on different ones. Count distinct `lobbyist.id` for a filing.
+- **By issue:** of 29,416 reports for 2016 with several issues, 6,685 name different lobbyists on different ones. Registrations have one list for all. Count distinct `lobbyist.id` for a filing.
 - **`new`** is true where the filer ticks the lobbyist as new for the client, and on all of a registration. It is null on reports for 1999.
 - **Who has left** [is not in the API](law_and_forms.md#what-the-api-leaves-out).
 - **Outside firms' lobbyists** are on the firms' own reports.

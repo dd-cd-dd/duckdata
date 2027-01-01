@@ -2,7 +2,7 @@
 
 Types from [V66](../../../../incubator/V66__raw_senate_lobbying_disclosures.sql). How the tables are fetched and landed: [sourcing file](../../../sourcing/senate/LDA_lobbying_disclosure.md#raw-tables). Raw keeps every version: the [current one](../../../sourcing/senate/LDA_lobbying_disclosure.md#landing) of a record is the last landed of its key. Columns are the API's keys, values as sent.
 
-Presence is of what was read by 2027-01-01: filings for 1999 (31,498) and 2016 (72,193), contribution reports for 2016 (33,129), all 17,622 registrants, and the 12,475 clients with the highest `id`. "1999: none" is null on all filings for that year. Lines are of the [printed forms](law_and_forms.md).
+Presence is of what was read by 2027-01-01: filings for 1999 (31,498) and 2016 (72,193), contribution reports for 2016 (33,129), all 17,622 registrants, and the 24,950 clients with the lowest `id`, nearly all [new ones](identifiers_and_matching.md#two-numbers-for-a-client). "1999: none" is null on all filings for that year. Lines are of the [printed forms](law_and_forms.md).
 
 ## Tables
 
@@ -195,26 +195,26 @@ Presence is of what was read by 2027-01-01: filings for 1999 (31,498) and 2016 (
 
 ## `duckdata.raw.senate.lobbying_disclosures.clients`
 
-Presence is of the 12,475 clients with the highest `id`, entered since about 2022. Clients inside old filings lack more: for 1999, `state` is on 65% of filings, `general_description` on 4%, `client_self_select` on 20%.
+Presence is of the 24,950 clients with the lowest `id`: the 24,535 entered since mid-February 2022 and 415 older ones. Clients inside old filings lack more: for 1999, `state` is on 65% of filings, `general_description` on 4%, `client_self_select` on 20%.
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `id` | bigint | Always. | LDA.gov's number of one client at one registrant. |
 | `url` | varchar | Always. | The record's address in the API. |
-| `client_id` | bigint | Always. | The second half of the "Senate ID", [unique only with the registrant](identifiers_and_matching.md#two-numbers-for-a-client). |
+| `client_id` | varchar | Always. | The second half of the "Senate ID", a number, or `New` on a client without one yet, 17 of the newest 24,535. [Unique only with the registrant](identifiers_and_matching.md#two-numbers-for-a-client). |
 | `name` | varchar | Always. | Name today, as typed. |
-| `general_description` | varchar | Always. | Its business. LD-1 line 9. |
-| `client_government_entity` | boolean | Never in this list. Inside filings: 28% of 1999, nearly all of 2016. | Whether it is a state or local government. |
-| `client_self_select` | boolean | Always. | Whether the registrant lobbies for itself. Null on most firms' clients in old filings. |
-| `state` | varchar | 12,028. | State, two letters. |
+| `general_description` | varchar | 24,635. | Its business. LD-1 line 9. |
+| `client_government_entity` | boolean | 176 here, no new one among them. Inside filings: 28% of 1999, nearly all of 2016. | Whether it is a state or local government. |
+| `client_self_select` | boolean | 24,640. | Whether the registrant lobbies for itself. Null on most firms' clients in old filings. |
+| `state` | varchar | 23,947. | State, two letters. |
 | `state_display` | varchar | With `state`. | Its name. |
-| `country` | varchar | Always. | Country, two letters. Inside filings `''` where undetermined. |
+| `country` | varchar | Always, `''` on 6. | Country, two letters. `''` where undetermined. |
 | `country_display` | varchar | Always. | Its name. |
-| `ppb_state` | varchar | 12,081. | State of the principal place of business. |
+| `ppb_state` | varchar | 23,966. | State of the principal place of business. |
 | `ppb_state_display` | varchar | With `ppb_state`. | Its name. |
 | `ppb_country` | varchar | Always. | Country of the principal place of business. |
 | `ppb_country_display` | varchar | Always. | Its name. |
-| `effective_date` | varchar | Always. Inside filings: all but 199. | When the duty to register for the client arose, as it stands today. `1899-12-30` is empty. |
+| `effective_date` | varchar | All but 1. Inside filings: all but 199. | When the duty to register for the client arose, as it stands today. `1899-12-30` is empty. |
 | `registrant` | json | Always. | The registrant, as it stands today. |
 
 ## `duckdata.raw.senate.lobbying_disclosures.lobbyists`
@@ -255,7 +255,7 @@ Presence is of the lobbyists inside filings for 2016, a row for each time one is
 | `posted_from` | date | On requests by date. | First day asked for, Eastern. |
 | `posted_to` | date | On requests by date. | Last day asked for. |
 | `count` | bigint | Always. | Records the API stated. 0 for an `id` it does not have. |
-| `records` | bigint | Always. | `listing`: distinct records read. `total`: what the lake then holds of the part. |
+| `records` | bigint | Always. | `listing`: distinct records read, fewer than `count` where `--if-changed` read a list of ids from the first one lacking. `total`: what the lake then holds of the part. |
 | `requests` | integer | Always. | Responses used. |
 | `restarts` | integer | Always. | How often it was read again from the start. |
 

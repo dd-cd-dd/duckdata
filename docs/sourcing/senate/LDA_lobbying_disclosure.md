@@ -53,7 +53,7 @@ What the law and the forms say, with their sources: [law and forms](../../knowle
 - **Paging needs a filter** on filings and contributions, or the API answers 400. `filing_year` is enough.
 - **The order is not stable on wide listings.** Filings can be sorted by `dt_posted` alone, and those of one instant come in another order at each request, so pages repeat some and lose others. Within one filing year and one month of posting it has held still. Nothing promises that, so the scraper counts distinct records against `count`.
 - **Dates in a filter are Eastern days,** both included. A day alone as `_before` stops at its midnight; with `T23:59:59.999999` it takes the whole day.
-- **Limits:** [15 requests a minute without a key, 120 with one](https://lda.gov/api/redoc/v1/), and a 429 with `Retry-After` beyond. `lda.gov/robots.txt` asks for 4 seconds between requests on the whole host. The scraper waits 4.25 seconds, or 0.55 with a key.
+- **Limits:** [15 requests a minute without a key, 120 with one](https://lda.gov/api/redoc/v1/), and a 429 with `Retry-After` beyond. [`robots.txt`](https://lda.gov/robots.txt) says the same, 4 seconds a request, for `/api/v1/`. The scraper waits 4.25 seconds, or 0.55 with a key. [Neither limit counts](https://lda.gov/api/redoc/v1/#section/Request-Throttling) the codes or the filings' documents.
 - **`lda.senate.gov` is gone.** The API moved to `lda.gov`; the old address was to close on [2026-07-31](https://lda.gov/api/redoc/v1/) and has no host any more.
 - **`www.senate.gov`** refuses this network with a 403 and answers through the [US proxy](../../../infra/README.md). No data is taken from it.
 
@@ -71,9 +71,9 @@ None needed. One optional key:
 
 ### Not collected
 
-- **The filings' documents,** at `https://lda.gov/filings/public/filing/{filing_uuid}/print/` and `.../public/contribution/{filing_uuid}/print/`. 2.68 million at the 4 seconds the host asks for take four months. `documents` is there for them and empty. What is lost:
+- **The filings' documents,** at `https://lda.gov/filings/public/filing/{filing_uuid}/print/` and `.../public/contribution/{filing_uuid}/print/`. `documents` is there for them and empty. That is our choice: the API's limits [do not count them](https://lda.gov/api/redoc/v1/#section/Request-Throttling). But they are 2.68 million files, and take four months at the 4 seconds a request that we keep for the whole host. 84 old PDFs were 100 KB each on average; the size of the HTML is not measured. What is lost:
   - HTML documents repeat the record, and add the [lines of the LD-2 that the API leaves out](../../knowledge-base/senate/lobbying_disclosures/law_and_forms.md#what-the-api-leaves-out): lobbyists, issues and entities removed.
-  - PDFs are page images of old filings. At least about 30,500 activity reports have no amount in their record and may have one on the page: [which](../../knowledge-base/senate/lobbying_disclosures/amounts.md#amounts-that-are-only-in-the-document). They alone would take a day and a half, and need reading by OCR.
+  - PDFs are page images of old filings. At least about 30,500 activity reports have no amount in their record, and some of those for 2003 to 2007 have one on the page: [what a sample shows](../../knowledge-base/senate/lobbying_disclosures/amounts.md#amounts-that-are-only-in-the-document). They alone, about 3 GB, would take a day and a half, and need reading by OCR. They are the ones to fetch first.
 - **The House Clerk's copy** comes as ZIPs of XML and is [a dataset of its own](../house/LD_lobbying_disclosures.md): quicker to get and with the lines above, but nearly empty before the fourth quarter of 2012. [How the two match](../../knowledge-base/senate/lobbying_disclosures/identifiers_and_matching.md#matching-the-houses-copy).
 - **The Senate's former bulk files:** its [download page](https://www.senate.gov/legislative/Public_Disclosure/database_download.htm) still lists quarterly ZIPs of XML from 1999 to the first quarter of 2022, all on a host that is gone.
 
@@ -85,6 +85,7 @@ JSON, UTF-8. A page is `count`, `next`, `previous` and `results`, a list of reco
 - **Amounts are text:** `"20000.00"`. `dt_posted` has its offset: `2016-04-20T12:05:59.117000-04:00`.
 - **Codes come with their names:** `filing_type` and `filing_type_display`. Countries of filings are names alone.
 - **Lists are empty, not null,** where there is nothing.
+- **`client_id` is a number or the text `"New"`,** on [clients without a number yet](../../knowledge-base/senate/lobbying_disclosures/identifiers_and_matching.md#two-numbers-for-a-client). So its column is text.
 
 ## Raw tables
 
@@ -95,7 +96,7 @@ A key of a record is a column of its name; an object or a list is a `json` colum
 | `filings`, `contributions` | `filing_uuid` | Versions of a filing |
 | `registrants`, `clients`, `lobbyists` | `id` | Versions of an entry |
 | `constants` | `list` | The eight code lists |
-| `listings` | `listing` | What was asked, what the API counted and what was read. A row of kind `total` closes a part: a part with one is complete |
+| `listings` | `listing` | What was asked, what the API counted and what was read. A row of kind `total` closes a part: one where `count` equals `records` is complete. `constants`, which lands whole or not at all, has none |
 | `unlisted` | `endpoint`, `id` | Records that the API no longer lists |
 | `documents` | `document_id` | None yet |
 
@@ -126,7 +127,7 @@ order by part;
 - **A listing is read to its count.** One by date ends on the day before the run began, so it is closed. It is read again, up to three times, if its count moves, and by halves of its days if the distinct records do not add up.
 - **The order:** codes, registrants, clients, lobbyists, filings from the newest year back, contributions likewise, then `*_named`: IDs that filings name and the lists lacked.
 - **One snapshot, read over days.** All reports are those posted up to the eve of the run. IDs are as of the hour they were read, and so is a registrant inside a filing: `dd_as_at_date` has it.
-- **`--if-changed`** takes the filings posted and registrants updated since the last day covered, and IDs above the highest held, about 100 requests and what is new. It does not see an old filing, client or lobbyist edited in place; only `--from-scratch` does. The totals at the end show a removal.
+- **`--if-changed`** takes the filings posted and registrants updated since the last day covered, and new IDs, about 100 requests and what is new. New lobbyists have the highest IDs. New clients do not: theirs count up from 44,400 and are below [the old ones', which begin at 100,000](../../knowledge-base/senate/lobbying_disclosures/identifiers_and_matching.md#two-numbers-for-a-client), so their list is read from the last new one held up to there. It does not see an old filing, client or lobbyist edited in place; only `--from-scratch` does. The totals at the end show a removal.
 
 ### Lineage columns
 
