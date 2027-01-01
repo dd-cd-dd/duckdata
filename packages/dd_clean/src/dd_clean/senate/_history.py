@@ -9,6 +9,7 @@ all that first-party sources tell of Senators.
 import html
 import io
 import re
+from collections.abc import Mapping
 from datetime import date, datetime
 from typing import Final
 
@@ -25,10 +26,11 @@ LIVING: Final = "senators/Biographical/former_senators_alphabetical.htm"
 NECROLOGY: Final = "senators/Biographical/necrology.htm"
 CHANGED: Final = "senators/SenatorsWhoChangedPartiesDuringSenateService.htm"
 _MONTH: Final = (
-    "(?:January|February|March|April|May|June|July|August|September|October|November|December)"
+    "(?:January|February|March|April|May|June|July|August|September|October|November|December|"
+    "Nov\\.)"
 )
 _ROW: Final = re.compile(
-    rf"^\s*(?:(?P<day>{_MONTH} \d{{1,2}}|\(unknown\)) +)?(?P<name>[^()\d*•][^()\d]*?"
+    rf"^\s*(?:(?P<day>{_MONTH} \d{{1,2}}|\(unknown\)) +)?(?P<name>[^()\d*•][^()\d]*?(?: 1st,)?"
     r"(?:\([^()]+\)[^()\d]*)?)(?P<a>\d{1,2})? *,? *\((?P<party>[^()]+?)- ?(?P<state>[A-Z]{2})\) ?"
     r"(?P<b>\d{1,2}(?= |$))? *(?P<end>.*?)\s*$"
 )
@@ -87,7 +89,9 @@ def read_chronology(document: bytes) -> pl.DataFrame:
                         "state": row["state"],
                         "start_year": year,
                         "start_as_printed": f"{day}, {year}",
-                        "start_date": _day(f"{day}, {year}", "%B %d, %Y"),
+                        "start_date": _day(
+                            f"{day}, {year}".replace("Nov.", "November"), "%B %d, %Y"
+                        ),
                         "end_as_printed": row["end"] or None,
                         "end_date": _day(end.replace("Nov.", "November"), "%B %d, %Y"),
                         "other_service": None,
@@ -96,6 +100,10 @@ def read_chronology(document: bytes) -> pl.DataFrame:
                 )
             elif rows and re.match(r"\((?:Served|First served|Prior service)", line):
                 rows[-1]["other_service"] = line.strip("()")
+            elif year and re.search(r"\([^()]+-[A-Z]{2}\)", line):
+                raise ValueError(
+                    f"the chronological list of Senators has a line of no known shape: {line}"
+                )
             elif note is not None and line:
                 notes[note] += f" {line}"
     if not rows:
@@ -131,7 +139,10 @@ def read_chronology(document: bytes) -> pl.DataFrame:
 
 
 def read_appointed(page: str) -> pl.DataFrame:
-    """Those appointed to a vacant seat since 1913, in the page's order."""
+    """Those appointed to a vacant seat since 1913, in the page's order.
+
+    One row has no name: ``lay_history`` fills it from the chronological list.
+    """
     notes: dict[str, str] = {
         n: _text(said)
         for n, said in re.findall(
@@ -153,7 +164,7 @@ def read_appointed(page: str) -> pl.DataFrame:
         ]
     ] = []
     for cells in (re.findall(r"(?is)<td[^>]*>(.*?)</td>", row) for row in _rows(page)):
-        if len(cells) != 4 or "display:none" not in cells[0]:
+        if len(cells) != 4 or "display:none" not in cells[1]:
             continue
         seen: list[str] = [_text(re.sub(r"(?is)<span.*?</span>", "", c)) for c in cells[1:3]]
         note = re.search(r"(?is)<sup>\s*(\d+)\s*</sup>", "".join(cells))
@@ -294,6 +305,78 @@ def read_changed(page: str) -> pl.DataFrame:
     )
 
 
+def read_states(pages: Mapping[str, str]) -> pl.DataFrame:
+    """Every Senator of each State since 1789, by class of seat, from a page a State.
+
+    ``pages`` are by the postal code of the State. ``ValueError`` where one lists nobody.
+    """
+    rows: list[dict[str, str | int | bool | date | None]] = []
+    for state, page in pages.items():
+        notes: dict[str, str] = {
+            n: re.sub(r"^\d+\. ?", "", _text(said))
+            for n, said in re.findall(r'(?is)<a name="note(\d+)">.*?</a>(.*?)</p>', page)
+        }
+        seat_class: int = 0
+        before: int = len(rows)
+        for row in _rows(page):
+            if heading := re.search(r"<th[^>]*>\s*Class (\d)", row):
+                seat_class = int(heading[1])
+            cells: list[str] = re.findall(r"(?is)<td data-label[^>]*>(.*?)</td>", row)
+            if len(cells) != 5:
+                continue
+            member = re.search(r"/bio/([A-Z]\d{6})", cells[1])
+            congresses: list[str] = re.findall(r"\d+", _text(cells[0]))
+            name, party = re.findall(r"^(.*?) *\(([^()]*)\)$", _text(cells[1]))[0]
+            told: list[str] = [
+                re.sub(r"^([A-Z][a-z]{2})[a-z]*\.?", r"\1", _text(c)) for c in cells[2:4]
+            ]
+            began, ended = (_day(x, "%b %d, %Y") for x in told)
+            rows.append(
+                {
+                    "state": state,
+                    "row_no": len(rows) - before + 1,
+                    "senate_class": seat_class,
+                    "congresses_as_printed": _text(cells[0]),
+                    "first_congress": int(congresses[0]),
+                    "last_congress": None if told[1] == "Present" else int(congresses[-1]),
+                    "bioguide_id": member[1] if member else None,
+                    "name": name or None,
+                    "party": party or None,
+                    "start_date": began,
+                    "end_date": ended,
+                    "start_as_printed": _text(cells[2]),
+                    "end_as_printed": _text(cells[3]),
+                    "comments": _text(cells[4]) or None,
+                    "footnotes": " ".join(
+                        notes[n] for n in dict.fromkeys(re.findall(r'href="#note(\d+)"', row))
+                    )
+                    or None,
+                }
+            )
+        if len(rows) == before:
+            raise ValueError(f"the Senate's page of {state} lists no Senator")
+    return pl.DataFrame(
+        rows,
+        {
+            "state": pl.String(),
+            "row_no": pl.Int16(),
+            "senate_class": pl.Int8(),
+            "congresses_as_printed": pl.String(),
+            "first_congress": pl.Int16(),
+            "last_congress": pl.Int16(),
+            "bioguide_id": pl.String(),
+            "name": pl.String(),
+            "party": pl.String(),
+            "start_date": pl.Date(),
+            "end_date": pl.Date(),
+            "start_as_printed": pl.String(),
+            "end_as_printed": pl.String(),
+            "comments": pl.String(),
+            "footnotes": pl.String(),
+        },
+    )
+
+
 _KNOWN: Final = """
 create or replace temp table s_known as
 with told as (
@@ -305,6 +388,8 @@ with told as (
     union all select bioguide_id, surname || ', ' || replace(name, surname, ''), state,
         appointed_date, appointed_date + 60
     from s_appointed
+    union all select bioguide_id, name, state, start_date, coalesce(end_date, current_date)
+        from s_service where start_date is not null
     union all select bioguide_id, name, state, died_date, died_date from s_died
     union all select bioguide_id, name, state, strptime(s[1:10], '%m/%d/%Y')::date,
         strptime(s[-10:], '%m/%d/%Y')::date
@@ -354,6 +439,30 @@ from {table} as r left join (
 """The table again with the IDs its page leaves out: the one Senator of the State, by surname and
 time, and where there are two, the one whose first names agree."""
 
+_BY_STATE: Final = """
+create or replace temp table s_service as
+with found as (
+    select s.service_no, arg_min(p.bioguide_id,
+        abs(date_diff('day', coalesce(s.start_date, make_date(s.start_year, 1, 1)),
+            coalesce(p.start_date, s.start_date, make_date(s.start_year, 1, 1))))) as bioguide_id
+    from s_service as s join s_states as p on p.state = s.state
+        and (p.name is null or contains(name_key(p.name), name_key(last_part(s.name)))
+            or (p.start_date, p.end_date) = (s.start_date, s.end_date)  -- "Robert C. Withrop"
+            and starts_with(name_key(p.name), name_key(first_part(s.name))))
+        and coalesce(p.start_date, make_date(s.start_year, 1, 1))
+            <= coalesce(s.end_date, make_date(s.start_year + 6, 1, 1))
+        and coalesce(p.end_date, congress_start(p.last_congress + 1), current_date)
+            >= coalesce(s.start_date, make_date(s.start_year, 1, 1))
+    group by 1
+)
+select s.*, f.bioguide_id from s_service as s left join found as f using (service_no);
+update s_appointed as a set bioguide_id = s.bioguide_id, surname = last_part(s.name),
+    name = first_part(s.name) || ' ' || last_part(s.name), party = s.party, state = s.state
+from s_service as s where a.name = '' and s.start_date = a.appointed_date;
+"""
+"""The page of the State has the ID of each service: of the surname, at the time. The two sources
+differ by some days on when 60 of them began, so the nearest is taken. The page of those appointed
+leaves out the name of William Purtell of Connecticut, and so does that of his State."""
 _AGAIN: Final = """
 create or replace temp table s_named as select name, state, any_value(bioguide_id) as bioguide_id
 from s_service group by all having count(distinct bioguide_id) = 1;
@@ -363,8 +472,12 @@ where s.bioguide_id is null and s.other_service is not null and s.name = n.name
 update s_died as d set bioguide_id = s.bioguide_id, bioguide_id_from = 'name' from s_service as s
 where d.bioguide_id is null and s.end_date = d.died_date and s.state = d.state
     and name_key(last_part(s.name)) = name_key(last_part(d.name));
+update s_changed as c set bioguide_id = s.bioguide_id, bioguide_id_from = 'name' from s_service as s
+where s.state = c.state and year(s.start_date) = c.since and s.bioguide_id is not null
+    and name_key(last_part(s.name)) = name_key(last_part(c.name));
 """
-"""Who served again is the same Senator, and so is who died on the day a service ended."""
+"""Who served again is the same Senator, and so is who died on the day a service ended, and who
+began in the year that the spells of a change of party do: two La Follettes, father and son."""
 
 
 def lay_history(con: duckdb.DuckDBPyConnection, version: int) -> None:
@@ -381,7 +494,19 @@ def lay_history(con: duckdb.DuckDBPyConnection, version: int) -> None:
     lay(con, "s_died", read_died(page(DIED)).with_row_index("row_no", 1))
     lay(con, "s_former", read_former(page(LIVING), page(NECROLOGY)).with_row_index("row_no", 1))
     lay(con, "s_changed", read_changed(page(CHANGED)).with_row_index("row_no", 1))
-    con.execute("alter table s_service add column bioguide_id varchar")
+    lay(
+        con,
+        "s_states",
+        read_states(
+            {
+                document_id[7:9]: page(document_id)
+                for (document_id,) in con.sql(
+                    "select document_id from s_documents where starts_with(document_id, 'states/')"
+                ).fetchall()
+            }
+        ),
+    )
+    con.execute(_BY_STATE)
     con.execute(  # "John P. Jones" as the other lists have it
         "create or replace temp table s_changed as select *, null::varchar as bioguide_id, "
         "regexp_extract(bare_name(name), '((?:La |Van )?\\S+)$', 1) || ', ' || name as named, "
@@ -404,7 +529,6 @@ def lay_history(con: duckdb.DuckDBPyConnection, version: int) -> None:
         "else coalesce(r.end_date, make_date(r.start_year + 10, 1, 1)) end"
     )
     con.execute(_FOUND.format(table="s_service", key="service_no", overlap=near))
-    con.execute(_AGAIN)
     con.execute(
         _FOUND.format(
             table="s_changed",
@@ -412,3 +536,4 @@ def lay_history(con: duckdb.DuckDBPyConnection, version: int) -> None:
             overlap="year(k.till) >= r.since and year(k.since) <= r.till",
         )
     )
+    con.execute(_AGAIN)
