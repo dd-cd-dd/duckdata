@@ -143,4 +143,4 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     with transaction(con):
         for one in tables.values():
             swap(con, one)
-    return built | write_documents(con, NAME)
+    return built | write_documents(con, NAME, workers=2)
