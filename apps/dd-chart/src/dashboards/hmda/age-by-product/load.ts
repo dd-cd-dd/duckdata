@@ -85,8 +85,9 @@ export async function loadAgeProduct() {
     else 'other'
   end as product,
   count(*)::int as n
+-- fetched() reads both as read_parquet(), so one needs a name.
 from lake.data.ffiec.hmda.loans
-join lake.data.ffiec.hmda.applicants using (activity_year, loan_id)
+join lake.data.ffiec.hmda.applicants a using (activity_year, loan_id)
 where activity_year = ${String(year)} and action_taken = 'originated' and applicant_role = 'applicant'
   and reverse_mortgage is not null and open_end_line_of_credit is not null
 group by all`,

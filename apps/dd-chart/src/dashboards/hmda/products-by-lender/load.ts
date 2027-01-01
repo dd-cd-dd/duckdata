@@ -33,8 +33,9 @@ export async function loadProducts(): Promise<Products> {
       else 'other' end as buyer,
     case business_or_commercial_purpose when true then 'business' when false then 'personal' else 'unknown' end as business,
     count(*) as n
+  -- fetched() reads both as read_parquet(), so one needs a name.
   from lake.data.ffiec.hmda.loans
-  join lake.data.ffiec.hmda.repayment_terms using (activity_year, loan_id)
+  join lake.data.ffiec.hmda.repayment_terms r using (activity_year, loan_id)
   where activity_year = ${String(year)} and action_taken = 'originated'
   group by all
 )

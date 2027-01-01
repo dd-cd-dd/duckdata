@@ -62,8 +62,9 @@ export async function loadCosts(): Promise<Costs> {
     `with d as (
   select loan_type as type, loan_amount_midpoint::double as amount, total_loan_costs as cost,
     cost / amount as share, floor(log10(amount) * ${String(PER_DECADE)}) as bin
+  -- fetched() reads both as read_parquet(), so one needs a name.
   from lake.data.ffiec.hmda.loans
-  join lake.data.ffiec.hmda.origination_fees using (activity_year, loan_id)
+  join lake.data.ffiec.hmda.origination_fees f using (activity_year, loan_id)
   where activity_year = ${String(year)} and action_taken = 'originated' and lien_status = 'first_lien'
     and amount >= ${String(FLOOR)} and cost < amount
 )

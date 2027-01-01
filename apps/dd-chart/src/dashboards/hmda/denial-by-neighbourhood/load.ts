@@ -54,8 +54,9 @@ export async function loadNeighbourhoods(): Promise<Neighbourhoods> {
     count_if(action_taken = 'denied') as denied,
     count_if(${white}) as white_decided,
     count_if(action_taken = 'denied' and ${white}) as white_denied
+  -- fetched() reads both as read_parquet(), so one needs a name.
   from lake.data.ffiec.hmda.loans
-  join lake.data.ffiec.hmda.subject_properties using (activity_year, loan_id)
+  join lake.data.ffiec.hmda.subject_properties p using (activity_year, loan_id)
   where activity_year = ${y} and ${DECIDED}
   group by all
 )
