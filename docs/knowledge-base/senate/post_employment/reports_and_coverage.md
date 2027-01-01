@@ -37,7 +37,7 @@ group by all
 order by begins_in;
 ```
 
-The clean table `notifications` has one row for each already: [clean_tables.md](clean_tables.md).
+The clean table `notifications` has one row for each, but for Lastre's two, which it reads as one: 4,282 rows ([clean_tables.md](clean_tables.md)).
 
 ## Separations by year
 
@@ -77,6 +77,7 @@ The report of 2026 was changed on 2026-12-31, and its latest period begins on 20
 - **`begin_date` is the first day barred.** For staff and for who resigns, that is the day after the last day: 21 of the 22 Senators who left in mid-term begin one day after the day on record, one two days after. A term that ran out ends on 3 January, and the period begins that same day, for 98 Senators.
 - **`end_date` is the last day barred:** a year less a day after `begin_date` on 4,145 separations, two years less a day on 122.
 - **Days 1 and 16 are common,** as the payroll is twice a month.
+- **The clean table's `termination_date` is `begin_date`,** so for staff it is a day after the last day, where the House's is the last day itself.
 - **The House writes other days** for the same facts: [how to compare](../../house/post_employment/who_is_listed.md#comparing-with-the-senate).
 - **Still barred on 2027-01-01:** 295 separations.
 

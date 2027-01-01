@@ -89,4 +89,6 @@ The [Senate's reports](../../senate/post_employment/README.md) give the first an
 | Staff barred from | Their own office, mostly | The whole Senate |
 | Threshold | $130,500 | $130,500 |
 
+The two clean tables have the same columns, but `termination_date` is the last day in the House and the day after it in the Senate: `begin_date` ([why](../../senate/post_employment/clean_tables.md#dates)). `eligibility_date` is the first day free in both.
+
 The same row therefore means a much narrower bar in the House. Add the two lists to count departures of senior staff, not to measure restriction.
