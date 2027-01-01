@@ -8,6 +8,7 @@ import pytest
 from dd_clean import cli
 from dd_clean.house import gift_travel
 from dd_clean.house._places import place
+from dd_clean.house._trip_forms import amounts
 from duckdata import open_lake
 
 type Execute = Callable[[str], object]
@@ -66,17 +67,70 @@ def test_a_destination_has_a_row_whichever_way_the_filing_was_listed() -> None:
 @pytest.mark.usefixtures("lake")
 def test_a_filing_leads_to_its_sponsors_and_its_pages() -> None:
     assert built(
-        "select sponsor, sponsor_lines, pdf_held, text_status, page_no, page_text "
+        "select sponsor, sponsor_lines, pdf_held, text_status, page_no, left(page_text, 7) "
         "from filings left join documents using (document_id) left join pages using (document_id) "
         "where document_id >= '6' order by document_id, page_no"
     ) == [
         (
             "Aspen Institute Democracy Fund",
             ["Aspen Institute", "Democracy Fund"],
-            *((True, "text", 1, "Purpose") if first else (False, None, None, None)),
+            *((True, "text", 1, "SPONSOR") if first else (False, None, None, None)),
         )
         for first in (True, False)
     ]
+
+
+@pytest.mark.usefixtures("lake")
+def test_a_form_is_read_by_where_its_answers_stand() -> None:
+    assert built(
+        "select document_id, form_version, sponsors, destination, departure_date::varchar, "
+        "return_date::varchar, travelers, unread_answers from sponsor_forms"
+    ) == [
+        ("600000001", "3/2021", "Aspen Institute", "Queenstown, MD", "2019-12-13", "2019-12-15",
+         "Taylor Nkollo", ["expenses", "signed_date"])
+    ]  # fmt: skip
+
+
+@pytest.mark.usefixtures("lake")
+def test_what_a_sponsor_paid_has_a_row_per_amount_without_the_total() -> None:
+    assert built(
+        "select expense_type, item_no, amount_status, amount_usd, description from trip_expenses "
+        "order by all"
+    ) == [
+        ("lodging", 1, "stated", 300.5, None),
+        ("meals", 1, "none", None, None),
+        ("other", 1, "unread", None, None),
+        ("transportation", 1, "stated", 67.0, "train"),
+        ("transportation", 2, "stated", 89.0, "bus"),
+    ]
+
+
+@pytest.mark.usefixtures("lake")
+def test_every_pdf_says_how_far_its_forms_were_read() -> None:
+    assert built(
+        "select document_id, parse_status, traveler_form_status, sponsor_form_status, "
+        "sponsor_form_page_no from trip_documents order by document_id"
+    ) == [
+        ("500000002", "unparsed_scan", None, None, None),
+        ("600000001", "partial", None, "partial", 1),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cell", "read"),
+    [
+        ("1500", [(1500, None)]),
+        ("$735 ($245/night)", [(735, "$245/night")]),
+        ("$2,099 (flights)\n$228 (taxis)", [(2099, "flights"), (228, "taxis")]),
+        ("Taxi - $40.00\nFlight - $207.81", [(40, "Taxi"), (207.81, "Flight")]),
+        ("$250.00\n100 fee - $150.00 bus", [(100, "fee"), (150, "bus")]),
+        ("$1,502.98 total = $963.10 airfare $106.06 taxi", [(None, None)]),
+    ],
+)
+def test_a_cell_gives_its_amounts_or_none(
+    cell: str, read: list[tuple[float | None, str | None]]
+) -> None:
+    assert amounts(cell)[1] == read
 
 
 @pytest.mark.parametrize(

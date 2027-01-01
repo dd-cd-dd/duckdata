@@ -40,6 +40,39 @@ def _pdf(doc_id: str, body: bytes) -> tuple[object, ...]:
     return (doc_id, *about, 1, 1, body, _DUE, at, at)
 
 
+def _sponsor_form() -> bytes:
+    """The form of 3/2021, its first answers among the page's text, what was paid in fields."""
+    printed: list[tuple[float, float, str]] = [
+        (210, 640, "SPONSOR POST-TRAVEL DISCLOSURE FORM"),
+        *((35.8, y, f"{n}.") for n, y in enumerate((528, 509.4, 490.8, 472.2, 438.6, 291.6), 1)),
+        (53.8, 472.2, "Name(s) of Traveler(s):"),
+        (53.8, 438.6, "Actual amount of expenses, each individual and family member"),
+        (203, 530, "Aspen Institute"),
+        (153, 512, "Queenstown, MD"),
+        (142, 494, "12/13/2019"),
+        (379, 494, "Sunday, December 15, 2019"),
+        (159, 475, "Taylor Nkollo"),
+    ]
+    content: str = " ".join(
+        f"BT /F 9 Tf {x} {y} Td <{t.encode().hex()}> Tj ET" for x, y, t in printed
+    )
+    cells = {(138, 253): "$156 \\($67 train; $89 bus\\)", (255, 341): "$300.50", (344, 424): "N/A",
+             (427, 570): "See attached"}  # fmt: skip
+    fields: str = " ".join(
+        f"<< /Subtype /Widget /FT /Tx /T (Cell) /V ({said}) /Rect [{left} 348 {right} 384] >>"
+        for (left, right), said in cells.items()
+    )
+    return (
+        "%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        f"/Resources << /Font << /F 5 0 R >> >> /Annots [{fields}] >> endobj\n"
+        f"4 0 obj << /Length {len(content)} >>\nstream\n{content}\nendstream endobj\n"
+        "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n"
+        "trailer << /Size 6 /Root 1 0 R >>\nstartxref\n0\n%%EOF\n"
+    ).encode()
+
+
 RAW: Final[Mapping[str, pl.DataFrame]] = {
     INDEX: pl.DataFrame(
         [
@@ -87,7 +120,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
         orient="row",
     ),
     table("raw", "house.gift_travel", "documents"): pl.DataFrame(
-        [_pdf("500000002", pdf([], [])), _pdf("600000001", pdf(["Purpose"]))],
+        [_pdf("500000002", pdf([], [])), _pdf("600000001", _sponsor_form())],
         {**COLUMNS, **LINEAGE_SCHEMA},
         orient="row",
     ),

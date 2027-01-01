@@ -2,8 +2,9 @@
 
 ``filings`` has a row per filing that any landing of the Clerk's yearly files or of the search
 lists, ``destinations`` a row per place it names, ``index_entries`` what each yearly file says of it
-now, ``documents`` and ``pages`` the PDFs (``dd_clean._documents``). The columns:
-``incubator/V51__data_house_gift_travel.sql``.
+now, ``documents`` and ``pages`` the PDFs (``dd_clean._documents``), and the tables of
+``dd_clean.house._trips`` what the forms in them say. The columns:
+``incubator/V51__data_house_gift_travel.sql``, and V52 for the forms.
 """
 
 from collections.abc import Mapping
@@ -18,6 +19,7 @@ from dd_clean._documents import documents_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace_together, snapshot, unique_key
 from dd_clean.house._places import STATES, place
+from dd_clean.house._trips import write_trips
 from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
@@ -451,6 +453,7 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     A crawl still running does no harm: ``pdf_held`` is false for a PDF not yet landed.
     """
     rows: dict[str, int] = write_documents(con, DATASET, workers=WORKERS)
+    rows |= write_trips(con, workers=WORKERS)
     built: Built = build_lists(con, snapshot(con))
     replace_together(
         con,
