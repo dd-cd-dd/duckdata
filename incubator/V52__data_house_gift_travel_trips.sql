@@ -374,3 +374,18 @@ alter table lake.data.house.gift_travel.sponsor_forms set sorted by (document_id
 alter table lake.data.house.gift_travel.trip_expenses set sorted by (document_id, page_no, person, expense_type, item_no);
 alter table lake.data.house.gift_travel.trip_approvals set sorted by (document_id, page_no);
 alter table lake.data.house.gift_travel.form_entries set sorted by (document_id, page_no, entry_no);
+
+comment on table lake.data.house.gift_travel.filings is
+'Trips of House Members and staff that private sponsors paid for
+
+One row per filing, a PDF: who went, for which Member, where, who paid
+To count trips take trip_filing_no = 1: amendments are filings too
+Costs and relatives are in the PDFs alone: start at trip_documents
+Filings the Clerk has since dropped (six years on) stay: in_search';
+comment on table lake.data.house.gift_travel.pages is
+'The text of each filing''s PDF, page by page
+
+One row per page of each PDF in documents; page_text is empty for a scan
+Agendas and lists are here; what a form was filled in with mostly is not:
+see form_entries, or the tables of trip_documents for it in columns
+An amended form can carry the old figures as its text: look at the PDF';

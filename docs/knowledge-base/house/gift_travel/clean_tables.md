@@ -1,6 +1,6 @@
 # House gift travel: how the clean tables are derived
 
-Why `duckdata.data.house.gift_travel` has its shape, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](gift_travel_clean_data_dictionary.md). The DDL and comments are [V51](../../../../incubator/V51__data_house_gift_travel.sql), the build is [`gift_travel.py`](../../../../packages/dd_clean/src/dd_clean/house/gift_travel.py), the raw tables are in the [sourcing file](../../../sourcing/house/GTF_gift_travel_filings.md). Counts are of the lists as of 2026-12-31. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.house.gift_travel` has its shape, how to query it safely, what a build checks and what a person does when it refuses. Every column is in the [clean data dictionary](gift_travel_clean_data_dictionary.md). The DDL and comments are [V51](../../../../incubator/V51__data_house_gift_travel.sql) and, for what the forms say, [V52](../../../../incubator/V52__data_house_gift_travel_trips.sql); the build is [`gift_travel.py`](../../../../packages/dd_clean/src/dd_clean/house/gift_travel.py), the raw tables are in the [sourcing file](../../../sourcing/house/GTF_gift_travel_filings.md). Counts are of the lists as of 2026-12-31. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 ## Shape
 
@@ -8,7 +8,12 @@ Why `duckdata.data.house.gift_travel` has its shape, how to query it safely, wha
 |---|---|
 | `filings` | Who travelled, for which Member, when, and who paid. Start here |
 | `destinations` | Where to, one row per place, with its country and US state |
-| `documents`, `pages` | The PDF of each filing and the text of its pages. Costs, purpose, relatives and agenda are only here |
+| `trip_documents` | How far the forms in each PDF could be read, and on which pages they are. Start here for costs |
+| `trip_expenses` | What the sponsor paid, one row per amount |
+| `traveler_forms`, `sponsor_forms` | The two forms made after the trip, one row per form |
+| `trip_approvals` | The Committee's letters of approval, one row per letter |
+| `form_entries` | All that is filled in on any page: fields, ticked boxes, notes |
+| `documents`, `pages` | The PDF of each filing and the text of its pages, agendas and lists among it |
 | `index_entries` | What each yearly file of the Clerk says of a filing, word for word: for tracing a value of `filings` |
 
 All join on `document_id`, the Clerk's `DocID`.
@@ -24,6 +29,7 @@ All join on `document_id`, the Clerk's `DocID`.
 | `destinations` takes the list of the search; for a filing never in it, the rows of the 2018 and 2019 files, else the text of the file as one place | The files join places with the commas that are also inside them |
 | `country` and `us_state_code` are read from the words of the destination, by [`_places.py`](../../../../packages/dd_clean/src/dd_clean/house/_places.py) | `Cambridge, MD`, `Cambridge. MD`, `Austin, Texas` and `Isreal` are all in the list. A city alone (`Tel Aviv`) has no country here, as its words name none |
 | `sponsor` is one line, `sponsor_lines` the lines as typed | In 517 filings the text has several. A break parts two sponsors in some and one long name in others, so the build does not split them |
+| The forms are read by where an answer stands, by [`_trip_forms.py`](../../../../packages/dd_clean/src/dd_clean/house/_trip_forms.py) | The Committee's forms do not move, and an answer is a field, a note or typed text. `page_text` has only the last |
 | Text loses spaces at its ends and repeated ones; a destination also a comma at its end | `Fargo, ND,` is `Fargo, ND`. Spelling is never changed. `index_entries` has the text as sent |
 
 ## Querying safely
@@ -61,13 +67,72 @@ where f.document_id = '500023604'
 order by p.page_no;
 ```
 
+What did each trip cost? Take the page `trip_documents` names, and look at `is_incomplete`.
+
+```sql
+select f.document_id, f.filer_name, f.sponsor,
+    sum(e.amount_usd) filter (where e.person = 'traveler') as traveler_usd,
+    sum(e.amount_usd) filter (where e.person = 'relative') as relative_usd,
+    bool_or(e.amount_status = 'unread') as is_incomplete
+from duckdata.data.house.gift_travel.filings as f
+inner join duckdata.data.house.gift_travel.trip_documents as d on f.document_id = d.document_id
+inner join duckdata.data.house.gift_travel.trip_expenses as e
+    on d.document_id = e.document_id and d.sponsor_form_page_no = e.page_no
+where f.trip_filing_no = f.trip_filing_count
+group by all
+order by traveler_usd desc
+limit 3;
+```
+
+## What the forms give
+
+Only forms with text of their own are read. A scan is not, even where a scanner has added text to it: that is a guess. Each PDF has a `parse_status`, each form and letter one of its own.
+
+| `parse_status` | Of a form or letter | Of a PDF |
+|---|---|---|
+| `parsed` | Every answer asked for is read | Both post-travel forms are `parsed` |
+| `partial` | Some are; `unread_answers` names the others | Something of a form is read |
+| `unparsed_scan` | It is a scan | No form is read: they are scans, or on pages without text |
+| `unparsed_form` | The form is laid out like none known | No form is read, for that reason |
+| `unparsed_blank` | The form's own words are text, the answers are not | No form is read, for that reason |
+| `no_form` | | Every page has text, and none is a form. One: a portfolio, its forms in files inside it |
+| `unreadable` | | pypdf cannot open the file, or it is no PDF. None so far |
+
+The answers asked for are name, dates, destination and sponsors of a traveler's form; sponsors, destination, dates, travelers and expenses of a sponsor's; date, destination, dates and sponsors of a letter. A `signed_date` is mostly typed but can be written by hand, so its absence alone leaves a form `parsed`.
+
+Coverage of the 2,208 PDFs landed by 2027-01-01 00:50 UTC: all of 2020 and 2021, and 1,074 of 2022. "In the text" counts PDFs in which the form or letter was recognised at all.
+
+| Filing year, folder | PDFs | With any text | Pages with text | `parsed` | `partial` | Neither |
+|---|---:|---:|---:|---:|---:|---:|
+| 2020, `MT` | 61 | 0% | 0% | 0 | 0 | 61 |
+| 2020, `ST` | 301 | 0% | 0% | 0 | 0 | 301 |
+| 2021, `MT` | 133 | 41% | 25% | 9 | 29 | 95 |
+| 2021, `ST` | 639 | 47% | 24% | 34 | 117 | 488 |
+| 2022, `MT`, part | 248 | 53% | 48% | 29 | 79 | 140 |
+| 2022, `ST`, part | 826 | 59% | 36% | 52 | 258 | 516 |
+
+| Filing year | PDFs | Traveler's form: in the text, `parsed`, `partial` | Sponsor's form | Approval letter |
+|---|---:|---:|---:|---:|
+| 2020 | 362 | 0 | 0 | 0 |
+| 2021 | 772 | 96, 60, 15 | 189, 164, 7 | 318, 300, 1 |
+| 2022, part | 1,074 | 193, 131, 18 | 387, 339, 38 | 559, 529, 3 |
+
+- **Why a PDF is `partial`:** one form is a scan and the other is not, probably as travelers sign on paper more often than sponsors. 332 of 483 have the sponsor's form in full and no traveler's form in their text.
+- **Why a form is:** dates without a year (`October 13`), or "See Attached" for the other expenses. Neither is filled in from elsewhere.
+- **Checked against the Clerk's list:** both dates agree on 192 of 200 traveler's forms, 520 of 553 sponsor's forms and 774 of 840 letters. In the three opened beside their PDF, the paper itself says something else than the list: a wrong month, or a trip approved for other days than it took.
+- **Totals in a cell** (`$641.85 (airfare) + $217 (coach bus) = $858.85`) are left out when the other amounts add up to them. When they do not, the cell is `unread`. The forms have no total of their own.
+- **A rate** (`$735 ($245/night)`) is part of the description, never an amount.
+- **`official_purpose`** is from question 8 of the Traveler Form and only where that is filled in as fields: 72 PDFs. The post-travel forms do not ask for a purpose; `meetings_attended` is the nearest.
+
 ## How it is written
 
 ```sh
 just build house gift_travel
 ```
 
-The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. The first 873 PDFs (3.8 GB, 21,268 pages) took 4 minutes.
+The build first reads the PDFs landed since the last one, two at a time, and commits them by the gigabyte: a build that is stopped goes on from there. It reads the forms in them the same way, about 2,200 PDFs in 2 minutes; those without any text are not opened. It then makes `filings`, `destinations` and `index_entries` anew from one snapshot and replaces them together, in about a second. The first 873 PDFs (3.8 GB, 21,268 pages) took 4 minutes.
+
+After a change to `_trip_forms.py`, `dd_clean.house._trips.write_trips(con, afresh=True)` reads all of them again. `forms laid out like none we know` in the log names pages that are `unparsed_form`: if there are many, the Committee has a new version of a form. Add its column of places to `_TRAVELER` or `_SPONSOR`.
 
 It can run beside a scrape. `pdf_held` is false for a PDF that has not landed, and the next build finds it.
 
@@ -84,6 +149,7 @@ The command logs the check with the first rows that fail it, and exits 1. The th
 | `codes_known` | A state or a PDF folder not in `STATES` or `ROLES` | Find out what it is and add it |
 | `documents_listed` | A PDF of a filing that no search landing lists | A scrape landed it without its list: look at `documents` and `search_results` in raw |
 | `unique_key` | A repeated key | Read the rows in raw |
+| `amounts_stated` | An amount below 0, or one that does not go with its `amount_status` | A mistake in `amounts` of `_trip_forms.py` |
 | `parts_whole` | A PDF with a part missing or repeated in raw | The landing is broken: see [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#landings) |
 
 ## Where each raw column went
@@ -96,12 +162,14 @@ The command logs the check with the first rows that fail it, and exits 1. The th
 | `search_results` | `destinations` | `filings.destinations` and a row each in `destinations` |
 | `search_results` | `travel_dates`, `travel_dates_sort` | `departure_date`, `return_date`; the second is the departure again |
 | `documents` | all but the bytes | `documents` |
-| `documents` | `content`, `part_no`, `parts` | the text in `pages`; the bytes are in raw only |
+| `documents` | `content`, `part_no`, `parts` | the text in `pages`, what is filled in on the forms in `form_entries` and the tables made of it; the bytes are in raw only |
 
 ## Deliberately left out
 
 - **The bytes of the PDFs:** raw has them, as [`dd_clean/_documents.py`](../../../../packages/dd_clean/src/dd_clean/_documents.py) does for every dataset.
-- **Text of scans:** nothing has been read by OCR.
+- **Scans:** nothing has been read by OCR, and the text some scanners add is in `pages` but not in the tables of the forms.
+- **The forms of before the trip** (Traveler Form, Primary and Additional Sponsor Form) as columns. Where they have fields, `form_entries` has them by field name; typed text is in `pages`.
+- **Files inside a portfolio.**
 - **Earlier versions of a filing's row:** raw has every landing. The Clerk rewrites names and districts in place.
 - **A Bioguide ID:** the source gives none.
 - **Repairs:** misspelt names, sponsors and places, impossible dates, PDFs in the wrong folder.

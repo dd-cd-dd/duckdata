@@ -1,6 +1,6 @@
 # House gift travel: what a filing contains
 
-The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`. Figures on PDFs are of those landed by 2027-01-01 00:00 UTC, all of 2020 and most of 2021, unless they name a sample of later years.
+The lists say who, where, when and who paid. Everything else is in the PDF: [`documents`](gift_travel_data_dictionary.md#duckdatarawhousegift_traveldocuments) in raw, its text in the clean `pages`, its forms in columns from [`trip_documents`](clean_tables.md#what-the-forms-give) on, where they are not scans. Figures on PDFs are of those landed by 2027-01-01 00:00 UTC, all of 2020 and most of 2021, unless they name a sample of later years.
 
 ## The forms
 
@@ -80,7 +80,7 @@ An example, [`500022694`](https://disclosures-clerk.house.gov/gtimages/MT/2020/5
 | 2021, part | 611 | 350 | 229 | 32 |
 | 2022 to 2026, 37 chosen for other tests, not at random | 37 | 8 | 25 | 4 |
 
-- **Text may be the printed form without the answers.** A page can have the form's own words as text and the entries as handwriting or a picture.
+- **Text may be the printed form without the answers.** They can be in form fields or notes, which the text of a page leaves out: of the 783 post-travel forms with text of their own among the PDFs up to August 2022, 410 are filled in by field. Those answers are in `form_entries`. Or they are handwriting or a picture, and nowhere.
 - **Text may be out of date.** In [`500028218`](https://disclosures-clerk.house.gov/gtimages/MT/2024/500028218.pdf), page 2, the amended form, shows $7,539.78 for transport and has only the printed form as text; page 3, the original, yields $7,171.58. Look at every sponsor form in a bundle and read its box. How common this is was not measured.
 - **Portfolios:** [`500023302`](https://disclosures-clerk.house.gov/gtimages/MT/2021/500023302.pdf) is a container of 7 files. Its one page says to open it in Acrobat, and that sentence is all its text. The forms are the files attached inside: take them out with `pdfdetach -saveall`. It is the only one among 1,061 PDFs checked, up to November 2021.
 - **The footer dates the form:** `Version date 12/2018`, `05/2019` and `3/2021` before `last updated 7/2023`. Old versions go on being used: a bundle of 2023 can hold forms of both 2021 and 2023.

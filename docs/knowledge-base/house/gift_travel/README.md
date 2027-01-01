@@ -11,11 +11,12 @@ Trips that private sponsors paid for, taken by Members of the US House, its offi
 | Size | 10,004 filings online, 387 of them amendments; 1,841 in the Members' folder, 8,163 in the staff's |
 | Frequency and lag | Due 15 days after the trip. The PDF is posted a median of 14 to 17 days after it (2020 and 2021) |
 | Revised | By a further filing, marked as an amendment. The index is also edited in place |
-| Not in it | Costs, purpose, relatives and agenda, but in the PDFs; trips paid for by governments, campaigns or friends |
+| Only in the PDFs | Costs, relatives, approval and agenda; the clean tables have them for forms that are not scans: [coverage](clean_tables.md#what-the-forms-give) |
+| Not in it | trips paid for by governments, campaigns or friends |
 
 ## Quirks
 
-1. **No amount is in the lists.** Transport, lodging, meals and other costs are in the PDFs alone, most of which are scans. [Costs](what_a_filing_contains.md#costs).
+1. **No amount is in the lists.** Transport, lodging, meals and other costs are in the PDFs alone, most of which are scans: a sum over `trip_expenses` is never that of all trips. [Costs](what_a_filing_contains.md#costs).
 2. **An amendment counts as a filing** and names no original. 320 of 387 match one by traveller and dates. Another 84 trips were filed twice as originals. [Amendments and repeats](coverage_and_comparability.md#amendments-and-repeats).
 3. **A filing is a person, not a trip of a group.** One sponsor's event of February 2024 is 224 filings. [Events](coverage_and_comparability.md#one-event-many-filings).
 4. **`member_name` is often not the traveller.** On a staff filing it is the Member the person works for. Leaders and chairs collect the staff of their offices and committees: Steve Scalise has 152 filings, one his own. [Members](names_and_identifiers.md#member_name).

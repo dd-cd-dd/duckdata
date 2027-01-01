@@ -1,6 +1,6 @@
 # House gift travel: clean tables data dictionary (`duckdata.data.house.gift_travel.*`)
 
-Derivation, safe queries and checks: [clean_tables.md](clean_tables.md). Types from [V51](../../../../incubator/V51__data_house_gift_travel.sql). Counts are of the lists as of 2026-12-31.
+Derivation, safe queries and checks: [clean_tables.md](clean_tables.md). Types from [V51](../../../../incubator/V51__data_house_gift_travel.sql) and [V52](../../../../incubator/V52__data_house_gift_travel_trips.sql). Counts are of the lists as of 2026-12-31.
 
 ## Tables
 
@@ -11,11 +11,19 @@ Derivation, safe queries and checks: [clean_tables.md](clean_tables.md). Types f
 | [`duckdata.data.house.gift_travel.index_entries`](#duckdatadatahousegift_travelindex_entries) | One row per yearly file and filing in it: (`index_file`, `document_id`). | 10,133 | `yearly_index` |
 | [`duckdata.data.house.gift_travel.documents`](#duckdatadatahousegift_traveldocuments) | One row per PDF held: `document_id`. | up to 10,004 | `documents` |
 | [`duckdata.data.house.gift_travel.pages`](#duckdatadatahousegift_travelpages) | One row per page of a PDF held: (`document_id`, `page_no`). | about 25 a PDF | `documents` |
+| [`duckdata.data.house.gift_travel.trip_documents`](#duckdatadatahousegift_traveltrip_documents) | One row per PDF held: `document_id`. | as `documents` | `documents` |
+| [`duckdata.data.house.gift_travel.traveler_forms`](#duckdatadatahousegift_traveltraveler_forms) | One row per traveler's post-travel form: (`document_id`, `page_no`). | 292 | `documents` |
+| [`duckdata.data.house.gift_travel.sponsor_forms`](#duckdatadatahousegift_travelsponsor_forms) | One row per sponsor's post-travel form: (`document_id`, `page_no`). | 583 | `documents` |
+| [`duckdata.data.house.gift_travel.trip_expenses`](#duckdatadatahousegift_traveltrip_expenses) | One row per amount in a sponsor's form: (`document_id`, `page_no`, `person`, `expense_type`, `item_no`). | 3,589 | `documents` |
+| [`duckdata.data.house.gift_travel.trip_approvals`](#duckdatadatahousegift_traveltrip_approvals) | One row per letter of approval: (`document_id`, `page_no`). | 886 | `documents` |
+| [`duckdata.data.house.gift_travel.form_entries`](#duckdatadatahousegift_travelform_entries) | One row per thing filled in on a page: (`document_id`, `page_no`, `entry_no`). | 29,136 | `documents` |
+
+The counts of the last five are of the 2,208 PDFs landed by 2027-01-01 00:50 UTC.
 
 | All tables | |
 |---|---|
-| Joins | `document_id` is the same in all five. Every row of `destinations`, `index_entries`, `documents` and `pages` has its filing. |
-| Rebuilt | `filings`, `destinations` and `index_entries` whole and together. `documents` and `pages` by the PDF, when one lands. |
+| Joins | `document_id` is the same in all of them. Every row of the others has its filing. The tables of the forms join on `page_no` too: `trip_documents` names the page to use. |
+| Rebuilt | `filings`, `destinations` and `index_entries` whole and together. The others by the PDF, when one lands. |
 | Presence | "Always" is a not-null constraint. |
 | Lists | Empty, never null, where nothing was sent. |
 | Row order | Not guaranteed: use `order by`. |
@@ -115,3 +123,135 @@ Derivation, safe queries and checks: [clean_tables.md](clean_tables.md). Types f
 | `dd_effective_date` | date | Always. | As the PDF's. |
 | `dd_as_at_date` | timestamptz | Always. | As the PDF's. |
 | `dd_sourced_at` | timestamptz | Always. | As the PDF's. |
+
+## `duckdata.data.house.gift_travel.trip_documents`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | Key: the filing; joins filings, documents and pages. |
+| `parse_status` | varchar | Always. | parsed (both forms in full), partial, or why neither was: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `traveler_form_status` | varchar | Nullable. | Of the traveler's form, as in traveler_forms; null: none seen in the text. |
+| `traveler_form_page_no` | integer | Nullable. | The page to use in traveler_forms: the amended one if there is one. |
+| `sponsor_form_status` | varchar | Nullable. | Of the sponsor's form, as in sponsor_forms; null: none seen in the text. |
+| `sponsor_form_page_no` | integer | Nullable. | The page to use in sponsor_forms and trip_expenses, likewise. |
+| `approval_status` | varchar | Nullable. | Of the Committee's letter, as in trip_approvals; null: none seen. |
+| `approval_page_no` | integer | Nullable. | The page to use in trip_approvals. |
+| `official_purpose` | varchar | Nullable. | Why the trip is official business, from the request; null if not in fields. |
+| `official_purpose_page_no` | integer | Nullable. | The page official_purpose is on: question 8 of the Traveler Form. |
+| `sha256` | varchar | Always. | Of the PDF that was read, as in documents. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
+
+## `duckdata.data.house.gift_travel.traveler_forms`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
+| `page_no` | integer | Always. | Page of the PDF; key with document_id. |
+| `form` | varchar | Always. | employee, or member: the form of Members and officers. |
+| `form_version` | varchar | Nullable. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
+| `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `unread_answers` | varchar[] | Always. | Of name, dates, destination, sponsors, signed_date, those that are null. |
+| `is_amendment` | boolean | Nullable. | Box ticked: Amendment or Original; null if neither or both. |
+| `traveler_name` | varchar | Nullable. | Question 1, as typed. |
+| `has_relative` | boolean | Nullable. | Whether one came along: named, or a box ticked; null if nothing is said. |
+| `relative_name` | varchar | Nullable. | Question 2a; None and N/A are null. |
+| `relative_relation` | varchar | Nullable. | spouse, child, or as typed; other if only that box is ticked. |
+| `departure_date` | date | Nullable. | Question 3a; null where it gives no year. |
+| `return_date` | date | Nullable. | Question 3a, likewise. |
+| `personal_dates` | varchar | Nullable. | Question 3b: days the traveler paid for, as typed. |
+| `departure_city` | varchar | Nullable. | Question 4, as typed. |
+| `destination` | varchar | Nullable. | Question 4, as typed. |
+| `return_city` | varchar | Nullable. | Question 4, as typed. |
+| `sponsors` | varchar | Nullable. | Question 5: who paid, as typed. |
+| `meetings_attended` | varchar | Nullable. | Question 6: what was done there; often see attached. |
+| `attended_all` | boolean | Nullable. | Box ticked: took part in every activity of the agenda. |
+| `not_attended_reason` | varchar | Nullable. | If not, why. |
+| `signed_date` | date | Nullable. | As typed beside the signature; null where written by hand. |
+| `supervisor_name` | varchar | Nullable. | Member who authorised it; not asked on a Member's form. |
+| `supervisor_signed_date` | date | Nullable. | As typed beside that signature. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
+
+## `duckdata.data.house.gift_travel.sponsor_forms`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
+| `page_no` | integer | Always. | Page of the PDF; key with document_id; joins trip_expenses. |
+| `form_version` | varchar | Nullable. | Month the Committee dates the form: 12/2018, 3/2021, 7/2023; null if unknown. |
+| `parse_status` | varchar | Always. | parsed, partial, unparsed_scan, unparsed_form or unparsed_blank: see [what the forms give](clean_tables.md#what-the-forms-give). |
+| `unread_answers` | varchar[] | Always. | Of the answers asked for, expenses among them, those not read. |
+| `is_amendment` | boolean | Nullable. | Box ticked: Amendment or Original; null if neither or both. |
+| `sponsors` | varchar | Nullable. | Question 1, as typed. |
+| `destination` | varchar | Nullable. | Question 2, as typed. |
+| `departure_date` | date | Nullable. | Question 3; null where it gives no year. |
+| `return_date` | date | Nullable. | Question 3, likewise. |
+| `travelers` | varchar | Nullable. | Question 4: one name, several, or see attached list. |
+| `is_actual_cost` | boolean | Nullable. | Question 6, box ticked: costs incurred, not a per diem or lump sum. |
+| `signer_name` | varchar | Nullable. | Who signed for the sponsor. |
+| `signer_title` | varchar | Nullable. | Their post. |
+| `signer_organization` | varchar | Nullable. | Their organisation: one sponsor signs for all. |
+| `signed_date` | date | Nullable. | As typed beside the signature; null where written by hand. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
+
+## `duckdata.data.house.gift_travel.trip_expenses`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The filing; joins trip_documents and filings. |
+| `page_no` | integer | Always. | Page of the PDF; joins sponsor_forms. |
+| `person` | varchar | Always. | traveler, or relative: the accompanying family member. |
+| `expense_type` | varchar | Always. | transportation, lodging, meals or other. |
+| `item_no` | integer | Always. | From 1, where a cell lists several amounts; key with the four before. |
+| `amount_status` | varchar | Always. | stated; none: N/A or the like; unread: words or a sum that does not add up. |
+| `amount_usd` | double | Nullable. | Dollars; null unless stated. |
+| `description` | varchar | Nullable. | What the cell says it was for, if anything. |
+| `cell_text` | varchar | Always. | The whole cell as typed, on each of its rows. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
+
+## `duckdata.data.house.gift_travel.trip_approvals`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
+| `page_no` | integer | Always. | Page of the PDF; key with document_id. |
+| `parse_status` | varchar | Always. | parsed, partial or unparsed_scan: its text is a scanner's. |
+| `unread_answers` | varchar[] | Always. | Of letter_date, destination, dates and sponsors, those not read. |
+| `letter_date` | date | Nullable. | Day of the approval. |
+| `addressee` | varchar | Nullable. | Who may travel, with Mr., Ms. or The Honorable. |
+| `is_relative_approved` | boolean | Nullable. | Whether a relative may come along. |
+| `relative_relation` | varchar | Nullable. | spouse, child, mother ...; null if none. |
+| `destination` | varchar | Nullable. | As the letter names it: Cambridge, Maryland. |
+| `departure_date` | date | Nullable. | First day approved. |
+| `return_date` | date | Nullable. | Last day approved. |
+| `sponsors` | varchar | Nullable. | Who pays, by the letter. |
+| `is_late_request` | boolean | Nullable. | The letter says the request missed the deadline. |
+| `is_retroactive` | boolean | Nullable. | Approved after the trip. |
+| `conditions` | varchar | Nullable. | What the letter notes, such as a day at the traveler's own expense. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |
+
+## `duckdata.data.house.gift_travel.form_entries`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `document_id` | varchar | Always. | The filing; joins trip_documents, filings and pages. |
+| `page_no` | integer | Always. | Page of the PDF. |
+| `entry_no` | integer | Always. | From 1 on each page; key with document_id and page_no. |
+| `entry_kind` | varchar | Always. | field, checkbox (ticked), signature, note, or typed: among the page's text. |
+| `field_name` | varchar | Nullable. | The field's name in the PDF; null for a note or typed text. |
+| `question` | varchar | Nullable. | Column or box of the form it answers; null on any other page. |
+| `entry_text` | varchar | Always. | As filled in; for a box the name of its ticked state. |
+| `left_pt` | double | Always. | Points from the left of the page. |
+| `bottom_pt` | double | Always. | Points from its foot. |
+| `dd_effective_date` | date | Always. | Day the filing was due. |
+| `dd_as_at_date` | timestamptz | Always. | When the Clerk last changed the PDF (Last-Modified). |
+| `dd_sourced_at` | timestamptz | Always. | Start of the scrape that landed the PDF. |

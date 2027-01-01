@@ -124,6 +124,8 @@ def test_every_pdf_says_how_far_its_forms_were_read() -> None:
         ("$2,099 (flights)\n$228 (taxis)", [(2099, "flights"), (228, "taxis")]),
         ("Taxi - $40.00\nFlight - $207.81", [(40, "Taxi"), (207.81, "Flight")]),
         ("$250.00\n100 fee - $150.00 bus", [(100, "fee"), (150, "bus")]),
+        ("239.00 Train\nGround $133.12\ntotal 372.12", [(239, "Train"), (133.12, "Ground")]),
+        ("See Attachment 2", [(None, None)]),
         ("$1,502.98 total = $963.10 airfare $106.06 taxi", [(None, None)]),
     ],
 )

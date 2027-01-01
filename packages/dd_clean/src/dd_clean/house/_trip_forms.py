@@ -17,7 +17,7 @@ import re
 import signal
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import date
-from itertools import groupby
+from itertools import groupby, pairwise
 from statistics import linear_regression
 from typing import Final, Literal, NamedTuple, Never
 
@@ -575,7 +575,11 @@ def _overlaid(page: pypdf.PageObject) -> Iterator[_Found]:
 def _typed(runs: Sequence[_Run], fit: _Fit) -> Iterator[_Found]:
     """The answers of a form that has been printed to a file: what stands among its own words."""
     placed: dict[str, list[_Run]] = {}
-    for run in runs:
+    for whole in runs:
+        # the lines to write on, and the form's own words that stand close to an answer
+        run = whole._replace(
+            text=re.sub(r"_{2,}|\b(?:Return City|Date):\s*$|^\s*OR\s*$", "", whole.text)
+        )
         text: str = run.text.strip().strip("_")
         spot = _Box(run.ink, run.bottom, run.ink + 6 * fit.scale, run.bottom + 6 * fit.scale)
         if text and (question := _question(fit, spot)):
@@ -615,7 +619,7 @@ def day(text: str | None) -> date | None:
         r"(?<!\d)(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4}|\d{2})(?!\d)", text
     ) + re.findall(
         r"\b((?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*)\.?\s*(\d{1,2})"
-        r"(?:st|nd|rd|th)?\s*,?\s*(\d{4})(?!\d)",
+        r"(?:st|nd|rd|th)?\s*[.,]?\s*(\d{4})(?!\d)",
         text.lower(),
     )
     match found:
@@ -671,7 +675,9 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
         return [
             (m.start(), m.end(), float(re.sub(r"[$,\s]", "", m[0]) or "nan"))
             for m in re.finditer(pattern, text)
-            if not re.match(r"\s*/|\s*(?:per|each|an?) ", text[m.end() :])  # a rate
+            if not re.match(
+                r"/(?=[a-z])| ?/ ?(?:day|night|person)\b| (?:per|each|an?) ", text[m.end() :]
+            )  # a rate
         ]
 
     def parted(found: list[tuple[int, int, float]]) -> int | None:
@@ -691,9 +697,12 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
         if (total := parted(both)) is not None:
             found = both
         elif not dollars:  # amounts without a sign: one to a line, first on it
-            found = [b for b in bare if text[: b[0]].rstrip(" ")[-1:] in {"", "\n"}]
-            if len(both) == 1:
-                found = both
+            found = [
+                b
+                for b in bare
+                if text[: b[0]].rstrip(" ")[-1:] in {"", "\n"}
+                and (b[2] >= 20 or "." in text[b[0] : b[1]])  # not 2 nights
+            ]
         else:  # a number with cents, or a large one, is money too
             found = sorted(dollars + [b for b in bare if "." in text[b[0] : b[1]]])
             loose = [b for b in bare if b not in found and b[2] >= 20 and not 1990 < b[2] < 2035]
@@ -703,6 +712,7 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
     if (
         not found
         or any(math.isnan(n) for *_, n in found)
+        or re.search(r"\d, +\d{3}\b", text)  # one amount or two
         or (total is None and summed and len(found) > 1)
         # one amount within the brackets of another, and no sum to say how they relate
         or (total is None and any(text[:s].count("(") > text[:s].count(")") for s, *_ in found[1:]))
@@ -712,23 +722,39 @@ def amounts(cell: str) -> tuple[AmountStatus, list[tuple[float | None, str | Non
 
     def words(start: int, end: int) -> str | None:
         said: str = re.sub(r"(?i)\btotal\b:?", "", text[start:end])
-        said = re.sub(r"\s+", " ", said).strip(" \n-\u2013:;,+=&.")
+        said = re.sub(r"\s+", " ", said).strip(" \n-\u2013:;,+=&./")
         if said.startswith("(") and said.find(")") in {len(said) - 1, -1}:
             said = said.strip("() ")
         return (said if "(" in said else said.rstrip(")")) or None
 
-    ends: list[int] = [s for s, *_ in found[1:]] + [len(text)]
+    lines: list[tuple[int, int]] = [
+        (text.rfind("\n", 0, s) + 1, (text + "\n").index("\n", e)) for s, e, _ in found
+    ]
+    # where the words of each amount end, if they stand after it, or on lines of its own
+    ends: list[int] = [*(s for s, *_ in found[1:]), len(text)]
+    reach: list[int] = [*(start for start, _ in lines[1:]), len(text)]
+    placed = [
+        (start, end, reached, item)
+        for (start, _), end, reached, item in zip(lines, ends, reach, found, strict=True)
+        if item in items
+    ]
     before: str | None = words(found[0][1] if total == 0 else 0, items[0][0])
+    described: list[str | None]
     if len(items) == 1:
-        after: str | None = words(items[0][1], len(text))
-        return "stated", [(items[0][2], " ".join(w for w in (before, after) if w) or None)]
-    if before is not None:  # each amount comes after what it is for
-        starts: list[int] = [items[0][0], *(e for _, e, _ in items)]
-        return "stated", [
-            (n, before if at == 0 else words(starts[at], s)) for at, (s, _, n) in enumerate(items)
+        described = [" ".join(w for w in (before, words(items[0][1], len(text))) if w) or None]
+    elif len(set(lines)) == len(lines) and all(
+        words(start, s) or words(e, (text + "\n").index("\n", e))
+        for start, _, _, (s, e, _) in placed
+    ):
+        described = [
+            " ".join(w for w in (words(start, s), words(e, reached)) if w)
+            for start, _, reached, (s, e, _) in placed
         ]
-    following: dict[int, int] = {s: end for (s, *_), end in zip(found, ends, strict=True)}
-    return "stated", [(n, words(e, following[s])) for s, e, n in items]
+    elif before is not None:
+        described = [before, *(words(a[1], b[0]) for a, b in pairwise(items))]
+    else:
+        described = [words(e, end) for _, end, _, (_, e, _) in placed]
+    return "stated", [(n, said) for (*_, n), said in zip(items, described, strict=True)]
 
 
 def _status(wanted: Mapping[str, object], unread: Sequence[str]) -> ParseStatus:
@@ -833,6 +859,11 @@ def _page(
             dated = re.search(r"(?i)(?:version\s*date|last updated)\s*([\d/]+)", text)
             fit = _fitted(runs, form, dated[1] if dated else "")
             typed = list(_typed(runs, fit)) if fit else []
+            if any(
+                f.question == "signed_date" and not re.search(r"\d|[^ -~]", f.said) for f in typed
+            ):
+                fit = None  # typed anew: its foot is not where the questions put it
+                typed = []
             if any(
                 f.question in {"departure_date", "return_date"}
                 and not re.search(
