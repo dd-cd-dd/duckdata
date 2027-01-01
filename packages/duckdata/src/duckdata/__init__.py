@@ -51,6 +51,8 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "house.gift_travel.search_results": (),
     "senate.gift_travel": (),
     "house.lobbying_disclosures": ("filename",),
+    "house.disbursements": ("quarter",),
+    "house.disbursements.files": (),
     "orcl.rcl": (),
     "ukec.pef": (),
 }
@@ -67,6 +69,7 @@ _LAST_READ: Final[frozenset[KnownDatasetName]] = frozenset(
         "house.gift_travel",
         "senate.gift_travel",
         "house.lobbying_disclosures",
+        "house.disbursements",
         "orcl.rcl",
         "ukec.pef",
     }

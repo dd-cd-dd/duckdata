@@ -27,6 +27,7 @@ from dd_scrape.gleif import code_lists, golden_copy
 from dd_scrape.house import financial_disclosures as house_financial_disclosures
 from dd_scrape.house import gift_travel as house_gift_travel
 from dd_scrape.house import lobbying_disclosures as house_lobbying_disclosures
+from dd_scrape.house import disbursements as house_disbursements
 from dd_scrape.orcl import rcl
 from dd_scrape.senate import financial_disclosures as senate_financial_disclosures
 from dd_scrape.senate import gift_travel as senate_gift_travel
@@ -51,6 +52,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "house.gift_travel": house_gift_travel.DATASET,
     "senate.gift_travel": senate_gift_travel.DATASET,
     "house.lobbying_disclosures": house_lobbying_disclosures.DATASET,
+    "house.disbursements": house_disbursements.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }
