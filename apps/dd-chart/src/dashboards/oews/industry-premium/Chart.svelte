@@ -170,7 +170,7 @@
           <dd class="text-right font-semibold">{formatChange(hovered.premium)}</dd>
         </dl>
         <p class="mt-1.5 text-secondary">
-          {formatPercent(hovered.above)} of its jobs are paid above their occupation's national median.
+          {formatPercent(hovered.above)} of its jobs are in occupations it pays above their national median.
         </p>
       </Tip>
     {/if}

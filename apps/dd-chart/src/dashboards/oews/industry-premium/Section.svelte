@@ -38,7 +38,7 @@
         <th>Occupations at national pay</th>
         <th>What it pays them</th>
         <th>Premium</th>
-        <th>Jobs paid above national</th>
+        <th>Jobs in occupations paid above national</th>
       </tr>
     </thead>
     <tbody>
