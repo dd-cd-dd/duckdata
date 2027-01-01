@@ -68,6 +68,13 @@ def test_coverage_says_what_is_whole(lake: Execute) -> None:
     ) == [(1999, False, None, 2), (2026, True, 4, 3)]
 
 
+def test_a_part_read_to_its_end_with_a_record_missing_is_not_whole(lake: Execute) -> None:
+    lake(f"update lake.raw.{SENATE}.listings set records = 3")  # noqa: S608
+    assert built(
+        "select is_complete, records_missing from coverage where part = 'filings_2026'"
+    ) == [(False, 1)]
+
+
 def test_a_type_that_its_letters_do_not_say_is_refused(lake: Execute) -> None:
     lake(f"update lake.raw.{SENATE}.filings set filing_type_display = 'Recall'")  # noqa: S608
     with pytest.raises(SystemExit):

@@ -24,6 +24,7 @@ from dd_flock.staging import transaction
 from dd_scrape._lineage import stamp
 from dd_scrape._run import Landed, Mode, Run, insert
 from dd_scrape.senate.lobbying_disclosures._source import (
+    ENDS,
     KEYS,
     SCHEMAS,
     Cache,
@@ -222,12 +223,14 @@ def plan(part: Part, cache: Cache, last: date, since: date | None) -> Plan:
             total: str = posted(endpoint, year, FIRST_DAY, last).query
             return Plan(total, f"filing_year = {year}", (FIRST_DAY, last), reads)
         case _ if part.named:
-            # an id above the highest read is newer than the list: the next run reads it there
+            # an id above the highest read is newer than the list: the next run reads it there, and
+            # would begin after it if it landed now
             with open_lake() as con:
                 con.execute("set memory_limit = '2GB'")
                 missing: list[tuple[int]] = con.sql(
                     f"select distinct id from ({' union all '.join(NAMED[endpoint])}) as n(id) "  # noqa: S608
-                    f"where id < (select max(id) from {held(endpoint)}) "
+                    f"where (id >= {ENDS[endpoint]} or id < (select max(id) "
+                    f"from {held(endpoint, f'id < {ENDS[endpoint]}')})) "
                     f"and id not in (select id from {held(endpoint)}) and not exists ("
                     f"from {table('raw', DATASET, 'listings')} as l where l.count = 0 "
                     f"and l.listing = '{endpoint}/?id=' || n.id) order by id"
@@ -252,19 +255,19 @@ def plan(part: Part, cache: Cache, last: date, since: date | None) -> Plan:
             reads = ((updated, read(updated, cache)) for _ in range(first <= last))
             return Plan(f"{endpoint}/", "true", (None, None), reads)
         case _:
-            until: int = 0
+            after = held_before = 0
             if since is not None:  # the highest id of the last reading that ended, not of a cut one
                 with open_lake() as con:
-                    top: list[tuple[int]] = con.execute(
-                        f"select coalesce(max(id), 0) from {table('raw', DATASET, endpoint)} "  # noqa: S608
-                        f"where {SOURCED_AT} <= (select max({SOURCED_AT}) "
+                    top: list[tuple[int, int]] = con.execute(
+                        "select coalesce(max(id), 0), count(distinct id) "  # noqa: S608
+                        f"from {table('raw', DATASET, endpoint)} "
+                        f"where id < ? and {SOURCED_AT} <= (select max({SOURCED_AT}) "
                         f"from {table('raw', DATASET, 'listings')} where part = ?)",
-                        [part.name],
+                        [ENDS[endpoint], part.name],
                     ).fetchall()
-                until = top[0][0]
-            order: str = "id" if since is None else "-id"
-            ids = Listing(endpoint, "by_id", f"{endpoint}/?ordering={order}", last, last)
-            pages: Iterator[Read] = by_id(endpoint, cache, newest=since is not None, until=until)
+                after, held_before = top[0]
+            ids = Listing(endpoint, "by_id", f"{endpoint}/?ordering=id", last, last)
+            pages: Iterator[Read] = by_id(endpoint, cache, after=after, held_before=held_before)
             return Plan(f"{endpoint}/", "true", (None, None), ((ids, page) for page in pages))
 
 

@@ -103,10 +103,11 @@ create table lake.raw.senate.lobbying_disclosures.registrants (
     dd_sourced_at timestamptz not null
 );
 
+-- `client_id` is a number, or `New` while the client has none.
 create table lake.raw.senate.lobbying_disclosures.clients (
     id bigint not null,
     url varchar not null,
-    client_id bigint,
+    client_id varchar,
     name varchar not null,
     general_description varchar,
     client_government_entity boolean,
@@ -156,7 +157,8 @@ create table lake.raw.senate.lobbying_disclosures.constants (
 
 -- What was asked and what the API stated. `listing` is the request without its page and `part` the subset token it
 -- belongs to. Of kind `listing`, a request read page by page to its end: `count` is what its pages state and `records`
--- the distinct records read, equal or the listing was read again. One with `?id=` asks for a record that others name and
+-- the distinct records read, equal or the listing was read again, and fewer where an --if-changed run read a list
+-- of ids from the first it lacked on. One with `?id=` asks for a record that others name and
 -- its own list lacked: its count is 0 where the API has none. Of kind `total`, which closes a part: `count` is what the
 -- API then states for all of it and `records` what the lake holds of it. `posted_from` and `posted_to` are the days of a
 -- listing by date. `requests` counts the responses used, `restarts` how often it was begun again.
@@ -187,8 +189,7 @@ create table lake.raw.senate.lobbying_disclosures.unlisted (
 );
 
 -- The filings' own documents (`filing_document_url`): PDFs of page images for the early ones and HTML for the later, with
--- no one day between them, as `filing_document_content_type` says. None is collected yet: two million at the 4 seconds
--- the host asks for would take three months.
+-- no one day between them, as `filing_document_content_type` says. None is collected yet.
 create table lake.raw.senate.lobbying_disclosures.documents (
     document_id varchar not null,
     url varchar not null,

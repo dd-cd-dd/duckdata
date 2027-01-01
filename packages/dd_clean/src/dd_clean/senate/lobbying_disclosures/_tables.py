@@ -16,6 +16,19 @@ type ById = Literal["registrants", "clients", "lobbyists"]
 """A list of the API by ``id``, whose records others hold too."""
 
 
+RAW: Final = (
+    "filings",
+    "contributions",
+    "registrants",
+    "clients",
+    "lobbyists",
+    "constants",
+    "listings",
+    "unlisted",
+)
+"""The raw tables read, but for the documents."""
+
+
 class Build(NamedTuple):
     """How a table is made."""
 
@@ -544,7 +557,12 @@ BUILDS: Final[Mapping[str, Build]] = {
         ("part",),
         # a part's listings land in the order of their days: the last stands for all before it
         f"""
-        with run as (select {", ".join(f"max({c}) as {c}" for c in LINEAGE)} from raw_listings),
+        with run as (
+            select {", ".join(f"max({c}) as {c}" for c in LINEAGE)}
+            from ({
+            " union all ".join(f"select {_CARRIED} from raw_{t}" for t in RAW if t != "unlisted")
+        })
+        ),
         reports as (select unnest({[*FIRST_YEAR.items()]}) as first),
         parts as (
             select unnest(['registrants', 'clients', 'lobbyists']) as endpoint, null as report_year,
@@ -571,8 +589,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         }
         ),
         read as (
-            select part, count(*) filter (kind = 'total') > 0 as is_complete,
-                max(posted_to) as posted_through_date,
+            select part, max(posted_to) as posted_through_date,
                 max_by(count, dd_sourced_at) filter (kind = 'total') as records_stated,
                 max_by(count - records, dd_sourced_at) filter (kind = 'total') as records_missing,
                 count(*) filter (kind = 'listing') as listings,
@@ -581,7 +598,7 @@ BUILDS: Final[Mapping[str, Build]] = {
             from raw_listings group by part
         )
         select p.part, p.endpoint, p.report_year::bigint as report_year,
-            coalesce(r.is_complete, false) as is_complete,
+            coalesce(r.records_missing = 0, false) as is_complete,
             r.posted_through_date, r.records_stated, r.records_missing,
             coalesce(h.records, 0) as records_here,
             coalesce(r.listings, 0) as listings,

@@ -18,22 +18,12 @@ from dd_clean._documents import write_documents
 from dd_clean._lake import Table
 from dd_clean._polars import refuse, snapshot
 from dd_clean._sql import stage, swap
-from dd_clean.senate.lobbying_disclosures._tables import ACTIVITIES, BUILDS, MACROS
+from dd_clean.senate.lobbying_disclosures._tables import ACTIVITIES, BUILDS, MACROS, RAW
 from dd_flock.staging import transaction
 from duckdata import current
 from duckdata.registry import KnownDatasetName, table
 
 NAME: Final[KnownDatasetName] = "senate.lobbying_disclosures"
-_RAW: Final = (
-    "filings",
-    "contributions",
-    "registrants",
-    "clients",
-    "lobbyists",
-    "constants",
-    "listings",
-    "unlisted",
-)
 _HELD: Final[Mapping[str, str]] = {
     "filings": "select count(*) from raw_filings",
     "activities": "select sum(json_array_length(lobbying_activities)) from raw_filings",
@@ -65,7 +55,7 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     con.execute("set memory_limit = '4GB'; set threads = 4; set preserve_insertion_order = false")
     con.execute(MACROS)
     version: int = snapshot(con)
-    for leaf in _RAW:
+    for leaf in RAW:
         rows: str = current(table("raw", NAME, leaf), version=version)
         con.execute(f"create or replace temp view raw_{leaf} as select * from {rows}")  # noqa: S608
     con.execute("create or replace temp view listed_registrants as from raw_registrants")

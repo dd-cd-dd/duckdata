@@ -290,6 +290,19 @@ def test_a_later_run_reads_the_ids_that_one_cut_short_did_not(
     assert lake(sql).rows() == [(300, 300)]
 
 
+def test_a_new_client_is_found_below_the_ids_of_the_old_ones(api: Api, lake: Lake) -> None:
+    clients = parts()["clients"]
+    old = [client(n) for n in range(100_000, 100_100)]
+    api.clients = [*(client(n) for n in range(44_400, 44_460)), *old]
+    _lake.scrape(clients, Run(RUNS[0], Path(".cache")), "from-scratch")
+    api.clients += [client(n) | {"client_id": "New"} for n in range(44_460, 44_500)]
+    api.asked.clear()
+    _lake.scrape(clients, Run(RUNS[1], Path(".cache")), "if-changed")
+    assert len(api.asked) == 5  # from the page before the last of them on, and the total
+    sql = f"select client_id, count(*) from {RAW}.clients group by all order by 2"  # noqa: S608
+    assert lake(sql).rows() == [("New", 40), (None, 160)]
+
+
 def test_an_id_that_a_filing_names_and_its_list_missed_is_asked_for(api: Api, lake: Lake) -> None:
     run = Run(RUNS[0], Path(".cache"))
     api.clients = [client(n) for n in (1, 2, 9)]

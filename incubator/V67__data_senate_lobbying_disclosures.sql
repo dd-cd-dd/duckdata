@@ -520,7 +520,7 @@ comment on column lake.data.senate.lobbying_disclosures.filings.document_url is
 comment on column lake.data.senate.lobbying_disclosures.filings.document_media_type is
 'What that address serves: text/html or application/pdf';
 comment on column lake.data.senate.lobbying_disclosures.filings.dd_effective_date is
-'UTC day of the API''s answer';
+'Eastern day it was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.filings.dd_as_at_date is
 'When LDA.gov answered with it';
 comment on column lake.data.senate.lobbying_disclosures.filings.dd_sourced_at is
@@ -571,7 +571,7 @@ comment on column lake.data.senate.lobbying_disclosures.activities.foreign_entit
 comment on column lake.data.senate.lobbying_disclosures.activities.is_foreign_interest_asked is
 'False on LD-1, which does not ask, and on filings of before 2008';
 comment on column lake.data.senate.lobbying_disclosures.activities.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.activities.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.activities.dd_sourced_at is
@@ -614,7 +614,7 @@ comment on column lake.data.senate.lobbying_disclosures.activity_lobbyists.cover
 comment on column lake.data.senate.lobbying_disclosures.activity_lobbyists.is_new is
 'Whether new on this filing; null where not stated';
 comment on column lake.data.senate.lobbying_disclosures.activity_lobbyists.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.activity_lobbyists.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.activity_lobbyists.dd_sourced_at is
@@ -656,7 +656,7 @@ comment on column lake.data.senate.lobbying_disclosures.activity_government_enti
 comment on column lake.data.senate.lobbying_disclosures.activity_government_entities.has_entities_by_issue is
 'False if the bodies are those of the whole filing, as before 2021-02-14';
 comment on column lake.data.senate.lobbying_disclosures.activity_government_entities.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.activity_government_entities.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.activity_government_entities.dd_sourced_at is
@@ -715,7 +715,7 @@ comment on column lake.data.senate.lobbying_disclosures.foreign_entities.princip
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.principal_country_name is
 'That country in words; * Undetermined where the filer chose none';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.dd_sourced_at is
@@ -780,7 +780,7 @@ comment on column lake.data.senate.lobbying_disclosures.affiliated_organizations
 comment on column lake.data.senate.lobbying_disclosures.affiliated_organizations.principal_country_name is
 'That country in words; * Undetermined where the filer chose none';
 comment on column lake.data.senate.lobbying_disclosures.affiliated_organizations.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.affiliated_organizations.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.affiliated_organizations.dd_sourced_at is
@@ -822,7 +822,7 @@ comment on column lake.data.senate.lobbying_disclosures.convictions.conviction_d
 comment on column lake.data.senate.lobbying_disclosures.convictions.conviction_description is
 'The offence, in the filer''s words';
 comment on column lake.data.senate.lobbying_disclosures.convictions.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.convictions.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.convictions.dd_sourced_at is
@@ -913,7 +913,7 @@ comment on column lake.data.senate.lobbying_disclosures.contribution_reports.doc
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.document_media_type is
 'What that address serves: text/html or application/pdf';
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.dd_effective_date is
-'UTC day of the API''s answer';
+'Eastern day it was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.dd_as_at_date is
 'When LDA.gov answered with it';
 comment on column lake.data.senate.lobbying_disclosures.contribution_reports.dd_sourced_at is
@@ -961,7 +961,7 @@ comment on column lake.data.senate.lobbying_disclosures.contributions.contributi
 comment on column lake.data.senate.lobbying_disclosures.contributions.contribution_date_text is
 'As sent';
 comment on column lake.data.senate.lobbying_disclosures.contributions.dd_effective_date is
-'As of its filing: UTC day of the API''s answer';
+'Eastern day its filing was posted, an impossible one as sent';
 comment on column lake.data.senate.lobbying_disclosures.contributions.dd_as_at_date is
 'When LDA.gov answered with its filing';
 comment on column lake.data.senate.lobbying_disclosures.contributions.dd_sourced_at is
@@ -1146,7 +1146,7 @@ comment on column lake.data.senate.lobbying_disclosures.coverage.endpoint is
 comment on column lake.data.senate.lobbying_disclosures.coverage.report_year is
 'Year of its filings; null for the directories';
 comment on column lake.data.senate.lobbying_disclosures.coverage.is_complete is
-'Whether all of it has landed. If not, sums and is_latest can change';
+'Whether it was read to its end and no record LDA.gov counts was missing then';
 comment on column lake.data.senate.lobbying_disclosures.coverage.posted_through_date is
 'Last day of posting asked for; null for the directories';
 comment on column lake.data.senate.lobbying_disclosures.coverage.records_stated is
@@ -1198,7 +1198,8 @@ comment on column lake.data.senate.lobbying_disclosures.documents.dd_sourced_at 
 comment on table lake.data.senate.lobbying_disclosures.pages is
 'The text of the filings'' documents
 
-A row per page that holds text; a web page is one page.';
+A row per page of a PDF, its text empty where the page has none.
+Web pages are not in it.';
 comment on column lake.data.senate.lobbying_disclosures.pages.document_id is
 'The filing_uuid of its filing or contribution report';
 comment on column lake.data.senate.lobbying_disclosures.pages.page_no is

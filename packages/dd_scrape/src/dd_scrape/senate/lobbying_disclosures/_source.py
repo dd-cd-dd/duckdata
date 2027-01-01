@@ -234,6 +234,13 @@ KEYS: Final[Mapping[Endpoint, str]] = {
     "lobbyists": "id",
 }
 """What tells an endpoint's records apart, for ever."""
+ENDS: Final[Mapping[Endpoint, int]] = {
+    "registrants": 2**62,
+    "clients": 100_000,
+    "lobbyists": 2**62,
+}
+"""Below what a list's new ids are. A new record has the highest, but for a client: those entered
+since February 2022 count up from 44,400, and the older ones have 100,000 to 213,852."""
 _DATED: Final[Mapping[Endpoint, str]] = {
     "filings": "dt_posted",
     "contributions": "dt_posted",
@@ -243,7 +250,6 @@ _DATED: Final[Mapping[Endpoint, str]] = {
 _DTYPES: Final[Mapping[str, pl.DataType]] = {
     "id": pl.Int64(),
     "house_registrant_id": pl.Int64(),
-    "client_id": pl.Int64(),
     "filing_year": pl.Int32(),
     "registrant_different_address": pl.Boolean(),
     "client_government_entity": pl.Boolean(),
@@ -464,9 +470,11 @@ def records(endpoint: Endpoint, page: Page) -> list[Record]:
                 (
                     *(
                         value
-                        if of is None or value is None
+                        if value is None or (of is None and key != "client_id")
+                        else str(value)  # a number, or the text "New" while there is none
+                        if of is None
                         else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-                        for value, of in ((record[key], shape[key]) for key in shape)
+                        for key, value, of in ((key, record[key], shape[key]) for key in shape)
                     ),
                     date.fromisoformat(sent[:10]) if sent else page.as_at.date(),
                     page.as_at,
@@ -553,23 +561,27 @@ def read(listing: Listing, cache: Cache, rounds: int = 60) -> Read:
 
 
 def by_id(
-    endpoint: Endpoint, cache: Cache, *, newest: bool = False, until: int = 0
+    endpoint: Endpoint, cache: Cache, *, after: int = 0, held_before: int = 0
 ) -> Iterator[Read]:
-    """A listing in the order of ``id``, page by page, open at its end: new records get higher ids.
+    """A listing in the order of ``id``, page by page, open at its end, for records still come.
 
     With a record removed, the later ones move up a place, and the next page would skip one. So
     where the count has fallen, and where a reading goes on that was cut short, which may have been
     hours ago, the page before is asked for again, back to one that starts no later than the last id
     read. A removal made up for by a new record within seconds stays unseen: ``named`` in ``_lake``
-    asks for the ids that other records name. ``newest``: from the highest id down to ``until``.
+    asks for the ids that other records name.
+
+    ``after`` is for the new ids alone: the highest held of those that end at ``ENDS``, found about
+    the page that ``held_before`` records come before.
     """
-    query: str = f"{endpoint}/?ordering={'-' if newest else ''}id"
+    query: str = f"{endpoint}/?ordering=id"
     held: dict[int, int] = {  # the page that each request of a reading cut short asked for
         int(name.split(".")[1]): int(name.split(".")[2].partition("x")[0])
         for name in cache.held
         if name.startswith("by_id.")
     }
-    count, last, number, asked, done = 0, 0, 1, 0, 0
+    count, last, asked = 0, after, 0
+    number = done = held_before // PAGE + 1
     while True:
         asked += 1
         number = held.get(asked, max(1, number - (asked == len(held) + 1)))
@@ -582,12 +594,12 @@ def by_id(
         count = page.count
         found: list[Record] = records(endpoint, page)
         ids: list[int] = [int(record.key) for record in found]
-        if ids != sorted(ids, reverse=newest):
+        if ids != sorted(ids):
             raise ValueError(f"{query}: page {number} is not in the order asked for")
-        if unsure and (ids[0] < last if newest else ids[0] > last):
+        if unsure and ids[0] > last:
             number -= 1
             continue
-        ends: bool = number * PAGE >= count or (newest and ids[-1] <= until)
+        ends: bool = number * PAGE >= count or (after > 0 and ids[-1] >= ENDS[endpoint])
         yield Read({r.key: r for r in found}, 1, count, 0, page.as_at, whole=ends)
         if ends:
             return
