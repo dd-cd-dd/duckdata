@@ -145,7 +145,7 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.amount_
 comment on column lake.data.house.financial_disclosures.ptr_transactions.capital_gain_over_200 is
 'Box ticked for a gain over $200; null where the form has none, to 2018';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.subholding_of is
-'Account or vehicle it is held in, as the filer names it, > between levels';
+'Account it is held in, as named, ⇒ between levels: joins investment_vehicles';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.description is
 'Of the filer, as one line: an option''s terms, a bond''s rate';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.location is

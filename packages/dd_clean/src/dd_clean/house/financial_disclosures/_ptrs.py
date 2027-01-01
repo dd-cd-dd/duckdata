@@ -22,7 +22,7 @@ from duckdata.registry import table
 
 TYPES: Final = ("P",)
 """The letter of ``filings`` whose reports these are."""
-PARSER_VERSION: Final = 3
+PARSER_VERSION: Final = 4
 """Goes up with any change of ``_forms`` or ``_trades`` that reads a PDF otherwise."""
 
 

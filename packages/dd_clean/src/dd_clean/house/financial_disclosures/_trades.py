@@ -246,7 +246,8 @@ def _trade(row: _Row, boxes: Sequence[Mark] | None) -> tuple[Trade, list[str]]:
         amount_high=bounds[1] if bounds else None,
         capital_gain_over_200=any(box) if box else None,
         filing_status=row.details.get("filing_status"),
-        subholding_of=row.details.get("subholding_of") or None,
+        # The list of accounts on the same form has an arrow where this line has a sign.
+        subholding_of=row.details.get("subholding_of", "").replace(" > ", " ⇒ ") or None,
         description=row.details.get("description") or None,
         location=row.details.get("location") or None,
         comments=row.details.get("comments") or None,

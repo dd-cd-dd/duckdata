@@ -82,7 +82,7 @@ def test_a_trade_is_read_from_its_columns_and_the_lines_below(lake: Execute) -> 
             "ptr-pdfs/2024/20000001", 1, 1, "Hon. Neal P. Dunn", "Member", "FL02", None, "New",
             "SP", "spouse", "Apple Inc. - Common Stock (AAPL) [ST]", "ST",
             "Stocks (including ADRs)", "AAPL", "S (partial)", "partial sale", date(2024, 5, 7),
-            date(2024, 5, 9), "$15,001 - $50,000", 15001, 50000, True, "Trust > IRA",
+            date(2024, 5, 9), "$15,001 - $50,000", 15001, 50000, True, "Trust ⇒ IRA",
             "Sold to pay taxes", None, None,
         )
     ]  # fmt: skip
