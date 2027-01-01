@@ -24,7 +24,7 @@
   {/snippet}
   {#snippet table({ us, states }: Insurance)}
     <TableView
-      summary="{states.length} states"
+      summary="50 states and DC"
       columns={[
         "State",
         ...MEASURES.flatMap((m) => [`${m.label} ${String(us.first.year)}`, String(us.last.year)]),

@@ -83,7 +83,7 @@
     {@const n = years.length}
     {@const [first, latest] = [String(years[0] ?? ""), String(years[n - 1] ?? "")]}
     <TableView
-      summary="{sectors.length} sectors; * change leaves out 2012–13, when about 500K household employers moved from Other services to Health care"
+      summary="{sectors.length} sectors; * change leaves out the 2013 break, when about 500K household employers moved from Other services to Health care"
       columns={[
         "Industry",
         `Establishments ${first}`,

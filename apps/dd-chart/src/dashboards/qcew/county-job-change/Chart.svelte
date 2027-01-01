@@ -171,7 +171,7 @@
         <text x={0} y={base + 16} class="tick">&lt; {edge(-DOWN)}</text>
         <text x={histWidth} y={base + 16} text-anchor="end" class="tick">≥ {edge(UP)}</text>
         <text x={histWidth / 2} y={base + 34} text-anchor="middle" class="axis-title"
-          >Number of counties by change in jobs, {comparison.from} to {comparison.to}</text
+          >Number of counties by change in jobs</text
         >
       </svg>
       {#if bar !== undefined}
