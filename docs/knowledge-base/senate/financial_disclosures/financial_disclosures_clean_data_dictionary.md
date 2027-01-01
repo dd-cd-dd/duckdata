@@ -44,8 +44,8 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | `is_paper` | boolean | Always. | Filed on paper, 1,115: all to 2013, and fewer each year since. Its page shows images only, which are in `report_files`. |
 | `is_amendment` | boolean | Always. | The title says `(Amendment n)`, or `(Amendment)` on paper: 974. Online it restates the whole report; on paper it may hold a few pages. |
 | `amendment_no` | bigint | 746. Null on an original and on paper. | 1 for the first amendment. Paper amendments have no number. |
-| `amends_report_id` | varchar | 573 so far. Null on an original, on paper, and where it is not listed or unclear which it is. | The version before this one: of an amendment 2, amendment 1. [Rule](clean_tables.md#versions-of-a-report). |
-| `amended_by_report_id` | varchar | 573 so far. Null where there is none, or it is unclear which. | The version after this one: the inverse of `amends_report_id`. |
+| `amends_report_id` | varchar | 578 with 1,410 pages held. Null on an original, on paper, and where it is not listed or unclear which it is. | The version before this one: of an amendment 2, amendment 1. [Rule](clean_tables.md#versions-of-a-report). |
+| `amended_by_report_id` | varchar | 578 with 1,410 pages held. Null where there is none, or it is unclear which. | The version after this one: the inverse of `amends_report_id`. |
 | `is_superseded` | boolean | Null where a later version may be of this report or of another. | True if a later version is listed. Keep `is_superseded is not true` for one version of each. |
 | `report_year` | bigint | Null on PTRs and paper. On candidate, new filer and most termination reports only once their page is held. | Annual report and notice: the calendar year covered, from the title. Others: the year eFD files the report under, from its page; mostly the year of filing. |
 | `report_date` | date | PTRs, and termination and new filer reports whose title has a day. | The day in the title. Of a PTR the day it was first filed, not of a trade; of the others the day the term ended or began. From the page if held: the list gives the UTC day, which is one later for reports filed in the evening. |
@@ -87,7 +87,7 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | `extended_report_kind` | varchar | Always. | Report the time is for: `annual`, `candidate`, `new_filer`, `termination`. |
 | `report_year` | bigint | Always. | Year of that report. With `bioguide_id` and the kind it leads to the report in `reports`. |
 | `extension_no` | bigint | Always. | 1 for the first extension of that report, 2 for the next. |
-| `extension_days` | bigint | Always. | Days granted, as the notice says. Seven to 90. |
+| `extension_days` | bigint | Always. | Days granted, as the notice says: up to 90. |
 | `new_due_date` | date | Always. | Day the report is now due. |
 | `date_filed` | date | Always. | Day of the notice. |
 | `is_amendment` | boolean | Always. | The list calls the notice an amendment; its page does not. |

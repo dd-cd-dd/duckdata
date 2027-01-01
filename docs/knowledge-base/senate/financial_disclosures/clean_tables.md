@@ -31,7 +31,7 @@ reports --report_id--> report_texts          filed online
 | Runs of spaces become one, outer ones go, and HTML entities become characters | 1,156 rows of the list have extra spaces, one has an entity |
 | `last_name` ends at the first comma. What follows is `name_suffix`, unless it is empty or a number | `Hagerty, IV`, `Perdue , Jr`, `Duckworth, 2242854`. `listed_name` keeps it all |
 | `report_year` is the year in the title, else that in the page's window title | `Candidate Report` has no year in the list, but its page is titled `Annual Report for 2018` |
-| `report_date` is the page's day before the list's | The list turns the time of filing into UTC: on 22 of the 488 online PTRs read, all filed in the evening, its day is one later than on the page |
+| `report_date` is the page's day before the list's | The list turns the time of filing into UTC: on 26 of the 583 online PTRs read, filed in the evening, its day is one later than on the page |
 | `filed_at` has no time zone | The page names none. The shift above fits Washington time |
 | A table's row is one line of `report_text`, tabs between its cells | The words of a report can be searched, and nothing on the page is lost. The site's menus, buttons and help texts are left out |
 | A value the source does not give is null | Nothing is filled in: not the 228 missing states either, which [the name would give](names_and_joins.md#state_code) |
@@ -61,6 +61,7 @@ eFD has no id of a person. `bioguide_id` comes from a list of 181 names in [`_re
 - **Group people by `bioguide_id`,** and candidates without one by `filer_name` and `state_code`. Names vary: `MCCONNELL, MITCH` and `McConnell, Jr., A. Mitchell`.
 - **Do not read the office held from `filer_type_code`.** It is today's. Use `date_filed`, or the words in `office`.
 - **Mind `page_status` in every count that uses a column of the page.** A null `filing_omitted_assets` is no answer, not a "no".
+- **Do not expect the reports of losing candidates.** The list still names them, but of the 208 candidate reports under `Candidate` asked for by 2027-01-01 01:06 UTC, 163 did not open. Those have no year, and their versions stay unclear.
 - **Count paper beside text.** A report on paper is in no row of `report_texts`. All are on paper to 2013.
 - **Compare years only from 2019 on.** Before, [Senators who have left are missing](coverage_and_comparability.md#senators-who-have-left).
 - **Left join `documents`.** `report_files.is_held` says whether the file is there.
