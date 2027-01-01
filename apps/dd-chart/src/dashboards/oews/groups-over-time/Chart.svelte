@@ -67,6 +67,7 @@
     picked = undefined;
   }
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") clear();
     const delta = e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0;
     if (delta === 0) return;
     e.preventDefault();
