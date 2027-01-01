@@ -1,0 +1,72 @@
+"""What was seen on the first pages of the Senate's gift travel PDFs, which are scans.
+
+Each was looked at as a small image, the forms told apart by their layout.
+"""
+
+from datetime import UTC, datetime
+from typing import Final
+
+FIRST_PAGES_READ: Final = datetime(2026, 12, 31, 22, 56, 3, tzinfo=UTC)
+"""The last ``dd_sourced_at`` of the PDFs, 1,992 so far, whose first page was looked at. To go on,
+look at all landed since, name the covers below and set this to the last of their landings."""
+AMENDMENT_COVERS: Final = frozenset({
+    "2023/0BvHUOYFb0iP1PdUL1pcJA", "2023/0EEsA5fwUm2dXdMaC4g", "2023/0KtqeLrsESUm7MWYCBDCg",
+    "2023/107MEeaQskyyxjUcnNyw", "2023/1dj3Lwg6JUOQXd9BhKc1A", "2023/1er0kRRZcE5MAAxHdMmxQ",
+    "2023/1t0IffdgY02D3hMApnyQ", "2023/1tFXKWRasUazQZaQKQ34DQ", "2023/2UjL6D5b0EcV7ViCtTO6g",
+    "2023/2uDf2yApHU658cSzLfrWQ", "2023/3SibBlYbVUiqRUIy4h3A", "2023/3m1mrCJIU0Wkwwl2mp4qQ",
+    "2023/4D5Hs6Fu0ejmqH9FPBe1A", "2023/4GfELxjayEumHOiXzQVVg", "2023/4k4sK1px027S7SdNtBanA",
+    "2023/5IxlPlVmuUuKAK20wcTGwA", "2023/5wHCNWnOQ0SDNCnsvcAfzg", "2023/6yfc5Wf2sEKHolJQPpbWg",
+    "2023/7BjNuKvaSUiUS5IUnAYCKw", "2023/7F8uS1tcHkSToOreK6Z8Q", "2023/7LXO6Rqms02VvtwsYNG3OA",
+    "2023/7SI7t67Ld0CWNRg9x56Uyg", "2023/8VUAaGhaYUtb2DEU02LAw", "2023/8kkYAYJikyMzNfrZEVDsQ",
+    "2023/94wnGuIHhEGgbzh4bY0qLw", "2023/9nqtt06fw0O1Oq1Mcobg", "2023/AJUJu8n42021igutFH9mw",
+    "2023/AymBN0vQ2Eipm9ZbZ5UCJQ", "2023/BWmr2SePJE6i1znLWDJ4KQ", "2023/Bd3qAkNsT0yOuZPNyOh8w",
+    "2023/Bjavn7z1sk2JVoScUFytlw", "2023/BvMkXamE6kmKiLoeLpvbzQ", "2023/BxipCJhQYE6prywHmeWpg",
+    "2023/CjNSmn78UKdCqm0CL6oLQ", "2023/DDNCPXlwdUaLGO57DakdoA", "2023/DdlqjtNQLkWyaixWS7RxmQ",
+    "2023/DlKHD7JPeU6lRm6iFslfg", "2023/E1oaZEEEh0CxYa6b7Kkp1w", "2023/EGy1GA9WSU8g2tDEn33Kg",
+    "2023/ENGlW16swEy85k1B0kTLA", "2023/EOSlwKhvkm0XPkEWluMBA", "2023/EuspcUIv2EmxE7VaUEzKg",
+    "2023/EvhRQNHOT0a4A5FAt4iBsA", "2023/GFZ6ECjWWk2gNFu3tb20jw", "2023/GI6rUdiozEC6yXdpvru0tw",
+    "2023/I1fGxGrbkutgI3iDYfQ", "2023/J2PUqjiqcEaqk6wZfvrmig", "2023/JigiEANSbkWjywOpibLO8w",
+    "2023/KFdTG3lWMkSsgF8V8pmaOQ", "2023/KYY5Y7iUhUykeam0Duvqg", "2023/LQod21s0UGrzJnITZRduQ",
+    "2023/LspYePuar02cMW5ISVPqgw", "2023/M9n1VpNgXErVdDHaaZ4kg", "2023/OPWltduj8EWGmbJ9E6g9Jg",
+    "2023/Osftj9pNREiYPYTZoAy0g", "2023/OuUzfzfhyUqZEX7lwLKTmA", "2023/OzuXajvlLESbx7M7Zbuczg",
+    "2023/PX4MEn9ZwU6gmNVX3hCzoA", "2023/PaKl88Vgkatih0phJ09iA", "2023/PvykCQ14qkiS70rh8gut9w",
+    "2023/QBcO8xoHp0yaEVwbg2Q8oQ", "2023/QjzMBcxfUy4HfoWzOCXA", "2023/R7WUgwoSVkukMpuW5c8A",
+    "2023/RkYwz5YkCT5ptU2mIteg", "2023/RsSRp1h4bESrg4TXvZhgVg", "2023/RuvnLOF5e02NMEt8luu3vg",
+    "2023/SxVKuBduT0STucX44sVvaQ", "2023/TPTZJ12mFUaKNwSSoZzH0A", "2023/Tnti4FI3RUCGQWNLDiA9rQ",
+    "2023/TxvT4RckqxewEou9V4Kg", "2023/U8fjMaaCESNlYtYyIIkwg", "2023/UnkN2wCFEehKR8E0UDMDw",
+    "2023/UoTTgTkYi0SX5Y4kuLihag", "2023/UzYCOSbjESxEzIlVwSHvg", "2023/VNRAN6k3kGXGhu0a6XUUg",
+    "2023/VbsBuNd5cUyyypemUEiJQ", "2023/VdrtG0ifrEWuASwquQKtVg", "2023/VoLOsVBjUaFiw7jPTbJQ",
+    "2023/VwmhRABeS0yQzmQa54WUNw", "2023/WBYQCcQD5k69RyMEbiU9w", "2023/WMEaK84uaEKreNLQCDDpeA",
+    "2023/X4cytOYIUUmWaoXZ2iGyAg", "2023/XnClHEj0OUWB48sqC6kNUg", "2023/XoDTXXrub0md1CjxCrjsow",
+    "2023/Y496DmTGfUGxrIPwWuu4Tg", "2023/YCxxrxbrS0efEdyYS4o1Hw", "2023/YI6klm2tgkOCHwUeHtkyQ",
+    "2023/YZUNFjAN9EqWgq37Uewm6w", "2023/YcPpcml2j0mx3OQKFr8Qg", "2023/ZE0PlOSKiEKdbMu7X0oBMA",
+    "2023/ZQ0PrU3RNUmwUfyJr6xGHQ", "2023/ZZDFCvItOE6AiBmLbqqkQw", "2023/aZ5Uv4tSzUyq3RxTEKgBAQ",
+    "2023/awb6kU1dZkesGKYxikjm1w", "2023/bF2mL7uuRUyRDuN8pj6x4Q", "2023/bGcGVgBaGUOJzcUgdK8nA",
+    "2023/bd1ceNZv6kODPGM1pPyBTw", "2023/c47K9ikWrUeuqPlRpr8Dnw", "2023/c4UyXfB6pUK4Kc4gDxHBCQ",
+    "2023/cnJe2ag5jUuXGGxt52lg", "2023/cq17FMewREY8XTlcFehXw", "2023/d1MWhebV30mBJLXCvMSmGw",
+    "2023/dwa52QGxIkuBXEp3d4E92w", "2023/eiBhOEcok6f9Ztff4eKxQ", "2023/fOiQPe6EUE6YaVI9dukyBw",
+    "2023/gAO0pOfVkGdcR8zXj62ow", "2023/gLvmeZXkEGMpSnqXd2lVg", "2023/hF9mAKEWY0uU0GREOrMX2A",
+    "2023/hTw7IYc1CEqbavrWQSTa1A", "2023/hc3MZyS7OkOo5ossO3J0Q", "2023/iPhuZuSrBUiYSfEDHlKCuw",
+    "2023/iWLWxMCXLkWMY3T9x2zsnA", "2023/ij7WwXweiUqpGATfZTyP7w", "2023/ikRs3Ud6d0qTpF3qf2OdQ",
+    "2023/jUkU7sa4cU6KJnNau2qENg", "2023/jgC8ZYpCh0KVG5Gv73RseQ", "2023/jl0wpFw8AkKRWzUMblthug",
+    "2023/jlChqtP6EeNdI4y7b8eA", "2023/l1rxnEkEmaxNhTQYIiw", "2023/l5ytoDS9CkwYGx9tvPZYA",
+    "2023/l91uFrEX0OKujEqZiXBGA", "2023/lHxy4f3jkqLT9gTHRaM6w", "2023/lfTEuecp0GxdNh3pysMDQ",
+    "2023/m94JXoOf9kKaw0eM68zNQ", "2023/mI72J7uZz0lYKPLRlF5Xw", "2023/myNe9RHm0yjWgEMsgcFw",
+    "2023/n0vXOQ0If0ifaV9i7Ke8w", "2023/neX7AL21EmgKi8D6kAvw", "2023/njSa3Q390qrEmpW6Bj1g",
+    "2023/o4UIB5mW0CiTuH9XkM2vw", "2023/oic6RG2uE0SAEuT79l9CQ", "2023/pofDJL7RiE6HbWtGxOR4Q",
+    "2023/qr0uuIZ87ECxkIQ56sxIvQ", "2023/qtHQMLNOECaqr8lCIyloQ", "2023/raY2J1QnU2WoizUEPo1nQ",
+    "2023/sVhPhfqkW2iEJTANaGqw", "2023/sgnG4Z1s0OYcFhFr1hPEw", "2023/tGnkfw05yky2JxrzoSpcFg",
+    "2023/uJqsnS52kKLftAGEwijUQ", "2023/vDYPYS8wE0m4A9KW9i8nA", "2023/vVDoEBJBjkGajpRcCCSJPQ",
+    "2023/vjpzqX4WLkKYuHso7rbLDw", "2023/w0ZquJ4Lu0b7EXrKK9xUQ", "2023/wp7JBKuvZEGkIwNKfLbc2w",
+    "2023/xFz4GaiX8kS6QK63ste4EQ", "2023/xtM3DJZJuEKNyuBD9a9A", "2023/yIxDhXwm5kCiOZxhDekYJQ",
+    "2023/yzmGSeRfhUekIlu6nTELQ", "2024/0uCVN5FzL0O4zMJwn04ZZw", "2024/1Emf0IvS0WMP0VVivfJw",
+    "2024/3LcwdFUza02fOshqsAVukQ", "2024/5tZlPDryVUC7FS11LviVJg", "2024/6sY6rYXBH0mz9LT6sNPQwg",
+    "2024/ApVahyZo1kmIA9kJ9wDFA", "2024/GNTKn5EkJkyNUwjC959ERA", "2024/ISxvpP6u1kKnYnkbugtGIQ",
+    "2024/RbXOPUUxU6VDxyQfZXlmQ", "2024/Uwp3DwkNkKba4U3ON4wGA", "2024/dKeL9bg7PECwBdOhOId0kA",
+    "2024/iJfG4PWvr0iGbpmd2Gcw6Q", "2024/j42ZFuR0ZkGQejCHCWI7MQ", "2024/l2nwctt350alngibVHcwNA",
+    "2024/oPex7u3I00ekLHrQCUnDDA", "2024/pAOipMr9t0XW5BCWj8NGw", "2024/sH0gOt0qBEiccFX8JBYLA",
+    "2024/xpmvr1wkokuvYw3CojYrg", "2025/8DgjJzy1kCMA3FOst8N8Q", "2025/kTy5KcYp0inT1CcNRjdiQ",
+    "2025/l8TPmeOKdkC7kxO3oiEEGA", "2026/DeOGg34Vq0qy00HtqRaYQ", "2026/GS163Jc7jUChA4PzweFCoQ",
+    "2026/iLa2qjG7lkauBvU9W5YTg",
+})  # fmt: skip
+"""Those of them whose first page is the ``COVER SHEET FOR AMENDMENT OF POST-TRAVEL SUBMISSION``."""

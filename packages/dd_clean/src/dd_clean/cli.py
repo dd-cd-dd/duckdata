@@ -16,6 +16,7 @@ from dd_clean.house import financial_disclosures as house_financial_disclosures
 from dd_clean.house import gift_travel as house_gift_travel
 from dd_clean.orcl import rcl
 from dd_clean.senate import financial_disclosures as senate_financial_disclosures
+from dd_clean.senate import gift_travel as senate_gift_travel
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
 from duckdata.registry import LAYERS, KnownDatasetName, SourceName
@@ -63,6 +64,7 @@ BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
     "house.financial_disclosures": house_financial_disclosures.build,
     "senate.financial_disclosures": senate_financial_disclosures.build,
     "house.gift_travel": house_gift_travel.build,
+    "senate.gift_travel": senate_gift_travel.build,
 }
 """The datasets of the sources that have no app above, each built whole, in this order."""
 
