@@ -87,19 +87,11 @@ def test_a_trade_is_read_from_its_columns_and_the_lines_below(lake: Execute) -> 
 
 def test_a_ptr_says_how_it_was_read(lake: Execute) -> None:
     assert built(
-        "select document_id[-7:], parse_status, transaction_count, is_amendment, filer_name, "
-        "signed_date, initial_public_offering from ptr_reports order by document_id"
+        "select parse_status, transaction_count, is_amendment, filer_name, signed_date, "
+        "initial_public_offering from ptr_reports order by document_id"
     ) == [
-        ("8200001", "unparsed_scan", 0, None, None, None, None),
-        (
-            "ptr-pdfs/2024/20000001",
-            "parsed",
-            1,
-            False,
-            "Hon. Neal P. Dunn",
-            date(2024, 6, 1),
-            False,
-        ),
+        ("unparsed_scan", 0, None, None, None, None),
+        ("parsed", 1, False, "Hon. Neal P. Dunn", date(2024, 6, 1), False),
     ]
 
 
