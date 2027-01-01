@@ -1,4 +1,4 @@
-import type { Bool, Float64, Int16, Int32, Null, Utf8 } from "apache-arrow";
+import type { Bool, Float64, Int16, Int32, List, Null, Utf8 } from "apache-arrow";
 import { query } from "../../access";
 
 // The reads more than one chart shares. Each runs once per page; DuckDB caches the files they read.
@@ -117,35 +117,27 @@ let diffusion: Promise<Month[]> | undefined;
 /** All of diffusion_index, one record per month, without gaps. */
 export const loadDiffusion = (): Promise<Month[]> =>
   (diffusion ??= (async () => {
-    const value = (universe: Universe, span: Span) =>
-      `max(diffusion_index) filter (universe = '${universe}' and span_months = ${String(span)})`;
     const rows = await query<{
-      year: Int32;
+      year: Int16;
       month: Int32;
       preliminary: Bool;
-      s1: Float64;
-      s3: Float64;
-      s6: Float64;
-      s12: Float64;
-      m1: Float64;
-      m3: Float64;
-      m6: Float64;
-      m12: Float64;
-    }>(`select year(date)::int as year, month(date)::int as month, bool_or(preliminary) as preliminary,
-  ${value("states", 1)} as s1, ${value("states", 3)} as s3,
-  ${value("states", 6)} as s6, ${value("states", 12)} as s12,
-  ${value("msas", 1)} as m1, ${value("msas", 3)} as m3,
-  ${value("msas", 6)} as m6, ${value("msas", 12)} as m12
+      values: List<Float64>;
+    }>(
+      `select year, month(date)::int as month, bool_or(preliminary) as preliminary,
+  list(diffusion_index order by universe desc, span_months) as values
 from lake.data.bls.sae.diffusion_index
-group by date
+group by year, date
 having count(*) = 8
-order by date`);
-    return rows.map(({ year, month, preliminary, ...v }, t): Month => {
+order by date`,
+    );
+    return rows.map(({ year, month, preliminary, values }, t): Month => {
       const first = rows[0] ?? { year, month };
       if ((year - first.year) * 12 + month - first.month !== t)
         throw new Error(`diffusion_index skips a month before ${String(year)}-${String(month)}`);
-      const states = { 1: v.s1, 3: v.s3, 6: v.s6, 12: v.s12 };
-      const msas = { 1: v.m1, 3: v.m3, 6: v.m6, 12: v.m12 };
-      return { t, year, month, preliminary, index: { states, msas } };
+      const spans = (from: number): Record<Span, number> => {
+        const [one = NaN, three = NaN, six = NaN, twelve = NaN] = values.toArray().slice(from);
+        return { 1: one, 3: three, 6: six, 12: twelve };
+      };
+      return { t, year, month, preliminary, index: { states: spans(0), msas: spans(4) } };
     });
   })());
