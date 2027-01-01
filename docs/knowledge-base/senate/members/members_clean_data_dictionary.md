@@ -98,7 +98,7 @@ Every period of service of every Senator since 1789, from the Historical Office'
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `service_no` | integer | Always. | Key: place in the list. |
-| `bioguide_id` | varchar | Null on 1. | Bioguide ID by the page of the State, found by surname and time (clean_tables.md); null for William Vare, whom the Senate never seated. |
+| `bioguide_id` | varchar | Null on 1. | Bioguide ID by the page of the State, found by surname and time; null for William Vare, whom the Senate never seated. |
 | `name_as_printed` | varchar | Always. | The name. |
 | `last_name` | varchar | Always. | Surname. |
 | `first_names` | varchar | Always. | First and middle names. |

@@ -11,9 +11,9 @@ How they are derived, checked and matched by name: [clean_tables.md](clean_table
 | [`duckdata.data.house.members.member_lists`](#duckdatadatahousemembersmember_lists) | One row per file: `filename`. | 3 | `member_files` |
 | [`duckdata.data.house.members.committees`](#duckdatadatahousememberscommittees) | One row per committee or subcommittee: `committee_code`. | 136 | `committees`, `subcommittees`, `committee_sheet` |
 | [`duckdata.data.house.members.committee_assignments`](#duckdatadatahousememberscommittee_assignments) | One row per Member and committee: `committee_code`, `bioguide_id`. | 2,506 | `committee_assignments` |
-| [`duckdata.data.house.members.persons`](#duckdatadatahousememberspersons) | One row per Bioguide ID, both chambers: `bioguide_id`. | 4,163 | Those of `terms`, with `senators_lis` |
-| [`duckdata.data.house.members.terms`](#duckdatadatahousemembersterms) | One row per person, Congress and chamber, out of every source that says so: `bioguide_id`, `congress`, `chamber`. | 26,143 | `members`, `directory_members`, `roll_call_members`, `gpo_record_members`, `documents`; of `senate.members`, `senators` and `documents` |
-| [`duckdata.data.house.members.name_keys`](#duckdatadatahousemembersname_keys) | One row per person, Congress and chamber: `bioguide_id`, `congress`, `chamber`. | 26,143 | `terms`, `persons` and the names in `roll_call_members` and `gpo_record_members` |
+| [`duckdata.data.house.members.persons`](#duckdatadatahousememberspersons) | One row per Bioguide ID, both chambers: `bioguide_id`. | 4,176 | Those of `terms`, with `senators_lis` |
+| [`duckdata.data.house.members.terms`](#duckdatadatahousemembersterms) | One row per person, Congress and chamber, out of every source that says so: `bioguide_id`, `congress`, `chamber`. | 26,278 | `members`, `directory_members`, `roll_call_members`, `gpo_record_members`, `documents`; of `senate.members`, `senators` and `documents` |
+| [`duckdata.data.house.members.name_keys`](#duckdatadatahousemembersname_keys) | One row per person, Congress and chamber: `bioguide_id`, `congress`, `chamber`. | 26,278 | `terms`, `persons` and the names in `roll_call_members` and `gpo_record_members` |
 | [`duckdata.data.house.members.service_tenures`](#duckdatadatahousemembersservice_tenures) | One row per Member: `state`, `name_as_printed`. | 437 | `documents`: the Clerk's Terms of Service |
 | [`duckdata.data.house.members.biographies`](#duckdatadatahousemembersbiographies) | One row per person, in the book's order: `biography_no`. | 12,184 | `documents`: the Biographical Directory |
 | [`duckdata.data.house.members.biography_service`](#duckdatadatahousemembersbiography_service) | One row per span: `biography_no`, `service_no`. | 13,945 | `documents`: the Biographical Directory |
@@ -26,10 +26,10 @@ How they are derived, checked and matched by name: [clean_tables.md](clean_table
 | [`duckdata.data.house.members.record_members`](#duckdatadatahousemembersrecord_members) | One row per name and role in an issue: `package_id`, `row_no`. | 234,331 | `gpo_record_members` of `CREC` |
 | [`duckdata.data.house.members.bill_histories`](#duckdatadatahousemembersbill_histories) | One row per year: `package_id`. | 44 | `gpo_records`, collection `HOB` |
 | [`duckdata.data.house.members.bill_history_members`](#duckdatadatahousemembersbill_history_members) | One row per name and role in a year: `package_id`, `row_no`. | 49,858 | `gpo_record_members` of `HOB` |
-| [`duckdata.data.house.members.hearings`](#duckdatadatahousemembershearings) | One row per volume: `package_id`. | 8,551 | `gpo_records`, collection `CHRG` |
-| [`duckdata.data.house.members.hearing_members`](#duckdatadatahousemembershearing_members) | One row per name in a record: `package_id`, `row_no`. | 201,182 | `gpo_record_members` of `CHRG` |
-| [`duckdata.data.house.members.hearing_committees`](#duckdatadatahousemembershearing_committees) | One row per hearing and committee: `package_id`, `committee_no`. | 8,745 | Its `extension`: `congCommittee` |
-| [`duckdata.data.house.members.hearing_references`](#duckdatadatahousemembershearing_references) | One row per thing GPO's record names: `package_id`, `reference_no`. | 14,441 | Its `extension`: nine elements |
+| [`duckdata.data.house.members.hearings`](#duckdatadatahousemembershearings) | One row per volume: `package_id`. | 11,057 | `gpo_records`, collection `CHRG` |
+| [`duckdata.data.house.members.hearing_members`](#duckdatadatahousemembershearing_members) | One row per name in a record: `package_id`, `row_no`. | 233,138 | `gpo_record_members` of `CHRG` |
+| [`duckdata.data.house.members.hearing_committees`](#duckdatadatahousemembershearing_committees) | One row per hearing and committee: `package_id`, `committee_no`. | 11,264 | Its `extension`: `congCommittee` |
+| [`duckdata.data.house.members.hearing_references`](#duckdatadatahousemembershearing_references) | One row per thing GPO's record names: `package_id`, `reference_no`. | 19,640 | Its `extension`: nine elements |
 | [`duckdata.data.house.members.documents`](#duckdatadatahousemembersdocuments) | One row per file: `document_id`. | 264 | `documents` |
 | [`duckdata.data.house.members.pages`](#duckdatadatahousememberspages) | One row per page: `document_id`, `page_no`. | 30,943 | `documents`, the PDFs |
 | [`duckdata.data.house.members.passages`](#duckdatadatahousememberspassages) | One row per 50 lines, so that a search reads little: `document_id`, `passage_no`. | 121,661 | `documents`, the others |
@@ -242,7 +242,7 @@ Everybody with a Bioguide ID that a source ties to a seat: who they are. One row
 
 ## `duckdata.data.house.members.terms`
 
-Who sat in which chamber in which Congress. One row per person, Congress and chamber, out of every source that says so; told_by names them. Only who has a Bioguide ID: every Senator since 1789 but one, the House in full since 1983 and in part before (clean_tables.md).
+Who sat in which chamber in which Congress. One row per person, Congress and chamber, out of every source that says so; told_by names them. Only who has a Bioguide ID: every Senator since 1789 but one; the House in full since 1983, in part before (clean_tables.md).
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
@@ -251,7 +251,7 @@ Who sat in which chamber in which Congress. One row per person, Congress and cha
 | `chamber` | varchar | Always. | Key with bioguide_id and congress: house or senate. |
 | `state` | varchar | Can be null. | State represented; null in the few rows whose sources give none. |
 | `district` | smallint | Can be null. | District last told; 0 is at large; null for Senators and where no source tells, as before 1997. |
-| `party` | varchar | Can be null. | Party last told, by the Senate's code: D, R, I, and older ones such as W for Whig (clean_tables.md); null where none is told, where sources of one day differ and where the party has no code, such as the Greenbackers. |
+| `party` | varchar | Can be null. | Party last told, by the Senate's code: D, R, I, W for Whig (clean_tables.md); null if untold, disputed or without a code. |
 | `party_name` | varchar | Can be null. | The same in words, also of a party without a code; null where party is null for another reason. |
 | `parties` | varchar[] | Can be null. | Every party told in that Congress, by code or else by name; more than one for who changed; null where untold. |
 | `start_date` | date | Can be null. | First day of service in this Congress; null where no source states it. |
@@ -263,7 +263,7 @@ Who sat in which chamber in which Congress. One row per person, Congress and cha
 | `is_current` | boolean | Always. | Whether the person sits today. |
 | `congress_start_date` | date | Always. | Day the Congress began by law, not the person. |
 | `congress_end_date` | date | Always. | Day the next one begins by law. |
-| `told_by` | varchar[] | Always. | The sources: senate by state, senate chronology, biographical directory, clerk, directory, roll call, history of bills, record, hearing, senate, terms of service. |
+| `told_by` | varchar[] | Always. | The sources, such as senate by state, biographical directory, clerk, roll call or hearing: all in clean_tables.md. |
 
 ## `duckdata.data.house.members.name_keys`
 
@@ -285,7 +285,7 @@ To find a person by name, State, chamber and day. One row per person, Congress a
 | `district` | smallint | Can be null. | District; 0 is at large; null for Senators and where untold. |
 | `party` | varchar | Can be null. | Party last told, by code; null where untold or without a code. |
 | `valid_from` | date | Always. | First day to match from: start_date, else the day the Congress began. |
-| `valid_to` | date | Always. | Last day to match to: end_date, else the first day as a Senator of who left the House for the Senate, else the day the next Congress begins. |
+| `valid_to` | date | Always. | Last day to match to: end_date, else the first day in the Senate of who left for it, else the day the next Congress begins. |
 | `is_stated` | boolean | Always. | Whether the sources state those days; false where the Congress's stand in. |
 | `same_name_in_state` | smallint | Always. | Others of this surname in the chamber for the State in that Congress; 0 is safe. |
 | `same_name_in_congress` | smallint | Always. | Others of this surname in either chamber in that Congress. |
@@ -296,7 +296,7 @@ How long each Member of the House has served, from the Clerk's PDF. One row per 
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `bioguide_id` | varchar | Can be null; never is so far. | The Member, found by State and name in the Clerk's lists or, for who has left, in GPO's records; null where neither tells. |
+| `bioguide_id` | varchar | Can be null; never is so far. | The Member, by State and name in the Clerk's lists or, for who left, in GPO's records; null where neither tells. |
 | `name_as_printed` | varchar | Always. | Key with state: surname, then first name, as printed. |
 | `state` | varchar | Always. | Key with name_as_printed: postal code of the State or territory. |
 | `party` | varchar | Always. | Republican, Democrat or Independent. |
@@ -313,7 +313,7 @@ Every biography of the printed Biographical Directory of the United States Congr
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `biography_no` | integer | Always. | Key: place in the book. |
-| `bioguide_id` | varchar | Null on 8,919. | Bioguide ID found by surname, State and time (clean_tables.md); null where no source tells it. |
+| `bioguide_id` | varchar | Null on 8,907. | Bioguide ID found by surname, State and time (clean_tables.md); null where no source tells it. |
 | `name_as_printed` | varchar | Always. | The heading, relatives included. |
 | `last_name` | varchar | Always. | Surname in the book's capitals. |
 | `first_names` | varchar | Always. | First and middle names. |
@@ -341,7 +341,7 @@ The spans of service in Congress a biography states with their days. One row per
 |---|---|---|---|
 | `biography_no` | integer | Always. | Key with service_no; joins biographies. |
 | `service_no` | integer | Always. | Key with biography_no: its place in the text. |
-| `bioguide_id` | varchar | Null on 9,826. | Bioguide ID of the person; null where no source tells it. |
+| `bioguide_id` | varchar | Null on 9,813. | Bioguide ID of the person; null where no source tells it. |
 | `chamber` | varchar | Always. | House, of Delegates too, or senate; continental for the Congress before 1789-03-04. |
 | `parties` | varchar[] | Always. | Parties the biography names for the time, in turn and in the book's words; empty for none, as before 1830 often. |
 | `start_date` | date | Null on 29. | First day; null where misprinted or where the book gives the last one alone. |
@@ -601,8 +601,8 @@ GPO's records of committee hearings of both chambers to 1994. One row per volume
 | `session` | tinyint | Can be null. | Session of it; null where not given. |
 | `issued_date` | date | Always. | Day GPO files it under, mostly the first day held: a day made up where is_day_known is false. |
 | `held_dates` | date[] | Always. | Days it was held; empty where GPO gives none; repeats issued_date where is_day_known is false. |
-| `is_day_known` | boolean | Always. | Whether issued_date and held_dates are days of a hearing: false for December 31 and January 1, which stand for a year alone, and for a day outside the Congress. |
-| `hearing_type` | varchar | Can be null. | GPO's letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; null where GPO does not say. |
+| `is_day_known` | boolean | Always. | Whether the dates are of a hearing: not December 31 and January 1, which stand for a year, nor days outside the Congress. |
+| `hearing_type` | varchar | Can be null. | GPO's letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; else null. |
 | `is_appropriation` | boolean | Can be null. | Whether GPO marks it as of appropriations; null where GPO does not say. |
 | `is_nomination` | boolean | Can be null. | Whether GPO marks it as of a nomination; null where GPO does not say. |
 | `is_errata` | boolean | Can be null. | Whether it corrects another volume; null where GPO does not say. |

@@ -1,11 +1,11 @@
 # The Bioguide ID and how to join on it
 
-What the ID identifies, for whom this dataset has it, which other identifiers the sources carry, and how the other House and Senate datasets join. Counts are of 2027-01-01, with 8,551 of 11,057 hearings landed.
+What the ID identifies, for whom this dataset has it, which other identifiers the sources carry, and how the other House and Senate datasets join. Counts are of 2027-01-01.
 
 ## What it is
 
 - **One person, for life.** The [Clerk's guide](https://clerk.house.gov/member_info/MemberData_UserGuide.pdf) says the ID comes from the Biographical Directory of Congress and stays with a Member who resigns and returns, changes name, or is elected to the Senate or the Vice Presidency. 55 people in the Directory editions sat in both chambers, each under one ID.
-- **A letter and six digits.** All 4,273 IDs here have that form. The guide says the letter is that of the surname; it is the surname of the day it was assigned. Marie Gluesenkamp Perez is `G000600` and filed here under Perez.
+- **A letter and six digits.** All 4,286 IDs here have that form. The guide says the letter is that of the surname; it is the surname of the day it was assigned. Marie Gluesenkamp Perez is `G000600` and filed here under Perez.
 - **Given before a Member is sworn.** All 441 Members-elect of the 120th Congress had one in the file of 2026-12-17.
 - **Not a seat or a term.** For those use `statedistrict` and the Congress.
 - The number has no meaning that we found documented.
@@ -19,9 +19,9 @@ The [Biographical Directory of 2005](documents.md#the-biographical-directory) na
 | Congresses | Years | House | Senate |
 |---|---|---|---|
 | 1st to 83rd | 1789 to 1954 | 8 in 100: who also served later, or became a Senator | All but William Vare |
-| 84th to 89th | 1955 to 1966 | 20 rising to 53 in 100 | All |
-| 90th and 91st | 1967 to 1970 | 65 and 73 in 100 | All |
-| 92nd | 1971 to 1972 | 83 in 100 | All |
+| 84th to 89th | 1955 to 1966 | 22 rising to 56 in 100 | All |
+| 90th and 91st | 1967 to 1970 | 68 and 75 in 100 | All |
+| 92nd | 1971 to 1972 | 86 in 100 | All |
 | 93rd to 97th | 1973 to 1982 | 96 to 100 in 100 | All |
 | Since the 98th | Since 1983 | All but Catherine Long of Louisiana (99th), `L000411` in the [Congressional Record Index](https://www.govinfo.gov/app/collection/cri) of 1985 | All |
 
@@ -30,15 +30,15 @@ The book ends with 2004. Since then the House is known by its roll calls, one a 
 | Source | People with an ID | In no other source |
 |---|---:|---:|
 | The Senate's page of each State | 2,020 | 1,160 |
-| History of Bills, since 1983 | 2,126 | 107 |
+| History of Bills, since 1983 | 2,126 | 106 |
 | Congressional Record, since 1994 | 1,782 | 0 |
 | Directory, 1997 to 2022 | 1,428 | 1 |
 | Roll calls, since 2003 | 1,258 | 1 |
-| Hearings, 8,551 of 11,057 landed | 867 | 370 |
+| Hearings to 1994 | 882 | 383 |
 | The Clerk's three files | 568 | 109 |
-| All | 4,273 | |
+| All | 4,286 | |
 
-Those only in the Clerk's files were elected in 2026 and have not sat. `persons` has the 4,163 who did, 2,853 of them in the House and 2,019 in the Senate. For scale, the introduction of the printed [Biographical Directory](https://www.govinfo.gov/app/details/GPO-CDOC-108hdoc222) counts nearly 12,000 people to 2005, and the Library of Congress's API listed 2,697 on 2027-01-01.
+Those only in the Clerk's files were elected in 2026 and have not sat. `persons` has the 4,176 who did, 2,866 of them in the House and 2,019 in the Senate. For scale, the introduction of the printed [Biographical Directory](https://www.govinfo.gov/app/details/GPO-CDOC-108hdoc222) counts nearly 12,000 people to 2005, and the Library of Congress's API listed 2,697 on 2027-01-01.
 
 The gap is the House before 1973. No first-party source open to automated access lists those IDs: the directory's own site refuses it, and GPO's records name Members from 1961 on. Use `biographies` and `biography_service` for them: name, State, party and days, back to 1774.
 
@@ -83,7 +83,7 @@ What to check in any of them:
 
 - **Redistricting moves people, not IDs.** 10 people have two districts in the Clerk's three files, among them Lois Frankel, `FL22` and `FL23`.
 - **A district is a seat with several holders in one Congress.** 16 seats changed hands or fell vacant in the 119th. Use [`predecessor_memindex`](seats_vacancies_and_parties.md#vacancies) and the dates.
-- **Use the time.** `name_keys` has the days a person can have signed as a Member, `valid_from` to `valid_to`.
+- **Use the time.** `name_keys` has the days on which a person can have signed as a Member, `valid_from` to `valid_to`.
 
 Who held a seat on a date. `district` is what a source last told in that Congress, null before 1997:
 

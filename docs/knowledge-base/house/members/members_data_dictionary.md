@@ -1,6 +1,6 @@
 # Members of Congress by Bioguide ID: raw tables data dictionary (`duckdata.raw.house.members.*`)
 
-Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each table is fetched and landed: [sourcing](../../../sourcing/house/MEM_member_lists.md#raw-tables). Counts are of the landing of 2026-12-31, read on 2027-01-01, with 8,551 of 11,057 hearings landed. Raw keeps every landing: read details at the landing of their [head](README.md#reading-the-current-landing); the keys below hold within one. Every value is the source's text, dates and numbers too. `''` is an element sent empty, null one not sent.
+Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each table is fetched and landed: [sourcing](../../../sourcing/house/MEM_member_lists.md#raw-tables). Counts are of the landing of 2026-12-31, read on 2027-01-01. Raw keeps every landing: read details at the landing of their [head](README.md#reading-the-current-landing); the keys below hold within one. Every value is the source's text, dates and numbers too. `''` is an element sent empty, null one not sent.
 
 ## Tables
 
@@ -17,8 +17,8 @@ Types from [V70](../../../../incubator/V70__raw_house_members.sql). How each tab
 | [`duckdata.raw.house.members.directory_members`](#duckdatarawhousemembersdirectory_members) | Member in an edition | `granule_id` | 11,646 |
 | [`duckdata.raw.house.members.roll_calls`](#duckdatarawhousemembersroll_calls) | Roll call | `filename` | 438 |
 | [`duckdata.raw.house.members.roll_call_members`](#duckdatarawhousemembersroll_call_members) | Member in a roll call | `filename`, `row_no` | 189,332 |
-| [`duckdata.raw.house.members.gpo_records`](#duckdatarawhousemembersgpo_records) | Hearing, day's Record, or year's History of Bills | `package_id` | 9,000 |
-| [`duckdata.raw.house.members.gpo_record_members`](#duckdatarawhousemembersgpo_record_members) | Distinct entry of a Member in one | `package_id`, `row_no` | 485,371 |
+| [`duckdata.raw.house.members.gpo_records`](#duckdatarawhousemembersgpo_records) | Hearing, day's Record, or year's History of Bills | `package_id` | 11,506 |
+| [`duckdata.raw.house.members.gpo_record_members`](#duckdatarawhousemembersgpo_record_members) | Distinct entry of a Member in one | `package_id`, `row_no` | 517,327 |
 | [`duckdata.raw.house.members.documents`](#duckdatarawhousemembersdocuments) | Part of a file | `document_id`, `part_no` | 264 files |
 
 ## Lineage columns (last three of every table; model: [ARCHITECTURE.md](../../../dev/ARCHITECTURE.md#lineage))

@@ -73,8 +73,8 @@ by period:
 | since 2003 | House | roll call rosters |
 | today | House | the Clerk's XML; Senators are in [the Senate's lists](../senate/MEM_member_lists.md) |
 
-That is every Senator but one, every Representative since 1983 but one and nearly all since 1973: 4,273
-IDs on 2027-01-01, with 8,551 of the 11,057 hearings landed. Who left the House before 1973 mostly has no
+That is every Senator but one, every Representative since 1983 but one and nearly all since 1973: 4,286
+IDs on 2027-01-01. Who left the House before 1973 mostly has no
 ID here, but a name, State and days in the
 [Biographical Directory](#the-biographical-directory). [Shares by Congress](../../knowledge-base/house/members/bioguide_ids.md#coverage-by-period).
 

@@ -309,7 +309,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             date_issued::date as issued_date,
             list_sort(list_distinct(list_transform({_all("heldDate")},
                 lambda d: try_cast(d as date)))) as held_dates,
-            strftime(issued_date, '%m-%d') not in ('12-31', '01-01') and issued_date
+            (strftime(issued_date, '%m-%d') not in ('12-31', '01-01') or len(held_dates) > 1)
+                and issued_date
                 between congress_start(congress::int)
                 and congress_start(congress::int + 1) as is_day_known,
             {_said("type")} as hearing_type,

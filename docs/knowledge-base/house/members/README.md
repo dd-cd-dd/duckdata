@@ -1,6 +1,6 @@
 # Members of Congress by Bioguide ID (`house/members`)
 
-Who sat in Congress, in either chamber, with the identifier that joins one list to another. First-party sources: the Clerk's lists of today and House roll calls, GPO's records of the Congressional Directory, committee hearings, the Congressional Record and the History of Bills, and the printed Biographical Directory. How they are fetched: [sourcing](../../../sourcing/house/MEM_member_lists.md). Today's Senators and their committees are in [`senate/members`](../../senate/members/README.md). Counts are of 2027-01-01, with 8,551 of 11,057 hearings landed.
+Who sat in Congress, in either chamber, with the identifier that joins one list to another. First-party sources: the Clerk's lists of today and House roll calls, GPO's records of the Congressional Directory, committee hearings, the Congressional Record and the History of Bills, and the printed Biographical Directory. How they are fetched: [sourcing](../../../sourcing/house/MEM_member_lists.md). Today's Senators and their committees are in [`senate/members`](../../senate/members/README.md). Counts are of 2027-01-01.
 
 | Aspect | Value |
 |---|---|
@@ -8,7 +8,7 @@ Who sat in Congress, in either chamber, with the identifier that joins one list 
 | Producer | The [Clerk of the House](https://clerk.house.gov/) and the [Government Publishing Office](https://www.govinfo.gov/) |
 | Tables | Raw: 14 in `duckdata.raw.house.members`. Clean: [clean_tables.md](clean_tables.md) |
 | Time span | `terms`: 1789 to 2026. By source, lists: 2024-12-30 to 2026-12-28. Roll calls: 1990 to 2026. Directory: 1997 to 2022 by Member, 1869 to 2026 as text. Record: 1994 to 2026. History of Bills: 1983 to 2026. Hearings: to 1994, nearly all of 1961 to 1981. Biographies: 1774 to 2005 |
-| Size | 4,163 people with an ID who served, 26,143 terms; 12,184 biographies; 441 seats; 189,332 roll call entries |
+| Size | 4,176 people with an ID who served, 26,278 terms; 12,184 biographies; 441 seats; 189,332 roll call entries |
 | Frequency and lag | The Clerk's file changes with a seat or an assignment; on 2026-12-28 it carried the date of 12-22 |
 | Revised | In place. Each landing is a state of the file, and the landings are its only history |
 | Not in it | IDs of most Representatives who left before 1973, party leaders and committees of the past as columns, contact data of district offices |
