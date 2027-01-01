@@ -19,7 +19,7 @@ What changed in the law, the forms, the guidance and the filing system, and what
 | 2014-01-02 | [E-filing opens](https://ethics.house.gov/wp-content/uploads/2014/01/Pink-Sheet-20140114.pdf) at fd.house.gov, by choice; the law had asked for it by January 1, 2014 | Text PDFs, 8-digit ids; index year [changes meaning](coverage_and_gaps.md#what-year-means); names no longer in capitals; `C` and `H` get codes of their own |
 | 2014 | Amended PTRs are no longer labelled in the search | [Amendments hidden](periodic_transaction_reports.md#amendments) |
 | 2015-03 | [Second PTR form](https://ethics.house.gov/wp-content/uploads/2023/12/Updated-93-812-4-1-2015No-CropsCX_0-2_0.pdf) and guide | |
-| 2018, between April 15 and 22 | Asset codes in brackets appear on e-filed reports (595 sampled) | Assets can be classed from here on |
+| 2018, between April 15 and 22 | Asset codes in brackets appear on e-filed reports | Assets can be classed from here on |
 | 2018-06-18 | [Cryptocurrency](https://ethics.house.gov/wp-content/uploads/2018/06/Cryptocurrencies-Pink-Sheet.pdf) is to be reported, also on PTRs. The [guide for 2017](https://ethics.house.gov/wp-content/uploads/2023/12/CY-2017-Instruction-Guide-for-Financial-Disclosure-Statements-and-PTRs_0_0.pdf) had it already | Code `CT` |
 | 2020-04, 2021-04 | Every annual report [gets 90 days](law_and_deadlines.md#deadlines) | Reports on 2019 and 2020 come in August |
 | 2020-06-11 | PTRs [certify](https://ethics.house.gov/wp-content/uploads/2020/04/STOCK-Act-6.11.2020-Final.pdf) that all trades due under the STOCK Act are disclosed | The sentence is on e-filed PTRs since |

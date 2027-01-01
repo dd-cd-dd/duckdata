@@ -201,7 +201,7 @@ Those of the tables `schedule_a_assets` to `schedule_j_compensation` and `invest
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `asset_name` | varchar | Always. | As written, with ticker and code, but without the account: `Apple Inc. (AAPL) [ST]`. |
-| `subholding_of` | varchar | 57,213. | Account or vehicle that holds it, as the filer names it, with `⇒` between levels; the `vehicle` of a row in `investment_vehicles`. |
+| `subholding_of` | varchar | 57,213. | Account or vehicle that holds it, as the filer names it, with `⇒` between levels; the `vehicle` of a row in `investment_vehicles`, but for 328 of the 356,903 of all years, in 18 reports. |
 | `asset_type` | varchar | As `asset_type_as_published`. | `stock`, `option`, `corporate_bond`, ...: the code in the [words shared with the Senate](clean_tables.md#words-shared-with-the-senate). |
 | `asset_type_as_published` | varchar | Where filed since 2018-04-22, by 2,995 reports read. | [Code](schedules_and_value_bands.md#asset-codes) in brackets that ends `asset_name`, chosen by the filer. |
 | `asset_type_name` | varchar | As `asset_type_as_published`, if it is in `asset_types`. | The House's words for it, from `asset_types`. |

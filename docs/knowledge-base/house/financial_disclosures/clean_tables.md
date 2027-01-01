@@ -199,7 +199,7 @@ The filings listed on 2026-12-31, after the crawl had ended on 2027-01-01:
 | All | 9,503 | 9,503 | 5,979 | 68 | 3,455 | 1 | 61,387 |
 
 - **5,979 of the 6,048 e-filed reports are `parsed`.** Of 67 only the answer on public offerings is missing, in the one opened because the question ends a page and its boxes begin the next. One has a label of its own, and `ptr-pdfs/2020/20005968` names two fonts alike and is `unparsed_layout`.
-- **Counted another way,** by pairs of dates in `page_text`, the 1,309 of folder years 2024 to 2026 have the same 17,796 trades, report by report.
+- **Counted another way,** by pairs of dates in `page_text`, the 6,047 that are read have the same 61,387 trades, report by report.
 - **The day signed is the index's `filing_date` on all 5,979,** and the seat and last name are the index's.
 
 This gives the table as it stands now:
@@ -229,7 +229,7 @@ The reports of types `O`, `A`, `T`, `H` and `C` go the same way, by where things
 | A cell belongs to the head whose shaded box it stands under | The boxes give the exact edges of a column |
 | A line of a table ends where the shading changes | Every other one is grey. So a line that goes on over the end of a page stays one |
 | A text that ends in the hyphen of a word goes on without a space | `Profit-` above `Sharing` is a word cut by the column. The names of accounts, which a report prints twice, show it |
-| `subholding_of` is what stands before the last `⇒` of an asset, and `asset_name` what follows | The form prints `My IRA ⇒ Apple Inc. (AAPL) [ST]`. All 6,549 such names in the reports of 2025 and 2026 are in `investment_vehicles` of the same report |
+| `subholding_of` is what stands before the last `⇒` of an asset, and `asset_name` what follows | The form prints `My IRA ⇒ Apple Inc. (AAPL) [ST]`. All 6,549 such names in the reports of 2025 and 2026 are in `investment_vehicles` of the same report; of all years' 356,903 assets with one, 328 in 18 reports name an account that its list does not have |
 | Amounts stay as written, and their ends are beside them. `None` is 0 and 0 | `Undetermined`, `Not Applicable`, `N/A` and a blank have no ends. "Over" has no upper one |
 | `income` and `amount` are of the year reported, or on Form B of the current year to the day of filing; the `preceding_` columns are of the year before | Form B, of candidates and new filers, has two columns where Form A, of annual and termination reports, has one |
 | `schedule_b_rows` and the like are 0 where the report says "None disclosed.", and null where its form has no such schedule or it was not read | No trades is not the same as no question about trades |

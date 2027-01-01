@@ -115,7 +115,7 @@ E-filed PDFs print a two-character code in brackets after an asset, such as `App
 | Other | `TR` trusts, `EQ` excepted or blind trusts, `DO` debts owed to the filer, `OT` other |
 
 - **The filer picks the code.** On the PTRs of 2026: `ST` 6,710, `GS` 419, `CS` 72, `OT` 66, `OI` 32, `OP` 31, `HN` 27, then `PS`, `VA`, `OL`, `CT`, `AB` and `RS` with 27 in all.
-- **Codes begin in 2018.** Of 595 e-filed reports read from folder years 2013 to 2024, none filed to 2018-04-15 has a code and all with assets from 2018-04-22 have. Scans have none.
+- **Codes begin in 2018.** Of the e-filed reports with assets, none of the 3,476 filed to 2018-04-15 has a code and all 10,088 from 2018-04-22 have. Scans have none.
 - **The list is today's.** It has no dates; a code it once had and dropped would be missing.
 
 ## Thresholds by year
