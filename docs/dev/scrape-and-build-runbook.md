@@ -105,8 +105,8 @@ one fails: run it again until it exits 0.
 files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of the Golden Copy 47 and 0.8 GB, of the House's lobbying
 filings 314 and 0.3 GB; any other dataset without documents is under 80 files and 0.4 GB. Documents land once each, but
 are the largest: Senate gift travel has 5,383 files and 88 GB, House gift travel some 2,250 and 39 GB (estimated), House
-financial disclosures some 400 and 6 GB (estimated). A year of the Golden Copy is then 560 files and 9 GB landed monthly,
-280 GB landed daily. The published lake holds 4,467 files and 69 GB (2027-01-01), before any of the House and the
+financial disclosures some 400 and 6 GB (estimated), House disbursements some 35 and 0.6 GB, both chambers' Members 21
+and 0.3 GB. A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake holds 4,467 files and 69 GB (2027-01-01), before any of the House and the
 Senate, of the 20,000 files a Pages deployment takes.
 
 ## Failures
