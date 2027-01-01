@@ -1,0 +1,108 @@
+-- The Report of the Secretary of the Senate: the Senate's receipts and expenditures since 1823. Three tables say what is
+-- published, and land together: the Secretary's page of the reports since 2011, and the record of each govinfo package
+-- and of its files. The files, PDFs but for a few cover pages, are in documents.
+create schema lake.raw.senate.disbursements;
+
+create table lake.raw.senate.disbursements.report_files (
+    package_id varchar not null,
+    period varchar not null,
+    details_url varchar not null,
+    file_label varchar not null,
+    url varchar not null,
+    file_size varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+
+create table lake.raw.senate.disbursements.packages (
+    package_id varchar not null,
+    url varchar not null,
+    mods varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+
+create table lake.raw.senate.disbursements.package_files (
+    package_id varchar not null,
+    file_name varchar not null,
+    url varchar not null,
+    media_type varchar not null,
+    bytes bigint not null,
+    sha256 varchar not null,
+    format_key varchar not null,
+    format_note varchar not null,
+    signer varchar,
+    object_id varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+
+call lake.set_option('parquet_compression', 'zstd', schema => 'raw.senate.disbursements');
+create table lake.raw.senate.disbursements.documents (
+    document_id varchar not null,
+    url varchar not null,
+    media_type varchar not null,
+    bytes bigint not null,
+    sha256 varchar not null,
+    part_no integer not null,
+    parts integer not null,
+    content blob not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+call lake.set_option(
+    'parquet_row_group_size_bytes', '4MB', schema => 'raw.senate.disbursements', table_name => 'documents'
+);
+
+comment on table lake.raw.senate.disbursements.report_files is
+'The reports since April 2011, as www.senate.gov lists them
+
+One row per PDF: a report whole, and in its two printed parts.
+A landing is the whole page, and lands when its rows change.
+Older reports are not on the page: see packages.
+Read the last dd_sourced_at';
+comment on column lake.raw.senate.disbursements.report_files.package_id is
+'The govinfo package in url; the key of packages';
+comment on column lake.raw.senate.disbursements.report_files.period is
+'As written: April 1, 2026 to September 30, 2026';
+comment on column lake.raw.senate.disbursements.report_files.file_label is
+'As written: Full Report, Part I or Part II';
+comment on column lake.raw.senate.disbursements.report_files.file_size is
+'As written, rounded: 12 MB. The bytes are in package_files';
+comment on table lake.raw.senate.disbursements.packages is
+'Each report on govinfo: one package, its MODS record as sent
+
+GPO-CDOC-: the signed report, since 2011.
+CDOC-: the same document in the series of Congress, for some.
+SERIALSET-: scans of the bound volumes, 1823 to 1994.
+Read the last dd_sourced_at of each package_id';
+comment on column lake.raw.senate.disbursements.packages.mods is
+'XML: title with the period, document number, dates, pages, part titles';
+comment on table lake.raw.senate.disbursements.package_files is
+'Every file of each package, with its size and SHA-256
+
+One row per file, from the PREMIS record: the PDF, and of a scan also
+the OCR (ALTO XML) and a thumbnail of each page.
+Only PDFs and cover pages in HTML are in documents.
+Read the last dd_sourced_at of each package_id';
+comment on column lake.raw.senate.disbursements.package_files.file_name is
+'Unique in govinfo; of a PDF or HTML file also its document_id in documents';
+comment on column lake.raw.senate.disbursements.package_files.sha256 is
+'As GPO states it: equal to that of the file in documents';
+comment on column lake.raw.senate.disbursements.package_files.format_key is
+'PRONOM key: fmt/276 is PDF 1.7';
+comment on column lake.raw.senate.disbursements.package_files.signer is
+'Who signed the file; null for a file without a signature';
+comment on column lake.raw.senate.disbursements.package_files.object_id is
+'GPO''s id of this version of the file';
+comment on table lake.raw.senate.disbursements.documents is
+'The files as served, in parts of at most 4 MiB, a row each
+
+Put content together in the order of part_no; sha256 is of the whole.
+document_id is a file_name of package_files, or report_secsen.htm,
+the page that report_files is read from.
+Read the last dd_sourced_at of each document_id';
