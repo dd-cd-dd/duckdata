@@ -186,9 +186,9 @@ create table lake.raw.senate.lobbying_disclosures.unlisted (
     dd_sourced_at timestamptz not null
 );
 
--- The filings' own documents (`filing_document_url`): PDFs of page images up to the first half of 2008, HTML since, as
--- `filing_document_content_type` says. None is collected yet: two million at the 4 seconds the host asks for would take
--- three months.
+-- The filings' own documents (`filing_document_url`): PDFs of page images for the early ones and HTML for the later, with
+-- no one day between them, as `filing_document_content_type` says. None is collected yet: two million at the 4 seconds
+-- the host asks for would take three months.
 create table lake.raw.senate.lobbying_disclosures.documents (
     document_id varchar not null,
     url varchar not null,
