@@ -28,6 +28,7 @@ from seed_senate_financial_disclosures import RAW as RAW_SENATE_FINANCIAL_DISCLO
 from seed_senate_gift_travel import RAW as RAW_SENATE_GIFT_TRAVEL
 from seed_senate_members import RAW as RAW_SENATE_MEMBERS
 from seed_senate_post_employment import RAW as RAW_SENATE_POST_EMPLOYMENT
+from seed_house_foreign_travel import RAW as RAW_HOUSE_FOREIGN_TRAVEL
 
 from dd_clean._lake import Declared
 from dd_clean.orcl.rcl._raw import RAW as RCL
@@ -982,6 +983,7 @@ def raw_lake(
                 *RAW_SENATE_MEMBERS.items(),
                 *RAW_HOUSE_POST_EMPLOYMENT.items(),
                 *RAW_SENATE_POST_EMPLOYMENT.items(),
+                *RAW_HOUSE_FOREIGN_TRAVEL.items(),
                 *RAW_RCL.items(),
                 *((table("raw", "gleif.golden_copy", n), df) for n, df in RAW_GLEIF.items()),
                 *((table("raw", "gleif.code_lists", n), df) for n, df in RAW_CODE_LISTS.items()),

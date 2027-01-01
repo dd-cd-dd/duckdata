@@ -30,6 +30,7 @@ from dd_scrape.house import gift_travel as house_gift_travel
 from dd_scrape.house import lobbying_disclosures as house_lobbying_disclosures
 from dd_scrape.house import members as house_members
 from dd_scrape.house import post_employment as house_post_employment
+from dd_scrape.house import foreign_travel as house_foreign_travel
 from dd_scrape.orcl import rcl
 from dd_scrape.senate import financial_disclosures as senate_financial_disclosures
 from dd_scrape.senate import gift_travel as senate_gift_travel
@@ -61,6 +62,7 @@ DATASETS: Final[Mapping[KnownDatasetName, Dataset]] = {
     "senate.members": senate_members.DATASET,
     "house.post_employment": house_post_employment.DATASET,
     "senate.post_employment": senate_post_employment.DATASET,
+    "house.foreign_travel": house_foreign_travel.DATASET,
     "orcl.rcl": rcl.DATASET,
     "ukec.pef": pef.DATASET,
 }

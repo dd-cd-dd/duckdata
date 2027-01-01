@@ -18,6 +18,7 @@ from dd_clean.house import gift_travel as house_gift_travel
 from dd_clean.house import lobbying_disclosures as house_lobbying_disclosures
 from dd_clean.house import members as house_members
 from dd_clean.house import post_employment as house_post_employment
+from dd_clean.house import foreign_travel as house_foreign_travel
 from dd_clean.orcl import rcl
 from dd_clean.senate import financial_disclosures as senate_financial_disclosures
 from dd_clean.senate import gift_travel as senate_gift_travel
@@ -78,6 +79,7 @@ BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
     "house.disbursements": house_disbursements.build,
     "house.post_employment": house_post_employment.build,
     "senate.post_employment": senate_post_employment.build,
+    "house.foreign_travel": house_foreign_travel.build,
 }
 """The datasets of the sources that have no app above, each built whole, in this order."""
 
