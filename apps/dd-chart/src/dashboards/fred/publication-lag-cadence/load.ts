@@ -6,11 +6,11 @@ const ramp = palette.sequential.continuous;
 
 /** FRED's `frequency_short`, how far apart a series' dates are: the more frequent the darker. */
 export const FREQUENCIES = [
-  { id: "D", label: "Daily", period: "day", days: 1, color: ramp(1.25) },
-  { id: "W", label: "Weekly", period: "week", days: 7, color: ramp(1) },
-  { id: "M", label: "Monthly", period: "month", days: 365.25 / 12, color: ramp(0.75) },
-  { id: "Q", label: "Quarterly", period: "quarter", days: 365.25 / 4, color: ramp(0.5) },
-  { id: "A", label: "Annual", period: "year", days: 365.25, color: ramp(0.25) },
+  { id: "D", label: "Daily", period: "day", days: 1, color: ramp(1.5) },
+  { id: "W", label: "Weekly", period: "week", days: 7, color: ramp(1.25) },
+  { id: "M", label: "Monthly", period: "month", days: 365.25 / 12, color: ramp(1) },
+  { id: "Q", label: "Quarterly", period: "quarter", days: 365.25 / 4, color: ramp(0.75) },
+  { id: "A", label: "Annual", period: "year", days: 365.25, color: ramp(0.5) },
 ] as const;
 
 /** The bands of `series.publication_periodicity`, as words after "published". */

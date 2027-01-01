@@ -6,8 +6,8 @@ import { loadCounties, loadNational } from "../data";
  * two are bins of a county's size, so they take two steps of the sequential scale: dark is larger.
  */
 export const COLOURS = {
-  big: palette.sequential.discrete(5),
-  rest: palette.sequential.discrete(2),
+  big: palette.sequential.continuous(1.2),
+  rest: palette.sequential.continuous(0.6),
 } as const;
 
 /**

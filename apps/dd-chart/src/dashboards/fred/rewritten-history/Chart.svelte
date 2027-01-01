@@ -17,14 +17,14 @@
   /** The two thick lines last, so they sit on top. */
   const drawn = $derived([...between, oldest, latest]);
 
-  // The thin lines start where the scale has 2:1 on white; the oldest, thicker, is paler.
+  // The palest still has 2.4:1 on white.
   const color = (rung: Rung): string =>
     palette.sequential.continuous(
       rung === latest
-        ? 1.25
+        ? 1.5
         : rung === oldest
-          ? 0.25
-          : 0.45 + (0.8 * (rung.t - oldest.t)) / (latest.t - oldest.t),
+          ? 0.5
+          : 0.65 + (0.75 * (rung.t - oldest.t)) / (latest.t - oldest.t),
     );
   const name = (rung: Rung): string => (rung === latest ? "latest" : `end ${String(year(rung.t))}`);
 

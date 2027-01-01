@@ -44,9 +44,9 @@ export const MEASURES: readonly { readonly label: string; readonly show: (t: Tax
  * thin, and stops short of its near black, where the US line would be lost among them.
  */
 export const CAMPS = [
-  { label: "90% or more", from: 0.9, color: palette.sequential.continuous(0.45) },
-  { label: "67–90%", from: 0.67, color: palette.sequential.continuous(0.85) },
-  { label: "under 67%", from: 0, color: palette.sequential.continuous(1.25) },
+  { label: "90% or more", from: 0.9, color: palette.sequential.continuous(0.7) },
+  { label: "67–90%", from: 0.67, color: palette.sequential.continuous(1) },
+  { label: "under 67%", from: 0, color: palette.sequential.continuous(1.3) },
 ] as const;
 
 /**

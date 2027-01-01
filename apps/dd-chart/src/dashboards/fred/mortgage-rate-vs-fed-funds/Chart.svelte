@@ -17,7 +17,7 @@
   const first = $derived(months[0].month);
   const latest = $derived(months.at(-1) ?? months[0]);
   // In the scatter, time is colour: the later the darker, from where the ramp has 2:1 on white.
-  const shade = (share: number) => palette.sequential.continuous(0.4 + 0.85 * share);
+  const shade = (share: number) => palette.sequential.continuous(0.5 + 0.85 * share);
   const RAMP = [0, 0.25, 0.5, 0.75, 1].map(shade);
   const tint = $derived((m: Month) => shade((m.month - first) / (latest.month - first)));
   const INVERTED = palette.categorical[3];

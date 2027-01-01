@@ -34,11 +34,11 @@ export interface Quarter {
 /** The five credit scores of one down payment, lightest (worst score) to darkest (best). */
 const byScore = (downPayment: "LE80" | "GT80"): Line[] =>
   [
-    { code: "FLT680", label: "under 680", shade: 0.25 },
-    { code: "FB680A699", label: "680–699", shade: 0.5 },
-    { code: "FB700A719", label: "700–719", shade: 0.75 },
-    { code: "FB720A739", label: "720–739", shade: 1 },
-    { code: "FGE740", label: "740+", shade: 1.25 },
+    { code: "FLT680", label: "under 680", shade: 0.5 },
+    { code: "FB680A699", label: "680–699", shade: 0.75 },
+    { code: "FB700A719", label: "700–719", shade: 1 },
+    { code: "FB720A739", label: "720–739", shade: 1.25 },
+    { code: "FGE740", label: "740+", shade: 1.5 },
   ].map(({ code, label, shade }) => ({
     id: `OBMMIC30YFLV${downPayment}${code}`,
     label,
