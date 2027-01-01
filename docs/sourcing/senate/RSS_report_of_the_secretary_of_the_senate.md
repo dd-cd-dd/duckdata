@@ -41,12 +41,12 @@ Measured 2027-01-01.
 | MODS of a package | `https://www.govinfo.gov/metadata/pkg/{package_id}/mods.xml` | 200, 4 to 19 KB. `Last-Modified`, and 304 to `If-Modified-Since` |
 | PREMIS of a package | `https://www.govinfo.gov/metadata/pkg/{package_id}/premis.xml` | The same. Up to 87 MB for a scan, 4 MB of it sent with gzip |
 | PDF, or one text | `https://www.govinfo.gov/content/pkg/{package_id}/pdf/{file_name}`, from PREMIS; `alto` for a text | 200, or 206 to a range |
-| All files of a package | `https://www.govinfo.gov/content/pkg/{package_id}.zip` | 503 until GPO has built it, which the first request starts and which takes 1 to 40 minutes. Then 200, or 206 to a range. One was gone again an hour later |
+| All files of a package | `https://www.govinfo.gov/content/pkg/{package_id}.zip` | 503 until GPO has built it, which the first request for the whole starts. That took 8 to 40 minutes at night, and later the same day more than 100: none of seven came, and once a 500. Then 200, or 206 to a range. One was gone again an hour later |
 
 - **A package that is not there** answers 302 to an error page, which is a 200.
 - **Large files:** a scan has 0.4 to 913 MB, half of them over 46, and comes at 0.8 MB a second. They are read in pieces of 50 MiB, as GPO has cut longer responses.
 - **Texts of scans:** out of the zip, by range: its directory, then the part with the texts, 7.5 MB for 376 pages. The zip's order is PDF, texts, thumbnails.
-- **All files** take about ten hours.
+- **All files:** the PDFs take about nine hours. The texts take minutes a scan where GPO builds the zips; one by one, all 57,280 would take two days.
 - **Pace:** one request in three seconds, one download at a time. No limit was met.
 
 ### Policy

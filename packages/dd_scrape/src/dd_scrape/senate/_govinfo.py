@@ -47,7 +47,7 @@ after eight minutes."""
 TAIL: Final = 4 << 20
 """Bytes at the end of a zip that hold its directory, some 130 for each file."""
 AHEAD: Final = 6
-"""Zips asked for at a time: GPO takes 1 to 40 minutes to build one, several at once."""
+"""Zips asked for at a time: GPO takes ten minutes to build one, or hours."""
 AGAIN: Final = 120.0
 """Seconds until a zip that was not ready is asked for again."""
 PATIENCE: Final = 3600.0
