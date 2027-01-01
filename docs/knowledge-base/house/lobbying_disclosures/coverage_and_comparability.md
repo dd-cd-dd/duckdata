@@ -88,7 +88,7 @@ What the forms ask changed little, but the files of the online form and of later
 |---|---|
 | The end of 2007 | No `client_govt_entity`, `imported` or `updates_affiliated_url`; agencies in [three parts](reading_the_fields.md#federal_agencies) |
 | January 2015 | `signed_date` can be a day alone: 118,987 reports and 5,782 registrations. `self_select` is blank on 23,821 reports: they are firms', with income and never expenses |
-| The end of 2018 | LD-203: `amendment` is `true` or `false`, later `True` or `False`; a blank item stands first in `contributions`; amounts often have commas |
+| The end of 2018 | LD-203: `amendment` is `true` or `false`, later `True` or `False`; a blank item stands first in `contributions` and `pacs`; amounts often have commas |
 | Spring 2019 | No conviction question |
 
 ## Test filings

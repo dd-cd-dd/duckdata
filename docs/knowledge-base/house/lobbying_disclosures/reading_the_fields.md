@@ -6,7 +6,7 @@ What the text in the columns looks like and how to turn it into values. Raw keep
 
 - **Null: the element is not in the file.** That period's or that filer's files lack it.
 - **Blank (`''`): it is there and empty.** The line of the form was not filled in.
-- **Lists have blank items.** The XML carries every line of the printed form, used or not: nine lobbyists for each issue, nine issue areas on an LD-1, two foreign entities. On an LD-203 of up to the end of 2018 the first contribution is a blank one. 73% of the lobbyist items are blank. Filter on the name or code before counting.
+- **Lists have blank items.** The XML carries every line of the printed form, used or not: nine lobbyists for each issue, nine issue areas on an LD-1, two foreign entities. On an LD-203 of up to the end of 2018 the first contribution and the first PAC are blank ones. 73% of the lobbyist items are blank. Filter on the name or code before counting.
 
 ```sql
 with archives as (
@@ -35,7 +35,7 @@ order by lobbyists desc;
 
 The forms ask for a contact's name, telephone and e-mail, and the files mostly do not have them: the element is left out **where the filer filled it in** and is there, blank, where not. So `contact_phone` null means a US telephone was given, and blank that none was (inference: for 2016 on, `contact_intl_phone` is null on the reports whose `contact_phone` is blank, and on one other).
 
-- **LD-203 likewise:** the filer's address, filled on 62 reports only, and `lobbyist_id`, null on lobbyists' reports.
+- **LD-203 likewise:** the filer's address, filled on 62 reports only, and `lobbyist_id`, null on lobbyists' reports. The name of a registrant's contact is there, in `contact_name`.
 - **A few files keep them:** 1,015 reports and 357 registrations have a name, telephone or e-mail. The House seems to mean to leave these out, so take care with republishing them.
 
 ## Dates
@@ -61,7 +61,7 @@ Typed. 657,783 of 3,126,024 do not cast to a number as they are: they have comma
 
 One text per issue, the names parted by commas: `U.S. SENATE, U.S. HOUSE OF REPRESENTATIVES, Agriculture - Dept of (USDA)`.
 
-- **Splitting at the comma is safe:** the names on the list have none. Collapse double spaces after: `Agriculture - Dept of  (USDA)` occurs beside the same with one, on 114,640 issues. A department is `Agriculture - Dept of (USDA)` here and `Agriculture, Dept of (USDA)` at LDA.gov.
+- **Split at the comma:** the names on the list have none, and only a handful typed otherwise do (`Defense, Dept of (DOD)`). Collapse double spaces after: `Agriculture - Dept of  (USDA)` occurs beside the same with one, on 114,640 issues. A department is `Agriculture - Dept of (USDA)` here and `Agriculture, Dept of (USDA)` at LDA.gov.
 - **278 different names** in all years, spaces aside, chosen from a list. The two houses of Congress lead by far: [the most named](codes.md#houses-and-agencies).
 - **Blank on an issue with a code** means no contact was made on it: work in the background only.
 - **It is per issue.** LDA.gov has agencies per filing only for what was posted before [2021-02-14](https://lda.gov/api/redoc/v1/); the House's files keep them per issue for all years: 56% of the reports of before then with several issues name different agencies on different issues.

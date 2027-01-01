@@ -336,7 +336,7 @@ What the form asks: [LD-203](law_and_forms.md#ld-203-contribution-report).
 | `signed_date` | varchar | Always. | When it was signed and sent, as in the other forms. |
 | `certifiedcontent` | varchar | Always. | `true`: the filer certifies to know the gift and travel rules and to have broken neither. |
 | `no_contributions` | varchar | Blank in 1.0%. | `true`: nothing to report; `false` or blank: see `contributions`. |
-| `pacs` | struct[] | 0 to 11 items, mostly 1. | Political committees the filer established or controls: [fields below](#contribution_reportspacs). |
+| `pacs` | struct[] | 0 to 11 items, mostly 1. | Political committees the filer established or controls: [fields below](#contribution_reportspacs). To the end of 2018 the first item is blank. |
 | `contributions` | struct[] | 0 to 1,126 items, mostly 1. | The contributions: [fields below](#contribution_reportscontributions). To the end of 2018 the first item is blank. |
 | `error_elements` | varchar[] | 0 to 1 items, mostly 0. | Paths of list items that the file misnames, kept in their place: `pacs[2]`, `alis[2].lobbyists[1]`. |
 
