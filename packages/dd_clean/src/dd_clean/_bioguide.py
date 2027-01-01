@@ -33,7 +33,18 @@ PEOPLE: Final = pl.Schema(
 )
 """A name to find, by any unique ``key``. A ``chamber`` and a ``state_code`` narrow the search
 unless null. ``day`` is the one on which the person sat. ``least`` is how alike the first name must
-be: 2, one of theirs; 1, its first letter; 0, the surname will do."""
+be: 2, one of theirs; 1, an initial of theirs or, without a State, a name like one of theirs; 0, the
+surname will do."""
+SHORT: Final = (
+    "ahn anh",
+    "alexander ander",
+    "bill william",
+    "charles chuck",
+    "jack john",
+    "jacob jake",
+    "james jim",
+)
+"""Two forms of one first name that are spelled less alike than ``david`` and ``deborah`` may be."""
 SUFFIX: Final = r"(?i)(?:,? +(?:jr|sr|ii|iii|iv|md|facs)\b\.?)+$"
 """What may follow a surname and is no part of it: ``Dunn, MD, FACS``."""
 SETTLED: Final = timedelta(days=30)
@@ -86,6 +97,7 @@ def bioguide_ids(
         ), a as (  -- part of a surname can stand with the first names: Bonnie Watson, Coleman
             select * exclude (last_name), name_words(first_names) as firsts,
                 name_key(first_names)[1] as initial,
+                length(regexp_extract(strip_accents(first_names), '[A-Za-z]+')) < 3 as is_initial,
                 unnest([name_key(last_name),
                     name_key(list_aggregate(w[-1:], 'string_agg', '') || last_name),
                     name_key(list_aggregate(w[-2:], 'string_agg', '') || last_name)]) as last_key
@@ -93,7 +105,12 @@ def bioguide_ids(
         ), alike as (
             select a.*, k.bioguide_id, k.settled,
                 case when list_has_any(k.first_name_keys, a.firsts) then 2
-                    when list_contains(k.first_initials, a.initial) then 1 else 0 end as likeness
+                    when list_contains(k.first_initials, a.initial) and (
+                        a.is_initial or a.state_code is not null or list_bool_or(flatten([[
+                            f[:3] = g[:3] or jaro_winkler_similarity(f, g) > 0.75
+                            or concat_ws(' ', least(f, g), greatest(f, g)) in {SHORT}
+                            for g in k.first_name_keys] for f in a.firsts]))
+                    ) then 1 else 0 end as likeness
             from a inner join k using (last_key)
             where coalesce(k.chamber = a.chamber, true)
                 and coalesce(k.state = a.state_code, true)

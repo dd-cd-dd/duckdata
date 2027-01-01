@@ -85,7 +85,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `visit` | varchar | 10,408. Null: most reports have none. | The heading over the line: Visit to ..., CODEL ..., a staff. |
 | `traveler` | varchar | 81,735. Null: a cost of no one person. | The name as printed, with title and remarks. |
 | `traveler_name` | varchar | 81,735. Null: a cost of no one person. | The name without title, office and remarks; spelling varies between reports. |
-| `bioguide_id` | varchar | 33,800. Null: staff, or not exactly one Member fits. | Bioguide ID of a traveler with Hon., by name and day: [IDs](clean_tables.md#committees-and-names). Joins `house.members`. |
+| `bioguide_id` | varchar | 33,834. Null: staff, or not exactly one Member fits. | Bioguide ID of a traveler with Hon., by name and day: [IDs](clean_tables.md#committees-and-names). Joins `house.members`. |
 | `is_honorable` | boolean | Always. | Whether the name has Hon.: Members, mostly. True on 34,933. |
 | `cost_item` | varchar | 7,669. Null: visits. | What the cost is, as printed: Commercial airfare. |
 | `arrival_printed` | varchar | 73,401. Null: where nothing is printed. | The arrival cell: month/day, or words such as Canceled. |

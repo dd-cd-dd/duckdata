@@ -13,9 +13,9 @@ from duckdata import open_lake
 type Execute = Callable[[str], object]
 
 
-def sought(last: str, first: str | None, state: str | None, day: date) -> list[str]:
+def sought(last: str, first: str | None, state: str | None, day: date, least: int = 0) -> list[str]:
     """The ID of who has the name, if anyone: a surname will do."""
-    people = pl.DataFrame([("1", last, first, None, state, day, 0)], PEOPLE, orient="row")
+    people = pl.DataFrame([("1", last, first, None, state, day, least)], PEOPLE, orient="row")
     with open_lake("write") as con:
         found = bioguide_ids(con, "here", people, version=snapshot(con), after=70)
         return found["bioguide_id"].to_list()
@@ -37,6 +37,15 @@ def test_a_name_is_the_one_person_who_sat_for_the_state_then(
     last: str, first: str, state: str | None, day: date, found: list[str]
 ) -> None:
     assert sought(last, first, state, day) == found
+
+
+@pytest.mark.usefixtures("name_keys")
+@pytest.mark.parametrize(
+    ("first", "found"),
+    [("S. F.", ["L000562"]), ("Steve", ["L000562"]), ("Setphen", ["L000562"]), ("Susan", [])],
+)
+def test_without_a_state_another_first_name_is_another_person(first: str, found: list[str]) -> None:
+    assert sought("Lynch", first, None, date(2020, 1, 6), least=1) == found
 
 
 @pytest.mark.usefixtures("name_keys")
