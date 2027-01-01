@@ -460,14 +460,15 @@ with found as (
     group by 1
 )
 select s.*, f.bioguide_id from s_service as s left join found as f using (service_no);
-update s_appointed as a set bioguide_id = s.bioguide_id, surname = last_part(s.name),
-    name = first_part(s.name) || ' ' || last_part(s.name), party = s.party, state = s.state
-from s_service as s where a.name = '' and s.start_date = a.appointed_date;
+update s_appointed as a set bioguide_id = s.bioguide_id, party = s.party, state = s.state,
+    surname = last_part(s.name), name = first_part(s.name) || ' ' || last_part(s.name)
+from s_service as s where a.state is null and s.start_date = a.appointed_date;
 """
 """The page of the State has the ID of each service: of the surname, at the time. The two sources
 differ by some days on when 60 of them began, so the nearest is taken. A Congress is counted from
-the days, as 106 of those printed are of another: "50th-51st" for 1887 to 1891. The page of those appointed
-leaves out the name of William Purtell of Connecticut, and so does that of his State."""
+the days, as 106 of those printed are of another: "50th-51st" for 1887 to 1891. The page of those
+appointed leaves out the name of William Purtell of Connecticut, as does that of his State, and the
+State of Arthur Vandenberg."""
 _AGAIN: Final = """
 create or replace temp table s_named as select name, state, any_value(bioguide_id) as bioguide_id
 from s_service group by all having count(distinct bioguide_id) = 1;

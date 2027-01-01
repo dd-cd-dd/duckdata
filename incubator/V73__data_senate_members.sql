@@ -1,6 +1,7 @@
 -- The clean tables of the Senate's lists of its Members, beside the raw ones of V71.
 --   today:   senators, committees, committee_assignments
---   history: service_periods since 1789, appointments, deaths_in_office, former_senators, party_changes
+--   history: service_periods and state_senators since 1789, appointments, deaths_in_office,
+--            former_senators, party_changes
 --   the files: documents, pages (of PDFs), passages (of the web pages)
 -- Who sat when in either chamber, by Bioguide ID, is in V72's terms. Rows come from dd-clean, not
 -- from here.
@@ -10,18 +11,18 @@ call lake.set_option('parquet_compression', 'zstd', schema => 'data.senate.membe
 
 create table lake.data.senate.members.senators (
     bioguide_id varchar not null,
-    lis_member_id varchar not null,
+    lis_member_id varchar,
     last_name varchar not null,
     first_names varchar not null,
     suffix varchar,
-    courtesy varchar not null,
-    lis_first_name varchar not null,
-    lis_last_name varchar not null,
-    listed_as varchar not null,
+    courtesy varchar,
+    lis_first_name varchar,
+    lis_last_name varchar,
+    listed_as varchar,
     party varchar not null,
     state varchar not null,
-    senate_class tinyint not null,
-    state_rank tinyint not null,
+    senate_class tinyint,
+    state_rank tinyint,
     leadership_position varchar,
     home_town varchar,
     address varchar,
@@ -29,8 +30,10 @@ create table lake.data.senate.members.senators (
     phone varchar,
     contact_url varchar,
     website_url varchar,
-    updated_at timestamptz not null,
-    lis_updated_at timestamptz not null,
+    updated_at timestamptz,
+    lis_updated_at timestamptz,
+    in_contact_list boolean not null,
+    in_lis_list boolean not null,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -38,7 +41,7 @@ create table lake.data.senate.members.senators (
 comment on column lake.data.senate.members.senators.bioguide_id is
 'Key: Bioguide ID';
 comment on column lake.data.senate.members.senators.lis_member_id is
-'ID in the Senate''s legislative system, as its roll calls have it: S316';
+'ID in the Senate''s legislative system, as its roll calls have it: S316; null where in_lis_list is false';
 comment on column lake.data.senate.members.senators.last_name is
 'Surname, with its accents';
 comment on column lake.data.senate.members.senators.first_names is
@@ -46,21 +49,21 @@ comment on column lake.data.senate.members.senators.first_names is
 comment on column lake.data.senate.members.senators.suffix is
 'Jr., Sr., II and so on; null for none';
 comment on column lake.data.senate.members.senators.courtesy is
-'Mr., Mrs., Ms.';
+'Mr., Mrs., Ms.; null where in_lis_list is false';
 comment on column lake.data.senate.members.senators.lis_first_name is
-'First name in the legislative system';
+'First name in the legislative system; null where it has none';
 comment on column lake.data.senate.members.senators.lis_last_name is
-'Surname there, without accents';
+'Surname there, without accents; null where it has none';
 comment on column lake.data.senate.members.senators.listed_as is
-'Name, party and State in one: Reed (D-RI)';
+'Name, party and State in one: Reed (D-RI); null where in_contact_list is false';
 comment on column lake.data.senate.members.senators.party is
 'Party as the source codes it: D, R, I';
 comment on column lake.data.senate.members.senators.state is
 'State represented';
 comment on column lake.data.senate.members.senators.senate_class is
-'Class of the seat, 1 to 3: when its six years end';
+'Class of the seat, 1 to 3: when its six years end; null where in_contact_list is false';
 comment on column lake.data.senate.members.senators.state_rank is
-'1 the senior, 2 the junior Senator of the State';
+'1 the senior, 2 the junior Senator of the State; null where in_lis_list is false';
 comment on column lake.data.senate.members.senators.leadership_position is
 'Majority Leader and so on; null for none';
 comment on column lake.data.senate.members.senators.home_town is
@@ -76,9 +79,13 @@ comment on column lake.data.senate.members.senators.contact_url is
 comment on column lake.data.senate.members.senators.website_url is
 'The Senator''s website; null where not given';
 comment on column lake.data.senate.members.senators.updated_at is
-'When the Senate last changed the list';
+'When the Senate last changed the list; null where the Senator is not in it';
 comment on column lake.data.senate.members.senators.lis_updated_at is
-'When it last changed the one of the legislative system';
+'When it last changed the one of the legislative system; null where the Senator is not in it';
+comment on column lake.data.senate.members.senators.in_contact_list is
+'Whether the Senate''s list of contact information has the Senator';
+comment on column lake.data.senate.members.senators.in_lis_list is
+'Whether the list of the legislative system has: the two are not changed on one day';
 comment on column lake.data.senate.members.senators.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.senate.members.senators.dd_as_at_date is
@@ -88,7 +95,7 @@ comment on column lake.data.senate.members.senators.dd_sourced_at is
 comment on table lake.data.senate.members.senators is
 'The Senators of today, from the Senate''s two lists of them
 
-One row per Senator; Senators of the past are in service_periods';
+One row per Senator in either list; Senators of the past are in state_senators and service_periods';
 
 create table lake.data.senate.members.committees (
     committee_code varchar not null,
@@ -208,7 +215,7 @@ create table lake.data.senate.members.service_periods (
 comment on column lake.data.senate.members.service_periods.service_no is
 'Key: place in the list';
 comment on column lake.data.senate.members.service_periods.bioguide_id is
-'Bioguide ID found by surname, State and time (clean_tables.md); null where no source ties one';
+'Bioguide ID by the page of the State, found by surname and time (clean_tables.md); null for William Vare, whom the Senate never seated';
 comment on column lake.data.senate.members.service_periods.name_as_printed is
 'The name';
 comment on column lake.data.senate.members.service_periods.last_name is
@@ -248,15 +255,82 @@ comment on column lake.data.senate.members.service_periods.dd_sourced_at is
 comment on table lake.data.senate.members.service_periods is
 'Every period of service of every Senator since 1789, from the Historical Office''s list
 
-One row per period, in the order Senators came
-bioguide_id is null where no source ties an ID to the name: most before 1900';
+One row per period, in the order Senators came; state_senators has the class of the seat and why each left';
+
+create table lake.data.senate.members.state_senators (
+    state varchar not null,
+    row_no smallint not null,
+    senate_class tinyint not null,
+    bioguide_id varchar not null,
+    senator_name varchar,
+    party varchar,
+    start_date date,
+    end_date date,
+    is_serving boolean not null,
+    first_congress smallint not null,
+    last_congress smallint,
+    comments varchar,
+    footnotes varchar,
+    congresses_as_printed varchar not null,
+    start_as_printed varchar not null,
+    end_as_printed varchar not null,
+    document_id varchar not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on column lake.data.senate.members.state_senators.state is
+'Key with row_no: postal code';
+comment on column lake.data.senate.members.state_senators.row_no is
+'Key with state: place on its page';
+comment on column lake.data.senate.members.state_senators.senate_class is
+'Class of the seat, 1 to 3: when its six years end';
+comment on column lake.data.senate.members.state_senators.bioguide_id is
+'Bioguide ID by the page''s link';
+comment on column lake.data.senate.members.state_senators.senator_name is
+'Name, first name first; null for the two rows of William Purtell, which the page leaves blank';
+comment on column lake.data.senate.members.state_senators.party is
+'Codes as printed, several in turn: D, R, DR, W, J, AJ; null where the page leaves it blank';
+comment on column lake.data.senate.members.state_senators.start_date is
+'First day; null where a year alone is given';
+comment on column lake.data.senate.members.state_senators.end_date is
+'Last day; null while serving and where printed without a day';
+comment on column lake.data.senate.members.state_senators.is_serving is
+'Whether the page says Present';
+comment on column lake.data.senate.members.state_senators.first_congress is
+'Congress of the first day, counted from it';
+comment on column lake.data.senate.members.state_senators.last_congress is
+'Congress of the last day, counted from it or else as printed; null while serving';
+comment on column lake.data.senate.members.state_senators.comments is
+'How the Senator came and left: Appointed, then elected; Died; Resigned; Expelled; null for nothing';
+comment on column lake.data.senate.members.state_senators.footnotes is
+'The page''s notes to the row, such as a vacancy before it; null for none';
+comment on column lake.data.senate.members.state_senators.congresses_as_printed is
+'The Congresses on the page, which the days contradict in 106 rows';
+comment on column lake.data.senate.members.state_senators.start_as_printed is
+'First day in the page''s words';
+comment on column lake.data.senate.members.state_senators.end_as_printed is
+'Last day in the page''s words, or Present';
+comment on column lake.data.senate.members.state_senators.document_id is
+'The file it was read from; joins documents and passages';
+comment on column lake.data.senate.members.state_senators.dd_effective_date is
+'Day the source gives the rows it is made of; the latest where several';
+comment on column lake.data.senate.members.state_senators.dd_as_at_date is
+'When the source last changed them, by its own clock; the latest where several';
+comment on column lake.data.senate.members.state_senators.dd_sourced_at is
+'Start of the scrape that landed them; the latest where several';
+comment on table lake.data.senate.members.state_senators is
+'Every Senator of each State since 1789 by class of seat, from the Senate''s page of the State
+
+One row per period in one seat: who held which seat, when, and how the Senator came and left
+The one list of the Senate that has a Bioguide ID for everybody before 1900';
 
 create table lake.data.senate.members.appointments (
     bioguide_id varchar not null,
     senator_name varchar not null,
     last_name varchar not null,
-    party varchar,
-    state varchar,
+    party varchar not null,
+    state varchar not null,
     appointed_date date not null,
     oath_date date,
     elected varchar not null,
@@ -273,9 +347,9 @@ comment on column lake.data.senate.members.appointments.senator_name is
 comment on column lake.data.senate.members.appointments.last_name is
 'Surname';
 comment on column lake.data.senate.members.appointments.party is
-'Party; null in one row';
+'Party, by code';
 comment on column lake.data.senate.members.appointments.state is
-'State represented; null in one row';
+'State represented';
 comment on column lake.data.senate.members.appointments.appointed_date is
 'Key with bioguide_id: day the appointment took effect, by the page';
 comment on column lake.data.senate.members.appointments.oath_date is
@@ -295,7 +369,8 @@ comment on column lake.data.senate.members.appointments.dd_sourced_at is
 comment on table lake.data.senate.members.appointments is
 'Who was appointed to a vacant seat in the Senate since 1913, when the people began to elect it
 
-One row per appointment';
+One row per appointment
+Filled from service_periods: who was appointed on 1952-08-29, William Purtell, and the State of Arthur Vandenberg';
 
 create table lake.data.senate.members.deaths_in_office (
     bioguide_id varchar,
@@ -335,7 +410,7 @@ comment on column lake.data.senate.members.deaths_in_office.session is
 comment on column lake.data.senate.members.deaths_in_office.died_date is
 'Key with senator_name: day of death';
 comment on column lake.data.senate.members.deaths_in_office.after_adjournment is
-'Whether the Congress had adjourned for good';
+'Whether the page marks the death as after the Congress had adjourned for good';
 comment on column lake.data.senate.members.deaths_in_office.document_id is
 'The file it was read from; joins documents and pages or passages';
 comment on column lake.data.senate.members.deaths_in_office.dd_effective_date is
@@ -548,6 +623,7 @@ alter table lake.data.senate.members.senators set sorted by (bioguide_id);
 alter table lake.data.senate.members.committees set sorted by (committee_code);
 alter table lake.data.senate.members.committee_assignments set sorted by (committee_code, bioguide_id);
 alter table lake.data.senate.members.service_periods set sorted by (service_no);
+alter table lake.data.senate.members.state_senators set sorted by (state, row_no);
 alter table lake.data.senate.members.appointments set sorted by (bioguide_id, appointed_date);
 alter table lake.data.senate.members.deaths_in_office set sorted by (senator_name, died_date);
 alter table lake.data.senate.members.former_senators set sorted by (bioguide_id);

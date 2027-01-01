@@ -46,11 +46,14 @@ BUILDS: Final[Mapping[str, Build]] = {
     "senators": Build(
         ("bioguide_id",),
         """
-        select s.bioguide_id, l.lis_member_id, s.last_name,
-            regexp_replace(s.first_name, ',? (Jr|Sr)\\.?$', '') as first_names,
+        select coalesce(s.bioguide_id, l.bioguide_id) as bioguide_id, l.lis_member_id,
+            coalesce(s.last_name, tidy(l.last)) as last_name,
+            regexp_replace(coalesce(s.first_name, tidy(l.first)), ',? (Jr|Sr)\\.?$', '')
+                as first_names,
             coalesce(tidy(l.suffix), suffix_part(s.first_name)) as suffix, l.prefix as courtesy,
             tidy(l.first) as lis_first_name, tidy(l.last) as lis_last_name,
-            s.member_full as listed_as, s.party, s.state,
+            s.member_full as listed_as, coalesce(s.party, l.party) as party,
+            coalesce(s.state, l.state) as state,
             case s.class when 'Class I' then 1 when 'Class II' then 2 when 'Class III'
                 then 3 end::tinyint as senate_class, l.state_rank::tinyint as state_rank,
             coalesce(s.leadership_position, l.leadership_position) as leadership_position,
@@ -60,10 +63,13 @@ BUILDS: Final[Mapping[str, Build]] = {
             (strptime(regexp_replace(l.last_update_date, '^\\w+, ', '') || ' '
                 || regexp_replace(l.last_update_time, ' E[SD]T$', ''),
                 '%B %d, %Y %-I:%M:%S %p') at time zone 'America/New_York') as lis_updated_at,
-            s.dd_effective_date, greatest(s.dd_as_at_date, l.dd_as_at_date) as dd_as_at_date,
-            s.dd_sourced_at
-        from s_senators as s left join s_senators_lis as l using (bioguide_id)
+            s.bioguide_id is not null as in_contact_list, l.bioguide_id is not null as in_lis_list,
+            coalesce(s.dd_effective_date, l.dd_effective_date) as dd_effective_date,
+            greatest(s.dd_as_at_date, l.dd_as_at_date) as dd_as_at_date,
+            coalesce(s.dd_sourced_at, l.dd_sourced_at) as dd_sourced_at
+        from s_senators as s full join s_senators_lis as l using (bioguide_id)
         """,
+        sparse=("leadership_position",),
     ),
     "committees": Build(
         ("committee_code",),
@@ -79,11 +85,14 @@ BUILDS: Final[Mapping[str, Build]] = {
     "committee_assignments": Build(
         ("committee_code", "bioguide_id"),
         """
-        with seats as (
+        with known as (
+            select bioguide_id, name_key(last) as last_key, state from s_senators_lis
+            union select bioguide_id, name_key(last_name), state from s_senators
+        ), seats as (
             select m.*, coalesce(m.subcommittee_code, m.committee_code) as code, l.bioguide_id,
                 row_number() over (partition by code order by m.row_no) as list_position
-            from s_committee_members as m left join s_senators_lis as l
-                on name_key(m.last) = name_key(l.last) and m.state = l.state
+            from s_committee_members as m left join known as l
+                on name_key(m.last) = l.last_key and m.state = l.state
         )
         select coalesce(s.code, c.code) as committee_code,
             case when s.subcommittee_code is null then 'committee' else 'subcommittee' end as kind,
@@ -112,6 +121,16 @@ BUILDS: Final[Mapping[str, Build]] = {
             end_date, end_as_printed is null as is_serving, start_as_printed, end_as_printed,
             other_service, footnote, document_id, {CARRIED}
         from s_service {_from(CHRONOLOGY)}
+        """,  # noqa: S608
+    ),
+    "state_senators": Build(
+        ("state", "row_no"),
+        f"""
+        select s.state, row_no, senate_class, bioguide_id, name as senator_name, party, start_date,
+            end_date, end_as_printed = 'Present' as is_serving, first_congress, last_congress,
+            comments, footnotes, congresses_as_printed, start_as_printed, end_as_printed,
+            document_id, {CARRIED}
+        from s_states as s join s_documents on document_id = 'states/' || s.state || '/senators.htm'
         """,  # noqa: S608
     ),
     "appointments": Build(
@@ -152,10 +171,10 @@ BUILDS: Final[Mapping[str, Build]] = {
 """The tables of a build, each from the views of raw and the lists that ``build`` lays."""
 CHECKS: Final[Mapping[str, tuple[str, str]]] = {
     "lists_agree": (
-        "the Senate's two lists name the same Senators, of the same State and party.",
+        "a Senator in both of the Senate's lists has one State and one party.",
         (
             "select bioguide_id, s.state, l.state as lis_state, s.party, l.party as lis_party "
-            "from s_senators as s full join s_senators_lis as l using (bioguide_id) "
+            "from s_senators as s join s_senators_lis as l using (bioguide_id) "
             "where s.state is distinct from l.state or s.party is distinct from l.party"
         ),
     ),
@@ -176,6 +195,21 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
             "select * from (select *, lag(start_date) over (order by service_no) as before from "
             "service_periods) where year(start_date) < year(before) or end_date < start_date"
         ),
+    ),
+    "states_agree": (
+        "the page of each State has two or fewer Senators serving, and nobody in one seat twice.",
+        (
+            "select a.state, a.senate_class, a.senator_name, b.senator_name as other "
+            "from state_senators as a join state_senators as b on a.state = b.state "
+            "and a.senate_class = b.senate_class and a.row_no < b.row_no "
+            "and a.start_date < b.end_date and b.start_date < a.end_date "
+            "union all select state, count(*), null, null from state_senators where is_serving "
+            "group by state having count(*) > 2"
+        ),
+    ),
+    "service_has_ids": (
+        "the page of the State gives the Bioguide ID of all but three periods of service at most.",
+        "select * from service_periods where bioguide_id is null qualify count(*) over () > 3",
     ),
     "deaths_counted": (
         "the page of those who died in office counts as many as it lists.",

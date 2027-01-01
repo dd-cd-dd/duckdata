@@ -5,7 +5,8 @@
 --                    service_tenures
 --   the Directory:   directory_editions, directory_sections, directory_members
 --   the book:        biographies, biography_service
---   seen at work:    roll_calls, roll_call_votes, hearings and its three, record_issues, record_members
+--   seen at work:    roll_calls, roll_call_votes, hearings and its three, record_issues, record_members,
+--                    bill_histories, bill_history_members
 --   the files:       documents, pages (of PDFs), passages (of the others)
 -- The Senate's own lists are in V73. Rows come from dd-clean, not from here.
 create schema lake.data.house.members;
@@ -356,22 +357,24 @@ create table lake.data.house.members.committees (
     committee_name varchar not null,
     parent_committee_code varchar not null,
     parent_committee_name varchar not null,
-    committee_type varchar not null,
+    committee_type varchar,
+    in_list boolean not null,
+    in_sheet boolean not null,
     header_text varchar,
-    majority_seats smallint not null,
-    minority_seats smallint not null,
-    room varchar not null,
-    building varchar not null,
-    zip varchar not null,
+    majority_seats smallint,
+    minority_seats smallint,
+    room varchar,
+    building varchar,
+    zip varchar,
     zip4 varchar,
-    phone varchar not null,
-    sheet_name varchar not null,
-    sheet_type varchar not null,
-    sheet_address varchar not null,
-    sheet_city varchar not null,
-    sheet_state varchar not null,
-    sheet_zip varchar not null,
-    sheet_phone varchar not null,
+    phone varchar,
+    sheet_name varchar,
+    sheet_type varchar,
+    sheet_address varchar,
+    sheet_city varchar,
+    sheet_state varchar,
+    sheet_zip varchar,
+    sheet_phone varchar,
     website_url varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
@@ -388,25 +391,29 @@ comment on column lake.data.house.members.committees.parent_committee_code is
 comment on column lake.data.house.members.committees.parent_committee_name is
 'Name of that committee';
 comment on column lake.data.house.members.committees.committee_type is
-'standing, select or joint, of the parent';
+'standing, select or joint, of the parent; null for a subcommittee of the sheet alone';
+comment on column lake.data.house.members.committees.in_list is
+'Whether the Clerk''s list of Members, MemberData.xml, has it';
+comment on column lake.data.house.members.committees.in_sheet is
+'Whether the Clerk''s Committee Data.xlsx has it';
 comment on column lake.data.house.members.committees.header_text is
 'The Clerk''s remark on who sits ex officio; null for none';
 comment on column lake.data.house.members.committees.majority_seats is
-'Seats of the majority';
+'Seats of the majority; null where in_list is false';
 comment on column lake.data.house.members.committees.minority_seats is
-'Seats of the minority';
+'Seats of the minority; null where in_list is false';
 comment on column lake.data.house.members.committees.room is
-'Room number';
+'Room number; null where in_list is false';
 comment on column lake.data.house.members.committees.building is
-'RHOB, LHOB, CHOB, FHOB Ford, C the Capitol';
+'RHOB, LHOB, CHOB, FHOB Ford, C the Capitol; null where in_list is false';
 comment on column lake.data.house.members.committees.zip is
-'ZIP code';
+'ZIP code; null where in_list is false';
 comment on column lake.data.house.members.committees.zip4 is
 'Its last four digits; null where the Clerk gives none';
 comment on column lake.data.house.members.committees.phone is
-'Telephone without the area code';
+'Telephone without the area code; null where in_list is false';
 comment on column lake.data.house.members.committees.sheet_name is
-'Name in the Clerk''s Committee Data.xlsx';
+'Name in the Clerk''s Committee Data.xlsx; null where in_sheet is false, as each of the next five';
 comment on column lake.data.house.members.committees.sheet_type is
 'Kind in that sheet';
 comment on column lake.data.house.members.committees.sheet_address is
@@ -420,7 +427,7 @@ comment on column lake.data.house.members.committees.sheet_zip is
 comment on column lake.data.house.members.committees.sheet_phone is
 'Telephone with the area code, from that sheet';
 comment on column lake.data.house.members.committees.website_url is
-'Website, from that sheet; null for a subcommittee';
+'Website, from that sheet; null for a subcommittee, which has none';
 comment on column lake.data.house.members.committees.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.house.members.committees.dd_as_at_date is
@@ -430,7 +437,8 @@ comment on column lake.data.house.members.committees.dd_sourced_at is
 comment on table lake.data.house.members.committees is
 'The House''s and the joint committees with their subcommittees, as the Clerk lists them today
 
-One row per committee or subcommittee; who sits is in committee_assignments';
+One row per committee or subcommittee in his list, in his sheet of addresses or in both; who sits is in committee_assignments
+In the first weeks of a Congress the list has none and the rows are of the sheet';
 
 create table lake.data.house.members.committee_assignments (
     committee_code varchar not null,
@@ -488,7 +496,8 @@ comment on column lake.data.house.members.committee_assignments.dd_sourced_at is
 comment on table lake.data.house.members.committee_assignments is
 'Who sits on which House committee and subcommittee today
 
-One row per Member and committee; a Member without any has no row';
+One row per Member and committee; a Member without any has no row
+Empty in the first weeks of a Congress, until the House has named its committees';
 
 create table lake.data.house.members.directory_editions (
     package_id varchar not null,
@@ -751,7 +760,7 @@ comment on column lake.data.house.members.directory_members.zip_codes is
 comment on column lake.data.house.members.directory_members.constituents is
 'Persons living in the district; null for a Senator and where not printed';
 comment on column lake.data.house.members.directory_members.constituents_text is
-'What the edition prints there where it is more than a number; null otherwise';
+'What the edition prints there where it is not a whole number, or one too short to be a count; null otherwise';
 comment on column lake.data.house.members.directory_members.constituents_year is
 'Year of that count; null for a Senator and where not printed';
 comment on column lake.data.house.members.directory_members.online_urls is
@@ -855,6 +864,7 @@ create table lake.data.house.members.biographies (
     other_names varchar,
     relatives varchar,
     offices varchar not null,
+    see_also varchar,
     states varchar[] not null,
     born_date date,
     born varchar,
@@ -887,6 +897,8 @@ comment on column lake.data.house.members.biographies.relatives is
 'Kin in Congress, in the book''s words; null for none';
 comment on column lake.data.house.members.biographies.offices is
 'What the person was: a Representative and a Senator from Ohio';
+comment on column lake.data.house.members.biographies.see_also is
+'The name its biography stands under, of the 13 entries that only refer to it; null for every other';
 comment on column lake.data.house.members.biographies.states is
 'States in that, in words';
 comment on column lake.data.house.members.biographies.born_date is
@@ -924,9 +936,10 @@ create table lake.data.house.members.biography_service (
     service_no integer not null,
     bioguide_id varchar,
     chamber varchar not null,
-    elected_as varchar,
+    parties varchar[] not null,
     start_date date,
     end_date date,
+    is_open boolean not null,
     first_congress smallint,
     last_congress smallint,
     dates_as_printed varchar not null,
@@ -942,17 +955,19 @@ comment on column lake.data.house.members.biography_service.service_no is
 comment on column lake.data.house.members.biography_service.bioguide_id is
 'Bioguide ID of the person; null where no source tells it';
 comment on column lake.data.house.members.biography_service.chamber is
-'house, of Delegates too, or senate, as the sentence says';
-comment on column lake.data.house.members.biography_service.elected_as is
-'Party last named before it, in the book''s words; null for none';
+'house, of Delegates too, or senate; continental for the Congress before 1789-03-04';
+comment on column lake.data.house.members.biography_service.parties is
+'Parties the biography names for the time, in turn and in the book''s words; empty for none, as before 1830 often';
 comment on column lake.data.house.members.biography_service.start_date is
-'First day; null where misprinted';
+'First day; null where misprinted or where the book gives the last one alone';
 comment on column lake.data.house.members.biography_service.end_date is
-'Last day; null where misprinted or still serving in 2005';
+'Last day; null where misprinted, given without a day, or still serving when the book was printed';
+comment on column lake.data.house.members.biography_service.is_open is
+'Whether the book says present: serving when it was printed, in 2005';
 comment on column lake.data.house.members.biography_service.first_congress is
-'Congress of the first day; null without one';
+'Congress of the first day; null without one and before 1789';
 comment on column lake.data.house.members.biography_service.last_congress is
-'Congress of the last day; null without one';
+'Congress of the last day; null without one and before 1789';
 comment on column lake.data.house.members.biography_service.dates_as_printed is
 'The dates in the book''s words';
 comment on column lake.data.house.members.biography_service.passage is
@@ -964,13 +979,13 @@ comment on column lake.data.house.members.biography_service.dd_as_at_date is
 comment on column lake.data.house.members.biography_service.dd_sourced_at is
 'Start of the scrape that landed them; the latest where several';
 comment on table lake.data.house.members.biography_service is
-'The spans of service a biography states with their days
+'The spans of service in Congress a biography states with their days
 
 One row per span; also of those without a Bioguide ID
-Delegates to the Continental Congress have years alone, in the text';
+Other offices are left out, as are the spans given in years alone: most of the Continental Congress';
 
 create table lake.data.house.members.service_tenures (
-    bioguide_id varchar not null,
+    bioguide_id varchar,
     name_as_printed varchar not null,
     state varchar not null,
     party varchar not null,
@@ -984,11 +999,11 @@ create table lake.data.house.members.service_tenures (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.house.members.service_tenures.bioguide_id is
-'Key: the Member, found in current_members by State and name';
+'The Member, found by State and name in the Clerk''s lists or, for who has left, in GPO''s records; null where neither tells';
 comment on column lake.data.house.members.service_tenures.name_as_printed is
-'Surname, then first name, as printed';
+'Key with state: surname, then first name, as printed';
 comment on column lake.data.house.members.service_tenures.state is
-'Postal code of the State or territory';
+'Key with name_as_printed: postal code of the State or territory';
 comment on column lake.data.house.members.service_tenures.party is
 'Republican, Democrat or Independent';
 comment on column lake.data.house.members.service_tenures.term_count is
@@ -1008,9 +1023,9 @@ comment on column lake.data.house.members.service_tenures.dd_as_at_date is
 comment on column lake.data.house.members.service_tenures.dd_sourced_at is
 'Start of the scrape that landed them; the latest where several';
 comment on table lake.data.house.members.service_tenures is
-'How long each Member of the House of today has served, from the Clerk''s PDF
+'How long each Member of the House has served, from the Clerk''s PDF
 
-One row per Member';
+One row per Member it lists: those of its date, so that in the first weeks of a Congress it has some who left';
 
 create table lake.data.house.members.terms (
     bioguide_id varchar not null,
@@ -1019,6 +1034,7 @@ create table lake.data.house.members.terms (
     state varchar,
     district smallint,
     party varchar,
+    party_name varchar,
     parties varchar[],
     start_date date,
     start_date_from varchar,
@@ -1045,9 +1061,11 @@ comment on column lake.data.house.members.terms.state is
 comment on column lake.data.house.members.terms.district is
 'District last told; 0 is at large; null for Senators and where no source tells, as before 1997';
 comment on column lake.data.house.members.terms.party is
-'Party last told, by its code: D, R, I, and older ones such as W; of two told for one day the Biographical Directory''s, null where GPO''s hearings alone contradict each other or none is told';
+'Party last told, by the Senate''s code: D, R, I, and older ones such as W for Whig (clean_tables.md); null where none is told, where sources of one day differ and where the party has no code, such as the Greenbackers';
+comment on column lake.data.house.members.terms.party_name is
+'The same in words, also of a party without a code; null where party is null for another reason';
 comment on column lake.data.house.members.terms.parties is
-'Every party told in that Congress; more than one for who changed; null where untold';
+'Every party told in that Congress, by code or else by name; more than one for who changed; null where untold';
 comment on column lake.data.house.members.terms.start_date is
 'First day of service in this Congress; null where no source states it';
 comment on column lake.data.house.members.terms.start_date_from is
@@ -1067,7 +1085,7 @@ comment on column lake.data.house.members.terms.congress_start_date is
 comment on column lake.data.house.members.terms.congress_end_date is
 'Day the next one begins by law';
 comment on column lake.data.house.members.terms.told_by is
-'The sources: senate chronology, terms of service, clerk, directory, roll call, record and so on';
+'The sources: senate by state, senate chronology, biographical directory, clerk, directory, roll call, history of bills, record, hearing, senate, terms of service';
 comment on column lake.data.house.members.terms.dd_effective_date is
 'Day the source gives the rows it is made of; the latest where several';
 comment on column lake.data.house.members.terms.dd_as_at_date is
@@ -1078,7 +1096,7 @@ comment on table lake.data.house.members.terms is
 'Who sat in which chamber in which Congress
 
 One row per person, Congress and chamber, out of every source that says so; told_by names them
-Only who has a Bioguide ID: full since the 103rd Congress, in part before (clean_tables.md)';
+Only who has a Bioguide ID: every Senator since 1789 but one, the House in full since 1983 and in part before (clean_tables.md)';
 
 create table lake.data.house.members.persons (
     bioguide_id varchar not null,
@@ -1214,7 +1232,7 @@ comment on column lake.data.house.members.name_keys.state is
 comment on column lake.data.house.members.name_keys.district is
 'District; 0 is at large; null for Senators and where untold';
 comment on column lake.data.house.members.name_keys.party is
-'Party last told; null where untold';
+'Party last told, by code; null where untold or without a code';
 comment on column lake.data.house.members.name_keys.valid_from is
 'First day to match from: start_date, else the day the Congress began';
 comment on column lake.data.house.members.name_keys.valid_to is
@@ -1298,6 +1316,7 @@ create table lake.data.house.members.hearings (
     session tinyint,
     issued_date date not null,
     held_dates date[] not null,
+    is_day_known boolean not null,
     hearing_type varchar,
     is_appropriation boolean,
     is_nomination boolean,
@@ -1344,9 +1363,11 @@ comment on column lake.data.house.members.hearings.congress is
 comment on column lake.data.house.members.hearings.session is
 'Session of it; null where not given';
 comment on column lake.data.house.members.hearings.issued_date is
-'Day GPO files it under, mostly the first day held';
+'Day GPO files it under, mostly the first day held: a day made up where is_day_known is false';
 comment on column lake.data.house.members.hearings.held_dates is
-'Days it was held; empty where GPO gives none';
+'Days it was held; empty where GPO gives none; repeats issued_date where is_day_known is false';
+comment on column lake.data.house.members.hearings.is_day_known is
+'Whether issued_date and held_dates are days of a hearing: false for December 31 and January 1, which stand for a year alone, and for a day outside the Congress';
 comment on column lake.data.house.members.hearings.hearing_type is
 'GPO''s letter: G general, AP appropriations, AU authorization, N nomination, O oversight, F field, T treaty; null where GPO does not say';
 comment on column lake.data.house.members.hearings.is_appropriation is
@@ -1515,6 +1536,7 @@ One row per thing GPO''s record names';
 create table lake.data.house.members.hearing_members (
     package_id varchar not null,
     row_no integer not null,
+    issued_date date not null,
     bioguide_id varchar,
     name_parsed varchar,
     name_first_last varchar,
@@ -1538,6 +1560,8 @@ comment on column lake.data.house.members.hearing_members.package_id is
 'Key with row_no; joins hearings';
 comment on column lake.data.house.members.hearing_members.row_no is
 'Key with package_id: place in GPO''s record';
+comment on column lake.data.house.members.hearing_members.issued_date is
+'Day GPO files the hearing under (hearings)';
 comment on column lake.data.house.members.hearing_members.bioguide_id is
 'Bioguide ID by GPO; null where not matched';
 comment on column lake.data.house.members.hearing_members.name_parsed is
@@ -1578,7 +1602,7 @@ comment on table lake.data.house.members.hearing_members is
 'The Members GPO names as on the committee of a hearing
 
 One row per name in a record
-What tells who sat before 1994';
+Chamber and party can be those of a later career: join terms for who sat where';
 
 create table lake.data.house.members.record_issues (
     package_id varchar not null,
@@ -1712,8 +1736,129 @@ comment on column lake.data.house.members.record_members.dd_sourced_at is
 comment on table lake.data.house.members.record_members is
 'The Members an issue of the Congressional Record names, and what they did there
 
-One row per name and role in an issue
-What tells who sat since 1994';
+One row per name and role in an issue';
+
+create table lake.data.house.members.bill_histories (
+    package_id varchar not null,
+    year smallint not null,
+    title varchar not null,
+    volume smallint not null,
+    congress smallint not null,
+    session tinyint,
+    pages varchar,
+    wais_database_name varchar not null,
+    ingested_date date not null,
+    pdf_url varchar,
+    sitemap_changed_at timestamptz not null,
+    other_elements varchar,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on column lake.data.house.members.bill_histories.package_id is
+'Key: GPO''s ID, with the year';
+comment on column lake.data.house.members.bill_histories.year is
+'Year of the bills';
+comment on column lake.data.house.members.bill_histories.title is
+'GPO''s title';
+comment on column lake.data.house.members.bill_histories.volume is
+'Volume of the Congressional Record it indexes';
+comment on column lake.data.house.members.bill_histories.congress is
+'Number of the Congress: the 119th sat from 2025-01-03';
+comment on column lake.data.house.members.bill_histories.session is
+'Session of the Congress; null where not given';
+comment on column lake.data.house.members.bill_histories.pages is
+'Number of pages in words; null where not given';
+comment on column lake.data.house.members.bill_histories.wais_database_name is
+'Name of GPO''s former database';
+comment on column lake.data.house.members.bill_histories.ingested_date is
+'Day GPO took it in';
+comment on column lake.data.house.members.bill_histories.pdf_url is
+'Its PDF, not held here; null for none';
+comment on column lake.data.house.members.bill_histories.sitemap_changed_at is
+'Last change by GPO''s sitemap';
+comment on column lake.data.house.members.bill_histories.other_elements is
+'JSON of what else GPO''s record says; null for nothing';
+comment on column lake.data.house.members.bill_histories.dd_effective_date is
+'Day the source gives the rows it is made of; the latest where several';
+comment on column lake.data.house.members.bill_histories.dd_as_at_date is
+'When the source last changed them, by its own clock; the latest where several';
+comment on column lake.data.house.members.bill_histories.dd_sourced_at is
+'Start of the scrape that landed them; the latest where several';
+comment on table lake.data.house.members.bill_histories is
+'GPO''s yearly History of Bills since 1983, read for who sponsored or cosponsored one
+
+One row per year; who is in bill_history_members';
+
+create table lake.data.house.members.bill_history_members (
+    package_id varchar not null,
+    row_no integer not null,
+    issued_date date not null,
+    bioguide_id varchar,
+    name_parsed varchar not null,
+    name_first_last varchar,
+    name_last_first varchar,
+    names_other varchar[] not null,
+    chamber varchar,
+    congress smallint not null,
+    congress_as_sent smallint not null,
+    party varchar,
+    state varchar,
+    role varchar,
+    gpo_authority_id varchar,
+    gpo_id varchar,
+    ids_other varchar,
+    mentions integer not null,
+    dd_effective_date date not null,
+    dd_as_at_date timestamptz not null,
+    dd_sourced_at timestamptz not null
+);
+comment on column lake.data.house.members.bill_history_members.package_id is
+'Key with row_no; joins bill_histories';
+comment on column lake.data.house.members.bill_history_members.row_no is
+'Key with package_id: place in GPO''s record';
+comment on column lake.data.house.members.bill_history_members.issued_date is
+'Day GPO files the year under';
+comment on column lake.data.house.members.bill_history_members.bioguide_id is
+'Bioguide ID by GPO; null where not matched';
+comment on column lake.data.house.members.bill_history_members.name_parsed is
+'Name as printed';
+comment on column lake.data.house.members.bill_history_members.name_first_last is
+'GPO''s standard name; null where not matched';
+comment on column lake.data.house.members.bill_history_members.name_last_first is
+'The same, surname first; null where not matched';
+comment on column lake.data.house.members.bill_history_members.names_other is
+'Other names GPO knows';
+comment on column lake.data.house.members.bill_history_members.chamber is
+'house or senate; null where not matched';
+comment on column lake.data.house.members.bill_history_members.congress is
+'Congress of the bills';
+comment on column lake.data.house.members.bill_history_members.congress_as_sent is
+'Congress beside the name, which can be another by mistake';
+comment on column lake.data.house.members.bill_history_members.party is
+'D, R, I, ID or L as GPO codes it; null where not given';
+comment on column lake.data.house.members.bill_history_members.state is
+'Postal code; null where not given';
+comment on column lake.data.house.members.bill_history_members.role is
+'SPONSOR or COSPONSOR';
+comment on column lake.data.house.members.bill_history_members.gpo_authority_id is
+'GPO''s number of the person; null for none';
+comment on column lake.data.house.members.bill_history_members.gpo_id is
+'GPO''s other number; null for none';
+comment on column lake.data.house.members.bill_history_members.ids_other is
+'JSON of every ID GPO gives; null for none';
+comment on column lake.data.house.members.bill_history_members.mentions is
+'Times the record says the same';
+comment on column lake.data.house.members.bill_history_members.dd_effective_date is
+'Day the source gives the rows it is made of; the latest where several';
+comment on column lake.data.house.members.bill_history_members.dd_as_at_date is
+'When the source last changed them, by its own clock; the latest where several';
+comment on column lake.data.house.members.bill_history_members.dd_sourced_at is
+'Start of the scrape that landed them; the latest where several';
+comment on table lake.data.house.members.bill_history_members is
+'The Members a year''s History of Bills names, nearly everybody who sat
+
+One row per name and role in a year; mentions counts the bills';
 
 create table lake.data.house.members.documents (
     document_id varchar not null,
@@ -1823,7 +1968,7 @@ alter table lake.data.house.members.directory_members set sorted by (bioguide_id
 alter table lake.data.house.members.roll_calls set sorted by (roll_call_id);
 alter table lake.data.house.members.biographies set sorted by (biography_no);
 alter table lake.data.house.members.biography_service set sorted by (biography_no, service_no);
-alter table lake.data.house.members.service_tenures set sorted by (bioguide_id);
+alter table lake.data.house.members.service_tenures set sorted by (state, name_as_printed);
 alter table lake.data.house.members.terms set sorted by (bioguide_id, congress);
 alter table lake.data.house.members.persons set sorted by (bioguide_id);
 alter table lake.data.house.members.name_keys set sorted by (last_name_key, congress);
@@ -1834,6 +1979,8 @@ alter table lake.data.house.members.hearing_references set sorted by (package_id
 alter table lake.data.house.members.hearing_members set sorted by (bioguide_id, package_id);
 alter table lake.data.house.members.record_issues set sorted by (package_id);
 alter table lake.data.house.members.record_members set sorted by (bioguide_id, package_id);
+alter table lake.data.house.members.bill_histories set sorted by (package_id);
+alter table lake.data.house.members.bill_history_members set sorted by (bioguide_id, package_id);
 alter table lake.data.house.members.documents set sorted by (document_id);
 alter table lake.data.house.members.pages set sorted by (document_id, page_no);
 alter table lake.data.house.members.passages set sorted by (document_id, passage_no);

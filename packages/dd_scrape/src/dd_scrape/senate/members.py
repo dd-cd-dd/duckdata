@@ -243,7 +243,7 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
         raise ValueError(f"{CONTACTS}: {len(senators)} Senators, {len(ids)} Bioguide IDs")
     if len(ids) != len(senators) or len(others) != len(by_lis) or not places[1]:
         raise ValueError(
-            f"a Bioguide ID twice, {len(ids)} and {len(others)} distinct, or no place on a committee"
+            f"a Bioguide ID twice, {len(ids)} and {len(others)} distinct, or no committee seats"
         )
     if ids ^ others:  # both are true to the source: the Senate updates them at different times
         logger.warning(f"in one list of Senators alone: {', '.join(sorted(ids ^ others))}")

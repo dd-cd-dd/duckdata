@@ -22,6 +22,13 @@ from dd_clean.senate._history import lay_history
 _DAY: Final = "strptime(nullif({0}, ''), '%Y%m%d')::date as {1}"
 
 
+_PREDECESSOR: Final = (
+    "cause", "bioguide_id", "last_name", "first_name", "middle_name", "official_name",
+    "formal_name", "sort_name", "title", "party", "vacate_date", "footnote",
+)  # fmt: skip
+"""What the list has of who held a seat before, which it says only of a seat that changed hands."""
+
+
 def _seats(which: str) -> str:
     """The seats of the Clerk's files that pass ``which``, every column of the source's."""
     return f"""
@@ -84,6 +91,25 @@ def _all(tag: str, member: str = "text") -> str:
     )
 
 
+def _named_in(collection: str) -> Build:
+    """Whom each record of a collection of GPO's names, every column of the source's."""
+    return Build(
+        ("package_id", "row_no"),
+        f"""
+        select package_id, m.row_no::int as row_no, r.date_issued::date as issued_date,
+            m.bioguide_id, tidy(m.name_parsed) as name_parsed, m.name_first_last, m.name_last_first,
+            from_json(m.names_other, '["varchar"]') as names_other,
+            case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
+            r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
+            m.state, m.role, m.ids_other->>'authorityId' as gpo_authority_id,
+            tidy(m.ids_other->>'gpoId') as gpo_id, nullif(m.ids_other, '{{}}') as ids_other,
+            m.mentions::int as mentions, {CARRIED.replace("dd_", "m.dd_")}
+        from h_gpo_record_members as m join h_gpo_records as r using (package_id)
+            where r.collection = '{collection}'
+        """,  # noqa: S608
+    )
+
+
 _ISSUE_TAGS: Final = (
     "volume",
     "issue",
@@ -92,7 +118,7 @@ _ISSUE_TAGS: Final = (
     "waisDatabaseName",
     "dateIngested",
 )
-"""Those of an issue of the Record with a column."""
+"""Those of an issue of the Record, or of a year's History of Bills, with a column."""
 _ELEMENTS: Final = """
 (select *, json_extract(extension, '$[*]') as elements from h_gpo_records where collection = '{0}')
 """
@@ -107,7 +133,11 @@ BUILDS: Final[Mapping[str, Build]] = {
         from h_member_files
         """,  # noqa: S608
     ),
-    "current_members": Build(("seat",), _seats(f"filename = '{CLERKS}'")),
+    "current_members": Build(
+        ("seat",),
+        _seats(f"filename = '{CLERKS}'"),
+        sparse=("sworn_date", "footnote", *(f"predecessor_{c}" for c in _PREDECESSOR)),
+    ),
     "members_elect": Build(("filename", "seat"), _seats(f"filename <> '{CLERKS}'")),
     "committees": Build(
         ("committee_code",),
@@ -120,22 +150,33 @@ BUILDS: Final[Mapping[str, Build]] = {
                 comcode as parent, * from h_subcommittees
             where filename = '{CLERKS}'
         )
-        select b.code as committee_code, b.kind, b.fullname as committee_name,
-            b.parent as parent_committee_code, p.fullname as parent_committee_name,
-            p.type as committee_type, nullif(b.header_text, '') as header_text,
-            b.ratio_majority::smallint as majority_seats,
+        select coalesce(b.code, s.committee_code) as committee_code,
+            coalesce(b.kind, case s.committee_type when 'Subcommittee' then 'subcommittee'
+                else 'committee' end) as kind,
+            coalesce(b.fullname, s.committee_name) as committee_name,
+            coalesce(b.parent, case s.committee_type when 'Subcommittee'
+                then s.committee_code[:2] || '00' else s.committee_code end)
+                as parent_committee_code,
+            coalesce(p.fullname, nullif(s.parent_committee, ''), s.committee_name)
+                as parent_committee_name,
+            coalesce(p.type, lower(nullif(s.committee_type, 'Subcommittee'))) as committee_type,
+            b.code is not null as in_list, s.committee_code is not null as in_sheet,
+            nullif(b.header_text, '') as header_text, b.ratio_majority::smallint as majority_seats,
             b.ratio_minority::smallint as minority_seats, nullif(b.room, '') as room,
             nullif(b.building_code, '') as building, nullif(b.zip, '') as zip,
             nullif(nullif(b.zip_suffix, '0'), '') as zip4, nullif(b.phone, '') as phone,
             s.committee_name as sheet_name, s.committee_type as sheet_type,
             s.address as sheet_address, s.city as sheet_city, s.state as sheet_state,
             s.zip_code as sheet_zip, nullif(s.telephone, '') as sheet_phone,
-            nullif(s.website, '') as website_url, b.dd_effective_date, b.dd_as_at_date,
-            b.dd_sourced_at
+            nullif(s.website, '') as website_url,
+            coalesce(b.dd_effective_date, s.dd_effective_date) as dd_effective_date,
+            coalesce(b.dd_as_at_date, s.dd_as_at_date) as dd_as_at_date,
+            coalesce(b.dd_sourced_at, s.dd_sourced_at) as dd_sourced_at
         from both_kinds as b join h_committees as p on p.comcode = b.parent
             and p.filename = b.filename
-        left join h_committee_sheet as s on s.committee_code = b.code
+        full join h_committee_sheet as s on s.committee_code = b.code
         """,  # noqa: S608
+        rowless=True,
     ),
     "committee_assignments": Build(
         ("committee_code", "bioguide_id"),
@@ -149,6 +190,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         left join current_members as m on m.seat = a.statedistrict and m.filename = a.filename
         where a.code is not null
         """,
+        rowless=True,
     ),
     "directory_editions": Build(
         ("package_id",),
@@ -198,7 +240,8 @@ BUILDS: Final[Mapping[str, Build]] = {
             string_split(nullif(m.zipcodes, ''), ' ') as zip_codes,
             replace(nullif(regexp_extract(m.constituents, '\\d{{1,3}}(,\\d{{3}})+|\\d{{5,}}'), ''),
                 ',', '')::bigint as constituents,
-            case when m.constituents not similar to '[\\d,]+' then m.constituents end
+            case when constituents is null or m.constituents not similar to '[\\d,]+'
+                then nullif(m.constituents, '') end
                 as constituents_text, m.constituents_year::smallint as constituents_year,
             list_transform(json_extract(m.online, '$[*]'),
                 lambda o: coalesce(nullif(o->>'href', ''), o->>'text')) as online_urls,
@@ -263,7 +306,11 @@ BUILDS: Final[Mapping[str, Build]] = {
             congress::smallint as congress, session::tinyint as session,
             date_issued::date as issued_date,
             list_sort(list_distinct(list_transform({_all("heldDate")},
-                lambda d: try_cast(d as date)))) as held_dates, {_said("type")} as hearing_type,
+                lambda d: try_cast(d as date)))) as held_dates,
+            strftime(issued_date, '%m-%d') not in ('12-31', '01-01') and issued_date
+                between congress_start(congress::int)
+                and congress_start(congress::int + 1) as is_day_known,
+            {_said("type")} as hearing_type,
             {_said("isAppropriation")}::boolean as is_appropriation,
             {_said("isNomination")}::boolean as is_nomination,
             {_said("isErrata")}::boolean as is_errata, {_said("fiscalyear")} as fiscal_year,
@@ -341,21 +388,7 @@ BUILDS: Final[Mapping[str, Build]] = {
         ))
         """,  # noqa: S608
     ),
-    "hearing_members": Build(
-        ("package_id", "row_no"),
-        f"""
-        select package_id, m.row_no::int as row_no, m.bioguide_id,
-            tidy(m.name_parsed) as name_parsed, m.name_first_last, m.name_last_first,
-            from_json(m.names_other, '["varchar"]') as names_other,
-            case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
-            r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
-            m.state, m.role, m.ids_other->>'authorityId' as gpo_authority_id,
-            tidy(m.ids_other->>'gpoId') as gpo_id, nullif(m.ids_other, '{{}}') as ids_other,
-            m.mentions::int as mentions, {CARRIED.replace("dd_", "m.dd_")}
-        from h_gpo_record_members as m join h_gpo_records as r using (package_id)
-            where r.collection = 'CHRG'
-        """,  # noqa: S608
-    ),
+    "hearing_members": _named_in("CHRG"),
     "record_issues": Build(
         ("package_id",),
         f"""
@@ -371,27 +404,28 @@ BUILDS: Final[Mapping[str, Build]] = {
         from {_ELEMENTS.format("CREC")}
         """,  # noqa: S608
     ),
-    "record_members": Build(
-        ("package_id", "row_no"),
+    "record_members": _named_in("CREC"),
+    "bill_histories": Build(
+        ("package_id",),
         f"""
-        select package_id, m.row_no::int as row_no, r.date_issued::date as issued_date,
-            m.bioguide_id, tidy(m.name_parsed) as name_parsed, m.name_first_last, m.name_last_first,
-            from_json(m.names_other, '["varchar"]') as names_other,
-            case m.chamber when 'S' then 'senate' when 'H' then 'house' end as chamber,
-            r.congress::smallint as congress, m.congress::smallint as congress_as_sent, m.party,
-            m.state, m.role, m.ids_other->>'authorityId' as gpo_authority_id,
-            tidy(m.ids_other->>'gpoId') as gpo_id, nullif(m.ids_other, '{{}}') as ids_other,
-            m.mentions::int as mentions, {CARRIED.replace("dd_", "m.dd_")}
-        from h_gpo_record_members as m join h_gpo_records as r using (package_id)
-            where r.collection = 'CREC'
+        select package_id, package_id[5:8]::smallint as year, title,
+            {_said("volume")}::smallint as volume, congress::smallint as congress,
+            session::tinyint as session, pages,
+            {_said("waisDatabaseName")} as wais_database_name,
+            {_said("dateIngested")}::date as ingested_date, pdf_url,
+            sitemap_lastmod::timestamptz as sitemap_changed_at,
+            nullif(to_json(list_filter(elements, lambda e: e->>'tag' not
+                in {(*_TAGS, *_ISSUE_TAGS)}))::varchar, '[]') as other_elements, {CARRIED}
+        from {_ELEMENTS.format("HOB")}
         """,  # noqa: S608
     ),
+    "bill_history_members": _named_in("HOB"),
 }
 """The tables in the order they are made: a ``select`` reads raw and the tables before it."""
 _ALL_KEPT: Final[Mapping[str, str]] = {
     "current_members": f"h_members where filename = '{CLERKS}'",
     "members_elect": f"h_members where filename <> '{CLERKS}'",
-    "committees": "(select filename from h_committees union all "  # noqa: S608
+    "committees where in_list": "(select filename from h_committees union all "  # noqa: S608
     f"select filename from h_subcommittees) where filename = '{CLERKS}'",
     "committee_assignments": "h_committee_assignments where code is not null",
     "directory_editions": "h_directory_editions",
@@ -401,6 +435,7 @@ _ALL_KEPT: Final[Mapping[str, str]] = {
     "roll_call_votes": "h_roll_call_members",
     "hearings": "h_gpo_records where collection = 'CHRG'",
     "record_issues": "h_gpo_records where collection = 'CREC'",
+    "bill_histories": "h_gpo_records where collection = 'HOB'",
 }
 """The raw rows that a table has one row for each of."""
 CHECKS: Final[Mapping[str, tuple[str, str]]] = {
@@ -408,13 +443,14 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
         "every row of raw is in the clean table made of it.",
         "from ("  # noqa: S608
         + " union all ".join(
-            f"select '{name}' as made, (select count(*) from {name}) as rows, "  # noqa: S608
+            f"select $${name}$$ as made, (select count(*) from {name}) as rows, "  # noqa: S608
             f"(select count(*) from {raw}) as raw_rows"
             for name, raw in _ALL_KEPT.items()
         )
         + """
-            union all select 'hearing_members, record_members',
-                (select count(*) from hearing_members) + (select count(*) from record_members),
+            union all select 'hearing_members, record_members, bill_history_members',
+                (select count(*) from hearing_members) + (select count(*) from record_members)
+                    + (select count(*) from bill_history_members),
                 (select count(*) from h_gpo_record_members)
         ) where rows <> raw_rows
         """,
@@ -424,12 +460,8 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
         "from committee_assignments where committee_name is null or seat is null",
     ),
     "sheet_tied": (
-        "the Clerk's sheet of committees has those of the list, by the same names.",
-        """
-        select s.committee_code, s.committee_name, c.committee_name as listed
-        from h_committee_sheet as s full join committees as c using (committee_code)
-        where c.sheet_name is null or s.committee_name <> c.committee_name
-        """,
+        "a committee both in the Clerk's list and in the sheet has one name.",
+        "from committees where in_list and in_sheet and sheet_name <> committee_name",
     ),
     "left_out_is_empty": (
         "what clean leaves out of raw says nothing: a time written twice, a mark of no footnote.",
