@@ -492,7 +492,7 @@ The command logs the check with the first rows that fail it and exits 1. `filing
 | `offices_known` | A state, a form of a seat, or words before a seat that are new | Add it to `STATES`, `SEAT` or `ROLES` |
 | A warning `filings: ... have no Bioguide ID` | Nothing: the filings are there, `bioguide_id` is null | If it names a new Member, scrape and build `house members`, then this again |
 | A warning that no list has a code of an asset | Nothing: `asset_type` is null | Add the code to `HOUSE_ASSET_TYPES` in `_financial_disclosures.py` |
-| `names_parsed` | A name that only a search has and that does not come apart | Add the new prefix or suffix to `NAME`. A name with two commas needs a decision |
+| A warning that names come apart at the last comma | A name that only a search has, with two commas or none. A prefix then stands in `first_name` | Nothing, or teach `NAME` in `_filings.py` the form |
 | `years_read` | A "Filing Year" that is not a year or two | Read the row in raw |
 | `rows_reconcile` | Counts that do not add up to the rows of a list | An error in the build |
 | A conversion error | A date or an election year in another form | Read the row in raw |

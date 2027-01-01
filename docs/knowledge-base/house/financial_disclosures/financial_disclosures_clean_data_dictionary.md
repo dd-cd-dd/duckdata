@@ -47,7 +47,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | `filing_date` | date | 41,613. Null on 711 the index gives none, most of type `W`, and on the 990 that only a search names. | As the index has it, 2008-04-22 on. One is mistyped, `3013-06-14`. |
 | `filer_name` | varchar | Always. | `first_name`, `last_name` and `name_suffix`. The Clerk gives no id of a person. |
 | `name_prefix` | varchar | 26,983. | As typed: `Hon.` and `HONORABLE` for Members, `Mr.`, `Dr.`, `Ms.`. |
-| `first_name` | varchar | Always. | With middle names, and at times a title or degree. In capitals to 2012 and on most of 2013. |
+| `first_name` | varchar | Always so far. Null for a name only a search has, and without a comma. | With middle names, and at times a title or degree. In capitals to 2012 and on most of 2013. |
 | `last_name` | varchar | Always. | In capitals to 2012 and on most of 2013. At times with a degree: `Dunn, MD, FACS`. |
 | `name_suffix` | varchar | 1,619. | As typed: `Jr.`, `Jr`, `JR.`, `II`, `III`. |
 | `bioguide_id` | varchar | 24,470 of the 24,540 of the member search. | [Bioguide ID](../members/bioguide_ids.md) of a Member or former Member, [found by name, State and day](clean_tables.md#rules-from-raw). Null for a candidate, and where nobody or more than one fits. |

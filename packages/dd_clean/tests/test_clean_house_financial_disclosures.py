@@ -49,10 +49,19 @@ def test_a_filing_only_a_search_names_has_its_name_and_seat_read_there(lake: Exe
     ) == [("HONORABLE", "JO B.", "DOE", "JR.", "California", 48, "CA48", 2012, 2013)]
 
 
+def test_a_name_in_a_new_form_stops_no_build(lake: Execute, logs: list[str]) -> None:
+    lake(f"update {RAW}.member_search set name = 'Roe, MD, Hon.. Ann' where row_no = 3")  # noqa: S608
+    assert built(
+        "select filer_name, name_prefix, first_name, last_name, search_name from filings "
+        "where index_rows = 0"
+    ) == [("Hon.. Ann Roe, MD", None, "Hon.. Ann", "Roe, MD", "Roe, MD, Hon.. Ann")]
+    assert any("come apart at the last comma" in line for line in logs)
+
+
 def test_a_filing_says_whether_its_pdf_is_held(lake: Execute) -> None:
     lake(
         f"insert into {RAW}.documents_missing select 'financial-pdfs/2024/8000', '', 404, "  # noqa: S608
-        f"dd_effective_date, dd_as_at_date, dd_sourced_at from {RAW}.asset_type_codes"
+        f"dd_effective_date, dd_as_at_date, dd_sourced_at from {RAW}.asset_type_codes limit 1"
     )
     assert built(
         "select doc_id, pdf_status, pdf_missing_status, text_status, "
@@ -207,7 +216,6 @@ def test_a_cell_or_schedule_that_is_not_understood_is_named() -> None:
         ("yearly_index set last = 'ROE' where row_no = 1", "unique_key"),
         ("candidate_search set filing = 'Gift Waiver'", "types_known"),
         ("yearly_index set state_dst = 'ZZ01' where row_no = 5", "offices_known"),
-        ("member_search set name = 'Roe' where row_no = 3", "names_parsed"),
         ("member_search set filing_year = 'soon' where row_no = 1", "years_read"),
     ],
 )

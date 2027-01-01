@@ -14,7 +14,7 @@ create table lake.data.house.financial_disclosures.filings (
     filing_date date,
     filer_name varchar not null,
     name_prefix varchar,
-    first_name varchar not null,
+    first_name varchar,
     last_name varchar not null,
     name_suffix varchar,
     bioguide_id varchar,
@@ -68,7 +68,7 @@ comment on column lake.data.house.financial_disclosures.filings.filer_name is
 comment on column lake.data.house.financial_disclosures.filings.name_prefix is
 'As typed: Hon. and HONORABLE for Members, Mr., Dr.; null if none';
 comment on column lake.data.house.financial_disclosures.filings.first_name is
-'With middle names; in capitals on most filings before 2014';
+'With middle names; in capitals on most before 2014. Null: none was told apart';
 comment on column lake.data.house.financial_disclosures.filings.last_name is
 'In capitals on most filings before 2014: compare with ilike';
 comment on column lake.data.house.financial_disclosures.filings.name_suffix is

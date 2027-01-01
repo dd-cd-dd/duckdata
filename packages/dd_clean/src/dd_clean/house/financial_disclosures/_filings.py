@@ -81,8 +81,9 @@ NAME: Final = (
 )
 """A name as a search writes it: a full stop after the prefix and after the suffix, whatever they
 end in (``Rouda, Hon.. Harley E. Jr..``), and ``HON`` for the ``HONORABLE`` of the index. No match
-for one with a second comma, as in ``Dunn, MD, FACS, Hon.. Neal Patrick``: only the index can say
-where that ends the last name."""
+for one with a second comma, as in ``Dunn, MD, FACS, Hon.. Neal Patrick``, or with none."""
+NAME_AT_COMMA: Final = r"^(?<last>.+?)(?:, (?<first>[^,]+))?$"
+"""Any other name only a search has, apart at its last comma: a new filer stops no build."""
 
 
 class Filings(TypedDict, closed=True):
@@ -290,6 +291,7 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     )
     searched: pl.LazyFrame = pl.concat([members, candidates], how="diagonal").with_columns(
         parsed=pl.col("search_name").str.extract_groups(NAME),
+        at_comma=pl.col("search_name").str.extract_groups(NAME_AT_COMMA),
         role=pl.col("search_office").str.extract(r"^(?:(.*) \()?[^()]+\)?$").fill_null(""),
         search_seat=pl.col("search_office").str.extract(r"([^( ]+?)\)?$"),
     )
@@ -308,6 +310,8 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     def part(name: str) -> pl.Expr:
         """A part of the name: the index's, or where only a search names the filing, read there."""
         read_there: pl.Expr = pl.col("parsed").struct.field(name)
+        if name in {"first", "last"}:
+            read_there = pl.coalesce(read_there, pl.col("at_comma").struct.field(name))
         return (
             pl.when(pl.col("filing_type").is_not_null())
             .then(name)
@@ -370,14 +374,13 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
         "first",
         (" " + pl.col("suffix") + ".").fill_null(""),
     )
-    refuse(
-        FILINGS.name,
-        "names_parsed",
-        "a name only a search has comes apart by NAME. Add the prefix or suffix that is new.",
-        of.filter(pl.col("search_name").is_not_null() & pl.col("name_last").is_null()).select(
-            "document_id", "search_name"
-        ),
-    )
+    if unparsed := united.filter(
+        pl.col("filing_type").is_null(), pl.col("parsed").struct.field("last").is_null()
+    )["search_name"].to_list():
+        logger.warning(
+            f"{FILINGS.name}: {len(unparsed):,} names only a search has are not in the form NAME "
+            f"knows, and come apart at the last comma: {'; '.join(unparsed[:5])}"
+        )
     if unlike := united.filter(
         (composed == pl.col("search_name"))
         & pl.col("parsed").struct.field("last").is_not_null()
