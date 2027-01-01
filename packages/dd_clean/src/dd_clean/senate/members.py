@@ -84,13 +84,20 @@ BUILDS: Final[Mapping[str, Build]] = {
         """,  # noqa: S608
     ),
     "committee_assignments": Build(
-        ("committee_code", "bioguide_id"),
+        ("committee_code", "state", "last_name"),
         """
         with known as (
             select bioguide_id, name_key(last) as last_key, state from s_senators_lis
             union select bioguide_id, name_key(last_name), state from s_senators
         ), seats as (
-            select m.*, coalesce(m.subcommittee_code, m.committee_code) as code, l.bioguide_id,
+            select m.*, coalesce(m.subcommittee_code, m.committee_code) as code,
+                coalesce(l.bioguide_id, (  -- who has left the lists is still on the State's page
+                    select any_value(p.bioguide_id) from s_states as p
+                    where p.state = m.state and name_key(p.name)[1] = name_key(m.first)[1]
+                        and ends_with(name_key(bare_name(p.name)), name_key(m.last))
+                        and (p.end_as_printed = 'Present'
+                            or p.end_date > m.dd_effective_date - 70)
+                    having count(distinct p.bioguide_id) = 1)) as bioguide_id,
                 row_number() over (partition by code order by m.row_no) as list_position
             from s_committee_members as m left join known as l
                 on name_key(m.last) = l.last_key and m.state = l.state
@@ -179,10 +186,6 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
             "where s.state is distinct from l.state or s.party is distinct from l.party"
         ),
     ),
-    "seats_filled": (
-        "every seat on a committee is a Senator's, told by surname and State.",
-        "from committee_assignments where bioguide_id is null or last_name is null",
-    ),
     "seats_kept": (
         "a committee's list loses no seat.",
         (
@@ -238,6 +241,15 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     view_raw(con, "senate.members", "s", version)
     lay_history(con, version)
     rows |= write(con, "senate.members", BUILDS, CHECKS)
+    seated: list[tuple[str]] = con.sql(
+        "select distinct first_names || ' ' || last_name || ' of ' || state "
+        "from lake.data.senate.members.committee_assignments where bioguide_id is null order by 1"
+    ).fetchall()
+    if seated:
+        logger.warning(
+            "committee_assignments: no Bioguide ID, as neither the lists of Senators nor the pages "
+            f"of the States have them: {'; '.join(name for (name,) in seated)}"
+        )
     unknown: list[tuple[str]] = con.sql(
         "select name_as_printed from lake.data.senate.members.service_periods "
         "where bioguide_id is null and last_name <> 'Vare' order by service_no"

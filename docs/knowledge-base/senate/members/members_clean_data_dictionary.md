@@ -8,7 +8,7 @@ How they are derived, checked and matched by name: [clean_tables.md](clean_table
 |---|---|---:|---|
 | [`duckdata.data.senate.members.senators`](#duckdatadatasenatememberssenators) | One row per Senator: `bioguide_id`. | 100 | `senators`, `senators_lis` |
 | [`duckdata.data.senate.members.committees`](#duckdatadatasenatememberscommittees) | One row per committee or subcommittee: `committee_code`. | 97 | `committees` |
-| [`duckdata.data.senate.members.committee_assignments`](#duckdatadatasenatememberscommittee_assignments) | One row per Senator and committee, in either of the Senate's lists: `committee_code`, `bioguide_id`. | 1,380 | `committee_members`, `senators_lis_committees` |
+| [`duckdata.data.senate.members.committee_assignments`](#duckdatadatasenatememberscommittee_assignments) | One row per Senator and committee, in either of the Senate's lists: `committee_code`, `state`, `last_name`. | 1,380 | `committee_members`, `senators_lis_committees` |
 | [`duckdata.data.senate.members.service_periods`](#duckdatadatasenatemembersservice_periods) | One row per period, in the order Senators came: `service_no`. | 2,197 | `documents`: `chronlist.pdf` |
 | [`duckdata.data.senate.members.state_senators`](#duckdatadatasenatemembersstate_senators) | One row per period in one seat: `state`, `row_no`. | 2,192 | `documents`: the 50 pages `states/*/senators.htm` |
 | [`duckdata.data.senate.members.appointments`](#duckdatadatasenatemembersappointments) | One row per appointment: `bioguide_id`, `appointed_date`. | 210 | `documents`: `AppointedSenators.htm` |
@@ -76,18 +76,18 @@ Which Senators sit on which committee and subcommittee today. One row per Senato
 
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
-| `committee_code` | varchar | Always. | Key with bioguide_id; joins committees. |
+| `committee_code` | varchar | Always. | Key with state and last_name; joins committees. |
 | `kind` | varchar | Always. | Committee or subcommittee. |
 | `committee_name` | varchar | Always. | Name of it. |
 | `parent_committee_code` | varchar | Always. | The committee it belongs to; its own code for a committee. |
-| `bioguide_id` | varchar | Always. | Key with committee_code: the Senator. |
+| `bioguide_id` | varchar | Always today. | The Senator; null for one whom neither the lists of Senators nor the page of the State has yet. |
 | `last_name` | varchar | Always. | Surname. |
 | `first_names` | varchar | Always. | First names. |
 | `state` | varchar | Always. | State represented. |
-| `party` | varchar | Always. | D or R, the side the seat is counted to: D for an independent too. |
-| `position` | varchar | Always. | Chairman, Ranking, Vice Chairman, Cochairman, Ex Officio, Member. |
+| `party` | varchar | Always. | D or R, the side the seat is counted to: D for an independent too; as in senators where in_committee_list is false. |
+| `position` | varchar | Always today. | Chairman, Ranking, Vice Chairman, Cochairman, Ex Officio, Member; null where in_committee_list is false. |
 | `lis_position` | varchar | Null on 1,332. | Position in the legislative system; null for none or a subcommittee. |
-| `list_position` | smallint | Always. | Place in the committee's list: its majority first, by rank. |
+| `list_position` | smallint | Always today. | Place in the committee's list: its majority first, by rank; null where in_committee_list is false. |
 | `in_committee_list` | boolean | Always. | Whether the committee's own list has the seat. |
 | `in_senator_list` | boolean | Always. | Whether the legislative system has it, which has no subcommittees. |
 

@@ -35,7 +35,7 @@ order by m.row_no;
 ```
 
 - All 1,380 places join. Without `strip_accents` 15 do not, those of Ben Ray Luján.
-- It would fail if the two Senators of a State shared a surname, or if a file still named a Senator who has left. Check that the count of rows stays 1,380, or whatever the snapshot has.
+- It would fail if the two Senators of a State shared a surname, or if a file still named a Senator who has left, whom the clean table looks up on the [page of the State](clean_tables.md#the-rules). Check that the count of rows stays 1,380, or whatever the snapshot has.
 - For full committees `senators_lis_committees` has the IDs, and the same 445 places.
 - Do not join on party ([independents](committees_and_codes.md#party-in-the-committee-files)) or on first names, which differ in form.
 

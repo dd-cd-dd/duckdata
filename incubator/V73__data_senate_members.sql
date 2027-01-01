@@ -136,14 +136,14 @@ create table lake.data.senate.members.committee_assignments (
     kind varchar not null,
     committee_name varchar not null,
     parent_committee_code varchar not null,
-    bioguide_id varchar not null,
+    bioguide_id varchar,
     last_name varchar not null,
     first_names varchar not null,
     state varchar not null,
     party varchar not null,
-    position varchar not null,
+    position varchar,
     lis_position varchar,
-    list_position smallint not null,
+    list_position smallint,
     in_committee_list boolean not null,
     in_senator_list boolean not null,
     dd_effective_date date not null,
@@ -151,7 +151,7 @@ create table lake.data.senate.members.committee_assignments (
     dd_sourced_at timestamptz not null
 );
 comment on column lake.data.senate.members.committee_assignments.committee_code is
-'Key with bioguide_id; joins committees';
+'Key with state and last_name; joins committees';
 comment on column lake.data.senate.members.committee_assignments.kind is
 'committee or subcommittee';
 comment on column lake.data.senate.members.committee_assignments.committee_name is
@@ -159,7 +159,7 @@ comment on column lake.data.senate.members.committee_assignments.committee_name 
 comment on column lake.data.senate.members.committee_assignments.parent_committee_code is
 'The committee it belongs to; its own code for a committee';
 comment on column lake.data.senate.members.committee_assignments.bioguide_id is
-'Key with committee_code: the Senator';
+'The Senator; null for one whom neither the lists of Senators nor the page of the State has yet';
 comment on column lake.data.senate.members.committee_assignments.last_name is
 'Surname';
 comment on column lake.data.senate.members.committee_assignments.first_names is
@@ -167,13 +167,13 @@ comment on column lake.data.senate.members.committee_assignments.first_names is
 comment on column lake.data.senate.members.committee_assignments.state is
 'State represented';
 comment on column lake.data.senate.members.committee_assignments.party is
-'D or R, the side the seat is counted to: D for an independent too';
+'D or R, the side the seat is counted to: D for an independent too; as in senators where in_committee_list is false';
 comment on column lake.data.senate.members.committee_assignments.position is
-'Chairman, Ranking, Vice Chairman, Cochairman, Ex Officio, Member';
+'Chairman, Ranking, Vice Chairman, Cochairman, Ex Officio, Member; null where in_committee_list is false';
 comment on column lake.data.senate.members.committee_assignments.lis_position is
 'Position in the legislative system; null for none or a subcommittee';
 comment on column lake.data.senate.members.committee_assignments.list_position is
-'Place in the committee''s list: its majority first, by rank';
+'Place in the committee''s list: its majority first, by rank; null where in_committee_list is false';
 comment on column lake.data.senate.members.committee_assignments.in_committee_list is
 'Whether the committee''s own list has the seat';
 comment on column lake.data.senate.members.committee_assignments.in_senator_list is

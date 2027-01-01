@@ -84,3 +84,34 @@ def test_the_senates_list_of_service_gets_ids_from_its_other_pages(lake: Execute
         ("Rockefeller", "R000361", date(1985, 1, 15), date(2015, 1, 3), False),
         ("Reed", "R000122", date(1997, 1, 7), None, True),
     ]
+
+
+def test_a_committee_may_name_who_has_left_the_lists_and_who_is_not_yet_in_them(
+    lake: Execute,
+) -> None:
+    lake("""
+    insert into lake.raw.senate.members.committee_members by name
+        select * replace (2 as row_no, 'Sam' as first, 'Newman' as last)
+        from lake.raw.senate.members.committee_members
+        union all select * replace (3 as row_no, 'Will M.' as first, 'Stewart' as last,
+            'NV' as state, date '1875-04-01' as dd_effective_date)
+        from lake.raw.senate.members.committee_members;
+    """)
+    assert _built(
+        "senate",
+        "select last_name, bioguide_id from lake.data.senate.members.committee_assignments "
+        "order by list_position",
+    ) == [("Reed", "R000122"), ("Newman", None), ("Stewart", "S000922")]
+
+
+def test_the_senates_system_may_have_a_seat_before_the_committee_has(lake: Execute) -> None:
+    lake("""
+    insert into lake.raw.senate.members.senators_lis_committees by name
+        select * replace (2 as row_no, 'SLIN00' as code, 'Intelligence' as name)
+        from lake.raw.senate.members.senators_lis_committees
+    """)
+    assert _built(
+        "senate",
+        "select position, lis_position, list_position, in_committee_list "
+        "from lake.data.senate.members.committee_assignments order by committee_code",
+    ) == [(None, "Ranking", None, False), ("Ranking", "Ranking", 1, True)]

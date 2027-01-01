@@ -54,7 +54,7 @@ where state = 'SC' and start_date <= '2026-05-15' and (end_date > '2026-05-15' o
 ## The rules
 
 - **One snapshot.** The five lists land together and are read at their last landing, each document at its own, all from one lake snapshot.
-- **A place on a committee** is a row of the committee's file, tied to a Senator by surname without accents and State, which [is unique](identifiers_and_joins.md#joining-committee-places). A place only the legislative system lists would be a row too: today it has 445, all of them also in the committees' files, and no subcommittee.
+- **A place on a committee** is a row of the committee's file, tied to a Senator by surname without accents and State, which [is unique](identifiers_and_joins.md#joining-committee-places). Who has left the lists while the committee's file still names them is found on the page of the State, if serving there or gone for at most 70 days. A place only the legislative system lists is a row too, without `position` and `list_position`: today it has 445, all of them also in the committees' files, and no subcommittee.
 - **`service_periods`** reads each line of the PDF below the year and day it stands under. The days are typed where whole; the words stay beside them in `start_as_printed` and `end_as_printed`. Three names printed without a comma are split as the others.
 - **`state_senators`** has the rows of the 50 pages as they are. Its Congresses are counted from the days, as [over a hundred printed ones are wrong](historical_lists.md#the-page-of-each-state).
 - **`appointments`**: one name and one State that the page leaves out are filled from `service_periods`.
@@ -72,13 +72,12 @@ All tables but the three of documents are replaced in one transaction; a refused
 | Check | Holds | If it refuses |
 |---|---|---|
 | `lists_agree` | A Senator in both lists has one State and party | One is a day older, as after a change of party: scrape again the next day |
-| `seats_filled` | Every place is a Senator's | A committee's file still names someone who left: the same |
 | `seats_kept` | No place is lost | Two Senators of a State share a surname: the join needs a first name |
 | `service_in_order` | The list of service runs by year, and none ends before it starts | The PDF has a new layout, or a misprint |
 | `states_agree` | No seat is held by two at once, and no State has three Senators | A page has a new layout, or a misprint |
 | `deaths_counted` | The page lists as many dead as it says | The page has a new layout |
 
-A new Senator stops nothing: while the chronological list has one whom the page of the State has not, `service_periods.bioguide_id` is null and the build warns. William Vare, whom the Senate never seated, has none for good.
+A new or a departed Senator stops nothing. `bioguide_id` is null in `service_periods` while the chronological list has one whom the page of the State has not, and in `committee_assignments` while a committee's file has one who is in no other list; the build warns of both. William Vare, whom the Senate never seated, has none for good.
 
 The raw tables of `house.members` must have landed: they have the other spellings of a name. `just build senate members` takes fifteen seconds.
 
