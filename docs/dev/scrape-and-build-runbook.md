@@ -63,7 +63,7 @@ neither can publish, nor pull the other's. The way out is to copy the files betw
 one key's 120 requests a minute, so run them one after the other. A `gleif golden_copy` scrape takes 9 GB by itself
 and its build 8 GB, so run each alone. `gleif` without a dataset is both of GLEIF's, for scrape and build alike.
 `house financial_disclosures` and `house gift_travel` ask the same host: each keeps its own pace, and the two together
-stay at about one request a second, so never run either twice at once.
+stay at about one request a second, so never run either twice at once. `house post_employment` asks it too, once a run.
 
 ## Datasets
 
@@ -81,12 +81,17 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
 | `gleif golden_copy` | both | 8 min, 2 of them the download, 1.3 GB of zips (2026-12-30). Once a month: every landing is a full copy. A subset is one publish, by its UTC cut-off, and a run takes one: `just scrape --from-scratch gleif golden_copy 20261201-0000`. A backfill leaves out the publishes of 2023-07-31 to 2023-08-10, whose relationships are short at the source: take `20230730-1600` or `20230811-0000` instead ([coverage](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md#coverage-and-limitations)) | 101 s for all nine tables, which are built together (2026-12-31) |
 | `gleif code_lists` | both | Under 90 s, 58 requests; one list, such as `roles`, a few seconds (2026-12-31). A subset is lists by name: `just scrape --if-changed gleif code_lists roles issuers`. GLEIF keeps no old version, so a version not scraped while current is missed | 1 s for all eight tables (2026-12-31) |
+| `house disbursements` | both | From scratch 8 min, 320 requests, about 1 GB of memory; with nothing new 3 min, about 160 requests (2026-12-31). The House publishes within 60 days of a quarter's end | 33 min with all 73 books to read, 7 min with none (2027-01-01) |
 | `house financial_disclosures` | both | If changed, some minutes: 25 requests for the lists, then the new PDFs at 40 a minute. From scratch about 18 h for 43,314 PDFs, 6 GB (estimated), in one process only; `--resume` goes on. To find PDFs the Clerk has replaced, ask a folder's year again: `just scrape --from-scratch house financial_disclosures financial-pdfs/2020` | 3 s with nothing new. Only new PDFs are read: 6 min 19 s for 5,378 (2027-01-01), so about 50 min for all (computed) |
 | `house gift_travel` | both | First crawl about 7 h: 10,004 PDFs, about 39 GB, a request every 2.5 s. If changed, 21 requests and the new PDFs. From scratch asks of every PDF held, as long as the first. A subset is filing years or `DocID`s: `just scrape --if-changed house gift_travel 2020`. The Clerk removes a filing after six years, so one not scraped by then is missed | Reads the new PDFs first, 873 in 4 min, so about 45 min for all (computed), then the lists in about a second (2026-12-31) |
 | `house lobbying_disclosures` | both | 61 min from scratch on a busy machine, 154 requests, 2.7 GB of ZIPs (2026-12-31); with nothing new about 3 min, a request a second (estimated from 10 ZIPs in 18 s, 2027-01-01). A subset is `LD`, `LC`, years or ZIPs: `just scrape --if-changed house lobbying_disclosures LD 2026` | 80 s and 4.4 GB for all 12 tables, which are built together; 3 min 38 s on a busy machine (2027-01-01) |
+| `house members` | both | Four to five hours from scratch, about 13,300 requests, one a second, three quarters of them hearings of 1961 to 1981, which hardly change (2026-12-31). If changed, some minutes. `--resume` goes on from the last 500 records. A subset is `lists`, `directory`, `roll_calls`, `documents` or `records`. Scrape before and after a Congress begins: the Clerk's file holds the sitting House only | 30 s, the first time three minutes for the PDFs (2027-01-01). Reads `senate members` too: scrape both first |
+| `house post_employment` | both | Seconds, 1 request (2027-01-01) | 2 s |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
 | `senate financial_disclosures` | both | From scratch some 6 h: the list 310 requests and 11 min, 5,745 pages two seconds apart, over 7,400 page images and attachments. If changed, the list, then what is new. Needs `US_PROXY` outside the US. Reports are taken off eFD: scrape before the January after an election, when Senators' six years end | 16 s for all 21 tables (2027-01-01) |
 | `senate gift_travel` | both | 80 min for 1,992 PDFs, 90.8 GB, two downloads at a time (2026-12-31); 9 min replayed from a cache. Seconds with nothing new. From scratch also asks for the date of every PDF held, about 35 min (computed) | 29 min for all PDFs with two processes, 4 s with none new (2027-01-01). An office it does not know stops it: expect that when a Senator takes office ([what to do](../knowledge-base/senate/gift_travel/clean_tables.md#what-a-person-does-when-a-check-refuses)) |
+| `senate members` | both | 6 min, about 220 requests, needs `US_PROXY` outside the US (2027-01-01). Not between 05:00 and 05:20 in Washington, when the files are written. A subset is `lists` or `documents` | 15 s (2027-01-01). Reads `house members` too |
+| `senate post_employment` | both | 8 min, 83 requests five seconds apart, in either mode; 2 s replayed from a cache (2027-01-01). Needs `US_PROXY` outside the US. The gateway's passing 403s are asked again | 2 s. It warns on each build of one end date that is no day |
 | `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
 
 A scrape prints a line per table it landed in, `ce.series   1,234 rows -> lake.raw.bls.ces.series`, or `ce.series
@@ -133,7 +138,8 @@ failed; what is left:
   ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)), and a GLEIF build
   what a new code means (what to do: [Golden Copy](../knowledge-base/gleif/golden_copy/clean_tables.md#what-a-person-does-when-a-check-refuses),
   [code lists](../knowledge-base/gleif/code_lists/clean_tables.md#what-a-person-does-when-a-check-refuses)). The builds
-  of the House and the Senate stop at what they do not know, such as a new Senator, filing type or code: the
+  of the House and the Senate stop at what they do not know, such as a new Senator, filing type, code or layout, and at
+  a total that is off: the
   `clean_tables.md` of each dataset ([House](../knowledge-base/house/README.md), [Senate](../knowledge-base/senate/README.md)) has the same section.
 
 FRED's 429s and 5xxs in the log are retried and are not failures. They come in bursts about :00 and :30 past the hour,

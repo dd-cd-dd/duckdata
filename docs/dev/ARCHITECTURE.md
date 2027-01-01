@@ -261,8 +261,9 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   ([sourcing](../sourcing/house/LD_lobbying_disclosures.md#lineage-columns)).
   The fallback, where a source sends no `Last-Modified` and states no modification time in the
   data (`raw.ukec.pef`, the API's lists in `raw.gleif.code_lists`, the searches of `raw.house.financial_disclosures` and
-  `raw.house.gift_travel`, the list and pages of `raw.senate.financial_disclosures`): the response's `Date`, the time
-  of the download.
+  `raw.house.gift_travel`, the list and pages of `raw.senate.financial_disclosures`, the roll calls and committee sheet of
+  `raw.house.members`, the web pages in `documents` of it and of `raw.senate.members`, the `reports` and `pages` of
+  `raw.senate.post_employment`): the response's `Date`, the time of the download.
 - **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
   also the stamp of the run's [cache](#cache) directories. It is never a build's own clock.
 
@@ -299,6 +300,8 @@ seven shapes:
 | an observation of a source that keeps its own vintages (`raw.fred.series.observations`, and `data.fred.series.observations` unchanged: `= date`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
 | a row the source stamps with its own publication date (`raw.ukec.pef`) | that date in the source's time zone, with no lag; where the stamp is null or a placeholder, the date the row was reported to the source, then the end of its reporting period; a registration's approval date. Not nominal: the source restamps some old rows, which moves them | `/Date(1782860400000)/`, 2026-06-30 23:00 UTC -> `2026-07-01` |
 | a filing (`raw.house.financial_disclosures`, `raw.house.lobbying_disclosures`, `raw.senate.financial_disclosures`, `raw.senate.gift_travel`) | the day it was filed or received, or for lobbying signed, with no lag, for its documents too; where none is stated or it is in the future, an upper bound that the sourcing file gives; for searches, code lists and lists of files, the UTC date of `dd_as_at_date` | `1/23/2026` -> `2026-01-23` |
+| a list of Members, a roll call, an issue or volume (`raw.house.members`, `raw.senate.members`) | the day the list is of, of the vote or of issue, with no lag; where none is stated, the UTC date of `dd_as_at_date` | `publish-date` `December 22, 2026` -> `2026-12-22` |
+| a notice dated by what it tells of (`raw.house.post_employment`, `raw.senate.post_employment.separations`) | the day the person left, in the Senate the first day barred, with no lag; for the Senate's `reports` and `pages`, the UTC date of `dd_as_at_date` | `12/03/2026` -> `2026-12-03` |
 | a filing whose day is not stated, with a legal deadline (`raw.house.gift_travel`) | the day it was due: the return date plus 15 days, not moved for weekends; a withdrawn filing, without a date, takes the UTC date of `dd_as_at_date` | return `12/14/2026` -> `2026-12-29` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
@@ -325,7 +328,9 @@ What follows is the same for every dataset:
   raw snapshot it read; in `raw.ukec.pef` and for the API's lists in `raw.gleif.code_lists` and
   `data.gleif.code_lists`, whose `dd_as_at_date` is the time of each download, after the run's start; for the same
   reason in `raw.house.financial_disclosures` (the searches, the asset codes and `documents_missing`),
-  `raw.house.gift_travel.search_results` and `raw.senate.financial_disclosures` (all but `documents`), and in the
+  `raw.house.gift_travel.search_results`, `raw.senate.financial_disclosures` (all but `documents`), and the roll calls,
+  committee sheet and web pages of `raw.house.members` and `raw.senate.members`, and `reports` and `pages` of
+  `raw.senate.post_employment`, and in the
   tables of `data` built from them; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
   each page on request and its other hosts send only `Date`, so a stamp falls near its download,
   mostly after the run's start
@@ -342,7 +347,9 @@ What follows is the same for every dataset:
   whose `dd_effective_date` is the max over the series' observations; nor in `raw.ukec.pef`, dated
   by the day of publication, report or registration, nor in `raw` and `data` of `house.financial_disclosures`,
   `house.gift_travel`, `house.lobbying_disclosures`, `senate.financial_disclosures` and `senate.gift_travel`, dated by
-  the day a filing was filed, received, signed or due).
+  the day a filing was filed, received, signed or due, nor of `house.members` and `senate.members`, dated by the day of
+  a list, vote or issue, of `house.post_employment` and `senate.post_employment`, by the day somebody left, and of
+  `house.disbursements`, 60 days after the quarter's end).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
@@ -397,7 +404,8 @@ have one meaning here and in the other docs.
 - A **landing** is a unit's rows of one `dd_sourced_at`. It commits whole, in one transaction, or not at all, and a
   unit lands once per run.
 - A **crawl** is a scrape of a whole dataset page by page. All its tables land in one transaction, but for `documents`,
-  whose documents land after the rest, in batches, and so do the report pages of `senate.financial_disclosures`.
+  whose documents land after the rest, in batches, and so do the report pages of `senate.financial_disclosures`
+  and, 500 at a time, GPO's records of `house.members`.
 - The **current** landing of a unit is the one readers take, whole. Older ones stay, told apart by the lineage columns.
 
 | Raw tables | Unit | Current landing |
@@ -411,6 +419,12 @@ have one meaning here and in the other docs.
 | `house.financial_disclosures`: `documents_missing` | A `document_id` | The greatest `dd_sourced_at` |
 | `house.gift_travel` | In `yearly_index` a `filename`; in `search_results` the whole table | The greatest `dd_sourced_at` |
 | `house.lobbying_disclosures` | A `filename`: a ZIP, or in `listings` a list | The greatest `dd_sourced_at`; of `unreadable`, the rows of the ZIP's current landing in `archives` |
+| `house.disbursements`: `detail`, `summary`; `files` | A `quarter`; `files` the whole table | The greatest `dd_sourced_at` |
+| `house.post_employment` | The table: both land together, in one transaction | The greatest `dd_sourced_at` |
+| `house.members` | A `filename` (the Clerk's lists and sheet, roll calls) or a `package_id` (the Directory, hearings, the Record, the History of Bills). Detail tables are read at the landing of their head: `member_files`, `directory_editions`, `roll_calls`, `gpo_records` | The greatest `dd_sourced_at` |
+| `senate.members` | The five list tables together: one snapshot | The greatest `dd_sourced_at` |
+| `senate.post_employment`: `reports` | The table | The greatest `dd_sourced_at` |
+| `senate.post_employment`: `separations`, `pages` | A `filename` | The greatest `dd_sourced_at` |
 | `senate.financial_disclosures`: `searches`, `reports` | The table | The greatest `dd_sourced_at` |
 | `senate.financial_disclosures`: `report_pages`, `reports_not_opened` | A `report_id` | The greatest `dd_sourced_at` |
 | `documents`, of any dataset | A `document_id` | The greatest `dd_sourced_at` |
@@ -469,6 +483,11 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 | `house.financial_disclosures` | An index file, a search or the codes whose rows equal the current landing's; they are downloaded to tell. A PDF the lake holds, unasked | A PDF replaced under the same number: `--from-scratch` with a folder's year asks again |
 | `house.gift_travel` | A yearly file, or the search result, whose rows equal the current landing's: both are downloaded to tell. A PDF the lake holds, unasked | A PDF replaced at its address: `--from-scratch` asks each for its `Last-Modified` |
 | `house.lobbying_disclosures` | A ZIP whose listed time is that of its newest file and whose `Content-Length` is the current landing's, by one request each; of the others, one whose files have the same names, checksums, sizes and times | A filing changed in a ZIP that keeps its length while the list lags |
+| `house.disbursements` | A CSV or PDF whose size and `ETag` time equal the landing held: two pages and a HEAD of every file tell, about 160 requests | A file changed under the same size and time |
+| `house.post_employment` | The list, if its rows equal the current landing's. It is downloaded to tell | Nothing in the rows |
+| `house.members` | A list of the Clerk's whose rows equal the current landing's; a record of GPO's whose sitemap date has not moved; a roll call held; a document with the same `Last-Modified` or the same bytes | A roll call corrected after its year was read once the session had ended: `--from-scratch` asks again |
+| `senate.members` | The whole snapshot, when the rows of its five tables are unchanged but for when the files were written; a document with the same bytes | A change made and undone between two runs |
+| `senate.post_employment` | A report whose rows, mark and footnote equal the current landing's. All are downloaded to tell | A change to a page's other text |
 | `senate.financial_disclosures` | The list, where its rows equal the last landed and no page or file is missing. A page or file held | Nothing known: a filed report cannot be edited, and an amendment is a report of its own |
 | `senate.gift_travel` | The index, where its rows equal those last landed. A PDF held, unless its filing has changed or is dated after the file held, and its `Last-Modified` has moved | A PDF replaced with no change to its filing: `--from-scratch` finds it |
 | `fred.series` | A series whose `last_updated`, as its release lists it, equals the one held. Of a series it does crawl, the observations that equal the last sourced ones. A series not held, or that its release does not list, is crawled | An edit of a title, note, popularity or tag that leaves `last_updated` alone |
