@@ -49,7 +49,7 @@ For a lower bound count the first as 0, for an upper one as $5,000. Never drop t
 
 For old filings a null can also mean that **nobody copied the amount from the page**. Of the 22,582 reports with activity for 1999, 6,687 have none, and the record does not tell "less than $10,000" from "not transcribed". The [document](../../../sourcing/senate/LDA_lobbying_disclosure.md#not-collected) does, a PDF of page images.
 
-By the API's counts of 2026-12-31, of 1,603,119 activity reports with activity 223,436 have no amount. Some 30,500 of those were posted before April 2008, when paper was still about: 27,044 to the end of 2007 and 3,537 in the three months after. That is the number of filings that depend on their document for an amount at most, as some are truly under the limit. Once a year is in the lake, this counts it exactly:
+By the API's counts of 2026-12-31, of 1,603,119 activity reports with activity 223,436 have no amount. Some 30,500 of those were posted before April 2008, when paper was still about: 27,044 to the end of 2007 and 3,537 in the three months after. Those depend on their document. There are some more, as PDFs were still posted in 2009, and how many of them truly state an amount is unverified. For the years in the lake, this counts them by kind of document:
 
 ```sql
 select
