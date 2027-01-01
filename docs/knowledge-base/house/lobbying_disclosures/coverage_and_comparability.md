@@ -12,8 +12,8 @@ What the House's ZIPs hold of the filings that exist, where they stop, and what 
 | 2005 | 9 | 9 |  |
 | 2006 | 7 | 11 |  |
 | 2007 | 14 | 12 |  |
-| 2008 | 24 | 46 | 39,510 |
-| 2009 | 42 | 200 | 38,565 |
+| 2008 | 24 | 46 | 39,507 |
+| 2009 | 42 | 200 | 38,568 |
 | 2010 | 62 | 735 | 37,841 |
 | 2011 | 202 | 2,803 | 36,813 |
 | 2012 | 896 | 23,778 | 35,528 |
@@ -65,8 +65,9 @@ LD-2 reports by quarter around the start:
 
 ## When filings arrive
 
-The deadline is the 20th day after the quarter. Of the 1,103,273 reports for quarters since 2013, 74% were signed by that day, 88% within two days more, 94% within a month of it and 99.1% within a year. 1.2% were signed before the quarter was over.
+The deadline is the 20th day after the quarter. Of the 1,103,273 reports for quarters since 2013, 74% were signed by that day, 87% within two days more, 94% within a month of it and 99.1% within a year. 1.2% were signed before the quarter was over.
 
+- **LD-203 reports come later.** The deadline is the 30th day after the half-year, or the Monday after a weekend. 77% were signed by then, 86% within 30 days more, 98% within a year, and it has hardly changed since 2009. Without amendments it is 79%, 88% and 98%.
 - **The current period is never complete.** On 2026-12-31 the fourth quarter of 2026 held 237 reports, nearly half of them terminations, against 26,110 for the third.
 - **Late filings come for years.** 64 of the 137 ZIPs for years before 2025 hold a file written in 2026.
 - **A report can come before its quarter ends:** 13,806 did, 5,397 of them terminations, which need not wait. 221 are signed before their quarter even began, so some filers give the wrong period.

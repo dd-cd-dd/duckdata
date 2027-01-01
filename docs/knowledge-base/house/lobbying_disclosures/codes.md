@@ -48,7 +48,7 @@ Every code in the forms, what it means and how often it occurs in the crawl of 2
 
 ## Expense methods
 
-`expenses_method`, of organisations' reports. On firms' it is blank, or by mistake a letter, `N/A` or `0` (649 reports). Whoever uses B or C must use it for the whole calendar year (guidance, section 6).
+`expenses_method`, of organisations' reports. On firms' it is blank, or by mistake `N/A` (622 reports), a letter (35) or `0` (27). Whoever uses B or C must use it for the whole calendar year (guidance, section 6).
 
 | Code | Means | Reports | With an amount |
 |---|---|---:|---:|

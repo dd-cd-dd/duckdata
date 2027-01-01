@@ -85,9 +85,9 @@ What each line asks: [LD-1](law_and_forms.md#ld-1-registration).
 | `report_year` | varchar | Always. | Year the filing is for. Always the year in `filename`. |
 | `report_type` | varchar | Always. | Kind of filing: `RR`, `RA`; `Q1`, `1A`, `1T`, `1@` and so on. [All codes](codes.md#report-types). |
 | `printed_name` | varchar | Always. | Who signed, as typed. |
-| `signed_date` | varchar | Always. | When the filing was signed and sent, `1/20/2026 3:54:39 PM`, New York time; to early 2015 often the day alone, `01/21/2014`. To the second the Senate's `dt_posted` in the nine cases compared. [Forms of dates](reading_the_fields.md#dates). |
+| `signed_date` | varchar | Always. | When the filing was signed and sent, `1/20/2026 3:54:39 PM`, New York time; to early 2015 often the day alone, `01/21/2014`. Since 2022-02-18 the Senate's `dt_posted` [to the second](identifiers_and_matching.md#matching-the-senates-copy). [Forms of dates](reading_the_fields.md#dates). |
 | `principal_country` | varchar | Blank in 93.6%. | The same: country. |
-| `imported` | varchar | Always. | `Y` or `N`; the House does not explain it. Presumably whether the filing was made from an imported file (inference). |
+| `imported` | varchar | Always. | `Y` or `N`; the House does not explain it. What it means is unverified. `Y` on at most 2% for any year. |
 | `reg_type` | varchar | Always. | `1` new registrant, `2` new client of an existing registrant, `3` amendment. [Codes](codes.md#registration-types). |
 | `registrant_general_description` | varchar | Always. | The registrant's business (line 6). |
 | `client_address` | varchar | Blank in 5.3%. | Client (line 7): street. |
@@ -105,7 +105,7 @@ What each line asks: [LD-1](law_and_forms.md#ld-1-registration).
 | `specific_issues` | varchar | Blank in <0.1%. | Specific issues, present and expected, as one text (line 12). |
 | `affiliated_url` | varchar | Blank in 97.8%. | Page of the client's site that lists its members, given instead of `affiliated_orgs` (line 13). |
 | `effective_date` | varchar | Always. | Day the duty to register arose, as typed (line 1). |
-| `conviction_disclosure_indicator` | varchar | Null in 37%. | `Y`: a listed lobbyist has a conviction to disclose; `N`: none (LD-1 line 15, LD-2 line 29). Asked since 2019. |
+| `conviction_disclosure_indicator` | varchar | Null in 37%. | `Y`: a listed lobbyist has a conviction to disclose; `N`: none (LD-1 line 15, LD-2 line 29). Null: not asked, as before 2019. |
 | `convictions` | struct[] | Null in 37%. 0 to 2 items, mostly 0. | Those convictions: [fields below](#registrationsconvictions). |
 | `lobbyists` | struct[] | 5 to 83 items, mostly 5. | Lobbyists expected to act for the client (line 10): [fields below](#registrationslobbyists). |
 | `alis` | varchar[] | 9 to 126 items, mostly 9. | Issue areas expected (line 11): [codes](codes.md#issue-areas), then blanks. |
@@ -197,9 +197,9 @@ What each line asks: [LD-2](law_and_forms.md#ld-2-activity-report).
 | `report_year` | varchar | Always. | Year the filing is for. Always the year in `filename`. |
 | `report_type` | varchar | Always. | Kind of filing: `RR`, `RA`; `Q1`, `1A`, `1T`, `1@` and so on. [All codes](codes.md#report-types). |
 | `printed_name` | varchar | Always. | Who signed, as typed. |
-| `signed_date` | varchar | Blank in <0.1%. | When the filing was signed and sent, `1/20/2026 3:54:39 PM`, New York time; to early 2015 often the day alone, `01/21/2014`. To the second the Senate's `dt_posted` in the nine cases compared. [Forms of dates](reading_the_fields.md#dates). |
+| `signed_date` | varchar | Blank in <0.1%. | When the filing was signed and sent, `1/20/2026 3:54:39 PM`, New York time; to early 2015 often the day alone, `01/21/2014`. Since 2022-02-18 the Senate's `dt_posted` [to the second](identifiers_and_matching.md#matching-the-senates-copy). [Forms of dates](reading_the_fields.md#dates). |
 | `principal_country` | varchar | Null in <0.1%, blank in 94.0%. | The same: country. |
-| `imported` | varchar | Null in <0.1%. | `Y` or `N`; the House does not explain it. Presumably whether the filing was made from an imported file (inference). |
+| `imported` | varchar | Null in <0.1%. | `Y` or `N`; the House does not explain it. What it means is unverified, and its use changed: `Y` on at most 4% for each year to 2014, 84% for 2015, 91% to 95% since. [Not comparable](reading_the_fields.md#indicators). |
 | `submit_url` | varchar | Blank in all. | Nothing: an empty element. |
 | `registrant_different_address` | varchar | Blank in <0.1%. | `Y`: the address differs from the last one given (line 2). Mostly `N`; also `off`, `No` and, once, `on`. |
 | `client_govt_entity` | varchar | Null in <0.1%, blank in <0.1%. | `Y`: the client is a state or local government or its instrument (line 7). |
@@ -208,7 +208,7 @@ What each line asks: [LD-2](law_and_forms.md#ld-2-activity-report).
 | `income` | varchar | Blank in 35%. | A firm's income from the client for lobbying, in dollars: `20000.00` (line 12). Blank: under $5,000, or none, or not given: [reading a blank](amounts.md#a-blank-amount). |
 | `expenses` | varchar | Blank in 88%. | An organisation's lobbying expenses, in dollars (line 13). Blank as for `income`. |
 | `expenses_method` | varchar | Blank in 86%. | How expenses are defined: `A`, `B` or `C` (line 14). [Codes](codes.md#expense-methods). Blank for firms, but for mistakes. |
-| `conviction_disclosure_indicator` | varchar | Null in 41%, blank in 7.6%. | `Y`: a listed lobbyist has a conviction to disclose; `N`: none (LD-1 line 15, LD-2 line 29). Asked since 2019. |
+| `conviction_disclosure_indicator` | varchar | Null in 41%, blank in 7.6%. | `Y`: a listed lobbyist has a conviction to disclose; `N`: none (LD-1 line 15, LD-2 line 29). Null: not asked, as before 2019. Blank: a report of no activity. |
 | `convictions` | struct[] | Null in 41%. 0 to 4 items, mostly 0. | Those convictions: [fields below](#reportsconvictions). |
 | `updates_client_address` | varchar | Blank in 99.7%. | Client's new address (line 20): street. |
 | `updates_client_city` | varchar | Blank in 99.7%. | Client's new address (line 20): city. |
@@ -329,7 +329,7 @@ What the form asks: [LD-203](law_and_forms.md#ld-203-contribution-report).
 | `contact_email` | varchar | Null in >99.9%, blank in <0.1%. | Contact: e-mail. Withheld. |
 | `senate_reg_id` | varchar | Blank in <0.1%. | The Senate's registrant ID: `senate_id` of the other forms up to the `-`. |
 | `house_reg_id` | varchar | Always. | The House's registrant ID: the first five digits of `house_id` of the other forms. |
-| `report_year` | varchar | Always. | Year the report is for. Always the year in `filename`. |
+| `report_year` | varchar | Always. | Year the report is for. The year in `filename`, but for three reports for 2009 in `LC/2008_MidYear_XML.zip`. |
 | `report_type` | varchar | Always. | `MM` first half, `YY` second half of the year. Amendments have the same code. |
 | `amendment` | varchar | Always. | `True` or `False`, to the end of 2018 `true` or `false`: whether it amends an earlier report. |
 | `comments` | varchar | Blank in 91.6%. | Free text of the filer. |

@@ -90,19 +90,40 @@ By year, in millions of dollars:
 - **Income and expenses.** An organisation's expenses include what it paid outside firms, who report the same money as income. `income + expenses` counts it twice. For one client, take its own expenses if it files for itself, else the incomes of its firms. For the whole of lobbying, neither sum is right: expenses lack the clients without staff lobbyists, incomes the staff.
 - **Subcontracts.** Firm A pays firm B to work for P. Both report, B with the client "A on behalf of P". P's money is in both.
 - **Dues.** An association's lobbying is in its expenses and, as the lobbying share of dues, may be in its members'.
-- **Methods.** Expenses by [method B or C](codes.md#expense-methods) follow the tax code and take in state and grass-roots lobbying; by A they do not. 22% of organisations' reports use B or C, and some of the largest spenders are among them. An organisation must keep to one method in a calendar year, so a jump in January can be a change of method.
+- **Methods.** Expenses by [method B or C](codes.md#expense-methods) follow the tax code and take in state and grass-roots lobbying; by A they do not. 21% of organisations' reports use B or C, 22% of those with an amount, and some of the largest spenders are among them. An organisation must keep to one method in a calendar year, so a jump in January can be a change of method.
 
 ## Impossible amounts
 
 Amounts are as typed, and some are absurd. Look at the top of any ranking before using it.
 
 - **Amended later:** expenses of $999,999,999 for the second quarter of 2017, income of $140,000,000 for the first of 2013 and $63,000,000 for the third of 2015. Taking the last report removes them.
-- **Never amended:** one association reports $20,000,000 of income a quarter since 2025 from a client that calls itself a state. It alone is 2.5% of the income for 2026.
+- **Brought in by an amendment:** the Association of Fish and Wildlife Agencies reported $115,000 for the fourth quarter of 2014 and amended it in 2016 to $11,500,000. That is its last report, between quarters of $115,000 and $70,000, and adds $11.4 million to the expenses of 2014 above.
+- **Never amended:** $3,500,000 of income from the Industrial Energy Consumers of America for the second quarter of 2023, between quarters of $130,000 and $370,000. And one association reports $20,000,000 of income a quarter since 2025 from a client that calls itself a state. It alone is 2.5% of the income for 2026.
+- **How many:** 270 last reports are ten times or more the middle amount of the same `house_id`, of those with four amounts at least. 35 of them are for $1 million or more, $117 million together. Some are real campaigns, so look at each:
+
+```sql
+with amounts as (
+    select
+        registrant_name,
+        client_name,
+        report_year,
+        report_period,
+        coalesce(income_usd, expenses_usd) as usd,
+        median(usd) over (partition by house_id) as usual_usd,
+        count(usd) over (partition by house_id) as reports
+    from duckdata.data.house.lobbying_disclosures.reports
+    where is_latest
+)
+from amounts
+where usd >= 10 * usual_usd and reports >= 4 and usd >= 1e6
+order by usd / usual_usd desc;
+```
+
 - **Large and plausible:** the biggest organisations spend $20 to $35 million in a quarter.
 
 ## Contributions repeat
 
-- **One gift in several reports.** A PAC's gift is due from its organisation and from each lobbyist who sits on its board. 155,780 gifts not from `Self` stand in more than one report of the same half-year, 411,663 rows in all, with the same contributor, payee, amount and day.
+- **One gift in several reports.** A PAC's gift is due from its organisation and from each lobbyist who sits on its board; board members of a corporate or association PAC [may refer to the organisation's report instead](law_and_forms.md#ld-203-contribution-report). 155,780 gifts not from `Self` stand in more than one report of the same half-year, 411,663 rows in all, with the same contributor, payee, amount and day.
 - **Amendments repeat the whole list.** 26,869 reports are amendments; take the last by registrant, lobbyist and period.
 - **It is not campaign finance data.** Only gifts of registrants, lobbyists and their PACs from $200 are here. The FEC has them all, with committee numbers.
 - **Negative amounts** (15,098) are refunds and voided cheques (inference).

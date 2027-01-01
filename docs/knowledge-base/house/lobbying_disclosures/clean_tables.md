@@ -40,6 +40,19 @@ Raw has a row per filing, with what the filing lists inside it. Here each form i
 - **Why the number and not `signed_date`:** 124,770 filings of up to early 2015 state the day alone. Within these groups the two never disagree where both have a time. Of 86,752 pairs of neighbours, two are signed a day backwards, and there the files were written in the order of the numbers.
 - **The amendment box is not asked for.** Many second filings lack it, and a report with a later termination for the same quarter is one period too: the later counts. This is our reading.
 - **Where a registration's `house_id` has no client part** (314), the client's name in lower case stands in for it. If the same client is later registered with one, the two are not seen as versions.
+- **Two clients under one `house_id`.** A few registrants report two clients with one House number, and the later report then counts alone. In 33 pairs for the same period neither report is an amendment and both the client's name and its Senate number differ. In about two thirds the clients are different ones, such as Caesars Entertainment and Crest Investment Company for the first quarter of 2013; the rest are one client renamed or corrected. It moves no year's total by as much as 0.1%. To see them:
+
+```sql
+select a.filing_id, a.client_name, b.filing_id as replaced_by, b.client_name as by_client
+from duckdata.data.house.lobbying_disclosures.reports as a
+join duckdata.data.house.lobbying_disclosures.reports as b
+    on a.replaced_by_filing_id = b.filing_id
+where not a.is_amendment and not b.is_amendment
+    and lower(regexp_replace(a.client_name, '[^A-Za-z0-9]', '', 'g'))
+    <> lower(regexp_replace(b.client_name, '[^A-Za-z0-9]', '', 'g'))
+    and a.client_senate_id is distinct from b.client_senate_id;
+```
+
 - **A lobbyist who changes the spelling of their name** between a report and its amendment has two latest ones.
 
 ## Querying safely
@@ -49,7 +62,8 @@ Raw has a row per filing, with what the filing lists inside it. Here each form i
 - **Do not join money to activities and sum.** An amount is per client and period; a report has several activities.
 - **Null money is not 0.** With `is_no_activity` false it is under $5,000: 124,020 of the latest reports.
 - **2025 lacks its second quarter,** and LD-2 is complete from the fourth quarter of 2012 only ([coverage](coverage_and_comparability.md)).
-- **Look at the top of a ranking.** Some [amounts](amounts.md#impossible-amounts) cannot be right, and stay as filed.
+- **Look at the top of a ranking.** Some [amounts](amounts.md#impossible-amounts) cannot be right, and stay as filed. `is_latest` does not always help: an amendment brought one of $11.5 million in. Compare with the client's other quarters.
+- **Null is blank or missing.** `absent_fields` lists the null fields that the filing's file has no element for. Of a contact, signer or address it means that the House [left out what was given](reading_the_fields.md#contact-details-are-withheld); `has_convictions` in it means that the form did not ask yet. Null and not in it is a blank: on `has_convictions`, a report of no activity.
 - **[Test filings](coverage_and_comparability.md#test-filings) are in,** 9 reports and 8 registrations. None replaces a real filing. Leave out `registrant_name in ('LC System Test', 'LCS Load Test')` and `registrant_house_id = '40511'`.
 
 Which firms earned most in the third quarter of 2026?
@@ -112,7 +126,7 @@ order by report_year;
 
 | To | By |
 |---|---|
-| The same filing at LDA.gov | `registrant_senate_id` = `registrant.id`, and `signed_at`, which is New York time, = `dt_posted`. [The rule, and how far it was tested](identifiers_and_matching.md#matching-the-senates-copy) |
+| The same filing at LDA.gov | `registrant_senate_id` = `registrant.id`, and `signed_at`, which is New York time, = `dt_posted` from 2022-02-18 on; before, `dt_posted` is up to 62 seconds later, so compare type and client too. [The rules, and how they were tested](identifiers_and_matching.md#matching-the-senates-copy) |
 | The same client there | `client_senate_id` = `client.client_id`. Not stable: [`senate_id`](identifiers_and_matching.md#senate_id) |
 | The bodies contacted there | `entity_name`, with ` - Dept of` here for `, Dept of` there |
 | Between the forms | `house_id` for LD-1 to LD-2, `registrant_house_id` for LD-203 |
@@ -134,14 +148,15 @@ Every raw table and column goes somewhere. The dictionary names the raw column o
 | Typed dates | Month first, whatever stands between; two-digit years from 51 are 19xx; `2020-02-10` too. 10 do not read, such as `02/31/2008`, `March 15`, `03312015` |
 | Typed amounts | Without `$`, commas and blanks. One of 3,126,024 does not read, `95,158.05a` |
 | Boxes | `Y`, `Yes`, `true`, `on` are true; `N`, `No`, `false`, `off` are false; blank is null, but false for `is_no_activity`, which only a tick says |
-| `alis[].specific_issues` | One text, a blank line between where an activity has several |
+| `alis[].specific_issues` | `specific_issues` is one text, a blank line between where an activity has several; `specific_issues_texts` has those several one by one, on 26,283 activities |
+| An element that is not in the file | Null, as a blank is, and its column is named in `absent_fields` |
 | `alis[].federal_agencies` and its parts `_house`, `_senate`, `_other` | A row per body. The text is split at its commas, `Energy, Dept of` being read as `Energy - Dept of`. A ticked house is `U.S. HOUSE OF REPRESENTATIVES` or `U.S. SENATE`; `_other` stays one text, with `is_free_text` (21 rows) |
 | `error_elements` | `misnamed_elements` |
 | Lineage | As in raw. Of a repaired file, the effective day is the day signed, as for the others |
 
 ## How it is written
 
-`just build house lobbying_disclosures` reads one snapshot of the lake, and of each ZIP the current landing, and replaces all 12 tables in one transaction. It took 3:38 and 4.2 GB on a busy machine. It builds from whatever ZIPs have landed: after a crawl that stopped half-way it is right for those, and `source_files` names the others.
+`just build house lobbying_disclosures` reads one snapshot of the lake, and of each ZIP the current landing, and replaces all 12 tables in one transaction. It took 3:38 and 4.2 GB on a busy machine. It builds from whatever ZIPs have landed, if only those of `LD` or `LC`: after a crawl that stopped half-way it is right for those, `source_files` names the others, and a table that nothing feeds is empty.
 
 ```sh
 just scrape --if-changed house lobbying_disclosures
@@ -163,7 +178,7 @@ A build that is refused changes no table.
 | `texts_read` | More than 100 dates or amounts of a column that do not read | A new way to type them: extend the macros `day` or `money` |
 | `no report type known`, `no issue area known`, `no method known` and the like | A code that is not in `_tables.py` | Find out what it means, add it there and to [codes.md](codes.md) |
 | `neither yes nor no`, `no number` | A box or an amount filled by the filing system with another text | Read the rows in raw, extend `ticked` or `number` |
-| `column_emptied` | A column that had values and now has none | The House has stopped sending it, or renamed it. Compare with the landing before |
+| `column_emptied` | A column that had values and now has none. `xml_error`, the contacts, `signer_email`, `lobbyist_id` and the addresses on LD-203 may: a few filings have them, and the House can take them out | The House has stopped sending it, or renamed it. Compare with the landing before. If it is so, add the column to `sparse` of its table in `_tables.py` |
 | `the migration has ..., the build ...` | A select whose columns or types are not the table's | A change to one without the other |
 | A not-null constraint | A filing without a name or year | If it is real, allow the null in a new migration, and in the dictionary |
 
@@ -171,8 +186,6 @@ A build that is refused changes no table.
 
 - **`submit_url`:** blank in every file.
 - **Blank lines of the form.** An item that states nothing is no row; the numbers keep its place. Neither is one with nothing but a `0` of ownership (6), an amount of `.00` (3) or a tick for a new lobbyist (138).
-- **Blank against missing.** Raw has `''` for an empty element and null for one not in the file; here both are null. It matters for contacts, where [null means withheld](reading_the_fields.md#contact-details-are-withheld): read raw.
-- **Where one text of `specific_issues` ends.** A blank line between two can also be the filer's own.
 - **The forbidden characters** of the 19 repaired files. Raw has the files.
 - **Any repair of what people typed:** names, amounts out of all proportion, years such as 2046.
 - **A person or client number.** There is [none to be had](identifiers_and_matching.md#lobbyists-have-no-number); a guessed one would look like a fact.

@@ -38,26 +38,34 @@ Nine digits: five for the registrant, four for the client. `house_id[:5]` equals
 
 ## Matching the Senate's copy
 
-The House's files hold neither LDA.gov's `filing_uuid` nor any link to it. A filing goes to both at once, and the second it was sent is on both:
+The House's files hold neither LDA.gov's `filing_uuid` nor any link to it. A filing goes to both at once, and both state when:
 
 | House | [LDA.gov API](https://lda.gov/api/redoc/v1/) |
 |---|---|
-| `signed_date`, read as New York time | `dt_posted` |
-| `senate_id` before the `-`; `senate_reg_id` | `registrant.id` |
-| `senate_id` after the `-` | `client.client_id`, not `client.id` |
+| `signed_date`, read as New York time; clean `signed_at` | `dt_posted` |
+| `senate_id` before the `-`; `senate_reg_id`; clean `registrant_senate_id` | `registrant.id` |
+| `senate_id` after the `-`; clean `client_senate_id` | `client.client_id`, not `client.id` |
 | First five digits of `house_id` | `registrant.house_registrant_id`, sometimes null |
 | `report_year` | `filing_year` |
-| `report_type`, and `Y` after it where `no_lobbying` is `Y` | `filing_type` |
+| `report_type`, and `Y` after it where `no_lobbying` is `Y`; of an amended LD-203 `MA`, `YA` | `filing_type` |
 
-**Rule: the same Senate registrant and the same second.** Check it with the year and type.
+| Sent | The same filing has the same Senate registrant and | Found, of a sample |
+|---|---|---|
+| From 2022-02-18 | The same second | 148 of 150 |
+| To 2022-02-15, with a time | A `dt_posted` 0 to 62 seconds after `signed_date`, half of them over 30; the same type, and client or lobbyist | 181 of 181 |
+| To early 2015, a day alone | The same day, type and client; once in 19 `dt_posted` was just after the midnight that ended it | 19 of 19 |
 
-- **Tested on nine filings** on 2026-12-31, one LD-1 and eight LD-2, sent in 2023 and 2026: all nine agreed to the second. A tenth, of a registrant with 78 filings, was not on the first page of LDA.gov's answer and was not followed up.
-- **Untested:** LD-203 reports, older years, and how often a filing is on one side only. Do not take the rule as proven for those.
+- **The sample** is 14 pages of 25 filings each from LDA.gov, read on 2027-01-01: LD-1 and LD-2 of nine days from 2013 to 2024, LD-203 of five days from 2009 to 2026. The change is between 15 and 18 February 2022: until then `dt_posted` has fractions of a second and runs in batches a minute apart.
+- **The two not found:** an LD-203 amendment that the House does not have, and a report the House states 10 seconds earlier.
+- **Always compare type, year and name too.** Where they differ on the same second, the filing was still the same in all cases but one: names are typed anew at LDA.gov (`Riot Platforms` for `Riot Blockchain`, `Thomas` for `Tom`). The one is a termination for 2015 here and a fourth quarter of 2017 there.
+- **Without type and name,** four of the 181 had a second filing of the registrant in the same minute.
+- **Unverified:** how many filings are on one side only. The sample went from the Senate to the House, and only by days on which the House has files.
 - **The key within the House:** registrant and second leave 100 of 1,011,885 LD-2 reports with a time not told apart, sent by one registrant in the same second for two clients. With the client's name every one is alone.
-- **118,987 reports of up to early 2015 have a day and no time.** For those, match on registrant, day, type and the client's name.
+- **118,987 reports of up to early 2015 have a day and no time,** and 581,458 of those with a time were signed before March 2022.
 
 ```sql
--- the key to look up at LDA.gov, for one registrant's reports; signed_date has a time since early 2015
+-- the key to look up at LDA.gov, for one registrant's reports; signed_date has a time since early 2015,
+-- and equals dt_posted since 2022-02-18
 with archives as (
     from duckdata.raw.house.lobbying_disclosures.archives
     qualify dd_sourced_at = max(dd_sourced_at) over (partition by filename)
@@ -79,7 +87,7 @@ Join on `house_id`. 59,146 of 75,403 client relationships with a report have an 
 
 ## From a report to contributions
 
-`house_reg_id` of an LD-203 is `house_id[:5]` of an LD-2. 9,762 of 11,648 registrants with an LD-203 also have an LD-2 here, with the same Senate number but for 17 pairs.
+`house_reg_id` of an LD-203 is `house_id[:5]` of an LD-2. 9,765 of 11,629 registrants with an LD-203 also have an LD-2 here, all but a few with the same Senate number.
 
 - **A registrant's own report** has `filer_type` `O`, a lobbyist's `L`. Both have the registrant's number.
 - **A lobbyist's report** joins to the lobbyists of LD-2 by registrant and name only. Of 27,724 pairs of registrant and lobbyist on LD-203 reports since the second half of 2019, 96.4% have their last name on an LD-2 of that registrant, and 91.1% the first name too.

@@ -23,15 +23,15 @@ Who lobbies the federal government, for which client, on what, and for how much,
 6. **An amount is per client and quarter,** never per issue or lobbyist. [What the figure is](amounts.md#what-the-figure-is).
 7. **Expenses by methods B and C take in state and grass-roots lobbying.** [Methods](codes.md#expense-methods).
 8. **Lists hold the form's blank lines.** 73% of lobbyist items are blank. [Null and blank](reading_the_fields.md#null-and-blank).
-9. **A null contact means there is one.** The House leaves out what the filer filled in, lobbyist IDs too. [Withheld](reading_the_fields.md#contact-details-are-withheld).
+9. **In raw, a null contact means there is one.** The House leaves out what the filer filled in, lobbyist IDs too; blank is none. The clean tables have null for both, and name the left out in `absent_fields`. [Withheld](reading_the_fields.md#contact-details-are-withheld).
 10. **Lobbyists and clients have names, not numbers.** `house_id` is a registrant and its client; the same client at two firms has two. [Identifiers](identifiers_and_matching.md).
 11. **The Senate's number for a client changes** where the House's stays. [`senate_id`](identifiers_and_matching.md#senate_id).
-12. **The same filing is at LDA.gov,** found by the Senate registrant and the second it was sent. [Matching](identifiers_and_matching.md#matching-the-senates-copy).
+12. **The same filing is at LDA.gov,** found by the Senate registrant and the time it was sent: the same second since 2022-02-18, up to a minute apart before. [Matching](identifiers_and_matching.md#matching-the-senates-copy).
 13. **A blank covered position proves nothing.** [Covered positions](reading_the_fields.md#covered-positions).
 14. **One gift can stand in several reports,** and `FECA` is not all campaign money. [Contributions repeat](amounts.md#contributions-repeat).
 15. **Test filings are in the data,** from 2012 and 2019. [Test filings](coverage_and_comparability.md#test-filings).
 16. **Country codes are Olympic, not ISO.** [Countries](codes.md#countries).
-17. **Amounts are as typed,** up to $999,999,999. [Impossible amounts](amounts.md#impossible-amounts).
+17. **Amounts are as typed,** up to $999,999,999, and an amendment can bring the error in. [Impossible amounts](amounts.md#impossible-amounts).
 
 ## Files in this directory
 
@@ -58,7 +58,7 @@ The filing system's own help and manuals, at `lda.congress.gov`, answer 403 to s
 | [Public Law 104-65](https://www.govinfo.gov/content/pkg/PLAW-104publ65/html/PLAW-104publ65.htm), [105-166](https://www.govinfo.gov/content/pkg/PLAW-105publ166/html/PLAW-105publ166.htm), [110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm), [115-418](https://www.govinfo.gov/content/pkg/PLAW-115publ418/html/PLAW-115publ418.htm) | The Act of 1995, the technical amendments of 1998, HLOGA of 2007, the JACK Act of 2019 |
 | [Clerk's lobbying site](https://lobbyingdisclosure.house.gov/) | Notices since 2007: forms, thresholds, deadlines |
 | [FAQ on contribution reports](https://lobbyingdisclosure.house.gov/FAQ_CR.html) | Who files an LD-203, accounts, self-employed lobbyists |
-| [Notice on terminations](https://lobbyingdisclosure.house.gov/0609_Notice_Lobbyist_Terminations_Final.pdf), [`TAR`](https://lobbyingdisclosure.house.gov/092209_TARIssueCode.pdf), [JACK Act](https://lobbyingdisclosure.house.gov/Notice_re_JACK_Act.pdf) | Line 23, the 79th issue code, convictions |
+| [Notice on terminations](https://lobbyingdisclosure.house.gov/0609_Notice_Lobbyist_Terminations_Final.pdf) and its [clarification](https://lobbyingdisclosure.house.gov/0615_Notice_Lobbyist_Clarification.pdf), [`TAR`](https://lobbyingdisclosure.house.gov/092209_TARIssueCode.pdf), [JACK Act](https://lobbyingdisclosure.house.gov/Notice_re_JACK_Act.pdf) | Line 23, the 79th issue code, convictions |
 | [LDA.gov API](https://lda.gov/api/redoc/v1/) | The Senate's copy: codes, field definitions, limits |
 | [CRS report RL34377](https://www.everycrsreport.com/files/2021-11-29_RL34377_4dbf02d95d7468071a6d76b7fb49660f888cda57.html) | How the guidance and thresholds changed from 2008 to 2021 |
 | [GAO-26-108486](https://www.gao.gov/products/gao-26-108486), [GAO-25-107523](https://files.gao.gov/reports/GAO-25-107523/index.html) | Yearly audits: how far filings are documented and complete |

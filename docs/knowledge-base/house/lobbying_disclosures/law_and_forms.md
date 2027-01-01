@@ -126,6 +126,14 @@ What must be listed ([2 USC 1604(d)](https://uscode.house.gov/us/usc/t2/s1604/);
 - **Presidential libraries and inaugural committees,** from $200. Gifts to a transition organisation are not.
 - **What a PAC the filer controls gave.** Two board members of one PAC each list its contributions, and so may the organisation: [the same gift, several times](amounts.md#contributions-repeat).
 
+What that makes of the rows ([guidance](https://lobbyingdisclosure.house.gov/ldaguidance.pdf), section 7, with its examples):
+
+- **A separate segregated fund,** the PAC of a company, union or association, is the exception: a lobbyist on its board may say so in `comments` and leave its gifts out, if the organisation's report has them (example 10). Of 56,152 reports with a comment, 9,929 mention a board, an SSF or a segregated fund. A lobbyist without gifts can thus control a PAC that gives.
+- **Who pays reports.** What a registrant reimburses is on the registrant's report, not the lobbyist's.
+- **An event is its whole cost,** hotel, food and flowers but not staff, even where one of 50 people honoured is an official (examples 5 and 11). So an amount for `Honorary Expenses` is not what an official received.
+- **`payee_name` can be `various vendors`,** which the guidance allows for an event: 2,252 items have a payee with `various`. `recipient_name` can name several officials at one cost.
+- **Not listed:** a ticket or a table bought at someone else's event (example 9), an event where an official only speaks (example 6), and, as the [Clerk's notice of November 2026](https://lobbyingdisclosure.house.gov/) stresses, a gift to a charity that an official merely said they support.
+
 A report is due even if there is nothing to list, because of the certification. A self-employed lobbyist files two, one as the registrant and one as the lobbyist (guidance, section 7).
 
 ## Amendments, terminations, corrections
@@ -153,11 +161,16 @@ Registrations must be kept for six years after termination and reports for six y
 | 1998-04-06 | [Technical amendments](https://www.govinfo.gov/content/pkg/PLAW-105publ166/html/PLAW-105publ166.htm): tax-law methods B and C clarified | |
 | 2007-12-10 | The House takes the [Senate's password](https://lobbyingdisclosure.house.gov/contact.html) instead of a digital signature | |
 | 2008-01-01 | [HLOGA](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm): quarterly LD-2, rounding to $10,000 above $5,000, past posts of 20 years instead of 2, government clients marked, electronic filing | `report_type` turns from halves to quarters |
+| 2008-01-25 | Guidance on [past posts of lobbyists](https://lobbyingdisclosure.house.gov/) under HLOGA | `covered_position` |
+| 2008-03-15 | Half-yearly reports, still due late or amended, go to [both chambers at once](https://lobbyingdisclosure.house.gov/) on a new form. Until then they could be filed with each on its own | Reports of before may be at one chamber only (inference) |
 | 2008-06-30 | [LD-203 system](https://lobbyingdisclosure.house.gov/) opens; first reports due 2008-07-30 | `contribution_reports` starts with the first half of 2008 |
 | 2009-06 | [Lobbyists leave through line 23 only](https://lobbyingdisclosure.house.gov/0609_Notice_Lobbyist_Terminations_Final.pdf) | `updates_inactive_lobbyists` |
+| 2009-06-16 | [Clarified](https://lobbyingdisclosure.house.gov/0615_Notice_Lobbyist_Clarification.pdf), in place of the notice's answer 4: a lobbyist may be taken off who is under 20% this quarter and expects to be in the next, or expects no further contacts | `updates_inactive_lobbyists` |
 | 2009-09-22 | Issue code [`TAR`](https://lobbyingdisclosure.house.gov/092209_TARIssueCode.pdf) for tariff bills | Before, they are under `TRD` |
 | 2009-12-23 | Guidance adds [in-kind contributions and foreign affiliates](https://www.everycrsreport.com/files/2021-11-29_RL34377_4dbf02d95d7468071a6d76b7fb49660f888cda57.html) | |
+| 2010-06-10 | Guidance: a post counts if held [within 20 years of first lobbying for each client](https://www.everycrsreport.com/files/2021-11-29_RL34377_4dbf02d95d7468071a6d76b7fb49660f888cda57.html), and a report is due for each half-year of activity | `covered_position`: the same person may list a post for one client and not another |
 | 2011 | Online forms appear beside the downloaded "IBM form" (the Clerk said in July 2014: ["for over three years now"](https://lobbyingdisclosure.house.gov/)) | |
+| 2011-12-15 | Guidance: how to [name a client when working for a third party](https://www.everycrsreport.com/files/2021-11-29_RL34377_4dbf02d95d7468071a6d76b7fb49660f888cda57.html), and when a client is a state or local government | `client_name` ("on behalf of"), `client_govt_entity` |
 | 2015-01-20 | [Last day of the IBM form](https://lobbyingdisclosure.house.gov/); all LD-1 and LD-2 online since | |
 | 2019-01-03 | [JACK Act](https://www.govinfo.gov/content/pkg/PLAW-115publ418/html/PLAW-115publ418.htm): convictions. The [forms followed by 2019-03-29](https://lobbyingdisclosure.house.gov/Notice_re_JACK_Act.pdf) | `conviction_disclosure_indicator`, `convictions` |
 | 2026-07-31 | The Clerk's search site closes but for the ZIPs and points to [LDA.gov](https://lda.gov/api/) | This source |

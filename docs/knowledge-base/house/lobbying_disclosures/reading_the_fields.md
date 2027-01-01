@@ -35,6 +35,8 @@ order by lobbyists desc;
 
 The forms ask for a contact's name, telephone and e-mail, and the files mostly do not have them: the element is left out **where the filer filled it in** and is there, blank, where not. So `contact_phone` null means a US telephone was given, and blank that none was (inference: for 2016 on, `contact_intl_phone` is null on the reports whose `contact_phone` is blank, and on one other).
 
+- **In the clean tables** both are null, and `absent_fields` names the fields whose element is not in the file: `list_contains(absent_fields, 'contact_phone')` is a telephone withheld.
+- **Files of to early 2015** lack both telephones on 118,946 reports: there the missing element says nothing.
 - **LD-203 likewise:** the filer's address, filled on 62 reports only, and `lobbyist_id`, null on lobbyists' reports. The name of a registrant's contact is there, in `contact_name`.
 - **A few files keep them:** 1,015 reports and 357 registrations have a name, telephone or e-mail. The House seems to mean to leave these out, so take care with republishing them.
 
@@ -47,7 +49,7 @@ The forms ask for a contact's name, telephone and e-mail, and the files mostly d
 | `contributions[].date` | `07/15/2026`, `7/25/25`, `7.16.26`, `7-15-25` | Typed: month, day, year. 4,217 have a year other than the report's |
 | `convictions[].conviction_date` | As typed | |
 
-`report_year` is always the year in `filename`; on the forms with dates typed by hand, trust the period and not the date.
+`report_year` is the year in `filename`, but for three LD-203 reports for 2009 in the ZIP of the first half of 2008; on the forms with dates typed by hand, trust the period and not the date.
 
 ## Amounts of reports
 
@@ -107,11 +109,13 @@ One text per issue, the names parted by commas: `U.S. SENATE, U.S. HOUSE OF REPR
 | `imported` on `reports` | `Y` 890,442, `N` 240,395, null 36 |
 | `no_contributions` | `true` 453,992, `false` 203,992, blank 6,670 |
 
+**`imported` cannot be compared over the years.** On LD-2 it is `Y` on at most 4% of the reports for each year to 2014, on 84% for 2015 and on 91% to 95% for each since. On LD-1 it never passes 2%. The jump is in the year the downloaded form was withdrawn. What it means is unverified.
+
 `no_contributions` is not reliable alone: 506 reports say `false` and list nothing, 6 say `true` and list some, and 6,670 leave it blank with contributions listed. Count the items of `contributions` that have a `type`.
 
 ## Convictions
 
-Asked since 2019 of lobbyists convicted of bribery, extortion, embezzlement, an illegal kickback, tax evasion, fraud, a conflict of interest, a false statement, perjury or money laundering ([Public Law 115-418](https://www.govinfo.gov/content/pkg/PLAW-115publ418/html/PLAW-115publ418.htm)). `conviction_disclosure_indicator` is `Y` on 1,108 reports and 110 registrations. The same conviction stands on every report that lists the lobbyist, so rows are not people. The details are the filer's words, unchecked.
+Asked since 2019 of lobbyists convicted of bribery, extortion, embezzlement, an illegal kickback, tax evasion, fraud, a conflict of interest, a false statement, perjury or money laundering ([Public Law 115-418](https://www.govinfo.gov/content/pkg/PLAW-115publ418/html/PLAW-115publ418.htm)). `conviction_disclosure_indicator` is `Y` on 1,108 reports and 110 registrations, null where the file is of before the question, and blank on 86,223 reports of no activity, which need not answer. Take a rate from the `Y` and `N` alone. The same conviction stands on every report that lists the lobbyist, so rows are not people. The details are the filer's words, unchecked.
 
 ## Misnamed elements
 
