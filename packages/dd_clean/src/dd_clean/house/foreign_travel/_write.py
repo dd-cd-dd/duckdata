@@ -53,7 +53,8 @@ _MILITARY: Final = re.compile(
 """A footnote to the cost of transport that says it was the military's, as often misspelt."""
 _SCANNED: Final = re.compile(
     r"REPORTS? OF EXPENDITURES? (?:FO ?R|OF) (?:OFFICIAL )?FOREIGN (?:TRAVEL|CURRENC)"
-    r".{0,420}?(?:\b(?:19\d\d|19 \d\d)\b|(?=Name of Member|Name and country|\bDate\b|Per diem))",
+    r"(?!.{0,40}INCURRED).{0,420}?(?:\b(?:19\d\d|19 \d\d)(?!\d\d)(?:.{1,3}Continued)?"
+    r"|(?=Name of Member|Name and country|\bDate\b|Per diem))",
     re.IGNORECASE | re.DOTALL,
 )
 """A heading in the text of a scanned page, up to the year that ends it."""
@@ -334,16 +335,16 @@ def _scanned(pages: pl.DataFrame) -> list[Cells]:
     rows: list[Cells] = []
     for document_id, page_no, text, *lineage in pages.iter_rows():
         for n, found in enumerate(_SCANNED.finditer(text), 1):
-            words: str = re.sub(
-                r"(?<=\b19) (?=\d\d\b)| (?=,)|(?<=\bFO) (?=R\b)|(?<=BETWEEN )\. ?",
-                *("", " ".join(re.sub(r"(?<=BETWEEN)\.", " ", found[0]).split())),
-                flags=re.IGNORECASE,
+            words: str = re.sub(r"[\xad·]\s+", "", found[0])  # a word broken at the line's end
+            words = re.sub(r"(?<=BETWEEN)\s*\.\s*", " ", words)
+            words = re.sub(
+                *(r"(?<=\b19) (?=\d\d\b)| (?=,)|(?<=\bFO) (?=R\b)", "", " ".join(words.split()))
             )
             of: Heading = read_heading(words.upper(), lineage[0])
             start, end = of.period or (None, None)
             rows.append(
                 (
-                    *(document_id, page_no, n, lineage[0], words, of.body or None),
+                    *(document_id, page_no, n, lineage[0], words, of.body.rstrip(" .") or None),
                     *(of.body_kind, committee_code(of), of.period_printed or None, start, end),
                     *lineage,
                 )

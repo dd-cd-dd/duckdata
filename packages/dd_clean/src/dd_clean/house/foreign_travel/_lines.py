@@ -99,11 +99,14 @@ class Total(NamedTuple):
 
 def read_heading(heading: str, printed: date) -> Heading:
     """The parts of ``REPORT OF ... TRAVEL, <body>, ... EXPENDED BETWEEN <period>``."""
-    text: str = re.sub(r"(?:--Continued| \\\w+\\|[* .]+)$", "", heading)
+    text: str = re.sub(r"(?:[-. ]+(?i:Continued)| \\\w+\\|[* .]+)$", "", heading)
     text = re.sub(r"(?<=\d)\((?=\d)|\((?=\d\)\d)|(?<=\d)\)", "", text)
     text = re.sub(r"(?<=\b2)[Oo]{2}(?=\d\b)", "00", re.sub(r"(?<=\d)[Oo](?=\d)", "0", text))
-    title = re.search(
-        r"(?:REPORTS? OF EXPENDITURES? FOR(?: OFF\w+)?(?: FOREIGN)?(?: TRAVEL)?)[,\s]*", text
+    title = re.search(  # the second until 1974
+        r"REPORTS? OF EXPENDITURES? (?:FOR(?: OFF\w+)?(?: FOREIGN)?(?: TRAVEL)?[,\s]*"
+        r"|OF FOREIGN CURREN.{0,30}?\bFUNDS\b(?:.{0,20}?AUTHORIZED BY.{0,50}?CONG\b)?[.,\s]*"
+        r"(?:(?:OF|BY)\b)?(?: THE\b)?\s*)",
+        text,
     )
     start: int = title.end() if title else 0
     spent = re.search(r"[,\s]*(?:\bP)?(?:EXPENDED|EXPANDED|\bBETWEEN \w{3}\w*\.? \d)", text[start:])
@@ -138,7 +141,7 @@ def read_heading(heading: str, printed: date) -> Heading:
     body = " ".join(re.sub(r",\s*P$", "", body.strip(", ")).split())
     kind: BodyKind = (
         "committee"
-        if re.match(r"(?!.*DELEGATION TO).*(?:COMMITTEE|COMMISSION ON SECURITY)", body)
+        if re.match(r"(?!.*DELEGATION TO).*(?:COMMIT\w{1,3}EE|COMMISSION ON SECURITY)", body)
         else "delegation"
         if re.search(r"DELEGATION|TRAVEL TO|^TO |GROUP|ASSEMBLY", body)
         else "other"
