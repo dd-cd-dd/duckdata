@@ -1,8 +1,9 @@
 """The Senate's gift rule travel filings into ``lake.data.senate.gift_travel``.
 
 ``filings`` has a row per filing that any landing of the Senate's index lists, ``documents`` and
-``pages`` the PDFs of them (``dd_clean._documents``), which are scans without text. The columns:
-``incubator/V55__data_senate_gift_travel.sql``.
+``pages`` the PDFs of them (``dd_clean._documents``), which are scans without text, as
+``trip_documents`` says of each. The columns: ``incubator/V55__data_senate_gift_travel.sql`` and
+``V56__data_senate_gift_travel_trip_documents.sql``.
 """
 
 from collections.abc import Mapping
@@ -11,14 +12,18 @@ from typing import Annotated, Final, Literal, TypedDict
 import duckdb
 import narwhals as nw
 import polars as pl
+from loguru import logger
 
-from dd_clean._documents import documents_table, write_documents
+from dd_clean._documents import documents_table, pages_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
-from dd_clean._polars import read, refuse, replace, snapshot, unique_key
+from dd_clean._polars import read, refuse, replace, replace_together, snapshot, unique_key
 from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
 type FilerRole = Literal["member", "employee"]
+type ParseStatus = Literal["unparsed_scan", "unparsed_form", "unparsed_file"]
+"""No form of the PDF has text, so they are images; one has, and nothing reads it yet; the PDF
+itself could not be read."""
 
 DATASET: Final[KnownDatasetName] = "senate.gift_travel"
 WORKERS: Final = 2
@@ -82,6 +87,15 @@ TRIP: Final = (
     "end_travel_date",
 )
 """What filings of one trip have in common: the index has no word for it."""
+FORM_TITLES: Final = (
+    r"(?i)post[- ]travel\s+disclosure\s+of\s+travel\s+expenses"  # RE-2, RE-3
+    r"|RE-1\s+Employee\s+Pre-Travel\s+Authorization"
+    r"|cover\s+sheet\s+for\s+amendment\s+of\s+post-travel"
+    r"|private\s+sponsor\s+travel\s+certification\s+form\s+\d"  # the foot of each of its pages
+    r"|sponsor\s+signature\s+page"
+)
+"""The titles of the forms that say who paid, where to and how much, as the Ethics Committee's
+blanks have them in their text. Its guidance quotes some, so a match is a page to look at."""
 
 
 class Filings(TypedDict, closed=True):
@@ -111,13 +125,33 @@ class Filings(TypedDict, closed=True):
     dd_sourced_at: nw.Datetime
 
 
+class TripDocuments(TypedDict, closed=True):
+    """The columns of ``lake.data.senate.gift_travel.trip_documents``."""
+
+    document_id: nw.String
+    parse_status: nw.String
+    form_page_nos: nw.List
+    text_page_nos: nw.List
+    sha256: nw.String
+    dd_effective_date: nw.Date
+    dd_as_at_date: nw.Datetime
+    dd_sourced_at: nw.Datetime
+
+
 type FilingsRows = Annotated[pl.DataFrame, Filings]
+type TripDocumentsRows = Annotated[pl.DataFrame, TripDocuments]
 
 FILINGS: Final = Table[LakeFrame, FilingsRows](
     table("data", DATASET, "filings"),
     columns(Filings),
     ("document_id",),
     nullable=frozenset({"senator_bioguide_id"}),
+)
+_PAGE_NOS: Final = nw.List(nw.Int32())
+TRIP_DOCUMENTS: Final = Table[LakeFrame, TripDocumentsRows](
+    table("data", DATASET, "trip_documents"),
+    columns(TripDocuments, form_page_nos=_PAGE_NOS, text_page_nos=_PAGE_NOS),
+    ("document_id",),
 )
 INDEX: Final = landed(
     table("raw", DATASET, "filings"),
@@ -228,10 +262,69 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     return built
 
 
-def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
-    """Read the PDFs not read yet, then build the filings anew; the rows each table then has.
+def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDocumentsRows:
+    """How far each PDF held at the lake's snapshot ``version`` can be read for its trip.
 
-    A crawl still running does no harm: ``pdf_held`` is false for a PDF not yet landed.
+    No form has text so far, so there is nothing to parse, and the status says it of each PDF. A
+    form that does is logged: should the Senate put up PDFs with text, a parser is worth writing.
+    """
+    texts: pl.LazyFrame = (
+        read(
+            con,
+            pages_table(DATASET),
+            columns=["document_id", "page_no", "page_text"],
+            where="page_text <> ''",
+            version=version,
+        )
+        .sort("document_id", "page_no")
+        .group_by("document_id")
+        .agg(
+            form_page_nos=pl.col("page_no").filter(pl.col("page_text").str.contains(FORM_TITLES)),
+            text_page_nos=pl.col("page_no"),
+        )
+    )
+    status: dict[ParseStatus, pl.Expr] = {
+        "unparsed_file": pl.col("text_status").is_in(["unreadable", "not_pdf"]),
+        "unparsed_form": pl.col("form_page_nos").list.len() > 0,
+    }
+    scan: ParseStatus = "unparsed_scan"
+    built: pl.DataFrame = (
+        read(
+            con,
+            documents_table(DATASET),
+            columns=["document_id", "text_status", "sha256", *LINEAGE],
+            version=version,
+        )
+        .join(texts, "document_id", "left")
+        .with_columns(pl.col("form_page_nos", "text_page_nos").fill_null([]))
+        .with_columns(
+            parse_status=pl.coalesce(
+                *(pl.when(holds).then(pl.lit(name)) for name, holds in status.items()),
+                pl.lit(scan),
+            )
+        )
+        .select(TRIP_DOCUMENTS.schema.names())
+        .sort("document_id")
+        .collect()
+    )
+    if not TRIP_DOCUMENTS.staged(built):  # only narrows the type, as in build_filings
+        raise ValueError(f"{TRIP_DOCUMENTS.name} has drifted from its schema: {built.schema}")
+    unique_key(TRIP_DOCUMENTS.name, TRIP_DOCUMENTS.key, built.lazy())
+    if with_text := built.filter(pl.col("parse_status") == "unparsed_form").height:
+        logger.warning(f"{TRIP_DOCUMENTS.name}: {with_text:,} PDFs have a form with text to parse")
+    return built
+
+
+def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+    """Read the PDFs not read yet, then build the other tables anew; the rows each table then has.
+
+    A crawl still running does no harm: ``pdf_held`` is false for a PDF not yet landed, and
+    ``trip_documents`` has no row for it.
     """
     rows: dict[str, int] = write_documents(con, DATASET, workers=WORKERS)
-    return {FILINGS.name: replace(con, FILINGS, build_filings(con, snapshot(con))), **rows}
+    version: int = snapshot(con)
+    trips: TripDocumentsRows = build_trip_documents(con, version)
+    # first, as it goes with documents, which is written already, and no check of filings holds it
+    replace_together(con, [(TRIP_DOCUMENTS, trips)], may_be_empty=True)
+    filings: int = replace(con, FILINGS, build_filings(con, version))
+    return {FILINGS.name: filings, **rows, TRIP_DOCUMENTS.name: len(trips)}

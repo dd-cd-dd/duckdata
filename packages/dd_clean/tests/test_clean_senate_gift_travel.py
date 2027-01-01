@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Final
 
 import pytest
+from seed_senate_gift_travel import RE_3
 
 from dd_clean import cli
 from duckdata import open_lake
@@ -59,6 +60,18 @@ def test_a_filing_names_its_senator_and_leads_to_its_pages() -> None:
         ("employee", "B001320", False, None, None, None),
         ("employee", None, False, None, None, None),
         ("member", "B001305", True, "text", 1, "Paris"),
+        ("member", "B001305", True, "text", 2, "\n".join(RE_3)),
+    ]
+
+
+@pytest.mark.usefixtures("lake")
+def test_a_pdf_says_whether_a_form_of_it_has_text() -> None:
+    assert built(
+        "select document_id, parse_status, form_page_nos, text_page_nos from trip_documents "
+        "order by document_id"
+    ) == [
+        ("2023/first", "unparsed_scan", [], []),
+        ("2023/member", "unparsed_form", [2], [1, 2]),
     ]
 
 

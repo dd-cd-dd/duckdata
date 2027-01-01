@@ -12,6 +12,8 @@ from dd_scrape._documents import COLUMNS
 from dd_scrape._lineage import LINEAGE_SCHEMA
 from duckdata.registry import table
 
+RE_3: Final = ("RE-3 Senators and Officers Post Travel Disclosure of", "Travel Expenses")
+"""The title of a Senator's form, on two lines as the Ethics Committee prints it."""
 MEDIA: Final = "https://giftrule-disclosure.senate.gov/media"
 
 
@@ -58,7 +60,7 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
     table("raw", "senate.gift_travel", "documents"): pl.DataFrame(
         [
             _pdf("2023/first", date(2023, 1, 2), pdf([], [])),
-            _pdf("2023/member", date(2023, 1, 4), pdf(["Paris"])),
+            _pdf("2023/member", date(2023, 1, 4), pdf(["Paris"], RE_3)),
         ],
         {**COLUMNS, **LINEAGE_SCHEMA},
         orient="row",
