@@ -1,6 +1,6 @@
 import type { Float64, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
-import { isLenderKind, kindSql, loadLatestYear } from "../data";
+import { isLenderKind, KIND_SQL, loadLatestYear } from "../data";
 import { DIMS, type Cell, type Dim, type Products } from "./model";
 
 const KNOWN = new Set(Object.values(DIMS).flatMap(({ values }) => Object.keys(values)));
@@ -33,14 +33,14 @@ export async function loadProducts(): Promise<Products> {
       else 'other' end as buyer,
     case business_or_commercial_purpose when true then 'business' when false then 'personal' else 'unknown' end as business,
     count(*) as n
-  from lake.data.ffiec.hmda.loans l
-  join lake.data.ffiec.hmda.repayment_terms r using (activity_year, loan_id)
+  from lake.data.ffiec.hmda.loans
+  join lake.data.ffiec.hmda.repayment_terms using (activity_year, loan_id)
   where activity_year = ${String(year)} and action_taken = 'originated'
   group by all
 )
-select ${kindSql("agency", "respondent_name")} as kind, lien, structure, type, purpose, buyer, business,
+select ${KIND_SQL} as kind, lien, structure, type, purpose, buyer, business,
   sum(n)::double as loans
-from o join lake.data.ffiec.hmda.filers f using (lei)
+from o join lake.data.ffiec.hmda.filers using (lei)
 where activity_year = ${String(year)}
 group by all`,
     { by: "activity_year", values: [year] },

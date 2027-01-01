@@ -1,4 +1,4 @@
-import type { Float64, Int32 } from "apache-arrow";
+import type { Float64, Int16, Int32 } from "apache-arrow";
 import { fetched } from "../../access";
 import { palette } from "../../palette";
 import { formatPercent } from "./format";
@@ -26,21 +26,16 @@ let years: Promise<readonly Year[]> | undefined;
 export const loadYears = (): Promise<readonly Year[]> =>
   (years ??= (async () => {
     const rows = await fetched<{
-      year: Int32;
+      year: Int16;
       filers: Int32;
       records: Float64;
       top10: Float64;
       top100: Float64;
       median: Float64;
-    }>(`with f as (
-  select activity_year, lar_count,
-    row_number() over (partition by activity_year order by lar_count desc, lei) as rank
-  from lake.data.ffiec.hmda.filers
-)
-select activity_year::int as year, count(*)::int as filers, sum(lar_count)::double as records,
-  sum(lar_count) filter (where rank <= 10)::double as top10,
-  sum(lar_count) filter (where rank <= 100)::double as top100, median(lar_count)::double as median
-from f group by all order by year`);
+    }>(`select activity_year as year, count(*)::int as filers, sum(lar_count)::double as records,
+  list_sum(max(lar_count, 10))::double as top10, list_sum(max(lar_count, 100))::double as top100,
+  median(lar_count) as median
+from lake.data.ffiec.hmda.filers group by all order by year`);
     if (rows.length === 0) throw new Error("lake.data.ffiec.hmda.filers holds no years");
     return rows;
   })());
@@ -87,7 +82,7 @@ export const isAgency = (value: string): value is Agency => value in AGENCIES;
 
 /**
  * What a lender is, as far as the filing can tell: filers carry no bank or non-bank flag, so it is
- * derived from the supervisor and the name (kindSql). One colour each in every chart that names them.
+ * derived from the supervisor and the name (KIND_SQL). One colour each in every chart that names them.
  */
 export type LenderKind = "nonbank" | "bank" | "credit_union";
 
@@ -125,21 +120,20 @@ export const LENDER_KEY = LENDER_KIND_ORDER.map((k) => ({
 export const isLenderKind = (value: string): value is LenderKind => value in LENDER_KINDS;
 
 /**
- * The SQL for a filer's LenderKind from its agency and respondent_name columns, named as the query
- * names them. HUD files for a few dozen small credit unions, so their names are tested first. Under
- * a bank regulator a name saying mortgage, lending, LLC... and not bank is a bank-owned mortgage
- * company; under the CFPB (the largest of every kind) the name decides. RE2 has no lookahead:
- * 'bank($|[^e])' keeps "bankers" out.
+ * The SQL for a filer's LenderKind from its agency and respondent_name columns. HUD files for a few
+ * dozen small credit unions, so their names are tested first. Under a bank regulator a name saying
+ * mortgage, lending, LLC... and not bank is a bank-owned mortgage company; under the CFPB (the
+ * largest of every kind) the name decides. RE2 has no lookahead: 'bank($|[^e])' keeps "bankers" out.
  */
-export const kindSql = (agency: string, name: string): string => `case
-  when ${agency} = 'ncua' or (regexp_matches(${name}, '(?i)credit uni|\\bfcu\\b|cooperativa|coop\\b')
-    and not regexp_matches(${name}, '(?i)mortgage')) then 'credit_union'
-  when ${agency} = 'hud' then 'nonbank'
-  when ${agency} in ('fdic', 'occ', 'frb') then case
-    when regexp_matches(${name}, '(?i)mortgage|\\bmtg\\b|lending|home loan|funding|\\bllc\\b|finance|financial')
-      and not regexp_matches(${name}, '(?i)bank($|[^e])|banc|savings|\\bfsb\\b|\\bn\\.?\\s?a\\.?$|building (&|and) loan')
+export const KIND_SQL = `case
+  when agency = 'ncua' or (regexp_matches(respondent_name, '(?i)credit uni|\\bfcu\\b|cooperativa|coop\\b')
+    and not regexp_matches(respondent_name, '(?i)mortgage')) then 'credit_union'
+  when agency = 'hud' then 'nonbank'
+  when agency in ('fdic', 'occ', 'frb') then case
+    when regexp_matches(respondent_name, '(?i)mortgage|\\bmtg\\b|lending|home loan|funding|\\bllc\\b|finance|financial')
+      and not regexp_matches(respondent_name, '(?i)bank($|[^e])|banc|savings|\\bfsb\\b|\\bn\\.?\\s?a\\.?$|building (&|and) loan')
     then 'nonbank' else 'bank' end
-  when regexp_matches(${name}, '(?i)bank($|[^e])|\\bbk\\b|banc|savings|\\bfsb\\b|\\bssb\\b|trust co|\\bn\\.?\\s?a\\.?$|national association|cbna|federal$|building (&|and) loan') then 'bank'
+  when regexp_matches(respondent_name, '(?i)bank($|[^e])|\\bbk\\b|banc|savings|\\bfsb\\b|\\bssb\\b|trust co|\\bn\\.?\\s?a\\.?$|national association|cbna|federal$|building (&|and) loan') then 'bank'
   else 'nonbank' end`;
 
 /** Records the CFPB counts as decided: the denominator of a denial rate. */

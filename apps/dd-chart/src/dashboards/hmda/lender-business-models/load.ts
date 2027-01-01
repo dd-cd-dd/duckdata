@@ -4,7 +4,7 @@ import {
   DECIDED,
   isAgency,
   isLenderKind,
-  kindSql,
+  KIND_SQL,
   loadLatestYear,
   tidyName,
   type Agency,
@@ -71,8 +71,9 @@ export async function loadLenders(): Promise<Lenders> {
   group by lei
   having originated >= ${String(MIN_ORIGINATIONS)}
 )
-select l.*, f.respondent_name as name, f.agency, ${kindSql("f.agency", "f.respondent_name")} as kind
-from l join lake.data.ffiec.hmda.filers f on f.activity_year = ${String(year)} and f.lei = l.lei
+select l.*, respondent_name as name, agency, ${KIND_SQL} as kind
+from l join lake.data.ffiec.hmda.filers using (lei)
+where activity_year = ${String(year)}
 order by originated desc`,
     { by: "activity_year", values: [year] },
   );

@@ -1,9 +1,9 @@
-import type { Float64, Int32, Utf8 } from "apache-arrow";
+import type { Float64, Int16, Int32, Utf8 } from "apache-arrow";
 import { fetched } from "../../../access";
 import {
   isAgency,
   isLenderKind,
-  kindSql,
+  KIND_SQL,
   loadYears,
   tidyName,
   type Agency,
@@ -53,7 +53,7 @@ export async function loadRanks(): Promise<Ranks> {
   const [years, rows] = await Promise.all([
     loadYears(),
     fetched<{
-      year: Int32;
+      year: Int16;
       lei: Utf8;
       name: Utf8;
       agency: Utf8;
@@ -61,8 +61,8 @@ export async function loadRanks(): Promise<Ranks> {
       records: Float64;
       rank: Int32;
     }>(`with f as (
-  select activity_year::int as year, lei, respondent_name as name, agency,
-    ${kindSql("agency", "respondent_name")} as kind, lar_count::double as records,
+  select activity_year as year, lei, respondent_name as name, agency,
+    ${KIND_SQL} as kind, lar_count::double as records,
     (row_number() over (partition by activity_year order by lar_count desc, lei))::int as rank
   from lake.data.ffiec.hmda.filers
 )
