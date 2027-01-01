@@ -52,7 +52,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `effective_date` | date | Always. | First day of the lobbying, as typed; a few are wrong years. | - |
 | `effective_date_text` | varchar | Always. | `effective_date` as typed. | `effective_date` |
 | `signed_date` | date | Always. | Day signed, which can be years after the period. | - |
-| `signed_at` | timestamp | Null in 8.6%. | New York time signed and sent; null on filings that give the day alone. | `signed_date` |
+| `signed_at` | timestamp | Null in 8.6%. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `is_self_lobbying` | boolean | Null in <0.1%. | Whether the registrant lobbies for itself; null where not said. | `self_select` |
 | `issue_area_codes` | varchar[] | Always. | What it will lobby on, in the form's order: TAX, HCR; as in activities. [All codes](codes.md#issue-areas). | `alis` |
 | `issue_area_names` | varchar[] | Always. | `issue_area_codes` in words, in the same order. | `alis` |
@@ -94,8 +94,9 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `contact_email` | varchar | Null in 99.6%. | E-mail of the contact; null in nearly all files. | - |
 | `signer_name` | varchar | Always. | Who signed, often with a title: Jane Doe, Partner. | `printed_name` |
 | `signer_email` | varchar | Null in 99.5%. | E-mail of who signed; null in nearly all files. | - |
-| `has_convictions` | boolean | Null in 37%. | Whether it lists a lobbyist's conviction; null before the form asked. | `conviction_disclosure_indicator` |
-| `is_imported` | boolean | Always. | The file's imported mark, which the House does not explain. | `imported` |
+| `absent_fields` | varchar[] | Always. | Null fields not in the file: of a person, given but withheld; else not asked. [Why](reading_the_fields.md#contact-details-are-withheld). | computed: null, not blank |
+| `has_convictions` | boolean | Null in 37%. | Whether it lists a lobbyist's conviction; null where not asked or not said. [Counting them](reading_the_fields.md#indicators). | `conviction_disclosure_indicator` |
+| `is_imported` | boolean | Always. | The file's imported mark, which the House does not explain. [Not comparable over the years](reading_the_fields.md#indicators). | `imported` |
 | `pages` | bigint | Null in <0.1%. | Pages of the filing. | - |
 | `xml_error` | varchar | Null in all. | Why the file is no valid XML; it was read without the character named. | `unreadable.error` |
 | `misnamed_elements` | varchar[] | Always. | Paths of list items the file misnames, kept in place: alis[2]; mostly empty. | `error_elements` |
@@ -137,7 +138,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `expenses_method_code` | varchar | Null in 86%. | How expenses were counted: A, B, C; N/A on a few. [Codes](codes.md#expense-methods). | `expenses_method` |
 | `expenses_method_name` | varchar | Null in 86%. | That method in words: LDA definitions, or a tax code section. | `expenses_method` |
 | `signed_date` | date | Null in <0.1%. | Day signed, which can be years after the period. | - |
-| `signed_at` | timestamp | Null in 11%. | New York time signed and sent; null on filings that give the day alone. | `signed_date` |
+| `signed_at` | timestamp | Null in 11%. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `is_self_lobbying` | boolean | Null in 2.1%. | Whether the registrant lobbies for itself; null where not said. | `self_select` |
 | `is_client_government_entity` | boolean | Null in <0.1%. | Whether the client is a state or local government or its body. | `client_govt_entity` |
 | `is_registrant_address_changed` | boolean | Null in <0.1%. | Whether the address is said to be another than before. | `registrant_different_address` |
@@ -179,8 +180,9 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `contact_email` | varchar | Null in >99.9%. | E-mail of the contact; null in nearly all files. | - |
 | `signer_name` | varchar | Always. | Who signed, often with a title: Jane Doe, Partner. | `printed_name` |
 | `signer_email` | varchar | Null in >99.9%. | E-mail of who signed; null in nearly all files. | - |
-| `has_convictions` | boolean | Null in 48%. | Whether it lists a lobbyist's conviction; null before the form asked. | `conviction_disclosure_indicator` |
-| `is_imported` | boolean | Null in <0.1%. | The file's imported mark, which the House does not explain. | `imported` |
+| `absent_fields` | varchar[] | Always. | Null fields not in the file: of a person, given but withheld; else not asked. [Why](reading_the_fields.md#contact-details-are-withheld). | computed: null, not blank |
+| `has_convictions` | boolean | Null in 48%. | Whether it lists a lobbyist's conviction; null where not asked or not said. [Counting them](reading_the_fields.md#indicators). | `conviction_disclosure_indicator` |
+| `is_imported` | boolean | Null in <0.1%. | The file's imported mark, which the House does not explain. [Not comparable over the years](reading_the_fields.md#indicators). | `imported` |
 | `pages` | bigint | Null in <0.1%. | Pages of the filing. | - |
 | `xml_error` | varchar | Null in >99.9%. | Why the file is no valid XML; it was read without the character named. | `unreadable.error` |
 | `misnamed_elements` | varchar[] | Always. | Paths of list items the file misnames, kept in place: alis[2]; mostly empty. | `error_elements` |
@@ -204,6 +206,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `issue_area_code` | varchar | Null in <0.1%. | Area of the issue, three letters: TAX, HCR. [All codes](codes.md#issue-areas). | - |
 | `issue_area_name` | varchar | Null in <0.1%. | `issue_area_code` in words. | `issue_area_code` |
 | `specific_issues` | varchar | Null in <0.1%. | Bills and subjects, as typed; several texts have a blank line between. | - |
+| `specific_issues_texts` | varchar[] | Always. | Its texts one by one where there are several; else empty. | `specific_issues` |
 | `is_house_contacted` | boolean | Always. | Whether the House is among the bodies contacted. | `federal_agencies`, `federal_agencies_house` |
 | `is_senate_contacted` | boolean | Always. | Whether the Senate is among the bodies contacted. | `federal_agencies`, `federal_agencies_senate` |
 | `government_entities` | bigint | Always. | Rows of it in `activity_government_entities`. | computed |
@@ -383,7 +386,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `comments` | varchar | Null in 91.6%. | As typed, often a correction or a late reason. | - |
 | `is_certified` | boolean | Always. | Whether the filer certifies to know and keep the gift rules. | `certifiedcontent` |
 | `signed_date` | date | Always. | Day signed, which can be years after the period. | - |
-| `signed_at` | timestamp | Always. | New York time signed and sent; null on filings that give the day alone. | `signed_date` |
+| `signed_at` | timestamp | Always. | New York time signed and sent; null on filings that give the day alone. [Matching LDA.gov](identifiers_and_matching.md#matching-the-senates-copy). | `signed_date` |
 | `lobbyist_prefix` | varchar | Null in 29%. | Mr., Ms. and so on. | - |
 | `lobbyist_first_name` | varchar | Null in 28%. | As filed. | - |
 | `lobbyist_middle_name` | varchar | Null in 75%. | As filed. | - |
@@ -401,6 +404,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `contact_name` | varchar | Null in 72%. | Contact of a registrant; null for a lobbyist. [Why](reading_the_fields.md#contact-details-are-withheld). | - |
 | `contact_phone` | varchar | Null in >99.9%. | Null in nearly all files. | - |
 | `contact_email` | varchar | Null in >99.9%. | Null in nearly all files. | - |
+| `absent_fields` | varchar[] | Always. | Null fields not in the file: of a person, given but withheld; else not asked. [Why](reading_the_fields.md#contact-details-are-withheld). | computed: null, not blank |
 | `xml_error` | varchar | Null in all. | Why the file is no valid XML; it was read without the character named. | `unreadable.error` |
 | `misnamed_elements` | varchar[] | Always. | Paths of list items the file misnames, kept in place: alis[2]; mostly empty. | `error_elements` |
 | `source_file` | varchar | Always. | ZIP it came in; joins `source_files`. | `filename` |

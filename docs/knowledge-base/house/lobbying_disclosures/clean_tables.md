@@ -156,7 +156,7 @@ Every raw table and column goes somewhere. The dictionary names the raw column o
 
 ## How it is written
 
-`just build house lobbying_disclosures` reads one snapshot of the lake, and of each ZIP the current landing, and replaces all 12 tables in one transaction. It took 3:38 and 4.2 GB on a busy machine. It builds from whatever ZIPs have landed, if only those of `LD` or `LC`: after a crawl that stopped half-way it is right for those, `source_files` names the others, and a table that nothing feeds is empty.
+`just build house lobbying_disclosures` reads one snapshot of the lake, and of each ZIP the current landing, and replaces all 12 tables in one transaction. It took 80 s and 4.4 GB, and 3:38 on a busy machine. It builds from whatever ZIPs have landed, if only those of `LD` or `LC`: after a crawl that stopped half-way it is right for those, `source_files` names the others, and a table that nothing feeds is empty.
 
 ```sh
 just scrape --if-changed house lobbying_disclosures

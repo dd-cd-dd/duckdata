@@ -67,7 +67,7 @@ LD-2 reports by quarter around the start:
 
 The deadline is the 20th day after the quarter. Of the 1,103,273 reports for quarters since 2013, 74% were signed by that day, 87% within two days more, 94% within a month of it and 99.1% within a year. 1.2% were signed before the quarter was over.
 
-- **LD-203 reports come later.** The deadline is the 30th day after the half-year, or the Monday after a weekend. 77% were signed by then, 86% within 30 days more, 98% within a year, and it has hardly changed since 2009. Without amendments it is 79%, 88% and 98%.
+- **LD-203 reports come later.** The deadline is the 30th day after the half-year, or the Monday after a weekend. 77% were signed by then, 86% within 30 days more, 98% within a year. By year, 75% to 79% of those for 2009 to 2025 were in time. Without amendments it is 79%, 88% and 98%.
 - **The current period is never complete.** On 2026-12-31 the fourth quarter of 2026 held 237 reports, nearly half of them terminations, against 26,110 for the third.
 - **Late filings come for years.** 64 of the 137 ZIPs for years before 2025 hold a file written in 2026.
 - **A report can come before its quarter ends:** 13,806 did, 5,397 of them terminations, which need not wait. 221 are signed before their quarter even began, so some filers give the wrong period.
