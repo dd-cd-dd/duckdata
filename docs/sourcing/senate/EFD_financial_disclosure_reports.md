@@ -16,7 +16,7 @@ One record is one report by a Senator, a former Senator or a Senate candidate: a
 - **Filed since 2012-01-01**: 5,745 reports on 2026-12-31, filed 2012-01-13 to 2026-12-30: 3,924 by Senators, 1,300 by former Senators, 521 by candidates. By report type: 2,476 annual, 2,448 PTR, 793 extensions, 23 blind trusts, 5 other.
 - **Online from 2014, on paper before**: all 478 reports of 2012 and 2013 are scans, and 637 since; the first filed online is of 2014-01-29. 1,115 reports are scans, 605 of them PTRs.
 - **Senators and candidates only.** A [2013 law](https://www.govinfo.gov/content/pkg/PLAW-113publ7/html/PLAW-113publ7.htm) dropped the web posting of staff reports. Those are seen at the [Office of Public Records](https://www.senate.gov/legislative/Public_Disclosure/financial-disclosure.htm), 144 Hart, (202) 224-0322, on a [written application](https://www.law.cornell.edu/uscode/text/5/13107).
-- **Reports expire**: a Senator's are available for six years after leaving the Senate, a candidate's for one year after the candidacy ends, says the [home page](https://efdsearch.senate.gov/search/home/). An expired report may stay in the list, but its address leads back to the search: 27 of the first 1,104 opened by 2027-01-01 00:29 UTC. What is not landed in time is lost, and the Senators who left in January 2021 are [next](../../knowledge-base/senate/financial_disclosures/coverage_and_comparability.md#senators-who-have-left).
+- **Reports expire**: a Senator's are available for six years after leaving the Senate, a candidate's for one year after the candidacy ends, says the [home page](https://efdsearch.senate.gov/search/home/). An expired report may stay in the list, but its address leads back to the search: 190 of the 5,745, of which 173 are [candidates'](../../knowledge-base/senate/financial_disclosures/coverage_and_comparability.md#candidates). What is not landed in time is lost, and the Senators who left in January 2021 are [next](../../knowledge-base/senate/financial_disclosures/coverage_and_comparability.md#senators-who-have-left).
 - **No bulk file and no documented API** were found. The search page's own JSON is what we read.
 
 ## Links
@@ -67,6 +67,7 @@ Filters: `filer_types` 1 Senator, 4 candidate, 5 former Senator; `report_types` 
 | Staff reports | Not online; a written application names the applicant |
 | Reports filed before 2012, and expired ones | Not in eFD |
 | `/search/print/paper/{id}/` | The same images as the viewer |
+| The parameter `office_id`, the filer types 2 and 3 and the report types 8, 9, 12 and 13 | Not tried. The form offers none of them: its script still sends `office_id`, empty, and has a field for the office of a *commission filer*. No listed report is missed by it: the search without a filter states 5,745, and the types offered add up to that |
 | Text of scanned reports | An image holds none; it would need OCR |
 
 ### Difficulties

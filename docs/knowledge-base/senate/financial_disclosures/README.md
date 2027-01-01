@@ -1,13 +1,13 @@
 # Senate financial disclosure reports (`senate/financial_disclosures`)
 
-The reports in which US Senators and candidates for the Senate state their assets, income, debts, outside posts and trades, as published by the Secretary of the Senate since 2012. How they are fetched: [sourcing](../../../sourcing/senate/EFD_financial_disclosure_reports.md). Counts are of the list read on 2026-12-31; counts from inside reports are of the 1,077 pages held on 2027-01-01 at 00:29 UTC, mostly of former Senators and candidates, while the rest were still being read.
+The reports in which US Senators and candidates for the Senate state their assets, income, debts, outside posts and trades, as published by the Secretary of the Senate since 2012. How they are fetched: [sourcing](../../../sourcing/senate/EFD_financial_disclosure_reports.md). Counts are of the list read on 2026-12-31; counts from inside reports are of the 3,910 pages held on 2027-01-01 at 02:48 UTC, with 1,645 reports still to be asked for.
 
 | Aspect | Value |
 |---|---|
 | Unit | A report: one filer, one period or one batch of trades, one version |
 | Producer | The filers state; the Secretary of the Senate's [Office of Public Records](https://www.senate.gov/legislative/Public_Disclosure/financial-disclosure.htm) publishes; the [Select Committee on Ethics](https://www.ethics.senate.gov/ethicsrules/financialdisclosure/) sets the form and reviews, under [5 U.S.C. 13101 to 13111](https://www.law.cornell.edu/uscode/text/5/13101) and Senate Rule 34 |
 | Tables | Clean: `duckdata.data.senate.financial_disclosures`, start with `reports`, for trades with `ptr_transactions`, for assets with `assets`, for the other Parts of annual reports with [the table of each](clean_tables.md#shape); [dictionary](financial_disclosures_clean_data_dictionary.md). Raw: 5 in `duckdata.raw.senate.financial_disclosures`, [dictionary](financial_disclosures_data_dictionary.md) |
-| Time span | Filed 2012-01-13 to 2026-12-30. Every Senator in office is in it from 2019 on, not before |
+| Time span | Filed 2012-01-13 to 2026-12-30. Every Senator in office on 15 May of a year has a report filed that year from 2019 on, not before |
 | Size | 5,745 reports: 2,476 annual and the like, 2,448 of trades, 793 extension notices, 28 others. 1,115 are scans |
 | Frequency and lag | Annual reports by 15 May, or by 13 August with an extension; trades within 45 days |
 | Revised | Never in place; an amendment is a further report |
@@ -27,7 +27,7 @@ The reports in which US Senators and candidates for the Senate state their asset
 10. **Reports of different kinds cover different periods.** A candidate's income is of one to two years. [Periods](what_a_report_contains.md#which-report-holds-which-part).
 11. **No person has an id, and names vary.** Join by surname and state. [Names](names_and_joins.md#one-person-several-names).
 12. **Staff file but are not here**: eFD shows about a tenth of the reports the Senate receives. [Who files](who_files_and_when.md#who-files).
-13. **Some listed reports do not open**, 27 of the first 1,104 tried. [Expiry](coverage_and_comparability.md#reports-that-should-have-gone).
+13. **Some listed reports do not open**: 190, of them 173 under *candidate*, which is a third of those, and most of 2024. [Expiry](coverage_and_comparability.md#reports-that-should-have-gone).
 14. **The page's questions are today's wording**, thresholds included, on old reports too. [Thresholds by year](history_of_the_rules.md#gift-and-travel-thresholds).
 
 ## Files in this directory
@@ -80,7 +80,7 @@ order by r.date_filed desc;
 Reports on paper and the size of their scans:
 
 ```sql
-select r.last_name, r.title, r.date_filed, count(*) as pages, sum(d.bytes) as bytes
+select r.report_id, r.last_name, r.title, r.date_filed, count(*) as pages, sum(d.bytes) as bytes
 from duckdata.raw.senate.financial_disclosures.reports r
 join duckdata.raw.senate.financial_disclosures.documents d
     on split_part(d.document_id, '/', 2) = r.report_id and d.part_no = 1

@@ -30,7 +30,7 @@ A safe key is the surname up to the comma, trimmed and in upper case, with the s
 The site shows no state. It is derived from which state's search lists the report.
 
 - Null on 228 reports, all by Senators or former Senators: Blunt, Carper, Duckworth (under the name with a number), Gardner, Menendez, Portman, Stabenow, Toomey and Udall have some. Other reports of the same people have it, so it can be filled by surname.
-- A candidate's state is also on the page: `State of Candidacy: UT`, with the day the candidacy began, which 10 of the 26 pages held leave empty.
+- A candidate's state is also on the page: `State of Candidacy: UT`, with the day the candidacy began, which 61 of the 304 pages held leave empty.
 
 ### `office`
 
@@ -62,7 +62,7 @@ With the second, surname and state found a type 7 report in every year from 2019
 
 ## Assets and companies
 
-- **Ticker** is the only identifier of an asset, and only where the filer picked it. In PTRs 1,466 of 6,235 lines held on 2027-01-01 at 00:29 UTC have `--`; in `assets` it is null on about half of the lines. A few comments hold a CUSIP.
+- **Ticker** is the only identifier of an asset, and only where the filer picked it. In PTRs 2,403 of 11,772 lines have none; in `assets` it is null on about half of the lines. A few comments hold a CUSIP.
 - Tickers change hands. Join to prices by ticker **and** date.
 - Companies, employers, creditors and payers are free text with a city and state: `Wells Fargo Los Angeles, California` and `Wells Fargo Los Angeles, CA`. No LEI, EIN or registry number. To reach an [LEI](../../gleif/code_lists/README.md), match names, and say so.
 

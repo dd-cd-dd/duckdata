@@ -19,7 +19,8 @@ Senators in office on 15 May of each year, and how many of them have a first ann
 Matched by surname and state with [congress-legislators](https://github.com/unitedstates/congress-legislators).
 
 - **Compare years only from 2019 on.** Before it, a rise in reports, trades or wealth is partly the return of Senators who have not yet expired.
-- **The missing are not a random part.** They are those who left by early January 2021: retired, beaten or dead. None of 16 such Senators looked up, among them Boxer, Corker, Flake, Hatch, McCain, McCaskill and Reid, has one report.
+- **The missing are not a random part.** They are those who left by January 2019: retired, beaten or dead. Everyone who left later is listed. None of 16 such Senators looked up, among them Boxer, Corker, Flake, Hatch, McCain, McCaskill and Reid, has one report.
+- **Two are listed with nothing behind it.** Not one report of Isakson, who left in December 2019, or McSally, who left in December 2020, opens. So the content covers 98 of the 100 in 2019 and 99 in 2020.
 - **The edge moves every January of an odd year.** Those who left in January 2021 reach six years in January 2027. The list holds 364 reports of nine of them: Alexander, Enzi, Gardner, Harris, Jones, Loeffler, Perdue, Roberts and Udall. 2019 and 2020 will then have gaps too, unless the lake has them.
 - **What was landed stays in the lake.** A report that leaves eFD stays in raw under the landings that saw it, though not among the current rows of `reports`. The clean `duckdata.data.senate.financial_disclosures.reports` keeps it, with `is_listed` false.
 
@@ -31,7 +32,7 @@ Expiry is not exact, in either direction.
 
 | Case | Reports |
 |---|---|
-| Listed, but the address leads back to the search | 27 of 1,104 tried by 2027-01-01 at 00:29 UTC: Sessions 10, Isakson 7, McSally 5, and one each of five others, four of them candidates |
+| Listed, but the address leads back to the search | 190: 173 of the 521 under *candidate*, 10 of them by Sessions, and 17 of the 1,300 under *former Senator*: all 7 of Isakson and all 6 of McSally, 2 of Butler, 1 each of Inhofe and Loeffler. None under *Senator* |
 | Still listed and open though the Senator left in January 2018 | Franken: 4 paper reports of 2012 and 2013. His later ones are gone |
 | Still listed though the Senator left in April 2018 | Cochran: 33 paper reports of 2012 and 2013, the later ones gone too |
 | Kept by a later candidacy | Sessions left in February 2017 and is listed as a candidate, for his run of 2020 |
@@ -40,7 +41,17 @@ Why the paper reports of 2012 and 2013 outlive the rule is not known. The report
 
 ## Candidates
 
-Losing candidates' reports go [one year after the candidacy](https://www.law.cornell.edu/uscode/text/5/13107). So the number of candidates is a picture of the last two elections, not a series: 2, 2 and 5 names filed in 2014 to 2016, 39 in 2023, 75 in 2024, 67 in 2025 and 105 in 2026.
+Losing candidates' reports go [one year after the candidacy](https://www.law.cornell.edu/uscode/text/5/13107). So the list is a picture of the last two elections, not a series: 2, 2 and 5 names filed in 2014 to 2016, 39 in 2023, 75 in 2024, 67 in 2025 and 105 in 2026. **And the content is of the last one only**: the reports of the losers of 2024 are still listed but no longer open.
+
+| Filed in | Listed under *candidate* | Open | Do not open |
+|---|---:|---:|---:|
+| 2014 to 2021 | 26 | 12 | 14 |
+| 2022 | 16 | 5 | 11 |
+| 2023 | 58 | 9 | 49 |
+| 2024 | 125 | 26 | 99 |
+| 2025 | 110 | 110 | 0 |
+| 2026 | 186 | 186 | 0 |
+
 
 - A few old ones remain: 11 names whose last report is from before 2023 (Sessions aside).
 - **Candidates who won are not under "candidate".** Their candidate reports move with them: of 651 reports with a title beginning `Candidate Report`, 506 are under *candidate*, 119 under *Senator* and 26 under *former Senator*.
