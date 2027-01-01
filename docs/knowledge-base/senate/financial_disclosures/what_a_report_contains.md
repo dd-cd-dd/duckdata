@@ -1,6 +1,6 @@
 # What a report contains
 
-Parts 1 to 10 of an annual, new filer, candidate or termination report: what the rules ask for, how the page shows it, and the values found. PTRs have [a file of their own](periodic_transactions.md). Page numbers are the printed ones of the Ethics Committee's [instructions for calendar year 2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf).
+Parts 1 to 10 of an annual, new filer, candidate or termination report: what the rules ask for, how the page shows it, and the values found. PTRs have [a file of their own](periodic_transactions.md). Each Part is [a clean table](clean_tables.md#parts-of-annual-reports), and `annual_report_parts` has the answers. Page numbers are the printed ones of the Ethics Committee's [instructions for calendar year 2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf).
 
 Counts are of the 282 online annual-type reports held on 2027-01-01 at 00:29 UTC, filed 2014 to 2026. They are mostly of former Senators and candidates, whose pages were read first, so **shares here are not those of the whole Senate**.
 
@@ -148,8 +148,8 @@ Rent is **gross**, before mortgage and costs (p. 30).
 | Lines held | 7,352 on 82 reports | 5,356 on 162 reports |
 | Missing field | `Asset Type` | `Asset Type` |
 
-- **Do not add 4a to the PTRs**: 6,998 of its 7,352 lines equal a line of a PTR held, in filer, date, asset, owner, type and band.
-- **4b does not repeat online PTRs**: none of 5,108 distinct lines does. For a filer with paper PTRs it may repeat those.
+- **Do not add 4a to the PTRs**: of the filers whose online PTRs are all held, 10,381 of 10,381 lines equal a line of a PTR, in filer, date, asset, owner, type and band. Counted on 2027-01-01 at 02:26 UTC.
+- **4b hardly repeats online PTRs**: 61 of 7,258 lines of the same filers do. For a filer with paper PTRs it may repeat those.
 
 ## Part 5: gifts
 

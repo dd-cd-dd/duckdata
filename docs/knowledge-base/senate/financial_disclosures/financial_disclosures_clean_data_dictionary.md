@@ -1,6 +1,6 @@
 # Senate financial disclosure reports: clean tables data dictionary (`duckdata.data.senate.financial_disclosures.*`)
 
-Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and comments: [V47](../../../../incubator/V47__data_senate_financial_disclosures.sql), [V48](../../../../incubator/V48__data_senate_ptr_transactions.sql). Counts are of the list read on 2026-12-31. "With its page" means that the value comes from the report's page: null where `page_status` is not `held`.
+Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and comments: [V47](../../../../incubator/V47__data_senate_financial_disclosures.sql), [V48](../../../../incubator/V48__data_senate_ptr_transactions.sql), [V49](../../../../incubator/V49__data_senate_annual_report_parts.sql). Counts are of the list read on 2026-12-31. "With its page" means that the value comes from the report's page: null where `page_status` is not `held`.
 
 ## Tables
 
@@ -9,6 +9,18 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | [`duckdata.data.senate.financial_disclosures.reports`](#duckdatadatasenatefinancial_disclosuresreports) | One row per report that any landing of the list names: `report_id`. | 5,745 | `reports`, `searches`, `report_pages`, `reports_not_opened` |
 | [`duckdata.data.senate.financial_disclosures.ptr_reports`](#duckdatadatasenatefinancial_disclosuresptr_reports) | One row per periodic transaction report (PTR) of `reports`, read or not: `report_id`. | 2,448 | `reports`, `report_pages` |
 | [`duckdata.data.senate.financial_disclosures.ptr_transactions`](#duckdatadatasenatefinancial_disclosuresptr_transactions) | One row per trade on a PTR filed online whose page is held: (`report_id`, `line_no`). | 9,698 from the first 890 of 1,843 PTRs online | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.annual_reports`](#duckdatadatasenatefinancial_disclosuresannual_reports) | One row per annual, new filer, candidate or termination report of `reports`, read or not: `report_id`. | 2,476 | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.annual_report_parts`](#duckdatadatasenatefinancial_disclosuresannual_report_parts) | One row per Part of each of them whose page was read: (`report_id`, `part`). | 11,429 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.honoraria`](#duckdatadatasenatefinancial_disclosureshonoraria) | One row per line of Part 1: (`report_id`, `line_no`). | 1,546 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.earned_income`](#duckdatadatasenatefinancial_disclosuresearned_income) | One row per line of Part 2: (`report_id`, `line_no`). | 2,282 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.assets`](#duckdatadatasenatefinancial_disclosuresassets) | One row per line of Part 3: (`report_id`, `line_no`). | 67,573 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.annual_transactions`](#duckdatadatasenatefinancial_disclosuresannual_transactions) | One row per line of Parts 4a and 4b: (`report_id`, `part`, `line_no`). | 29,260 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.gifts`](#duckdatadatasenatefinancial_disclosuresgifts) | One row per line of Part 5: (`report_id`, `line_no`). | 56 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.travel`](#duckdatadatasenatefinancial_disclosurestravel) | One row per line of Part 6: (`report_id`, `line_no`). | 186 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.liabilities`](#duckdatadatasenatefinancial_disclosuresliabilities) | One row per line of Part 7: (`report_id`, `line_no`). | 2,031 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.positions`](#duckdatadatasenatefinancial_disclosurespositions) | One row per line of Part 8: (`report_id`, `line_no`). | 2,384 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.agreements`](#duckdatadatasenatefinancial_disclosuresagreements) | One row per line of Part 9: (`report_id`, `line_no`). | 1,077 from 1,039 reports read | `report_pages`, `reports` |
+| [`duckdata.data.senate.financial_disclosures.compensation`](#duckdatadatasenatefinancial_disclosurescompensation) | One row per line of Part 10: (`report_id`, `line_no`). | 926 from 1,039 reports read | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.extension_notices`](#duckdatadatasenatefinancial_disclosuresextension_notices) | One row per notice made online whose page is held: `report_id`. | 752 when all are held | `report_pages`, `reports` |
 | [`duckdata.data.senate.financial_disclosures.report_files`](#duckdatadatasenatefinancial_disclosuresreport_files) | One row per file that a page held shows: `document_id`. | One per image or attachment | `report_pages`, `documents` |
 | [`duckdata.data.senate.financial_disclosures.report_texts`](#duckdatadatasenatefinancial_disclosuresreport_texts) | One row per report filed online whose page is held: `report_id`. | 4,630 less those that do not open | `report_pages` |
@@ -137,6 +149,227 @@ Counts are of the 9,698 rows from pages landed by 2027-01-01 02:07 UTC: all PTRs
 | `crypto_platform` | varchar | Cryptocurrency. | `Exchange/Platform`: `OTC`. |
 | `filer_name`, `bioguide_id`, `state_code`, `date_filed`, `url` | as in `reports` | As in `reports`. | Of the report. |
 | `is_amendment`, `amendment_no`, `amends_report_id`, `is_superseded` | as in `reports` | As in `reports`. | Of the report. An amendment repeats the trades it does not change: count with `is_superseded is not true`. |
+
+## `duckdata.data.senate.financial_disclosures.annual_reports`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | Key: joins reports, annual_report_parts and the tables of the Parts. |
+| `parse_status` | varchar | Always. | `parsed`: every line of every Part is a row. `inconsistent`: so it is, but a number on the page is missing or there twice. `partial`: at least one Part could not be read. `failed`: none. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#parts-of-annual-reports). |
+| `parse_error` | varchar | All but `parsed`, of reports read. | Each Part with what is odd: `Part 3: 5 follows 3`. |
+| `line_count` | bigint | Reports read. | Lines in the tables of its Parts, together. |
+| `title` | varchar | Always. | As in reports. |
+| `report_date` | date | New filer and termination reports with a day in the title. | As in `reports`. |
+| `amendment_no` | bigint | Amendments online. | As in `reports`. |
+| `amends_report_id` | varchar | As in `reports`. | The version before it. [Rule](clean_tables.md#versions-of-a-report). |
+| `amended_by_report_id` | varchar | As in `reports`. | The version after it. |
+| `attachment_count` | bigint | With its page. | Files attached; `report_files` has them. |
+| `filer_comments` | varchar | Few reports. | Comments at the end of the report, as one line. |
+| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `date_filed`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
+
+## `duckdata.data.senate.financial_disclosures.annual_report_parts`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | The report: joins annual_reports and reports; key with part. |
+| `part` | varchar | Always. | 1, 2, 3, 4a, 4b, 5, 6, 7, 8, 9 or 10. |
+| `part_name` | varchar | Always. | Heading of the Part: Assets, Liabilities, ... |
+| `answer` | varchar | Null for `4a`, which asks nothing, and where the Part failed. | `Yes`: lines follow. `No`: the filer declares to have nothing. `Not required`: 4b, 5 and 6 of candidates and new filers. `This is not my first report.`: 10. |
+| `line_count` | bigint | Null where the Part failed. | Its rows in the table of the Part. 0 for 4a may mean no trades or not asked: see `report_kind`. |
+| `parse_status` | varchar | Always. | parsed, inconsistent or failed. |
+| `parse_error` | varchar | All but `parsed`. | `5 follows 3`, or the line and the cell that could not be read. |
+| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `date_filed`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
+
+## Tables of the Parts of annual reports
+
+`honoraria`, `earned_income`, `assets`, `annual_transactions`, `gifts`, `travel`, `liabilities`, `positions`, `agreements`, `compensation`: a row per line of a Part. Counts below are from the 1,039 reports whose pages were held on 2027-01-01 at 02:26 UTC, mostly of former Senators, candidates and the years to 2018. All have these columns beside their own:
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `report_id` | varchar | Always. | The report whose page has the line. Joins `annual_reports`, `annual_report_parts` and `reports`. Key with `line_no`, in `annual_transactions` with `part` too. |
+| `line_no` | bigint | Always. | Place in the table on the page, from 1 at the top. |
+| `item_no` | bigint | Always. Not in `assets` (`asset_no`) and `annual_transactions` (`transaction_no`). | `#` on the page. Equal to `line_no`, but for travel on a few pages that number every trip 1. |
+| `is_flagged` | boolean | Always. Not in `assets` and `annual_transactions`. | The page has a flag at the line, `Review before filing`: the form's warning to the filer, still there when it was filed. What it is about is not said. |
+| `filer_name`, `bioguide_id`, `state_code` | varchar | As in `reports`. | Who filed the report. |
+| `report_kind`, `report_year` | varchar, bigint | `report_year` always in these tables so far. | As in `reports`. A candidate's income covers [more than a year](what_a_report_contains.md#which-report-holds-which-part). |
+| `date_filed` | date | Always. | As in `reports`. |
+| `is_amendment`, `is_superseded` | boolean | `is_superseded` is null where unclear. | As in `reports`. Keep `is_superseded is not true`: an amendment repeats every line. |
+| `url` | varchar | Always. | Address of the page. |
+
+## `duckdata.data.senate.financial_disclosures.honoraria`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `payment_date` | date | Always. | Date on the page. One is of 2106: slips of the filer are kept. |
+| `activity` | varchar | Always. | Appearance, Speech or Article. |
+| `amount` | double | Always. | Exact, in dollars. |
+| `payer_name` | varchar | On all so far. | Who paid. |
+| `payer_location` | varchar | On all so far. | City and state or country, as typed. |
+| `recipient` | varchar | Always. | `A Charity`, `Self` or `Spouse`. [The charity is never named](what_a_report_contains.md#part-1-honoraria). |
+| `comment` | varchar | 16. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.earned_income`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `recipient` | varchar | Always. | Who was paid: Self or Spouse. |
+| `income_type` | varchar | Always. | `Salary`, `Retirement`, `Royalties (Advance)`, or `Other (...)` with the filer's word. |
+| `payer_name` | varchar | On all so far. | Who paid. |
+| `payer_location` | varchar | On all so far. | City and state or country, as typed. |
+| `amount` | varchar | Always. | As written: `$9,500.00` for the filer, always `> $1,000` for a spouse. |
+| `amount_low` | double | Always. | That figure. 1,000 for `> $1,000`, which the income is above. |
+| `amount_high` | double | All of the filer, none of a spouse. | The same figure. |
+| `comment` | varchar | 161. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.assets`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `asset_no` | varchar | Always. | Number on the page, a text: `2.1` is held in `2`, `2.1.4` in `2.1`. Not a key: [a few pages skip or repeat one](clean_tables.md#parts-of-annual-reports). |
+| `parent_asset_no` | varchar | Holdings. | `asset_no` of the line it is held in. On a few pages that line is missing. |
+| `has_holdings` | boolean | Always. | Other lines are held in it: an account, a company, a trust. Nearly all such lines have no value of their own. |
+| `ticker` | varchar | About half. | The symbol, where the filer picked the asset from the form's list. |
+| `asset_name` | varchar | All but lines left empty. | As the filer has it, without the ticker that the page puts before it. |
+| `asset_category` | varchar | Always. | `Corporate Securities`, `Mutual Funds`, `Bank Deposit`, ...: [the group](what_a_report_contains.md#types-of-asset). |
+| `asset_type` | varchar | Categories that have types. | `Stock`, `Mutual Fund`, `IRA`, `Residential`, ...: the kind within the group. |
+| `owner` | varchar | Always. | Self, Spouse, Joint or Child, seen from the filer. |
+| `value` | varchar | All but lines with `--`, mostly accounts. | [Band](what_a_report_contains.md#bands) as written, `Unascertainable`, or `Over $1,000,000 and held independently by spouse or dependent child`. |
+| `value_low` | bigint | As `value`, but not `Unascertainable`. | Lower bound in dollars. 0 for `None (or less than $1,001)`; 1,000,000 for `Over $1,000,000 ...`, which the value is above. |
+| `value_high` | bigint | As `value_low`, but not for a band that is open. | Upper bound in dollars. 1,000 for `None (or less than $1,001)`. |
+| `income_types` | varchar | Where the filer ticked any. | As listed, one text: `Dividends, Capital Gains, Other (Return of Capital)`. |
+| `income` | varchar | All but lines left empty, or with an exact amount only. | Band for all its income types together. |
+| `income_low` | bigint | As `income`. | Lower bound in dollars. 0 for `None (or less than $201)`. |
+| `income_high` | bigint | As `income`, but not for a band that is open. | Upper bound in dollars. |
+| `income_other_amount` | double | All lines with a type `Other (...)`. | Exact income of that type, which the page writes `Other $5,501.00` beside or in place of a band. One is below zero. The page does not say whether the band includes it: some bands do by their size, some cannot. |
+| `account_types` | varchar | Bank deposits. | `Type`: `Checking, Savings`. |
+| `company` | varchar | 3,465. | Company, of business entities, non-public stock and receivables. |
+| `institution` | varchar | 648. | Institution, of education savings plans. |
+| `provider` | varchar | 606. | Provider, of annuities and life insurance. |
+| `debtor` | varchar | 101. | Debtor, of receivables from a person. |
+| `asset_location` | varchar | Bank deposits, real estate, farms, business entities, non-public stock, funds, `Other`. | The place in parentheses: `Edina, MN`, `Fairmont, West Virginia`. |
+| `asset_description` | varchar | Property, funds, companies, `Other`. | `Description`, without the place after it. |
+| `bond_coupon` | varchar | 3,884. | Rate/Coupon as typed, of bonds: 5.0%, 3.25. |
+| `bond_coupon_percent` | double | 3,266. | That rate in percent. |
+| `bond_maturity` | varchar | 3,884. | Matures as typed: 12/01/2029, 9/15/29. |
+| `bond_maturity_date` | date | 3,838. | That day, a year of two digits taken as 20xx. |
+| `option_type` | varchar | 601. | Put, Call or Neither, of stock options. |
+| `option_strike_price` | double | 601. | Strike price of an option in dollars. |
+| `option_expiry` | varchar | 601. | Expires as typed, of stock options. |
+| `option_expiry_date` | date | 599. | That day, read as bond_maturity_date is. |
+| `crypto_platform` | varchar | 45. | Exchange/Platform, of cryptocurrency. |
+| `work_title` | varchar | 3. | Title, of book publishing rights. |
+| `publisher` | varchar | 3. | Publisher, of those rights. |
+| `comment` | varchar | 5,440. | Filer comment, under the name. |
+
+## `duckdata.data.senate.financial_disclosures.annual_transactions`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `part` | varchar | Always. | `4a`: copied by eFD from the filer's online PTRs. `4b`: entered by the filer, trades that are not in 4a. |
+| `transaction_no` | bigint | Always. | `#` on the page. |
+| `transaction_date` | date | Always. | As the filer gives it. Two in 4b are of the years 217 and 2108. |
+| `owner` | varchar | Always. | Self, Joint, Spouse or Child, seen from the filer. |
+| `transaction_type` | varchar | Always. | Purchase, Sale (Full), Sale (Partial) or Exchange. |
+| `ticker` | varchar | 22,810. | As on the page, of its day; of an exchange the asset given. |
+| `asset_name` | varchar | Always. | As the filer has it; of an exchange the asset given. |
+| `amount` | varchar | Always. | Band as on the page: $1,001 - $15,000. |
+| `amount_low` | bigint | Always. | Lower bound of the band in dollars; of Over $50,000,000 that figure. |
+| `amount_high` | bigint | On all so far. | Upper bound of the band in dollars. |
+| `comment` | varchar | 3,568. | The filer's words. |
+| `received_ticker` | varchar | 65. | Of the asset received in an exchange. |
+| `received_asset_name` | varchar | 72. | Asset received in an exchange. |
+| `bond_coupon` | varchar | 818. | Rate/Coupon as typed, of bonds: 5.0%, 3.25. |
+| `bond_coupon_percent` | double | 756. | That rate in percent. |
+| `bond_maturity` | varchar | 818. | Matures as typed: 12/01/2029, 9/15/29. |
+| `bond_maturity_date` | date | 818. | That day, a year of two digits taken as 20xx. |
+| `option_type` | varchar | 90. | Put, Call or Neither, of stock options. |
+| `option_strike_price` | double | 90. | Strike price of an option in dollars. |
+| `option_expiry` | varchar | 90. | Expires as typed, of stock options. |
+| `option_expiry_date` | date | 90. | That day, read as bond_maturity_date is. |
+| `company` | varchar | 135. | Company, of non-public stock and some others. |
+| `company_location` | varchar | 127. | Place in parentheses after the company: Philadelphia, PA. |
+| `asset_description` | varchar | 131. | Description, mostly of non-public stock. |
+| `crypto_platform` | varchar | None yet. | `Exchange/Platform`, as in `ptr_transactions`. |
+
+## `duckdata.data.senate.financial_disclosures.gifts`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `gift_date` | date | Always. | Date on the page. |
+| `recipient` | varchar | Always. | Self, Spouse or a dependent child. |
+| `gift` | varchar | Always. | What was given, in the filer's words. |
+| `gift_value` | double | Always. | Exact, in dollars. |
+| `donor_name` | varchar | On all so far. | Who gave it. |
+| `donor_location` | varchar | On all so far. | City and state or country, as typed. |
+| `comment` | varchar | None so far. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.travel`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `travel_dates` | varchar | Always. | As on the page: 02/19/2016 to 02/22/2016. |
+| `start_date` | date | Always. | First day. |
+| `end_date` | date | All but trips with one day given. | Last day. |
+| `travelers` | varchar | Always. | Self, Spouse, Dependent Child: all who went. |
+| `travel_type` | varchar | Always. | Outside activity, Privately-Sponsored, Personal friendship, ... |
+| `itinerary` | varchar | On all so far. | In the filer's words: DC to Tokyo, Japan and return. |
+| `reimbursed_for` | varchar | On all so far. | In the filer's words: Airfare, Lodging, Meals. |
+| `amount` | double | Few. | The amount under `Reimbursed For`, which the form does not ask for. |
+| `payer_name` | varchar | On all so far. | Who paid. |
+| `payer_location` | varchar | On all so far. | City and state or country, as typed. |
+| `comment` | varchar | 93. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.liabilities`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `incurred_year` | bigint | Always. | Year the debt was incurred. |
+| `debtor` | varchar | Always. | Self, Spouse, Joint or Child. |
+| `liability_type` | varchar | Always. | `Mortgage`, `Line of Credit`, `Promissory Note`, ..., or `Other (...)` with the filer's word. |
+| `points` | varchar | 1,146. | Points paid, as typed: 0, None, .375. |
+| `rate` | varchar | On all so far. | As on the page, which adds the sign to what was typed: `3.375%`, `Prime+2.75%`, `variable%`. |
+| `rate_percent` | double | Where the rate is one number. | That number. |
+| `term` | varchar | All but a few. | As typed: `30 years`, `30`, `On Demand`. |
+| `amount` | varchar | Always. | [Band](what_a_report_contains.md#bands) as written. The highest owed in the period. |
+| `amount_low` | bigint | On all so far. | Lower bound in dollars. 1,000,000 for `Over $1,000,000 (asset held independently by spouse or dependent child)`. |
+| `amount_high` | bigint | All but those of an open band. | Upper bound in dollars. |
+| `creditor_name` | varchar | On all so far. | Who is owed. |
+| `creditor_location` | varchar | On all so far. | City and state or country, as typed. |
+| `comment` | varchar | 615. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.positions`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `position_dates` | varchar | Always. | As on the page: Jan 2015 to present. |
+| `start_month` | date | Always. | First day of the month it began. |
+| `end_month` | date | Positions that ended. | First day of the month it ended. |
+| `is_current` | boolean | Always. | The page says to present, as of the day of filing. |
+| `position_held` | varchar | Always. | Director, Trustee, ..., or Other (in the filer's words). |
+| `entity_name` | varchar | On all so far. | Where it was held. |
+| `entity_location` | varchar | On all so far. | City and state or country, as typed. |
+| `entity_type` | varchar | Always. | Corporation, Nonprofit Organization, ..., or Other (...). |
+| `comment` | varchar | 345. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.agreements`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `agreement_month` | date | Always. | First day of the month on the page: Jul 2009. |
+| `party_name` | varchar | On all so far. | Other party. |
+| `party_location` | varchar | On all so far. | City and state or country, as typed. |
+| `agreement_type` | varchar | Always. | Royalty Agreement, ..., or Other (in the filer's words). |
+| `terms` | varchar | On all so far. | Status and terms, in the filer's words. |
+| `comment` | varchar | 5. | The filer's words. |
+
+## `duckdata.data.senate.financial_disclosures.compensation`
+
+| Field | Type | Presence | Semantics |
+|---|---|---|---|
+| `source_name` | varchar | On all so far. | Who paid, or was served. |
+| `source_location` | varchar | On all so far. | City and state or country, as typed. |
+| `duties` | varchar | On all so far. | What the filer did, in their words. |
+| `comment` | varchar | 17. | The filer's words. |
 
 ## `duckdata.data.senate.financial_disclosures.extension_notices`
 
