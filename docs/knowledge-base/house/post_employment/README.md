@@ -5,7 +5,7 @@ Who left the House of Representatives since November 2007, from which office, an
 | Aspect | Value |
 |---|---|
 | Unit | A notification: one person leaving one office. A person who leaves two offices has two |
-| Producer | The [Clerk of the House](https://disclosures-clerk.house.gov/PostEmploymentNotification), under [2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-sec4702.htm) |
+| Producer | The [Clerk of the House](https://disclosures-clerk.house.gov/PostEmploymentNotification), under [2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-subchapI-sec4702.htm) |
 | Tables | Clean: `duckdata.data.house.post_employment.notifications`. Raw: `notifications_txt` and `notifications_xml` in `duckdata.raw.house.post_employment`, one list in two formats |
 | Time span | Left from 2007-11-26 to 2026-12-03 |
 | Size | 5,291 rows, 5,249 names as typed. About 680 rows are Members |
@@ -46,10 +46,11 @@ The Senate's counterpart is [`senate/post_employment`](../../senate/post_employm
 | Document | What it covers |
 |---|---|
 | [18 U.S.C. 207](https://www.govinfo.gov/content/pkg/USCODE-2024-title18/html/USCODE-2024-title18-partI-chap11-sec207.htm) | The restrictions. Subsection (e) is the legislative branch |
-| [2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-sec4702.htm) | The notices and their posting online |
+| [2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-subchapI-sec4702.htm) | The notices and their posting online |
 | [Public Law 110-81](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm) | The Honest Leadership and Open Government Act of 2007, which created both and dates them |
 | [Clerk's page](https://disclosures-clerk.house.gov/PostEmploymentNotification) | The list, a search, and whom to ask |
 | [Ethics Committee memo for staff, December 2026](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf), [for Members and officers](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-Member-and-Officer-2026.pdf) | The guidance in force, with examples |
 | Memos of 2024 [for staff](https://ethics.house.gov/wp-content/uploads/2024/12/FINAL-Post-Employment-for-Staff.pdf), [for Members](https://ethics.house.gov/wp-content/uploads/2024/12/FINAL-Post-Employment-Member-2024.pdf) | The same a Congress earlier |
+| [Annual pay memo, 2026](https://ethics.house.gov/wp-content/uploads/2026/01/2026-Annual-Pay-Memo.pdf) | The thresholds of the year, also for the House's support offices |
 | [House Ethics Manual: post-employment restrictions](https://ethics.house.gov/manual/post-employment-restrictions/) | The rules as of 2008, with that year's thresholds |
 | [CRS RL31126](https://www.senate.gov/reference/resources/pdf/RL31126.pdf) | Lobbying Congress: the rules on lobbyists and on former Members and staff |

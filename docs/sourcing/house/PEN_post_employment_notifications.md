@@ -84,7 +84,7 @@ The source states no totals to check against.
 | Aspect | Detail |
 |---|---|
 | Update frequency | Not stated. The ZIP was stamped 2026-12-31 15:11 UTC the day it was first seen |
-| Lag | About two months for staff, by that one list: its last staff member left on 2026-10-23. Two Members who left later are in it ([lag](../../knowledge-base/house/post_employment/who_is_listed.md#lag)) |
+| Lag | About two months for staff, by that one list: its last staff member left on 2026-10-25. Two Members who left later are in it ([lag](../../knowledge-base/house/post_employment/who_is_listed.md#lag)) |
 | Revised in place | Possible and not marked: compare two landings |
 | Removed | Not known to happen |
 | Change detection | The rows |

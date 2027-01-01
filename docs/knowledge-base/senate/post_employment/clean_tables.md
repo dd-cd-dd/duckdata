@@ -6,7 +6,7 @@ Why `duckdata.data.senate.post_employment` has its shape, how overlapping report
 
 | Table | What for |
 |---|---|
-| `notifications` | One row per person, office and day of leaving. Count and join this one. Its columns are those of the [House's](../../house/post_employment/clean_tables.md), so the two can be read as one with `union all by name` |
+| `notifications` | One row per person, office and day of leaving. Count and join this one. Its columns are those of the [House's](../../house/post_employment/clean_tables.md), so the two can be read as one with `union all by name`; compare them by `restriction_start_date` or `eligibility_date` |
 | `report_entries` | Each line of each report as it reads there, with the `notification_id` it tells of |
 | `reports` | The links to the yearly reports, the dead ones too |
 | `web_pages` | The text of the front page and of each report's page |
@@ -31,11 +31,12 @@ Two others stay two rows each, as archives have both: Baker of Senator Cotton's 
 
 | Column | From |
 |---|---|
-| `termination_date` | `begin_date`, the first day of the restriction. The Senate gives no other day of leaving. For a Senator whose term ended it is mostly the last day of the term: 94 of 121 |
+| `termination_date` | `begin_date`, the first day of the restriction. The Senate gives no other day of leaving. For staff it is the day after the last; for 98 of 121 Senators it is the last day in office itself ([cases](reports_and_coverage.md#dates)) |
+| `restriction_start_date` | The same day. In the House's table it is the day after `termination_date`, so this column means the same in both |
 | `restriction_end_date` | `end_date`, the last day of the restriction |
 | `eligibility_date` | The day after. The [House](../../house/post_employment/clean_tables.md) publishes this one |
 
-- **One end is no day:** `02/29/2009` for Robert Hammond. The three columns and `is_in_force` are null there, and `end_date_as_published` has the text. Nothing is put in its place.
+- **One end is no day:** `02/29/2009` for Robert Hammond. `restriction_end_date`, `eligibility_date`, `restriction_days` and `is_in_force` are null there, and each build warns of it, and `end_date_as_published` has the text. Nothing is put in its place.
 - **Two periods are short,** as published: 354 days for Scott McCandless, 362 for Soncera Berry.
 
 ## Who is a Senator
@@ -44,7 +45,7 @@ The source does not say, but the period does: [two years](https://www.govinfo.go
 
 | `person_kind` | `member_known_by` | Rows | Rule |
 |---|---|---:|---|
-| `member` | `two years` | 120 | The build refuses a two-year row whose office is not of the same last name |
+| `member` | `two years` | 120 | The months between the two dates as published, so that an end that is no day counts too. The build refuses a two-year row whose office is not of the same last name |
 | `vice president` | `two years` | 2 | Biden in 2017 and Pence in 2021, marked `*`: notification not required by statute |
 | `member` | `own office` | 1 | Trent Lott, who left in December 2007. The two years are for those who left from 2007-12-31 on ([Public Law 110-81, section 105](https://www.govinfo.gov/content/pkg/PLAW-110publ81/html/PLAW-110publ81.htm)) |
 | `officer or employee` | null | 4,159 | Everybody else. The reports do not tell the two apart |
@@ -58,8 +59,8 @@ Christopher Harris and Tamia Booker share a Senator's last name and have one yea
 | Kind | Rows | Also filled |
 |---|---:|---|
 | `member` | 2,277 | The Senator's last name; the state or first initial, where the name has one to tell two Senators apart |
-| `committee` | 1,765 | `committee_name`; `committee_code` where the committee exists; `office_party`: `D`, `R`, or `N` for neither side; the Senator, where the staff were a member's own (`JUDGRAHAM`) |
-| `leadership` | 202 | `office_party` where given |
+| `committee` | 1,765 | `committee_name`; `committee_code` where the committee exists; `office_party`: `D`, `R`, or `N` [as published](names_and_offices.md#parentheses); the Senator, where the staff were a member's own (`JUDGRAHAM`) |
+| `leadership` | 202 | `leadership_office`, one name for all spellings, a leader's consultants included: `Minority Leader` 52, `Majority Leader` 49, ten more; `office_party` where given |
 | `vice president` | 26 | The Vice President's name where given |
 | `administration` | 10 | |
 | `other` | 2 | `PRIOR FED AGENCY` |
@@ -74,7 +75,12 @@ Christopher Harris and Tamia Booker share a Senator's last name and have one yea
 **Senators to `senate.members`,** by last name, first initial and the day: 120 of 121 find one. Mitt Romney is published as `Willard Mitt`.
 
 ```sql
-select n.person_name, n.termination_date, min(k.bioguide_id) as bioguide_id
+select
+    n.person_name, n.termination_date,
+    coalesce(
+        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)),
+        min(k.bioguide_id)
+    ) as bioguide_id
 from duckdata.data.senate.post_employment.notifications as n
 left join duckdata.data.house.members.name_keys as k
     on k.chamber = n.chamber
@@ -88,9 +94,37 @@ having count(distinct k.bioguide_id) = 1
 order by n.termination_date desc;
 ```
 
-The name keys of both chambers are in `house.members`. Where the first names decide between two, take the identifier from the rows that the filter keeps.
+The name keys of both chambers are in `house.members`. For Scott Brown the first name decides, as Sherrod Brown sat beside him.
 
-**Staff to their Senator:** the same join on `office_member_last_name_key`, and on `office_state` and `office_member_first_name` where they are filled.
+**Staff to their Senator.** Staff stay on the payroll for [60 days or more](reports_and_coverage.md#displaced-staff) after their Senator has gone: with 5 days in place of 70, 286 would find nobody.
+
+```sql
+select
+    n.person_name, n.office_name, n.termination_date,
+    coalesce(
+        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)),
+        min(k.bioguide_id)
+    ) as office_bioguide_id
+from duckdata.data.senate.post_employment.notifications as n
+inner join duckdata.data.house.members.name_keys as k
+    on k.chamber = n.chamber
+    and list_contains(k.last_name_keys, n.office_member_last_name_key)
+    and (
+        n.office_member_first_name is null
+        or list_contains(k.first_initials, lower(n.office_member_first_name[1]))
+        or list_contains(k.first_name_keys, n.office_member_first_name_key)
+    )
+    and (n.office_state is null or k.state = n.office_state)
+    and n.termination_date > k.valid_from
+    and n.termination_date <= k.valid_to + 70
+where n.person_kind = 'officer or employee' and n.office_kind = 'member'
+group by n.notification_id, n.person_name, n.office_name, n.termination_date
+having count(distinct k.bioguide_id) = 1
+    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)) = 1
+order by n.termination_date desc, n.person_name;
+```
+
+It finds 2,138 of 2,156. Three left offices whose Senator had gone longer before (Baucus, Bayh, Rockefeller). 15 fit two Senators of one name who sat together: Scott of Florida and of South Carolina (10), and Johnson of South Dakota and of Wisconsin (5). Nothing in the reports tells them apart.
 
 **Committees** join `senate.members.committees` on `committee_code`: all 21 codes are there.
 
@@ -131,6 +165,7 @@ just build senate post_employment
 |---|---|---|
 | `is empty: just scrape ...` | Reports that have never landed | Run the command it gives |
 | `people = lines` | A report with other lines than the list says it has people | The landing is not whole. Scrape again with `--from-scratch` |
+| `has no month and year` | A last day not written `MM/DD/YYYY` | Read the line in raw. Its length tells a Senator from staff, so a rule is needed |
 | `is no day` | A first day that the calendar has not | Read the line in raw. A rule is needed, as the day is part of the key |
 | `unique_key` | One person, office and day twice in one report | Read the lines in raw |
 | `two_years_are_a_senators` | Two years for somebody whose office has another name | A Senator listed under another office, or a typing error. Read the page |
@@ -138,7 +173,7 @@ just build senate post_employment
 | `name_in_parts` | A name with no letters in its first or last part | Read the line in raw |
 | `pages = reports` | A report with people but without its page, or no front page | Scrape again with `--from-scratch` |
 
-A warning that names `unclassified` offices refuses nothing. Add each to the patterns in `_post_employment.py`.
+Two warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose last day is no day: Hammond's, on every build.
 
 ## Deliberately left out
 

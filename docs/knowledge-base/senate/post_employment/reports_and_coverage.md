@@ -74,7 +74,10 @@ The report of 2026 was changed on 2026-12-31, and its latest period begins on 20
 
 ## Dates
 
-- **`begin_date` is the first day barred.** For staff and for who resigns, that is the day after the last day: 21 of the 22 Senators who left in mid-term begin one day after the day on record, one two days after. A term that ran out ends on 3 January, and the period begins that same day, for 98 Senators.
+- **`begin_date` is the first day barred.** For staff it is the day after the last day. For Senators it depends, by [their days on record](#senators-against-the-record):
+  - The term ran out on 3 January: the period begins that same day, for 88.
+  - Nine appointees whose appointment ended on another day, Burris and McSally among them, and Salazar, who resigned: that same day too.
+  - The other 23, who resigned or, as Goodwin, Butler and Helmy, had been appointed: the day after for 22, two days after for Vance.
 - **`end_date` is the last day barred:** a year less a day after `begin_date` on 4,145 separations, two years less a day on 122.
 - **Days 1 and 16 are common,** as the payroll is twice a month.
 - **The clean table's `termination_date` is `begin_date`,** so for staff it is a day after the last day, where the House's is the last day itself.
@@ -111,7 +114,7 @@ order by last;
 
 ### Senators against the record
 
-Compared with the community-kept [congress-legislators](https://unitedstates.github.io/congress-legislators/) lists, used for this check alone and not in the lake: 132 Senate services ended between November 2007 and the end of 2026.
+Compared with the community-kept [congress-legislators](https://github.com/unitedstates/congress-legislators) lists, used for this check alone and not in the lake: 132 Senate services ended between November 2007 and the end of 2026.
 
 | | Number | |
 |---|---:|---|
@@ -125,10 +128,10 @@ So for Senators the list is complete. For staff there is nothing public to compa
 
 Two rules keep Senate staff on the payroll after their job is gone, so they appear here up to two months after it ended:
 
-- **Change of chairman or ranking member, or a Senator who lost re-election:** staff certified as displaced are paid for up to 60 days or until they find other work ([Senate Manual, section 96](https://www.govinfo.gov/content/pkg/SMAN-110/html/SMAN-110-pg168.htm)).
-- **A Senator who dies or resigns:** the staff close the office, for up to 60 days ([section 95](https://www.govinfo.gov/content/pkg/SMAN-110/html/SMAN-110-pg165.htm)).
+- **Who employed them is gone:** staff certified as displaced are paid for up to 60 days or until they find other work ([Senate Manual, 118th Congress](https://www.govinfo.gov/content/pkg/SMAN-118/pdf/SMAN-118.pdf), section 99). That covers a change of chairman, ranking member or leader, a Senator who lost re-election or whose seat is not filled when the next term begins, and a change of Sergeant at Arms or Secretary of the Senate.
+- **A Senator who dies or resigns:** the staff close the office, for up to 60 days, or longer where the Rules Committee allows it (section 98). Feinstein died on 2023-09-29, and eight of her staff have a period from 2023-12-05.
 
-Both are from the manual of the 110th Congress; whether they stand unchanged is unverified.
+The manual of the [110th Congress](https://www.govinfo.gov/content/pkg/SMAN-110/html/SMAN-110-pg168.htm) had the same as sections 95 and 96, but not yet for a seat that stays empty, the Sergeant at Arms or the Secretary.
 
 In the data (the link to the rule is our inference):
 
@@ -137,6 +140,6 @@ In the data (the link to the rule is our inference):
 
 ## One person, several separations
 
-- **A return starts again.** 238 first and last names recur among the separations. Mindy Myers and Eric Oman each have three.
+- **A return starts again.** 255 first and last names recur among the separations, 238 with the same middle name. Mindy Myers has four, Eric Oman three.
 - **Periods of one person can overlap,** in about 27 pairs: back in the Senate, and gone again within the year. The bar then runs to the later end.
 - **The same name is not the same person.** Senator Jon Tester, and Jon C Tester of Senator Crapo's staff.

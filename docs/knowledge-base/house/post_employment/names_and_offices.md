@@ -40,7 +40,7 @@ order by left_in;
 
 ## Offices
 
-`office_name` has 1,362 spellings, 1,339 once double spaces are made one (141 rows have them). Most are cut at 30 characters, as the payroll has them: `COMMITTEE ON FINANCIAL SERVICE`, `COMM OVERSIGHT & ACCOUNTABILIT`. Thirteen rows are longer, typed in full.
+`office_name` has 1,362 spellings, 1,339 once double spaces are made one (141 rows have them). Most are cut at 30 characters, as the payroll has them: `COMMITTEE ON FINANCIAL SERVICE`, `COMM OVERSIGHT & ACCOUNTABILIT`. Fourteen rows are longer, typed in full.
 
 | Kind | Rows, about | Looks like |
 |---|---:|---|
@@ -70,12 +70,12 @@ When a Member dies or resigns, the staff stay on the payroll until a successor i
 
 ### Support offices
 
-Staff of the Chief Administrative Office (123), Clerk (39), Legislative Counsel (24), Sergeant at Arms (23), General Counsel (16), Inspector General (13), Interparliamentary Affairs (10) and nine smaller offices: 270 rows. By the law their bar covers [their own office only](restrictions_and_thresholds.md#who-may-not-contact-whom).
+Staff of the Chief Administrative Office (123), Clerk (39), Legislative Counsel (24), Sergeant at Arms (23), General Counsel (16), Inspector General (13), Interparliamentary Affairs (10) and nine smaller offices: 270 rows. By the law their bar covers [their own office only](restrictions_and_thresholds.md#who-may-not-contact-whom), from a higher pay than other staff's: [level IV](restrictions_and_thresholds.md#level-iv).
 
 ### Leadership and member organisations
 
-- **Leadership** offices are named for the role, not the person: `OFFICE OF THE SPEAKER`, `OFC OF MAJORITY FLOOR LEADER`. The date says whose. `116TH CONGRESS SPEAKER OFFICE` and its like are second accounts of that Congress (unverified).
-- **`ELIGIBLE CMO-`** is a congressional member organisation that may have staff of its own, such as `CBC`, the Congressional Black Caucus, or `RSC`, the Republican Study Committee (our reading of the letters). 14 rows.
+- **Leadership** offices are named for the role, not the person: `OFFICE OF THE SPEAKER`, `OFC OF MAJORITY FLOOR LEADER`. The date says whose. 21 spellings are 13 offices in the clean table's `leadership_office`. `116TH CONGRESS SPEAKER OFFICE` and its like are second accounts of that Congress (unverified).
+- **`ELIGIBLE CMO-`** is an eligible congressional member organisation (ECMO): a caucus with staff of its own. 14 rows. The Ethics Committee holds them to the rules of [committee staff](restrictions_and_thresholds.md#who-may-not-contact-whom) ([memo](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf), page 9). `CBC` is the Congressional Black Caucus, `RSC` the Republican Study Committee (our reading of the letters).
 
 ## Joining other datasets
 
@@ -83,10 +83,10 @@ Nothing but names and offices joins, and names repeat across people. Use the las
 
 | Dataset | Joins on | What it adds |
 |---|---|---|
-| [`senate.post_employment`](../../senate/post_employment/names_and_offices.md#joining-the-house-list) | Name | The same person leaving the Senate: 268 pairs of rows, 241 people, by last name, first name and middle initial. Candidates, not matches |
+| [`senate.post_employment`](../../senate/post_employment/names_and_offices.md#joining-the-house-list) | Name | The same person leaving the Senate: 274 pairs of rows, 245 people, by last name, first name and middle initial. Candidates, not matches |
 | `house.members` | A Member's name and last day; the district of a vacant office | Bioguide id, state, party |
 | `house.disbursements` | Name and office in the last quarters before leaving | Title and pay: whether the [threshold](restrictions_and_thresholds.md#the-pay-threshold) was passed |
 | `house.financial_disclosures` | Name | The termination report, due within 30 days; agreements with the next employer |
 | `house.lobbying_disclosures`, [`senate.lobbying_disclosures`](../../../sourcing/senate/LDA_lobbying_disclosure.md) | Lobbyist's name, and the office in the text of `covered_position` | Who went on to lobby, for whom, since when |
 
-Only the join to the Senate's list was tried. A lobbyist's registration within a year of leaving is no sign of a violation: the bar is on [certain contacts](restrictions_and_thresholds.md#who-may-not-contact-whom), not on lobbying.
+Those to the Senate's list, `house.members` and `house.lobbying_disclosures` were tried: queries and match rates are under [Joining](clean_tables.md#joining). `house.disbursements` and `house.financial_disclosures` were not. A lobbyist's registration within a year of leaving is no sign of a violation: the bar is on [certain contacts](restrictions_and_thresholds.md#who-may-not-contact-whom), not on lobbying.

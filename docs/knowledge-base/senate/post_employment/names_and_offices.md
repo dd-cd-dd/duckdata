@@ -28,8 +28,9 @@ Largest: Appropriations 147, `DISPLACED COMMITTEE` [109](reports_and_coverage.md
 | A Senator | State, two letters | `SENATOR NELSON (FL)`, `SENATOR NELSON(NE)` |
 | A Senator | First initial, one letter | `SENATOR JONES (D)` Doug, `SENATOR SMITH (T)` Tina, `SENATOR WARNER (M)` Mark, `SENATOR UDALL (M)` and `(T)`, `SENATOR KENNEDY (J)`, `SENATOR MURKOWSKI (L)` |
 | A committee or a leadership office | Party, `D` or `R` | `FOREIGN RELATIONS (D)` |
-| A committee | `N`: staff of neither side (unverified) | `SELECT COMM ON INTELLIGENCE(N)`, `ENVIRONMENT & PUBLIC WORKS (N)` |
+| A committee | `N`, which the Senate does not explain | `SELECT COMM ON INTELLIGENCE(N)`, `ENVIRONMENT & PUBLIC WORKS (N)` |
 
+- **`(N)` is no sign of non-partisan staff.** 76 of its 88 people are of Environment and Public Works and of Intelligence, which since 2019 have no other name: there it seems to mean that the name does not tell the sides apart. The other 12 are of eight committees that have `(D)` and `(R)` beside it, where it may be staff of neither side (both unverified).
 - **Never read a Senator's letter as the party.** Doug Jones was a Democrat by chance; Mark Warner is not an `M`.
 - **One Senator has several spellings.** Senators' own rows often have the state where their staff's do not: `SENATOR REID (NV)` and `SENATOR REID`. Cut at the parenthesis, 279 names are 214. Then the state or initial is what parts two Nelsons, Udalls, Browns, Johnsons, Kennedys, Smiths or Scotts.
 - **`SENATOR GRAHAM (D)`,** first on 2026-11-03, is not Lindsey Graham, `SENATOR GRAHAM (SC)`, who died in July 2026, but his appointed successor Darline Graham Nordone (press reports; not checked at a first-party source).
@@ -57,37 +58,29 @@ The last old name is of 2019-04-27 and the first new one of 2019-05-02. In betwe
 
 ### Leadership and support
 
-- **Leaders are roles:** `MAJORITY LEADER (R)`, `MINORITY WHIP (D)`, `CONFERENCE OF THE MAJORITY`, `PRESIDENT PRO TEMPORE`. The date says whose. `... CONSULTANTS(D)` are people a leader hires as consultants (by the name).
+- **Leaders are roles:** `MAJORITY LEADER (R)`, `MINORITY WHIP (D)`, `CONFERENCE OF THE MAJORITY`, `PRESIDENT PRO TEMPORE`. The date says whose. 40 spellings are 12 offices in the clean table's `leadership_office`. `... CONSULTANTS(D)` are people a leader hires as consultants (by the name); `PRES PRO TEMP-EMER CONS` those of the President pro tempore emeritus (our reading).
 - **Support offices** are nearly absent: `EXECUTIVE OFFICE`, `OPERATIONS ADMINISTRATION`, `OPSAC ADMINISTRATION`, `CAPITOL OPERATIONS OFC OF DIR`, `APPOINTMENTS DESK`, 10 separations, 8 of them in June and July 2021.
 - **`PRIOR FED AGENCY`,** two separations, is unexplained.
 
 ## Joining the House list
 
-The [House list](../../house/post_employment/README.md) has names as `LAST,FIRST, M`. Last name, first name and middle initial give 268 pairs of rows and 241 people who are in both, in either order. They are candidates: two people can share all three. This finds them by last and first name alone, and so finds more:
+By the keys of the [clean tables](clean_tables.md), 274 pairs of rows and 245 people are in both lists with the same last name, first name and middle initial, in either order. They are candidates: two people can share all three. Where neither list gives an initial the pair is left out; to count those as the same too, write `is not distinct from` for `=`, which makes 302 pairs and 268 people.
 
 ```sql
-with senate as (
-    select distinct lower(trim(first)) as first, lower(trim(last)) as last, office_name, begin_date
-    from duckdata.raw.senate.post_employment.separations
-    qualify dd_sourced_at = max(dd_sourced_at) over (partition by filename)
-),
-house as (
-    select
-        lower(trim(split_part(employee_name, ',', 1))) as last,
-        lower(split_part(replace(trim(split_part(employee_name, ',', 2)), 'The Honorable ', ''), ' ', 1)) as first,
-        office_name, termination_date
-    from duckdata.raw.house.post_employment.notifications_txt
-    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.house.post_employment.notifications_txt)
-)
-select last, first, house.office_name as house_office, termination_date, senate.office_name as senate_office, begin_date
-from house
-join senate using (last, first)
-order by last, first, strptime(termination_date, '%m/%d/%Y');
+select
+    h.person_name, h.office_name as house_office, h.termination_date as left_house,
+    s.office_name as senate_office, s.restriction_start_date as barred_by_senate_from
+from duckdata.data.house.post_employment.notifications as h
+inner join duckdata.data.senate.post_employment.notifications as s
+    on s.last_name_key = h.last_name_key
+    and s.first_name_key = h.first_name_key
+    and lower(s.middle_name[1]) = lower(h.middle_name[1])
+order by h.last_name_key, h.first_name_key, left_house;
 ```
 
 ## Joining other datasets
 
-By name and office only. None but the House's list was tried.
+By name and office only. Those to the House's list, `senate.members` and `senate.lobbying_disclosures` were tried: queries and match rates are under [Joining](clean_tables.md#joining). `senate.disbursements` and `senate.financial_disclosures` were not.
 
 | Dataset | Joins on | What it adds |
 |---|---|---|

@@ -41,14 +41,17 @@ The shape of [`duckdata.data.house.post_employment.notifications`](../../house/p
 | `office_kind` | varchar | Always. | `member` 2,277, `committee` 1,765, `leadership` 202, `vice president` 26, `administration` 10, `other` 2. `unclassified` for one the build does not know: none. |
 | `committee_code` | varchar | 1,647. Null for other offices and ended committees. | Code of the committee today: `SSAP00`. Joins `senate.members.committees`. |
 | `committee_name` | varchar | 1,765: every committee. | Its name today; of a subcommittee, that of its committee. `Displaced committee` as the source has it. |
-| `office_party` | varchar | 937. | `D` 389, `R` 460, `N` 88: staff of neither side. |
+| `leadership_office` | varchar | 202: every office of the leadership. | One name for all its spellings, with the consultants: `Majority Leader`, `President Pro Tempore`. 12 values. |
+| `office_party` | varchar | 937. | `D` 389, `R` 460, `N` 88. `N` is as published, its meaning unverified: since 2019 the only form of Environment and Public Works and of Intelligence, so [no sign of non-partisan staff](names_and_offices.md#parentheses). |
 | `office_member_last_name` | varchar | 2,294. | The Senator or Vice President whose office it is, or whose staff of a committee. |
 | `office_member_first_name` | varchar | 63. | An initial, where the office has one: `SENATOR UDALL (T)`. |
 | `office_member_last_name_key` | varchar | 2,294. | `office_member_last_name`, lower-case letters alone. |
+| `office_member_first_name_key` | varchar | 63. | That initial in lower case. |
 | `office_state` | varchar | 161. | State in the name of the office: `SENATOR SMITH (OR)`. |
 | `office_district` | smallint | Never. | The House's only. |
-| `termination_date` | date | Always. | `begin_date`: first day of the restriction ([dates](clean_tables.md#dates)). |
+| `termination_date` | date | Always. | `begin_date`: first day of the restriction, for staff the day after their last ([dates](clean_tables.md#dates)). The House's is [the last day](../../house/post_employment/who_is_listed.md#comparing-with-the-senate). |
 | `termination_year` | smallint | Always. | Its year. |
+| `restriction_start_date` | date | Always. | `begin_date`, as `termination_date` here. The same thing in both chambers. |
 | `restriction_end_date` | date | 4,281. Null where the source gives `02/29/2009`. | `end_date`: last day of the restriction. |
 | `eligibility_date` | date | 4,281. Null on the same one. | The day after: first day free. |
 | `restriction_days` | integer | 4,281. Null on the same one. | Days from `termination_date` to `eligibility_date`: 365 or 366, for Senators 730 or 731. |

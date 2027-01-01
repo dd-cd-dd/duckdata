@@ -4,7 +4,7 @@ What the two dates of a House notification rest on. The statute, [18 U.S.C. 207(
 
 ## What a row states
 
-[2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-sec4702.htm) has the Clerk, after consulting the Ethics Committee, tell each departing Member, elected officer and covered employee when the prohibitions of section 207(e) begin and end, and post what the notices say. So a row states that:
+[2 U.S.C. 4702](https://www.govinfo.gov/content/pkg/USCODE-2023-title2/html/USCODE-2023-title2-chap47-subchapI-sec4702.htm) has the Clerk, after consulting the Ethics Committee, tell each departing Member, elected officer and covered employee when the prohibitions of section 207(e) begin and end, and post what the notices say. So a row states that:
 
 - a person left a named office on `termination_date`, and
 - the Clerk holds that the one-year bar applies until `lobbying_eligibility_date`.
@@ -21,6 +21,7 @@ All of it from [section 207(e)](https://www.govinfo.gov/content/pkg/USCODE-2024-
 | Elected officer of the House | (1)(B) | 1 year | Any Member, officer or employee of the House | None |
 | Personal staff of a Member | (3) | 1 year | That Member and the Member's employees | 75% |
 | Staff of a House committee, or of a joint committee the House pays | (4) | 1 year | The committee's members and employees, and who was a member in the year before the departure | 75% |
+| Staff of an eligible congressional member organisation ([`ELIGIBLE CMO-`](names_and_offices.md#leadership-and-member-organisations)) | (4), by the Committee's [memo](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf) | 1 year | The organisation's members and employees, and who was a member in the year before the departure | 75% |
 | House leadership staff | (5) | 1 year | Members of the House leadership and their leadership staff | 75% |
 | Staff of another legislative office | (6) | 1 year | That office's officers and employees | Executive Schedule level IV |
 | Senator | (1)(A) | 2 years | Any Member, officer or employee of either chamber, and employees of other legislative offices | None |
@@ -28,26 +29,35 @@ All of it from [section 207(e)](https://www.govinfo.gov/content/pkg/USCODE-2024-
 
 - **Elected officers** are the Clerk, the Sergeant at Arms, the Chaplain and the Chief Administrative Officer ([memo for Members and officers](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-Member-and-Officer-2026.pdf)).
 - **The leadership** is a list of offices in paragraph (9)(L), from the Speaker to the chairman of the Republican Policy Committee, "or any similar position".
-- **Shared staff** are barred from each office that employed them in their last 12 months, if their House pay together was over the threshold ([memo for staff](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf)). That is why one departure can be [several rows](who_is_listed.md#one-person-several-rows).
-- **Other legislative offices** include the Architect of the Capitol, the Library of Congress, GAO, CBO and the Capitol Police. None of those five is on the House's list. Of the House's own support offices 270 people are ([offices](names_and_offices.md#support-offices)), although section 4702 names paragraphs (2) to (5) and not (6). Which threshold the Clerk applies to them is unverified.
+- **Shared staff** are barred from each office that employed them in their last 12 months, if their House pay together was over the threshold ([memo for staff](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf)). Who changed offices within the last year has a year of its own for each, counted from leaving that office (Example 11). That is why one departure can be [several rows](who_is_listed.md#one-person-several-rows).
+- **Other legislative offices** include the Architect of the Capitol, the Library of Congress, GAO, CBO and the Capitol Police. None of those five is on the House's list. The House's own support offices count as such too, among them the Chief Administrative Officer, Clerk, General Counsel, Inspector General, Legislative Counsel and Sergeant at Arms: their threshold is level IV, "For 2026, that salary is $197,200" ([pay memo](https://ethics.house.gov/wp-content/uploads/2026/01/2026-Annual-Pay-Memo.pdf)). 270 of their people are on the list ([offices](names_and_offices.md#support-offices)), although section 4702 names paragraphs (2) to (5) and not (6). Whether the Clerk goes by level IV to list them is unverified.
 
 ## The pay threshold
 
-Staff are barred only if for at least 60 days in all, in the year before leaving, their rate of basic pay was 75% of a Member's or more (paragraph (7)(A)). Nobody below it gets a notice, so most departing staff are not on the list.
+Staff of Members, committees and the leadership are barred only if for at least 60 days in all, in the year before leaving, their rate of basic pay was 75% of a Member's or more (paragraph (7)(A)). For the [support offices](names_and_offices.md#support-offices) it is [level IV](#level-iv) (paragraph (7)(B)). Nobody below it gets a notice, so most departing staff are not on the list.
 
 | Years | Member's pay | 75% | Source |
 |---|---:|---:|---|
 | 2008 | $169,300 | $126,975 | [House Ethics Manual](https://ethics.house.gov/manual/post-employment-restrictions/) |
-| 2009 to 2026 | $174,000 | $130,500 | Pay: [CRS RL30064](https://www.congress.gov/crs-product/RL30064), unchanged since January 2009. The threshold as such: the annual pay memos below, for 2015 and 2019 to 2026; computed for the other years |
+| 2009 to 2026 | $174,000 | $130,500 | Pay: [Executive Order 13483](https://www.govinfo.gov/content/pkg/FR-2008-12-23/pdf/E8-30700.pdf), schedule 6, for 2009, and the memo of 2026 for today. The threshold as such: the annual pay memos below, for 2015 and 2019 to 2026; computed for the other years |
 
 Frozen in dollars for 18 years, the threshold reaches further down the pay scale each year. Part of any growth in the list is that, not more departures. How much is unverified: the list has no pay.
 
-Level IV of the Executive Schedule, the threshold for other legislative offices, moves with federal pay:
+### Level IV
+
+Level IV of the Executive Schedule, the threshold for the House's support offices and other legislative offices, moves with federal pay:
 
 | Year | Level IV | Source |
 |---|---:|---|
 | 2008 | $149,000 | [House Ethics Manual](https://ethics.house.gov/manual/post-employment-restrictions/) |
+| 2009 | $153,200 | [Executive Order 13483](https://www.govinfo.gov/content/pkg/FR-2008-12-23/pdf/E8-30700.pdf), schedule 5 |
+| 2010 | $155,500 | [Executive Order 13525](https://www.govinfo.gov/content/pkg/FR-2009-12-30/pdf/E9-31098.pdf), schedule 5 |
+| 2011 to 2013 | $155,500 | OPM: [2011](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/2011/executive-senior-level/ex.pdf), [2012](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/2012/executive-senior-level/ex.pdf), [2013](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/2013/executive-senior-level/ex.pdf) |
+| 2014 | $157,100 | [OPM](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/salary-tables/pdf/2014/EX.pdf) |
 | 2015 | $158,700 | [Pay memo](https://ethics.house.gov/wp-content/uploads/2015/01/20150121-Pink-Sheet-annual-pay.pdf) |
+| 2016 | $160,300 | [OPM](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/salary-tables/pdf/2016/EX.pdf) |
+| 2017 | $161,900 | [OPM](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/salary-tables/pdf/2017/EX.pdf) |
+| 2018 | $164,200 | [OPM](https://www.opm.gov/policy-data-oversight/pay-leave/salaries-wages/salary-tables/pdf/2018/EX.pdf) |
 | 2019 | $164,200, then $166,500 | [First](https://ethics.house.gov/wp-content/uploads/2014/01/Annual-Pay-2019-Pink-Sheet.pdf) and [second memo](https://ethics.house.gov/wp-content/uploads/2019/02/Income-Pink-Sheet.pdf) |
 | 2020 | $170,800 | [Pay memo](https://ethics.house.gov/wp-content/uploads/2014/01/2020-Annual-Pay-Memo.pdf) |
 | 2021 | $172,500 | [Pay memo](https://ethics.house.gov/wp-content/uploads/2021/02/2021-Annual-Pay-Memo.pdf) |
@@ -56,8 +66,6 @@ Level IV of the Executive Schedule, the threshold for other legislative offices,
 | 2024 | $191,900 | [Appendix](https://ethics.house.gov/wp-content/uploads/2025/01/Appendix-II-B.pdf) |
 | 2025 | $195,200 | [Pay memo](https://ethics.house.gov/wp-content/uploads/2025/03/FINAL-2025-Annual-Pay-Memo.pdf) |
 | 2026 | $197,200 | [Pay memo](https://ethics.house.gov/wp-content/uploads/2026/01/2026-Annual-Pay-Memo.pdf) |
-
-The years 2009 to 2014 and 2016 to 2018 were not looked up.
 
 What counts as basic pay, by the [memo for staff](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf): a raise or a bonus paid through the rate of pay counts, if it lasts 60 days; a lump sum does not, and a federal civil service or military annuity is added to the salary. So a person whose usual salary is below the threshold can be on the list.
 

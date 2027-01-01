@@ -36,14 +36,17 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `office_kind` | varchar | Always. | `member` 2,937, `committee` 1,848, `administration` 270, `leadership` 221, `member organization` 14, `test` 1. `unclassified` for one the build does not know: none. |
 | `committee_code` | varchar | 1,792. Null for other offices, ended committees and task forces. | Code of the committee today: `AP00`. Joins `house.members.committees`. |
 | `committee_name` | varchar | 1,848: every committee. | Its name today, or its last one. `Task force` where the source says no more. |
+| `leadership_office` | varchar | 221: every office of the leadership. | One name for all its spellings: `Speaker`, `Majority Leader`, `Republican Conference`. 13 values; `Former Speaker` and `Training and program development` among them. |
 | `office_party` | varchar | 34. | `D` or `R`, where the name of a leadership office says it. |
 | `office_member_last_name` | varchar | 2,797. Null for other offices, but for one of leadership, and for vacant districts. | The Member whose office it is, without a suffix. |
 | `office_member_first_name` | varchar | 2,792. Null on 5 offices named by the last name alone. | Given names and initials: `STEPHEN F.`. |
 | `office_member_last_name_key` | varchar | 2,797. | `office_member_last_name`, lower-case letters alone. |
+| `office_member_first_name_key` | varchar | 2,792. Null where `office_member_first_name` is. | Its first word that is no initial, lower-case letters alone, nicknames apart: `michael` of `K. MICHAEL`. All the initials where there is nothing else: `gk`. |
 | `office_state` | varchar | 140: offices named by their district, but for one. | Postal code, `PR` included. |
 | `office_district` | smallint | 141. | Number of the district, 0 at large. |
-| `termination_date` | date | Always. | Last day on the payroll, or of the term ([dates](who_is_listed.md#dates)). |
+| `termination_date` | date | Always. | Last day on the payroll, or of the term ([dates](who_is_listed.md#dates)). The Senate's is [the day after](who_is_listed.md#comparing-with-the-senate). |
 | `termination_year` | smallint | Always. | Its year. |
+| `restriction_start_date` | date | Always. | First day of the restriction: the day after `termination_date`. Made here, as the Senate publishes this day. The same thing in both chambers. |
 | `restriction_end_date` | date | Always; the Senate's may be null. | Last day of the restriction: the day before `eligibility_date`. Made here, as the Senate publishes this day. |
 | `eligibility_date` | date | Always; the Senate's may be null. | `lobbying_eligibility_date`: first day free. |
 | `restriction_days` | integer | Always; the Senate's may be null. | Days from `termination_date` to `eligibility_date`: 365 on 4,648, 366 on 643. |

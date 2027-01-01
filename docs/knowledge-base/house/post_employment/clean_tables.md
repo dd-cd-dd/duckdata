@@ -4,7 +4,7 @@ Why `duckdata.data.house.post_employment.notifications` has its shape, the rules
 
 ## Shape
 
-One table, one row per person and office left. The [Senate's](../../senate/post_employment/clean_tables.md) has the same columns, so the two can be read as one with `union all by name`.
+One table, one row per person and office left. The [Senate's](../../senate/post_employment/clean_tables.md) has the same columns, so the two can be read as one with `union all by name`. Compare the chambers by `restriction_start_date` or `eligibility_date`, never by `termination_date`, which is [a day apart](who_is_listed.md#comparing-with-the-senate).
 
 | Rule | Why |
 |---|---|
@@ -12,6 +12,7 @@ One table, one row per person and office left. The [Senate's](../../senate/post_
 | Nothing is merged or dropped: 5,291 rows in, 5,291 out | A repeat may be two jobs. Two Members are entered twice: `repeats_notification_id` points from the earlier row to the later |
 | `notification_id` is made of the name, office and day | The source has no identifier, and a row's number shifts. An entry the Clerk corrects gets another |
 | Names, offices and dates are kept as published beside what is read from them | The reading is ours |
+| `restriction_start_date` is the day after `termination_date`, and `restriction_end_date` the day before `eligibility_date` | The Senate publishes these two days, the House the others |
 | `is_in_force` is of the day the list was read | A build of the same landing gives the same rows. For today, ask `eligibility_date > current_date` |
 
 ## Names
@@ -42,12 +43,13 @@ That is 681 rows, 679 departures. Compared with `house.members` on 2027-01-01 no
 | `member` | 2,937 | The Member's last and first name, 2,796 rows; for a [vacant district](names_and_offices.md#vacant-districts) `office_state` and `office_district`, 140. `OFC OF 34TH CONGRESSIONAL DIST` has no state |
 | `committee` | 1,848 | `committee_name`, and `committee_code` where the committee exists today |
 | `administration` | 270 | |
-| `leadership` | 221 | `office_party`, where the name says it; the Member of `PRICE, TOM/ Republican Policy Committee` |
+| `leadership` | 221 | `leadership_office`, one name for all spellings: `Speaker` 94, `Minority Leader` 31, `Majority Leader` 29, ten more; `office_party`, where the name says it; the Member of `PRICE, TOM/ Republican Policy Committee` |
 | `member organization` | 14 | |
 | `test` | 1 | |
 
 - **A committee has one name and code whatever it was called,** those of today: `GO00` is Oversight under all its [names](names_and_offices.md#committees-change-their-names). Which name goes with which code is our reading.
 - **56 rows have no code:** committees that ended, and `TASK FORCE`, which does not say which.
+- **A Member has several spellings.** Group by `office_member_last_name_key` and `office_member_first_name_key`: `K. MICHAEL` and `MICHAEL K.` are both `michael`. It makes 1,035 of 1,144. `STEVE` and `STEVEN` stay two.
 - **A new office is `unclassified`,** kept, and named in a warning of the build. None is today.
 
 ## Joining
@@ -55,7 +57,12 @@ That is 681 rows, 679 departures. Compared with `house.members` on 2027-01-01 no
 **The Members' own rows to `house.members`.** By last name, first initial and the day, 668 of the 681 rows find one Member. Left over are 11 whose name is spelt or ordered in another way, and two pairs of namesakes who served together: Duncan Hunter, father and son, and Mike Rogers of Michigan and of Alabama.
 
 ```sql
-select n.person_name, n.termination_date, min(k.bioguide_id) as bioguide_id
+select
+    n.person_name, n.termination_date,
+    coalesce(
+        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.first_name_key)),
+        min(k.bioguide_id)
+    ) as bioguide_id
 from duckdata.data.house.post_employment.notifications as n
 left join duckdata.data.house.members.name_keys as k
     on k.chamber = n.chamber
@@ -69,9 +76,37 @@ having count(distinct k.bioguide_id) = 1
 order by n.termination_date desc;
 ```
 
-Where the first names decide between two, take the identifier from the rows that the filter keeps.
+On 12 of the 668 rows the last name and initial fit two people, and the first name decides.
 
-**Staff to the Member they worked for:** the same join on `office_member_last_name_key` and the first letter of `office_member_first_name`, in lower case.
+**Staff to the Member they worked for.** Staff can stay on the payroll after their Member has gone, hence 70 days:
+
+```sql
+select
+    n.person_name, n.office_name, n.termination_date,
+    coalesce(
+        min(k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)),
+        min(k.bioguide_id)
+    ) as office_bioguide_id
+from duckdata.data.house.post_employment.notifications as n
+inner join duckdata.data.house.members.name_keys as k
+    on k.chamber = n.chamber
+    and list_contains(k.last_name_keys, n.office_member_last_name_key)
+    and (
+        n.office_member_first_name is null
+        or list_contains(k.first_initials, lower(n.office_member_first_name[1]))
+        or list_contains(k.first_name_keys, n.office_member_first_name_key)
+    )
+    and (n.office_state is null or k.state = n.office_state)
+    and n.termination_date > k.valid_from
+    and n.termination_date <= k.valid_to + 70
+where n.person_kind = 'officer or employee' and n.office_kind = 'member'
+group by n.notification_id, n.person_name, n.office_name, n.termination_date
+having count(distinct k.bioguide_id) = 1
+    or count(distinct k.bioguide_id) filter (list_contains(k.first_name_keys, n.office_member_first_name_key)) = 1
+order by n.termination_date desc, n.person_name;
+```
+
+It finds 2,099 of 2,116. For 15 nobody is found: Members whose name the two lists write or order in another way, such as `ROCHESTER, LISA BLUNT`. Two left a `ROGERS, MIKE`, of whom there were two. The 140 rows of [vacant districts](names_and_offices.md#vacant-districts) have no Member's name.
 
 **Committees** join `house.members.committees` on `committee_code`: all 23 codes are there.
 
@@ -102,7 +137,7 @@ order by n.termination_date desc, n.person_name, r.registrant_name, r.client_nam
 
 It finds 181 of the 2,117 staff of named Members. A registration within the year is [no sign of a violation](restrictions_and_thresholds.md#what-a-row-states).
 
-**The Senate's list,** on `last_name_key` and `first_name_key`: 359 rows here have a namesake there. Compare the middle initial too.
+**The Senate's list,** on `last_name_key` and `first_name_key`: 359 rows here have a namesake there. Compare the [middle initial](../../senate/post_employment/names_and_offices.md#joining-the-house-list) too.
 
 ## What changed between landings
 
@@ -140,10 +175,10 @@ just build house post_employment
 | `is not a last and a first name` | A name without its comma | Add its form to `person` |
 | `unique_key` | One name, office and day twice | Read the rows in raw. A true repeat needs a rule that merges them |
 | `termination_is_a_day` | A date of leaving that the calendar has not | The scrape refuses it first. Read the row in raw |
-| `a_year_or_two` | A restriction not of about one or two years | A typing error at the source, or a change of the [law](restrictions_and_thresholds.md) |
+| `a_year_or_two` | A restriction not of about one year. Two are the Senators' alone | A typing error at the source, or a change of the [law](restrictions_and_thresholds.md) |
 | `name_in_parts` | A name with no letters in its first or last part | Read the row in raw |
 
-A warning that names `unclassified` offices refuses nothing. Add each to the patterns in `_post_employment.py`.
+Two warnings refuse nothing. One names `unclassified` offices: add each to the patterns in `_post_employment.py`. The other names rows whose eligibility date is no day: their end, eligibility and `is_in_force` are null. None is today.
 
 ## Deliberately left out
 

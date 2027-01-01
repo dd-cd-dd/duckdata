@@ -34,13 +34,13 @@ Coverage of the House list, measured 2027-01-01 on the list last changed 2026-12
 
 ## Lag
 
-- **Staff: about two months.** In the list of 31 December 2026 the last staff member left on 23 October. Of those who left later it has only two Members, Hern (27 November) and Gomez (3 December). It is one observation: each later landing adds another.
+- **Staff: about two months.** In the list of 31 December 2026 the last staff member left on 25 October. Of those who left later it has only two Members, Hern (27 November) and Gomez (3 December). It is one observation: each later landing adds another.
 - **Late entries exist.** One person who left two offices on 2022-08-31 stands among rows of July 2023 (rows 3979 and 3980).
 - **So recent counts are floors.** Leave out the last three months, or compare landings.
 
 ## Members against the record
 
-Compared by name with the community-kept [congress-legislators](https://unitedstates.github.io/congress-legislators/) lists, used for this check alone and not in the lake: 745 times somebody left a House seat between November 2007 and the end of 2026. The list has 679 of them and lacks 66.
+Compared by name with the community-kept [congress-legislators](https://github.com/unitedstates/congress-legislators) lists, used for this check alone and not in the lake: 745 times somebody left a House seat between November 2007 and the end of 2026. The list has 679 of them and lacks 66.
 
 | Not on the list | Number | |
 |---|---:|---|
@@ -56,6 +56,7 @@ Compared by name with the community-kept [congress-legislators](https://unitedst
 `employee_name`, `office_name` and `termination_date` together are unique. None alone is.
 
 - **Shared staff have a row per office.** Joe E. Leonard has 17, from 2008-05-31 to 2009-04-03. 24 names as typed stand on more than one row, 66 rows in all; people typed in two ways come on top.
+- **Who changed offices in the last year** has a year for each: gone from a Member's office on 30 June and from a committee on 30 December, barred from the one until July and the other until December ([memo](https://ethics.house.gov/wp-content/uploads/2026/12/FINAL-Post-Employment-for-Staff-2026.pdf), Example 11). So one person's rows can have different dates.
 - **Two Members are entered twice,** Gary Miller and George Miller on 01/02/2015, once with `THE HONORABLE` and once without.
 - **Some staff of 2015 are entered twice** under two offices, with and without a middle initial: Aiken, Bobbitt, Delgado, Poppleton, Slayton, Sullivan, Grantz, Russell, Roe. Whether those are two jobs or a correction is unverified.
 - **Who comes back is listed again.** Ann Kirkpatrick left in 2011, 2017 and 2023.
@@ -69,7 +70,7 @@ Compared by name with the community-kept [congress-legislators](https://unitedst
 ## Dates
 
 - **`termination_date` is the last day on the payroll,** or the end of the term. It is not the last day at work: accrued leave comes first ([rule](restrictions_and_thresholds.md#when-the-year-starts)).
-- **A term's end is written 01/02 in 2013 and 2015** for 69 and 53 Members, and 01/03 in the other years. Staff mostly have 01/02 throughout. Do not read a day's difference between years as a fact.
+- **A term's end is written 01/02 in 2013 and 2015** for 72 and 53 Members, and 01/03 in the other years. Staff mostly have 01/02 throughout. Do not read a day's difference between years as a fact.
 - **`lobbying_eligibility_date` is the same day a year on,** on all 5,291 rows: 365 days on 4,648, 366 where a 29 February lies between. It adds nothing to the first date.
 - **Any day of the week occurs,** Sundays 877 times: the dates are the payroll's.
 - **Still barred on 2027-01-01:** 257 rows, whose eligibility date is later.
@@ -81,14 +82,14 @@ The [Senate's reports](../../senate/post_employment/README.md) give the first an
 
 | | House | Senate |
 |---|---|---|
-| Last day in the job | `termination_date` | `begin_date` less one day; a Senator whose term ended has `begin_date` 3 January, the day itself |
+| Last day in the job | `termination_date` | `begin_date` less one day; for a Senator whose term ended, and for most appointees, the day itself ([counts](../../senate/post_employment/reports_and_coverage.md#dates)) |
 | First day barred | `termination_date` plus one day | `begin_date` |
 | Last day barred | `lobbying_eligibility_date` less one day | `end_date` |
 | First day free | `lobbying_eligibility_date` | `end_date` plus one day |
 | Term of a Member | One year | Two years |
 | Staff barred from | Their own office, mostly | The whole Senate |
-| Threshold | $130,500 | $130,500 |
+| Threshold | $130,500; [level IV](restrictions_and_thresholds.md#level-iv), $197,200 in 2026, in the support offices | $130,500 |
 
-The two clean tables have the same columns, but `termination_date` is the last day in the House and the day after it in the Senate: `begin_date` ([why](../../senate/post_employment/clean_tables.md#dates)). `eligibility_date` is the first day free in both.
+The two clean tables have the same columns, but `termination_date` is the last day in the House and, for staff, the day after it in the Senate: `begin_date` ([why](../../senate/post_employment/clean_tables.md#dates)). Compare the chambers by `restriction_start_date`, the first day barred in both, or `eligibility_date`, the first day free in both. Years by `termination_date` do not match: 74 Senate staff have 1 January, whom the House would have on 31 December.
 
 The same row therefore means a much narrower bar in the House. Add the two lists to count departures of senior staff, not to measure restriction.
