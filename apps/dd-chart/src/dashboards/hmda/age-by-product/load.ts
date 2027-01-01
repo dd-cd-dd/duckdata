@@ -63,7 +63,8 @@ export const PRODUCTS: readonly Product[] = [
   {
     key: "reverse",
     label: "Reverse mortgage",
-    gloss: "Loans paid out to the owner, repaid when the home is sold; for owners of 62 and over",
+    gloss:
+      "Loans paid out to the owner, repaid when the home is sold; mostly for owners of 62 and over",
     fill: palette.categorical[3],
   },
 ];
