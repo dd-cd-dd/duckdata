@@ -185,7 +185,8 @@ REPORTS: Final = _table(
         {
             *("body", "committee_code", "period_printed", "period_start", "period_end"),
             *("earlier_report_id", "earlier_relation", "replaced_by_report_id"),
-            *("signer_name", "signer_title", "signed_date", "signature"),
+            *("signer_name", "signer_title", "signer_bioguide_id", "signed_date", "signature"),
+            "parse_problems",
             *("printed_total_usd", "spent_difference_usd", "document_id", "pdf_url"),
         }
     ),
@@ -208,9 +209,11 @@ REPORTS: Final = _table(
         "is_current": _FLAG,
         "signer_name": _TEXT,
         "signer_title": _TEXT,
+        "signer_bioguide_id": _TEXT,
         "signed_date": _DATE,
         "signature": _TEXT,
         "parse_status": _TEXT,
+        "parse_problems": _TEXT,
         "totals_status": _TEXT,
         "line_count": _INT,
         "traveler_count": _INT,
@@ -234,7 +237,15 @@ TRAVEL_LINES: Final = _table(
     ("report_id", "line_no"),
     _AMOUNTS
     | {
-        *("body", "committee_code", "visit", "traveler", "traveler_name", "cost_item"),
+        *(
+            "body",
+            "committee_code",
+            "visit",
+            "traveler",
+            "traveler_name",
+            "bioguide_id",
+            "cost_item",
+        ),
         *("arrival_printed", "departure_printed", "arrival_date", "departure_date", "country"),
         *("spent_usd", "foreign_currency", "remark", "unread_amounts"),
         *("also_in_report_id", "also_in_usd"),
@@ -250,6 +261,7 @@ TRAVEL_LINES: Final = _table(
         "traveler": _TEXT,
         "traveler_name": _TEXT,
         "is_honorable": _FLAG,
+        "bioguide_id": _TEXT,
         "cost_item": _TEXT,
         "arrival_printed": _TEXT,
         "departure_printed": _TEXT,

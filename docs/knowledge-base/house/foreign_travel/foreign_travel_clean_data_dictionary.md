@@ -46,15 +46,17 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `is_period_corrected` | boolean | Always. | Whether the year in `period_printed` is a misprint, put right in the two days before this. True on 10. |
 | `is_amended` | boolean | Always. | Whether the heading says amended, corrected or addendum. True on 220. |
 | `earlier_report_id` | varchar | 314. Null: where none was found. | The report before it that it replaces or adds to. |
-| `earlier_relation` | varchar | 314. Null: where none was found. | replaces: has half of that one's visits or amounts, or more; adds to: same body and period, fewer. `replaces` 177, `adds to` 137. |
+| `earlier_relation` | varchar | 314. Null: where none was found. | replaces: has half of that one's visits or amounts, or more; adds_to: same body and period, fewer. `replaces` 177, `adds_to` 137. |
 | `replaced_by_report_id` | varchar | 178. Null: reports that none replaces. | The later report that replaces this one. |
 | `is_current` | boolean | Always. | false where a later report replaces this one. True on 3,870. |
 | `signer_name` | varchar | 3,972. Null: unsigned. | Who signed, as printed: the chair, mostly. |
+| `signer_bioguide_id` | varchar | 3,367. Null: staff, or not exactly one Member fits. | Bioguide ID of the signer, by name and day: [IDs](clean_tables.md#committees-and-names). Joins `house.members`. |
 | `signer_title` | varchar | 2,267. Null: from 2019 most give none. | Chairman and the like. |
 | `signed_date` | date | 3,802. Null: where none is printed. | Day beside the signature. |
 | `signature` | varchar | 3,973. Null: unsigned. | The signature as printed, its lines joined. |
-| `parse_status` | varchar | Always. | read; nothing spent: the form's box for no expenditures; no lines: an empty table. `read` 3,219, `nothing spent` 828, `no lines` 1. |
-| `totals_status` | varchar | Always. | Of its `report_totals`, line by line as printed: agrees, grand total agrees, differs, none printed. `agrees` 2,398, `none printed` 951, `grand total agrees` 373, `differs` 326. |
+| `parse_status` | varchar | Always. | parsed: every line read, and the totals agree or none is printed; parsed_with_gaps: an amount could not be read; checks_failed: all read, but a printed total is not that of its lines; nothing_spent: the form's box for no expenditures; no_lines: an empty table. `parsed` 2,879, `parsed_with_gaps` 24, `checks_failed` 316, `nothing_spent` 828, `no_lines` 1. |
+| `parse_problems` | varchar | 340. Null: nothing wrong. | The cells that could not be read, and the totals that do not add up, a line each. |
+| `totals_status` | varchar | Always. | Of its `report_totals`, line by line as printed: agrees, grand_total_agrees, differs, none_printed. `agrees` 2,398, `none_printed` 951, `grand_total_agrees` 373, `differs` 326. |
 | `line_count` | integer | Always. | Rows of `travel_lines`. |
 | `traveler_count` | integer | Always. | Different names among them. |
 | `per_diem_usd` | double | Always. | US dollars of per diem, lodging and meals, in its lines as printed, misprints with them. |
@@ -83,6 +85,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `visit` | varchar | 10,408. Null: most reports have none. | The heading over the line: Visit to ..., CODEL ..., a staff. |
 | `traveler` | varchar | 81,735. Null: a cost of no one person. | The name as printed, with title and remarks. |
 | `traveler_name` | varchar | 81,735. Null: a cost of no one person. | The name without title, office and remarks; spelling varies between reports. |
+| `bioguide_id` | varchar | 33,800. Null: staff, or not exactly one Member fits. | Bioguide ID of a traveler with Hon., by name and day: [IDs](clean_tables.md#committees-and-names). Joins `house.members`. |
 | `is_honorable` | boolean | Always. | Whether the name has Hon.: Members, mostly. True on 34,933. |
 | `cost_item` | varchar | 7,669. Null: visits. | What the cost is, as printed: Commercial airfare. |
 | `arrival_printed` | varchar | 73,401. Null: where nothing is printed. | The arrival cell: month/day, or words such as Canceled. |
@@ -99,7 +102,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `total_foreign` | double | 789. Null: most lines. | The line's total in `foreign_currency`. |
 | `total_usd` | double | 69,708. Null: where nothing is printed. | The line's total in US dollars as printed; at times of the whole trip. |
 | `spent_usd` | double | 77,714. Null: without an amount. | US dollars of the line: its three costs added up, or what `spent_basis` says where they are not printed, misprinted or set as foreign. |
-| `spent_basis` | varchar | Always. | What `spent_usd` is: costs; costs, some set as foreign; costs, less a shared one; total; total, not costs; nothing. `costs` 77,033, `nothing` 4,464, `costs, some set as foreign` 318, `total` 188, `total, not costs` 150, `costs, less a shared one` 25. |
+| `spent_basis` | varchar | Always. | What `spent_usd` is: costs, costs_some_set_as_foreign, costs_less_a_shared_one, total, total_not_costs, nothing. `costs` 77,033, `nothing` 4,464, `costs_some_set_as_foreign` 318, `total` 188, `total_not_costs` 150, `costs_less_a_shared_one` 25. |
 | `foreign_currency` | varchar | 1,018. Null: seldom printed beside an amount. | The currency in the words of the cells: Euro, FF, Zloty. |
 | `remark` | varchar | 304. Null: most lines. | Other words in the money cells or under the line: (Lodging), N/A. |
 | `unread_amounts` | varchar | 30. Null: nearly all lines. | Column and text of cells with figures that are no one amount: 1,484/00. |
@@ -123,7 +126,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `covers` | varchar | Always. | report: all lines above it; section: some of them, or the total of one of two tables. `report` 3,165, `section` 168. |
 | `first_travel_line` | integer | 3,331. Null: above all lines. | First `travel_lines.line_no` it is compared with. |
 | `last_travel_line` | integer | 3,331. Null: above all lines. | Last of them. |
-| `status` | varchar | Always. | agrees: every printed dollar figure, to a dollar; grand total agrees: that one alone; differs; blank. `agrees` 2,446, `grand total agrees` 454, `differs` 336, `blank` 97. |
+| `status` | varchar | Always. | agrees: every printed dollar figure, to a dollar; grand_total_agrees: that one alone; differs; blank. `agrees` 2,446, `grand_total_agrees` 454, `differs` 336, `blank` 97. |
 | `printed_per_diem_foreign` | double | 44. Null: where nothing is printed. | Per diem, in foreign currency; a few hold dollars set a column too far left. |
 | `printed_per_diem_usd` | double | 2,714. Null: where nothing is printed. | Per diem, in US dollars, as printed. |
 | `printed_transportation_foreign` | double | 20. Null: where nothing is printed. | Transportation, in foreign currency; a few hold dollars set a column too far left. |
@@ -159,7 +162,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 | `last_line` | integer | Always. | The end of its notes and signature. |
 | `heading` | varchar | Always. | Its heading in this file. |
 | `report_id` | varchar | Always. | Joins `reports`. |
-| `agreement` | varchar | Always. | kept; same as it; heading differs, or is cut off, with the same rows; rows differ, with the same heading. `kept` 4,048, `same` 3,925, `heading differs` 58. |
+| `agreement` | varchar | Always. | kept; same as it; heading_differs, or is cut off, the rows the same; rows_differ, the heading the same. `kept` 4,048, `same` 3,925, `heading_differs` 58. |
 
 ## `duckdata.data.house.foreign_travel.text_files`
 
@@ -186,7 +189,7 @@ Derivation, checks and safe querying: [clean_tables.md](clean_tables.md). What a
 |---|---|---|---|
 | `text_filename` | varchar | Always. | Joins `text_files`. |
 | `line_no` | integer | Always. | From 1. |
-| `kind` | varchar | Always. | heading, column names, row, rule, note, signature, or other for all else. `row` 182,505, `other` 65,098, `column names` 64,447, `note` 19,836, `rule` 14,479, `signature` 11,707, `heading` 8,245. |
+| `kind` | varchar | Always. | heading, column_names, row, rule, note, signature, or other for all else. `row` 182,505, `other` 65,098, `column_names` 64,447, `note` 19,836, `rule` 14,479, `signature` 11,707, `heading` 8,245. |
 | `report_id` | varchar | 308,414. Null: lines outside reports. | The report this is a printing of, kept or a copy; see `printings`. |
 | `line_text` | varchar | Always. | The line without its end, blanks and marks included. |
 

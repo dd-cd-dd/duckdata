@@ -17,7 +17,7 @@ from html import unescape
 from itertools import pairwise
 from typing import Final, Literal, NamedTuple
 
-type LineKind = Literal["heading", "column names", "row", "rule", "note", "signature", "other"]
+type LineKind = Literal["heading", "column_names", "row", "rule", "note", "signature", "other"]
 type Period = tuple[date, date]
 type Span = tuple[int, int]
 
@@ -400,7 +400,7 @@ def read_text(content: str) -> Text:
             else max((at for at in range(first, until) if "...." in shown[at]), default=first) + 1
         )
         for at in range(first, named + 1):
-            kinds[at] = "heading" if at < rule or not ruled else "column names"
+            kinds[at] = "heading" if at < rule or not ruled else "column_names"
         rows, nothing, within, signed = _body(shown, kinds, range(named + 1, end))
         under: int = end + ruled
         below, signature, used = _below(shown[under:until])

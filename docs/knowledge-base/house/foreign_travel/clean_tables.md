@@ -1,6 +1,6 @@
 # House Foreign Travel Reports: how the clean tables are derived
 
-Why `duckdata.data.house.foreign_travel` is these tables, the rules that turn raw into them, how to query them safely, what a build checks and what a refusal means. Every column is in the [clean data dictionary](foreign_travel_clean_data_dictionary.md); what a report means is in [what_a_report_says.md](what_a_report_says.md). The DDL is [V77](../../../../incubator/V77__data_house_foreign_travel.sql), the build [`dd_clean/house/foreign_travel`](../../../../packages/dd_clean/src/dd_clean/house/foreign_travel/), the raw tables are in the [sourcing file](../../../sourcing/house/FTR_foreign_travel_reports.md). Counts are of the build of 2027-01-01, on all 972 text files and all 956 PDFs of 1994 to today and the first 14 of the 267 scans; the rest, of 1959 to 1995, was still being fetched. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
+Why `duckdata.data.house.foreign_travel` is these tables, the rules that turn raw into them, how to query them safely, what a build checks and what a refusal means. Every column is in the [clean data dictionary](foreign_travel_clean_data_dictionary.md); what a report means is in [what_a_report_says.md](what_a_report_says.md). The DDL is [V77](../../../../incubator/V77__data_house_foreign_travel.sql), the build [`dd_clean/house/foreign_travel`](../../../../packages/dd_clean/src/dd_clean/house/foreign_travel/), the raw tables are in the [sourcing file](../../../sourcing/house/FTR_foreign_travel_reports.md). Counts are of the build of 2027-01-01, on all 972 text files, all 956 PDFs of 1994 to today and all 267 scans of 1959 to 1995. On a local `duckdata.open_lake()` connection, swap the prefix `duckdata` for `lake`.
 
 ## The tables
 
@@ -69,11 +69,11 @@ Military flights are in none of it: they [have no price](what_a_report_says.md#w
 select t.arrival_date, t.departure_date, t.country, t.spent_usd, t.is_military_transport, r.body, r.text_url
 from duckdata.data.house.foreign_travel.travel_lines as t
 inner join duckdata.data.house.foreign_travel.reports as r on t.report_id = r.report_id
-where t.is_counted and t.kind = 'visit' and t.traveler_name ilike '%Pelosi%'
+where t.is_counted and t.kind = 'visit' and t.bioguide_id = 'P000197'
 order by t.arrival_date;
 ```
 
-161 visits, 1993 to 2025. Names are typed by each office, so search a surname and look at what comes back.
+152 visits, 1993 to 2025. The ID is that of Nancy Pelosi in [`house.members`](../members/README.md). Staff have none, and their names are typed by each office: search a surname with `ilike` and look at what comes back.
 
 ### Visits to a country
 
@@ -162,7 +162,7 @@ The lines of a file, joined by its `line_ending` and encoded, have the `sha256` 
 
 ### Which printing is read
 
-The Record's own text comes first, then the Clerk's copy of it. A Clerk's report is matched to the Record's of the same day with the same rows, or the same heading, or to one within a year with both. One that matches none becomes a report, read from the Clerk's file. `printings.agreement` says how each was matched: `kept` 4,048, `same` 3,925, `heading differs` 58.
+The Record's own text comes first, then the Clerk's copy of it. A Clerk's report is matched to the Record's of the same day with the same rows, or the same heading, or to one within a year with both. One that matches none becomes a report, read from the Clerk's file. `printings.agreement` says how each was matched: `kept` 4,048, `same` 3,925, `heading_differs` 58.
 
 So every report in the Clerk's files is in the Record too, but for one: 1995-01-26, whose section was not found there. Two of his files give no report: `2012q4dec11.txt`, which lost its columns, and `2020q4dec02.txt`, which holds executive communications. Three of his files, `1995q1feb09.txt`, `1995q4dec13.txt` and `1997q2apr23.txt`, hold the section of January 11, May 17 and February 6 of the year instead of the day's own. His copies of spring 1998 cut long headings off.
 
@@ -186,10 +186,10 @@ So every report in the Clerk's files is in the Record too, but for one: 1995-01-
 | `spent_basis` | `spent_usd` is | Lines | US dollars |
 |---|---|---:|---:|
 | `costs` | The sum of the three costs | 77,033 | 179,685,538 |
-| `costs, some set as foreign` | The same, with dollars that stand in the column of foreign currency. No currency is named, and the line or the report adds up only with them: 2010-02-26-06 | 318 | 1,269,178 |
-| `costs, less a shared one` | The same, without a cost of the group that is printed beside each traveler. The first line keeps it: 41,060.28 in 2006-12-05-28 | 25 | 35,427 |
+| `costs_some_set_as_foreign` | The same, with dollars that stand in the column of foreign currency. No currency is named, and the line or the report adds up only with them: 2010-02-26-06 | 318 | 1,269,178 |
+| `costs_less_a_shared_one` | The same, without a cost of the group that is printed beside each traveler. The first line keeps it: 41,060.28 in 2006-12-05-28 | 25 | 35,427 |
 | `total` | `total_usd`, as no cost is printed | 188 | 271,178 |
-| `total, not costs` | `total_usd`, as it shows a cost with a digit too many or its point lost: 1,600,000 and 6,845.60 on a line that gives 8,445.60 | 150 | 496,216 |
+| `total_not_costs` | `total_usd`, as it shows a cost with a digit too many or its point lost: 1,600,000 and 6,845.60 on a line that gives 8,445.60 | 150 | 496,216 |
 | `nothing` | Null: no amount | 4,464 | |
 
 - **Nothing is converted.** Foreign amounts stand beside the dollars as printed, and `foreign_currency` has the currency where a cell names it.
@@ -211,7 +211,7 @@ A heading does not tell what a later report does to an earlier one: some headed 
 | `earlier_relation` | When | Effect | Reports |
 |---|---|---|---:|
 | `replaces` | It has half of the earlier one's dated visits or more, or half of its amounts. Or it is the same line for line under another committee's name | The earlier report and all its lines are not current | 177 |
-| `adds to` | Same committee and period, but less of it | Lines it prints again with as much or more are not current | 137 |
+| `adds_to` | Same committee and period, but less of it | Lines it prints again with as much or more are not current | 137 |
 
 - **62 of the 178 reports that were replaced** were so by one that is not headed as amended.
 - **9 replacements print less** than nine tenths of the dollars of what they replace, $317,790 less in all. Whether the rest was withdrawn or only not repeated, the reports do not say.
@@ -226,27 +226,36 @@ Current reports are compared once more, whatever body they are of. The same visi
 
 `committee_code` is the code of the Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) for the committee that does the work today: `FA00` for International Relations and for Foreign Affairs. Committees without a successor have none. `body` has the name as printed.
 
-`traveler_name` is `traveler` without title, office and remarks, and with `Olson, Susan` turned round. Spellings are not merged, and nobody has an identifier: [names](quality_and_traps.md#names).
+`traveler_name` is `traveler` without title, office and remarks, and with `Olson, Susan` turned round. Spellings are not merged: [names](quality_and_traps.md#names).
+
+**Members have an ID.** The reports print none, so `travel_lines.bioguide_id` is found by name for travelers with `Hon.`, and `reports.signer_bioguide_id` for who signed, [as in the other datasets](../members/clean_tables.md#which-datasets-have-the-id): one Member of that name sat on the day, or left at most 70 days before. 33,800 of 34,933 lines with `Hon.` have one, and 3,095 of 3,231 signatures with `Hon.` or a title. Without are mostly staff called `Hon.`, misspelled names, and Mike Rogers, of whom the House had two until 2015. Only a joint committee's reports are searched for Senators too. Of the 741 who signed without `Hon.` or a title, mostly staff, 272 have one: those whose first name is a Member's as well. A build never stops for a name: it logs how many it does not know.
 
 ## What a build checks
 
-`just build house foreign_travel` reads one snapshot, reads only the PDFs that are new, and replaces the other tables in one transaction. It takes about a minute. It can run while a crawl is under way: days that have not landed are missing, and the next build has them. A check that fails leaves the tables as they were.
+`just build house foreign_travel` reads one snapshot, reads only the PDFs that are new, and replaces the other tables in one transaction. It takes about a minute, and 23 with all PDFs to read. It can run while a crawl is under way: days that have not landed are missing, and the next build has them.
+
+**Refused** is what would make the tables wrong. They stay as they were:
 
 | Check | Refuses | Look at |
 |---|---|---|
 | `unique_key`, `not_null` | A key twice, or a gap | The rows it names |
 | `lines_rebuild_files` | A file that its lines do not make | `encoding` of that file |
 | `not_empty` | A table without rows, but for `scanned_reports` | Whether raw has landed |
+| `one_kept_printing` | A report read from no file or from two | `_match` in `_write.py` |
+| `reports_add_up` | A report whose sum is not that of its lines | The build itself |
+
+**Warned of** is a report or a day that reads unlike the others. The tables are built, and the log has the count and five of the rows:
+
+| Check | Warns of | Look at |
+|---|---|---|
 | `reports_found` | A file without a report, but for the two known ones | Its layout, or a day's file that holds something else |
 | `rows_in_reports` | A row of a table that is in no report | A heading that `_texts.py` did not see |
 | `a_report_each_year` | A year without reports between the first and the last | The same |
 | `bodies_read` | A heading that names no one | `read_heading` in `_lines.py` |
-| `one_kept_printing` | A report read from no file or from two | `_match` in `_write.py` |
 | `headings_read` | More than 1 in 100 headings without a table | A new layout: `text_files.unread_headings` |
 | `amounts_read` | More than 5 in 1,000 lines with an unread amount | `unread_amounts`: columns have moved |
 | `stays_in_order`, `travel_before_print` | More than 1 in 100 stays that end before they begin, or arrivals after the printing or three years before it | How the days get their year |
 | `totals_agree` | Fewer than 8 in 10 printed totals that are the sum of their lines | The same, or lines lost |
-| `reports_add_up` | A report whose sum is not that of its lines | The build itself |
 
 ## How well it reconciles
 
@@ -257,7 +266,7 @@ Current reports are compared once more, whatever body they are of. The same visi
 | `status` | Means | Totals | Of those with a figure |
 |---|---|---:|---:|
 | `agrees` | Every dollar figure is the sum of its lines, to a dollar | 2,446 | 75.6% |
-| `grand total agrees` | The grand total is, another column is not, or none is printed | 454 | 14.0% |
+| `grand_total_agrees` | The grand total is, another column is not, or none is printed | 454 | 14.0% |
 | `differs` | The grand total is not | 336 | 10.4% |
 | `blank` | The row is empty | 97 |  |
 
@@ -306,7 +315,6 @@ As CRS found for 2004 to 2009, more is spent than reported. What the rest pays f
 - **The tables of the scans.** Their text runs columns together, so what was spent before 1994 is on the page and nowhere else. `pages` has the text, `scanned_reports` where to look.
 - **Earlier landings** of a page or file: in raw.
 - **One spelling of a name or a country.** A judgement the reader could not undo.
-- **Identifiers of Members.** The reports print none.
 - **The cost of military aircraft.** The reports do not say.
 
 ## Reference figures
@@ -315,8 +323,8 @@ Of the build of 2027-01-01. Later reports move them.
 
 | Figure | Value |
 |---|---|
-| `reports.parse_status` | `read` 3,219, `nothing spent` 828, `no lines` 1 |
-| `reports.totals_status` | `agrees` 2,398, `none printed` 951, `grand total agrees` 373, `differs` 326 |
+| `reports.parse_status` | `parsed` 2,879, `parsed_with_gaps` 24, `checks_failed` 316, `nothing_spent` 828, `no_lines` 1 |
+| `reports.totals_status` | `agrees` 2,398, `none_printed` 951, `grand_total_agrees` 373, `differs` 326 |
 | `reports.body_kind` | `committee` 2,806, `delegation` 809, `other` 433 |
 | `reports` with `is_amended`; `is_current`; `is_period_corrected` | 220; 3,870; 10 |
 | `reports` whose `spent_usd` is their `printed_total_usd`, to a dollar | 2,644 of 3,053 |

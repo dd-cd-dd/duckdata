@@ -14,10 +14,10 @@ from dd_clean.house.foreign_travel._lines import Line
 
 type Basis = Literal[
     "costs",
-    "costs, some set as foreign",
-    "costs, less a shared one",
+    "costs_some_set_as_foreign",
+    "costs_less_a_shared_one",
     "total",
-    "total, not costs",
+    "total_not_costs",
     "nothing",
 ]
 
@@ -56,7 +56,7 @@ def spent_on(line: Line) -> Spent:
     left = line.row.money[6]
     whole: float | None = left.amount if total is None and not left.words else total
     if foreign and whole is not None and abs(added + foreign - whole) < NEAR <= abs(added - whole):
-        return Spent(round(added + foreign, 2), "costs, some set as foreign")
+        return Spent(round(added + foreign, 2), "costs_some_set_as_foreign")
     if not parts:
         return Spent(total, "nothing" if total is None else "total")
     for part in parts if total and added > total else []:
@@ -66,7 +66,7 @@ def spent_on(line: Line) -> Spent:
             or any(abs(part / 10**places - meant) < NEAR for places in (1, 2, 3))
             or re.fullmatch(rf"\d{{1,2}}0*{re.escape(f'{meant:.2f}')}", f"{part:.2f}")
         ):
-            return Spent(total, "total, not costs")
+            return Spent(total, "total_not_costs")
     return Spent(added, "costs")
 
 
@@ -78,7 +78,7 @@ def _put_right(
         n
         for n, line in enumerate(lines)
         if line.row.money[7].amount is None
-        and spent[n].basis != "costs, some set as foreign"
+        and spent[n].basis != "costs_some_set_as_foreign"
         and _misplaced(line)
     ]
     off: float = abs(
@@ -97,7 +97,7 @@ def _put_right(
                 cell = lines[n].row.money[2 * c]
                 if cell.amount and not cell.words:
                     usd: float = round((spent[n].usd or 0.0) + cell.amount, 2)
-                    spent[n] = Spent(usd, "costs, some set as foreign")
+                    spent[n] = Spent(usd, "costs_some_set_as_foreign")
 
 
 def spent_in(
@@ -111,7 +111,7 @@ def spent_in(
     and not of the costs, a line whose costs are above its total has one misprinted.
     """
     plain: list[Spent] = [
-        Spent(_costs(line), "costs") if s.basis == "total, not costs" else s
+        Spent(_costs(line), "costs") if s.basis == "total_not_costs" else s
         for line in lines
         for s in [spent_on(line)]
     ]
@@ -132,7 +132,7 @@ def spent_in(
             if column and abs((line.row.money[2 * c + 1].amount or 0.0) - column) < 0.01
         ]
         once: list[Spent] = [
-            Spent(round((s.usd or 0.0) - (column or 0.0), 2), "costs, less a shared one")
+            Spent(round((s.usd or 0.0) - (column or 0.0), 2), "costs_less_a_shared_one")
             if n in alike[1:]
             else s
             for n, s in enumerate(spent)
@@ -142,7 +142,7 @@ def spent_in(
         return spent
     totals: list[float | None] = [line.row.money[7].amount for line in lines]
     capped: list[Spent] = [
-        Spent(total, "total, not costs")
+        Spent(total, "total_not_costs")
         if s.basis == "costs" and total and (s.usd or 0.0) > total + NEAR
         else s
         for s, total in zip(spent, totals, strict=True)

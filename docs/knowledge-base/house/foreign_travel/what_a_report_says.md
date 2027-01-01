@@ -75,7 +75,7 @@ A committee that spent nothing sends the form with a box ticked. It is printed a
 
 > Please Note: If there were no expenditures during the calendar quarter noted above, please check the box at right to so indicate and return. x
 
-- **828 reports** have it, the first on 1998-05-05, as `reports.parse_status` `nothing spent`. None of them has a traveler row. Of the reports printed in 2020 to 2022, the years of the pandemic, they are three in five: 167 of 272.
+- **828 reports** have it, the first on 1998-05-05, as `reports.parse_status` `nothing_spent`. None of them has a traveler row. Of the reports printed in 2020 to 2022, the years of the pandemic, they are three in five: 167 of 272.
 - **No report is not nil.** Nothing marks a committee that did not file, and before 1998 nobody printed a nil report.
 - **Nearly all are of committees.** A few are of the Commission on Security and Cooperation in Europe, a task force, an interparliamentary group or a traveler.
 

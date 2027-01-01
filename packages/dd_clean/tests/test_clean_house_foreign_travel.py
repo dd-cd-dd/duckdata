@@ -67,10 +67,21 @@ def test_a_report_printed_again_replaces_the_earlier_one(
         "(select count(*) from $.travel_lines l where l.report_id = r.report_id and is_counted) "
         "from $.reports r order by all"
     ) == [
-        ("2013-09-11-01", False, None, "read", "agrees", 0),
-        ("2013-09-11-02", True, None, "nothing spent", "none printed", 0),
-        ("2013-10-12-01", True, "2013-09-11-01", "read", "agrees", 3),
-        ("2013-11-20-01", True, None, "read", "none printed", 1),
+        ("2013-09-11-01", False, None, "parsed", "agrees", 0),
+        ("2013-09-11-02", True, None, "nothing_spent", "none_printed", 0),
+        ("2013-10-12-01", True, "2013-09-11-01", "parsed", "agrees", 3),
+        ("2013-11-20-01", True, None, "parsed", "none_printed", 1),
+    ]
+
+
+@pytest.mark.usefixtures("name_keys")
+def test_a_member_who_travels_has_the_id_and_staff_none(
+    built: Callable[[str], list[tuple[object, ...]]],
+) -> None:
+    assert built("select distinct traveler_name, bioguide_id from $.travel_lines order by all") == [
+        ("Kay Granger", "G000377"),
+        ("Tim Morrison", None),
+        ("Tim Reif", None),
     ]
 
 

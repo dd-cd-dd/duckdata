@@ -18,9 +18,10 @@ import duckdb
 import polars as pl
 from loguru import logger
 
-from dd_clean._documents import documents_table, pages_table, write_documents
+from dd_clean._bioguide import STAFF_STAY, SUFFIX, bioguide_ids
+from dd_clean._documents import ParseStatus, documents_table, pages_table, write_documents
 from dd_clean._lake import Table
-from dd_clean._polars import CheckError, read, refuse, replace_together, snapshot, unique_key
+from dd_clean._polars import CheckError, read, refuse, replace_together, snapshot, unique_key, warn
 from dd_clean.house.foreign_travel import _tables as t
 from dd_clean.house.foreign_travel._dollars import NEAR, Spent, spent_in
 from dd_clean.house.foreign_travel._lines import (
@@ -167,7 +168,7 @@ def _known(file: File, report: Report, number: int, dated: Period | None = None)
             ranked.append((rank, sum(off), covers, sums))
         rank, _, covers, sums = min(ranked, key=lambda of: of[:2])
         status: str = (
-            "agrees", "grand total agrees", "differs"
+            "agrees", "grand_total_agrees", "differs"
         )[rank] if any(printed) else "blank"  # fmt: skip
         statuses.append(status)
         first: int = 1 if covers == "report" else total.first_line + 1
@@ -266,7 +267,7 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
             for k in by_day.get(file.printed + timedelta(days=days), [])
         ]
         taken: set[str] = set()
-        for rule in ("same", "heading differs", "rows differ"):
+        for rule in ("same", "heading_differs", "rows_differ"):
             for n, (heading, rows) in enumerate(shown):
                 if n in copies:
                     continue
@@ -279,7 +280,7 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
                         (alike and equal)
                         if rule == "same"
                         else (equal and today and (bool(rows) or whole.startswith(heading)))
-                        if rule == "heading differs"
+                        if rule == "heading_differs"
                         else (alike and today and not record)
                     ):
                         copies[n] = (k, rule)
@@ -304,7 +305,7 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
 class Followed(NamedTuple):
     """How reports follow on each other."""
 
-    earlier: Mapping[str, tuple[str, Literal["replaces", "adds to"]]]
+    earlier: Mapping[str, tuple[str, Literal["replaces", "adds_to"]]]
     """By ``report_id``, the last report before it that it replaces or else adds to."""
     replaced: Mapping[str, set[int]]
     """By ``report_id``, the places of the lines that a later report prints again."""
@@ -362,7 +363,7 @@ def _follow(known: Sequence[Known]) -> Followed:
     committee: dict[str, str | None] = {k.report_id: committee_code(k.heading) for k in in_order}
     printed: dict[str, date] = {k.report_id: k.file.printed for k in in_order}
     same_form: defaultdict[Cells, list[str]] = defaultdict(list)
-    earlier: dict[str, tuple[str, Literal["replaces", "adds to"]]] = {}
+    earlier: dict[str, tuple[str, Literal["replaces", "adds_to"]]] = {}
     replaced: defaultdict[str, set[int]] = defaultdict(set)
     gone: dict[str, str] = {}
     for k in in_order:
@@ -398,7 +399,7 @@ def _follow(known: Sequence[Known]) -> Followed:
                 ) or (both > 1 and 2 * both >= amounts[of].total())
             if whole or of in same_form[form]:
                 if whole or earlier.get(later, ("", ""))[1] != "replaces":
-                    earlier[later] = (of, "replaces" if whole else "adds to")
+                    earlier[later] = (of, "replaces" if whole else "adds_to")
                 replaced[of] |= {
                     n
                     for n, line in enumerate(lines[of])
@@ -538,7 +539,7 @@ def _frame(target: Table, rows: Sequence[Cells]) -> pl.DataFrame:
 
 
 def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File]) -> None:
-    """``CheckError`` for a build that lost a line, a report or a link, or read a table wrong."""
+    """``CheckError`` for a build that lost a line, a report or a link; a warning for an odd one."""
     for target, rows in built.values():
         if rows.is_empty() and target is not t.SCANNED_REPORTS:
             raise CheckError("not_empty", f"{target.name} failed check not_empty: it has rows.")
@@ -576,7 +577,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         "the lines of a file put together are its bytes.",
         pl.LazyFrame({"text_filename": wrong}, {"text_filename": pl.String()}),
     )
-    refuse(
+    warn(
         t.TEXT_FILES.name,
         "reports_found",
         "every file has reports, but those known to have none.",
@@ -585,7 +586,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         .select("text_filename", "report_count")
         .filter(pl.col("report_count") == 0, ~pl.col("text_filename").is_in(_WITHOUT_REPORTS)),
     )
-    refuse(
+    warn(
         t.TEXT_LINES.name,
         "rows_in_reports",
         "a line with a day and dots up to the next column is in a report.",
@@ -598,7 +599,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
             ~pl.col("text_filename").is_in(_WITHOUT_REPORTS),
         ),
     )
-    refuse(
+    warn(
         t.REPORTS.name,
         "a_report_each_year",
         "there is no year without a report between the first and the last.",
@@ -607,7 +608,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         .sort("year")
         .filter(pl.col("year").diff() > 1),
     )
-    refuse(
+    warn(
         t.REPORTS.name,
         "bodies_read",
         "a heading names whose travel it is.",
@@ -625,7 +626,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         .agg(kept=(pl.col("agreement") == "kept").sum())
         .filter(pl.col("kept") != 1),
     )
-    refuse(
+    warn(
         t.TRAVEL_LINES.name,
         "stays_in_order",
         "99 in 100 departures are not before the arrival.",
@@ -633,7 +634,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
             pl.col("right") < 0.99
         ),
     )
-    refuse(
+    warn(
         t.TRAVEL_LINES.name,
         "travel_before_print",
         "99 in 100 arrivals are of the three years before the day of the Record.",
@@ -646,7 +647,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         )
         .filter(pl.col("right") < 0.99),
     )
-    refuse(
+    warn(
         t.TEXT_FILES.name,
         "headings_read",
         "of a hundred headings in the texts, one at most heads no table that was found.",
@@ -655,7 +656,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         .select(pl.col("report_count", "unread_headings").sum())
         .filter(pl.col("unread_headings") * 100 > pl.col("report_count")),
     )
-    refuse(
+    warn(
         t.REPORT_TOTALS.name,
         "totals_agree",
         "eight in ten printed totals or more are what the lines above them add up to.",
@@ -663,7 +664,7 @@ def _check(built: Mapping[str, tuple[Table, pl.DataFrame]], files: Sequence[File
         .select(agree=(pl.col("status") != "differs").mean(), totals=pl.len())
         .filter(pl.col("agree") < 0.8),
     )
-    refuse(
+    warn(
         t.TRAVEL_LINES.name,
         "amounts_read",
         "of a thousand lines, five at most hold an amount that could not be read.",
@@ -723,6 +724,30 @@ def _texts(
             )
         )
     return [(t.TEXT_FILES, text_files), (t.TEXT_LINES, pl.concat(text_lines))]
+
+
+def _parsed(k: Known) -> tuple[ParseStatus | Literal["nothing_spent", "no_lines"], str | None]:
+    """``parse_status`` and ``parse_problems`` of a report."""
+    gaps: list[str] = [
+        f"line {n}: {cells}"
+        for n, line in enumerate(k.lines, 1)
+        if (cells := _unread(line.row.money))
+    ]
+    wrong: list[str] = [
+        f"total {n}: differs" for n, status in enumerate(k.statuses, 1) if status == "differs"
+    ]
+    status: ParseStatus | Literal["nothing_spent", "no_lines"] = (
+        "parsed_with_gaps"
+        if gaps
+        else "checks_failed"
+        if wrong
+        else "parsed"
+        if k.lines
+        else "nothing_spent"
+        if k.report.nothing_spent
+        else "no_lines"
+    )
+    return status, "\n".join([*gaps, *wrong]) or None
 
 
 def _reports(
@@ -795,7 +820,7 @@ def _reports(
                     *(k.report_id, place + 1, line.kind, k.file.printed, body, code),
                     *(line.visit or None, line.traveler or None),
                     name_of(line.traveler) if line.traveler else None,
-                    bool(re.match(r"Hon\b", line.traveler)),
+                    *(bool(re.match(r"Hon\b", line.traveler)), None),
                     *(line.item or None, line.row.arrival or None, line.row.departure or None),
                     *(line.arrival, line.departure, line.row.country or None),
                     *(m.amount for m in money),
@@ -828,11 +853,11 @@ def _reports(
                 *(k.heading.body_kind, code, k.heading.period_printed or None, start, end),
                 *(k.period != k.heading.period, k.heading.amended, before, relation),
                 *(followed.gone.get(k.report_id), k.report_id not in followed.gone),
-                *(name, title, signed, k.report.signature or None),
-                "read" if k.lines else "nothing spent" if k.report.nothing_spent else "no lines",
+                *(name, title, None, signed, k.report.signature or None),
+                *_parsed(k),
                 next(
-                    (s for s in ("differs", "grand total agrees", "agrees") if s in statuses),
-                    "none printed",
+                    (s for s in ("differs", "grand_total_agrees", "agrees") if s in statuses),
+                    "none_printed",
                 ),
                 len(k.lines),
                 len({name_of(line.traveler) for line in k.lines if line.traveler}),
@@ -849,6 +874,85 @@ def _reports(
         (t.REPORT_TOTALS, totals),
         (t.REPORT_NOTES, notes),
     ]
+
+
+def _with_members(
+    con: duckdb.DuckDBPyConnection, reports: pl.DataFrame, lines: pl.DataFrame, version: int
+) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """Both with the ID of each Member who signed a report or travelled.
+
+    A traveler is looked for where the report says ``Hon.``, on the first day of the trip. Who signs
+    without that and without an office is mostly of the staff: for him the first name has to be a
+    Member's too. A joint committee can have a Senator for its chairman.
+    """
+
+    def found(
+        target: Table, rows: pl.DataFrame, name: str, *, of: pl.Expr, day: pl.Expr, least: pl.Expr
+    ) -> pl.DataFrame:
+        names: pl.Expr = (
+            pl.col(name).str.replace(r"(?i)^(?:hon|mrs?|ms|dr|sen|senator)\b\.? *", "")
+        ).str.replace(SUFFIX, "")
+        asked: pl.DataFrame = rows.select(
+            key=of,
+            last_name=names.str.extract(r"(\S+)$"),
+            first_names=names.str.extract(r"^(.*) \S+$"),
+            chamber=pl.when(~pl.col("body").fill_null("").str.contains("JOINT")).then(
+                pl.lit("house")
+            ),
+            state_code=pl.lit(None),
+            day=day,
+            least=least,
+        )
+        by_office: pl.Expr = pl.col("least") < 2
+        return pl.concat(
+            bioguide_ids(
+                con,
+                target.name,
+                asked.filter(by_office == office),
+                version=version,
+                after=STAFF_STAY,
+                all_sat=office,
+            )
+            for office in (True, False)
+        )
+
+    line: pl.Expr = pl.format("{}/{}", "report_id", "line_no")
+    travelers: pl.DataFrame = found(
+        t.TRAVEL_LINES,
+        lines.filter("is_honorable"),
+        "traveler_name",
+        of=line,
+        day=pl.coalesce(
+            pl.col("arrival_date").min().over("report_id", "traveler_name"), "printed_date"
+        ),
+        least=pl.when(pl.col("traveler_name").str.contains(" ")).then(1).otherwise(0),
+    )
+    signers: pl.DataFrame = found(
+        t.REPORTS,
+        reports.filter(pl.col("signer_name").is_not_null()),
+        "signer_name",
+        of=pl.col("report_id"),
+        day=pl.coalesce("signed_date", "printed_date"),
+        least=pl.when(
+            pl.col("signer_name").str.contains(r"(?i)^hon\b") | pl.col("signer_title").is_not_null()
+        )
+        .then(1)
+        .otherwise(2),
+    )
+    return (
+        reports.drop("signer_bioguide_id")
+        .join(
+            signers.rename({"bioguide_id": "signer_bioguide_id"}),
+            left_on="report_id",
+            right_on="key",
+            how="left",
+            maintain_order="left",
+        )
+        .select(t.REPORTS.schema.names()),
+        lines.drop("bioguide_id")
+        .join(travelers, left_on=line, right_on="key", how="left", maintain_order="left")
+        .select(t.TRAVEL_LINES.schema.names()),
+    )
 
 
 def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
@@ -964,6 +1068,8 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         )
         for of, rows in frames
     }
+    reports, lines = _with_members(con, built["reports"][1], built["travel_lines"][1], version)
+    built |= {"reports": (t.REPORTS, reports), "travel_lines": (t.TRAVEL_LINES, lines)}
     _check(built, files)
     # no scan may have landed yet; _check refuses the others empty
     replace_together(con, list(built.values()), may_be_empty=True)

@@ -22,7 +22,7 @@ What committees, delegations and travelers of the US House of Representatives re
 5. **A note to tick a box means nothing was spent.** 828 reports say so, the first in 1998. Before, a committee without travel printed nothing. [Nil reports](what_a_report_says.md#nil-reports).
 6. **The Intelligence Committee names regions, not countries,** as the law lets it. [Countries](quality_and_traps.md#countries).
 7. **Amounts hold typing errors that change them a hundredfold:** `40,135,73` for 40,135.73, `7,202,000` for 7,202.00. [Amounts](quality_and_traps.md#amounts).
-8. **Nobody has an identifier.** Names are typed by each office. `Hon.` marks a Member. [Names](quality_and_traps.md#names).
+8. **The reports print no identifier.** Names are typed by each office. `Hon.` marks a Member, for whom the clean tables have a Bioguide ID. [Names](quality_and_traps.md#names).
 9. **Dates lack a year,** and a few are impossible (`3/39`) or day first (`22/11`). [Dates](quality_and_traps.md#dates).
 10. **The foreign currency columns are nearly always empty,** though they are why the reports exist. [Columns](what_a_report_says.md#the-columns).
 11. **None was found between 1973-04-30 and 1977-03-22.** Congress had repealed the duty to print them. [The law](law_and_deadlines.md#how-the-law-changed).

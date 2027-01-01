@@ -88,11 +88,11 @@ CRS lists the destinations and how often the House went to each, 1993 to 2010, i
 
 ## Joining other datasets
 
-None shares an identifier with these reports. All joins are by name and date, and need checking by hand.
+Members have a Bioguide ID in the [clean tables](clean_tables.md#committees-and-names), which the other House and Senate datasets have too. The reports print no identifier, so a join of raw, or of staff, is by name and date and needs checking by hand.
 
 | Dataset | Relation | Join |
 |---|---|---|
-| Members of Congress, such as the Clerk's [Member list](https://clerk.house.gov/xml/lists/MemberData.xml) with Bioguide IDs | Who a `Hon.` is | Last and first name, in the Congress of the trip's date. The Clerk's list has current Members only |
+| [Members of Congress](../members/README.md) | Who a `Hon.` is, and who signed | `travel_lines.bioguide_id`, `reports.signer_bioguide_id` |
 | [Gift Travel Filings](../../../sourcing/house/GTF_gift_travel_filings.md) | The other kind of trip: paid by a private sponsor, approved by the Ethics Committee | Name and dates. A trip should be in one or the other. Adding a traveler's trips of both gives foreign travel less what governments paid |
 | [Financial Disclosure Reports](../../../sourcing/house/FD_financial_disclosure_reports.md) | Reimbursed private travel and its sources, per year | Name and year. Official travel is not expected there |
 | [Statement of Disbursements](../../../sourcing/house/SOD_statement_of_disbursements.md) | The House's own spending, by office and payee, domestic travel included | Name and quarter. Travel paid from the Treasury's foreign currency account should not be in it: inferred from the [separate account](law_and_deadlines.md#the-money), unverified |

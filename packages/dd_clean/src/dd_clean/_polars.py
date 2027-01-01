@@ -19,6 +19,7 @@ from typing import Final, Literal
 
 import duckdb
 import polars as pl
+from loguru import logger
 
 from dd_clean._lake import Declared, verified
 from dd_flock.staging import transaction
@@ -48,6 +49,15 @@ def refuse(
             check,
             f"{target} failed check {check}: {invariant} Offending rows (up to 5):\n"
             f"{sample.write_ndjson()}",
+        )
+
+
+def warn(target: str, check: str, expected: str, odd: pl.LazyFrame) -> None:
+    """Log up to five ``odd`` rows, if there is any: what the source may do and the tables bear."""
+    sample: pl.DataFrame = odd.head(5).collect()
+    if not sample.is_empty():
+        logger.warning(
+            f"{target}, {check}: {expected} Not so, of the rows (up to 5):\n{sample.write_ndjson()}"
         )
 
 

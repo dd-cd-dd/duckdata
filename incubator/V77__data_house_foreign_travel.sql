@@ -214,7 +214,7 @@ comment on column lake.data.house.foreign_travel.text_lines.text_filename is
 comment on column lake.data.house.foreign_travel.text_lines.line_no is
 'From 1';
 comment on column lake.data.house.foreign_travel.text_lines.kind is
-'heading, column names, row, rule, note, signature, or other for all else';
+'heading, column_names, row, rule, note, signature, or other for all else';
 comment on column lake.data.house.foreign_travel.text_lines.report_id is
 'The report this is a printing of, kept or a copy; see printings';
 comment on column lake.data.house.foreign_travel.text_lines.line_text is
@@ -252,7 +252,7 @@ comment on column lake.data.house.foreign_travel.printings.heading is
 comment on column lake.data.house.foreign_travel.printings.report_id is
 'Joins reports';
 comment on column lake.data.house.foreign_travel.printings.agreement is
-'kept; same as it; heading differs, or is cut off, with the same rows; rows differ, with the same heading';
+'kept; same as it; heading_differs, or is cut off, the rows the same; rows_differ, the heading the same';
 
 create table lake.data.house.foreign_travel.reports (
     report_id varchar not null,
@@ -273,9 +273,11 @@ create table lake.data.house.foreign_travel.reports (
     is_current boolean not null,
     signer_name varchar,
     signer_title varchar,
+    signer_bioguide_id varchar,
     signed_date date,
     signature varchar,
     parse_status varchar not null,
+    parse_problems varchar,
     totals_status varchar not null,
     line_count integer not null,
     traveler_count integer not null,
@@ -331,7 +333,7 @@ comment on column lake.data.house.foreign_travel.reports.is_amended is
 comment on column lake.data.house.foreign_travel.reports.earlier_report_id is
 'The report before it that it replaces or adds to';
 comment on column lake.data.house.foreign_travel.reports.earlier_relation is
-'replaces: has half of that one''s visits or amounts, or more; adds to: same body and period, fewer';
+'replaces: has half of that one''s visits or amounts, or more; adds_to: same body and period, fewer';
 comment on column lake.data.house.foreign_travel.reports.replaced_by_report_id is
 'The later report that replaces this one';
 comment on column lake.data.house.foreign_travel.reports.is_current is
@@ -340,14 +342,18 @@ comment on column lake.data.house.foreign_travel.reports.signer_name is
 'Who signed, as printed: the chair, mostly';
 comment on column lake.data.house.foreign_travel.reports.signer_title is
 'Chairman and the like';
+comment on column lake.data.house.foreign_travel.reports.signer_bioguide_id is
+'Member who signed, or Senator for a joint committee; joins house.members; null for staff';
 comment on column lake.data.house.foreign_travel.reports.signed_date is
 'Day beside the signature';
 comment on column lake.data.house.foreign_travel.reports.signature is
 'The signature as printed, its lines joined';
 comment on column lake.data.house.foreign_travel.reports.parse_status is
-'read; nothing spent: the form''s box for no expenditures; no lines: an empty table';
+'parsed; parsed_with_gaps; checks_failed: a total differs; nothing_spent: the form''s box; no_lines';
+comment on column lake.data.house.foreign_travel.reports.parse_problems is
+'The cells that hold no one amount, by line, and the totals that differ, one to a line of text';
 comment on column lake.data.house.foreign_travel.reports.totals_status is
-'Of its report_totals, line by line as printed: agrees, grand total agrees, differs, none printed';
+'Of its report_totals, line by line as printed: agrees, grand_total_agrees, differs, none_printed';
 comment on column lake.data.house.foreign_travel.reports.line_count is
 'Rows of travel_lines';
 comment on column lake.data.house.foreign_travel.reports.traveler_count is
@@ -388,6 +394,7 @@ create table lake.data.house.foreign_travel.travel_lines (
     traveler varchar,
     traveler_name varchar,
     is_honorable boolean not null,
+    bioguide_id varchar,
     cost_item varchar,
     arrival_printed varchar,
     departure_printed varchar,
@@ -449,6 +456,8 @@ comment on column lake.data.house.foreign_travel.travel_lines.traveler_name is
 'The name without title, office and remarks; spelling varies between reports';
 comment on column lake.data.house.foreign_travel.travel_lines.is_honorable is
 'Whether the name has Hon.: Members, mostly';
+comment on column lake.data.house.foreign_travel.travel_lines.bioguide_id is
+'Member who travelled, where is_honorable; joins house.members; null if not one person''s name';
 comment on column lake.data.house.foreign_travel.travel_lines.cost_item is
 'What the cost is, as printed: Commercial airfare';
 comment on column lake.data.house.foreign_travel.travel_lines.arrival_printed is
@@ -480,7 +489,7 @@ comment on column lake.data.house.foreign_travel.travel_lines.total_usd is
 comment on column lake.data.house.foreign_travel.travel_lines.spent_usd is
 'US dollars of the line: its three costs added up, or what spent_basis says where they are not printed, misprinted or set as foreign';
 comment on column lake.data.house.foreign_travel.travel_lines.spent_basis is
-'What spent_usd is: costs; costs, some set as foreign; costs, less a shared one; total; total, not costs; nothing';
+'What spent_usd is: costs, costs_some_set_as_foreign, costs_less_a_shared_one, total, total_not_costs, nothing';
 comment on column lake.data.house.foreign_travel.travel_lines.foreign_currency is
 'The currency in the words of the cells: Euro, FF, Zloty';
 comment on column lake.data.house.foreign_travel.travel_lines.remark is
@@ -551,7 +560,7 @@ comment on column lake.data.house.foreign_travel.report_totals.first_travel_line
 comment on column lake.data.house.foreign_travel.report_totals.last_travel_line is
 'Last of them';
 comment on column lake.data.house.foreign_travel.report_totals.status is
-'agrees: every printed dollar figure, to a dollar; grand total agrees: that one alone; differs; blank';
+'agrees: every printed dollar figure, to a dollar; grand_total_agrees: that one alone; differs; blank';
 comment on column lake.data.house.foreign_travel.report_totals.printed_per_diem_foreign is
 'Per diem, in foreign currency; a few hold dollars set a column too far left';
 comment on column lake.data.house.foreign_travel.report_totals.printed_per_diem_usd is

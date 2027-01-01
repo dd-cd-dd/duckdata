@@ -74,7 +74,7 @@ The scans are PDFs in `documents`, with the text layer GPO's scanner made. The o
 ```sql
 select year(r.printed_date) as printed, count(distinct r.printed_date) as days,
     count(distinct r.report_id) as reports,
-    count(distinct r.report_id) filter (r.parse_status = 'nothing spent') as nil,
+    count(distinct r.report_id) filter (r.parse_status = 'nothing_spent') as nil,
     count(t.line_no) filter (t.kind = 'visit') as visits,
     round(sum(t.spent_usd) filter (t.is_counted) / 1e6, 1) as usd_million
 from duckdata.data.house.foreign_travel.reports as r
