@@ -59,7 +59,7 @@ None needed. GPO's [API](https://api.govinfo.gov/docs/) takes a key, and is not 
 | Reports of 1995 to March 2011 | On neither site. The Senate's page starts at April 2011 |
 | Older reports that GPO has not scanned | 24 of the 78 in the General Index, and those for fiscal 1906, 1946 to 1949, 1952 to June 1964, most halves from July 1967 to September 1983, and October 1986 to September 1990 and October 1992 to March 1993. Their volumes are not in govinfo's Serial Set, or hold no such report |
 | The Secretary's separate lists of property, and his reports on printing, appropriations and salaries | Other reports, though by the same officer |
-| A scan's OCR by page (ALTO XML, 56,954 files, 5.4 GB) and thumbnails (as many GIFs) | The PDF has an OCR text layer. `package_files` has the address, size and hash of each |
+| A scan's OCR by page (ALTO XML, 56,954 files, 5.4 GB) and thumbnails (as many GIFs) | The PDF has the same words as a text layer: on two pages compared, 98% or more of them. `package_files` has the address, size and hash of each |
 | PREMIS events | GPO's own handling of each file, the most of that record. What it says of the files is in `package_files` |
 
 ## The packages
