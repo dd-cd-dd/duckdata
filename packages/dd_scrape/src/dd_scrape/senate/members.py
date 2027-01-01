@@ -281,6 +281,5 @@ DATASET: Final = Dataset(
     "historical lists as files (about 120 requests, 3 min)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", part_of),
-    clean=False,
     resumes=True,
 )

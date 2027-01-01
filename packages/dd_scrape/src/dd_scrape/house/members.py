@@ -916,6 +916,5 @@ DATASET: Final = Dataset(
     "hearings and of the Congressional Record name (about 13,200 requests, 4 to 5 h)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", named),
-    clean=False,
     resumes=True,
 )
