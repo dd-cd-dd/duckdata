@@ -50,11 +50,12 @@ AHEAD: Final = 6
 """Zips asked for at a time: GPO takes 1 to 40 minutes to build one, several at once."""
 AGAIN: Final = 120.0
 """Seconds until a zip that was not ready is asked for again."""
-PATIENCE: Final = 2 * 3600.0
-"""Seconds to wait for a zip before its texts are read one by one, which takes up to two hours."""
+PATIENCE: Final = 3600.0
+"""Seconds to wait for a zip before those of other scans are asked for."""
 FEW: Final = 10
-"""At most this many texts are read one by one at once. Also the packages that may have other files
-than GPO's records say before a run ends: GPO replaces one now and then, not all."""
+"""At most this many texts of a package are read one by one from the start. Also the packages that
+may have other files than GPO's records say before a run ends: GPO replaces one now and then, not
+all."""
 LISTED: Final = pl.Schema(
     {
         "browse_path": pl.String(),
@@ -401,10 +402,10 @@ def taken(into: Path, files: Sequence[File]) -> Iterator[list[File]]:
     """Bring ``files`` into the cache, in their order, and yield them in lots to land.
 
     One request after the other: a piece of a PDF, then a round of asking for the zips of the next
-    ``AHEAD`` scans, whose texts are many and small. A zip that GPO does not build is given up
-    after the last PDF, and its texts are read one by one. Only a file with the hash of GPO's record
-    is kept: of one that GPO has replaced since, the run lands nothing, and ends with a
-    ``ValueError`` once it has all others.
+    ``AHEAD`` scans, whose texts are many and small. A zip not built within ``PATIENCE`` goes to
+    the end of the queue, and once there are no PDFs left, the texts at that end are read one by
+    one. Only a file with the hash of GPO's record is kept: of one that GPO has replaced since, the
+    run lands nothing, and ends with a ``ValueError`` once it has all others.
     """
     into.mkdir(parents=True, exist_ok=True)
     others: list[File] = []
@@ -431,35 +432,30 @@ def taken(into: Path, files: Sequence[File]) -> Iterator[list[File]]:
         if not file.dest.exists():
             scan: bool = file.media_type == "text/xml"
             (texts.setdefault(file.package_id, []) if scan else singles).append(file)
+    for package_id in [p for p, pages in texts.items() if len(pages) <= FEW]:
+        singles += texts.pop(package_id)
     asked: dict[str, tuple[float, float]] = {}
-    while singles or texts:
-        if singles and (done := alone(singles[0])):
+    while (singles or texts) and len({file.package_id for file in others}) <= FEW:
+        if not singles:
+            singles = texts.popitem()[1]
+        if done := alone(singles[0]):
             singles.pop(0)
+            if done[0] in others:  # the package is another by now
+                singles = [file for file in singles if file.package_id != done[0].package_id]
             yield [file for file in done if file.dest.exists()]
-        now: float = time.monotonic()
-        late: list[str] = [p for p in texts if p in asked and now - asked[p][0] > PATIENCE]
-        turn: list[str] = [p for p in texts if p not in late][:AHEAD]
-        for package_id in turn + ([] if singles else late[:1]):
-            first, last = asked.get(package_id, (now, -math.inf))
-            if len(texts[package_id]) <= FEW or package_id in late:
-                for file in texts[package_id]:
-                    while not alone(file):
-                        pass
-                    if file in others:
-                        break  # the package is another by now
-            elif time.monotonic() - last < AGAIN:
+        for package_id in [*texts][:AHEAD]:
+            first, last = asked.get(package_id, (time.monotonic(), -math.inf))
+            if time.monotonic() - last < AGAIN:
                 continue
-            elif (strays := _texts(into, texts[package_id])) is None:
-                asked[package_id] = first, time.monotonic()
-                continue
-            else:
+            if (strays := _texts(into, texts[package_id])) is not None:
                 others += strays
-            yield [file for file in texts.pop(package_id) if file.dest.exists()]
-            logger.info(f"{len(singles)} files to read, and the texts of {len(texts)} scans")
-        if len({file.package_id for file in others}) > FEW:
-            break
-        if texts and not singles:
-            time.sleep(PAUSE)
+                yield [file for file in texts.pop(package_id) if file.dest.exists()]
+                logger.info(f"{len(singles)} files to read, and the texts of {len(texts)} scans")
+            elif time.monotonic() - first > PATIENCE:
+                del asked[package_id]
+                texts[package_id] = texts.pop(package_id)
+            else:
+                asked[package_id] = first, time.monotonic()
     if others:
         raise ValueError(
             "GPO has replaced packages since this run read their records: scrape --if-changed for "

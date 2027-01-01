@@ -106,7 +106,7 @@ Six reports were read. All have text on every page but blank ones.
 ### Landing
 
 - **The two lists and the records first,** in one transaction, read over about an hour. GPO's list is read again where its counts have moved by the end.
-- **Then the files** whose SHA-256 the lake lacks, newest first, those of the reports since 2011 before the scans. The texts of a scan land when GPO has built its zip, before or after its PDF; if it has not after two hours, they are read one by one at the end.
+- **Then the files** whose SHA-256 the lake lacks, newest first, those of the reports since 2011 before the scans. The texts of a scan land when GPO has built its zip, before or after its PDF. Once all PDFs are read, those of the scans still waiting are read one by one meanwhile.
 - **Only a file with the hash of its record lands.** Where GPO has replaced a package since the run read its records, its files are left out, the run lands all others, and then fails with the ids of those packages: `--if-changed` lands them with their new records.
 - **`--if-changed`** reads GPO's list only below the counts that have changed, asks for each record with `If-Modified-Since`, and lands the packages whose records differ from those held, and either list if that differs. Some 600 requests, half an hour, with nothing new. A title corrected by GPO, the counts unchanged, is found only by `--from-scratch`.
 - **`--from-scratch`** lands both lists and all records again, but a file only if new.
