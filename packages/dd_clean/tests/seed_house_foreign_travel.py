@@ -84,7 +84,10 @@ AMENDED: Final = document(
 TEXTS: Final[Mapping[str, tuple[date, str]]] = {
     "CREC-2013-09-11-pt1-PgH5506.htm": (date(2013, 9, 11), FIRST.replace("&", "&amp;")),
     "CREC-2013-10-12-pt1-PgH6610.htm": (date(2013, 10, 12), AMENDED.replace("&", "&amp;")),
-    "2013q3sep11.txt": (date(2013, 9, 11), FIRST.replace("\n", "\r\n")),
+    "2013q3sep11.txt": (
+        date(2013, 9, 11),
+        FIRST.replace("\n", "\r\n").replace("FOREIGN", "<strong>FOREIGN</strong>"),
+    ),
     "2013q4nov20.txt": (
         date(2013, 11, 20),
         document(

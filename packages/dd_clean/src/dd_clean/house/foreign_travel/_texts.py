@@ -110,7 +110,7 @@ class Text(NamedTuple):
 
 def plain(line: str) -> str:
     """A line as it was typeset: its columns stand where they should once the HTML is gone."""
-    return unescape(re.sub(r"</?SUP>", "", line)).expandtabs().rstrip()
+    return re.sub(r"</?(?:SUP|strong)>", "", unescape(line)).expandtabs().rstrip()
 
 
 def _marks(text: str, mark: re.Pattern[str] = _MARK) -> tuple[str, tuple[str, ...]]:
@@ -212,7 +212,7 @@ def _rows(lines: Sequence[tuple[int, str]]) -> Iterator[Row]:
     def closed(of: _Open) -> Row:
         label, label_marks = _marks(re.sub(r"[ .]*\.{2,}[ .]*", " ", of.cells[0]))
         arrival, departure, place = (
-            re.sub(r"[ .\-]*\.{2,}[ .]*", " ", cell).strip() for cell in of.cells[1:4]
+            re.sub(r"[ .\-]*\.{2,}[ .]*|^COM\d+\*", " ", cell).strip() for cell in of.cells[1:4]
         )
         country, country_marks = _marks(place)
         return Row(

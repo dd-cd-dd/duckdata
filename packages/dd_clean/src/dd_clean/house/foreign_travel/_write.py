@@ -217,8 +217,9 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
     """Every report once, and where each was printed.
 
     Of the Record's own texts first, then of the Clerk's. A printing is of the report of its day
-    with the same rows, or else with the same heading; or of one of the fortnight around it with the
-    same of both, as the Clerk dates three files by another day than the Record's.
+    with the same rows, or else with the same heading; or of one of the year around it with the
+    same of both, as some of the Clerk's files hold the section of another day than they say. The
+    Clerk's copies of 1998 cut long headings off.
     """
     known: list[Known] = []
     by_day: defaultdict[date, list[Known]] = defaultdict(list)
@@ -229,9 +230,8 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
         shown = [(_letters(r.heading), _rows_of(r)) for r in file.text.reports]
         near: list[Known] = [
             k
-            for days in sorted(range(-14, 1 if record else 15), key=abs)
-            for k in by_day[file.printed + timedelta(days=days)]
-            if not record or k.file.printed == file.printed
+            for days in sorted([0] if record else range(-366, 367), key=abs)
+            for k in by_day.get(file.printed + timedelta(days=days), [])
         ]
         taken: set[str] = set()
         for rule in ("same", "heading differs", "rows differ"):
@@ -239,13 +239,14 @@ def _match(files: Sequence[File]) -> tuple[list[Known], list[Cells]]:
                 if n in copies:
                     continue
                 for k in near:
-                    alike: bool = _letters(k.report.heading) == heading
+                    whole: str = _letters(k.report.heading)
+                    alike: bool = whole == heading
                     equal: bool = _rows_of(k.report) == rows
                     today: bool = k.file.printed == file.printed
                     if k.report_id not in taken and (
                         (alike and equal)
                         if rule == "same"
-                        else (equal and bool(rows) and today)
+                        else (equal and today and (bool(rows) or whole.startswith(heading)))
                         if rule == "heading differs"
                         else (alike and today and not record)
                     ):
