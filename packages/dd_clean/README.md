@@ -45,6 +45,8 @@ builds as Arrow, never as Python objects.
   - `gleif/`: `_tables.py` (the tables' columns, GLEIF's codes with their IRIs, one SQL select per table), `_write.py`
     (all nine from one snapshot, checked, then replaced together or not at all), `_code_lists.py` (what the codes stand
     for: each list on its own).
+  - `house/disbursements.py`: the quarters, from the CSVs or the books, with `_disbursement_books.py` (the lines of a
+    book), `_disbursement_tables.py` and `_disbursement_tables_build.py` (the other tables of a book, and their checks).
   - `house/financial_disclosures/`: `_filings.py` (the Clerk's three lists as one), `_forms.py` (a PDF as it is drawn),
     `_trades.py`, `_schedules.py` and `_notices.py` (what the PDFs of each kind say), `_reading.py` (which PDFs are new),
     `_ptrs.py` and `_reports.py` (the tables made of them).
@@ -52,6 +54,11 @@ builds as Arrow, never as Python objects.
     `_trip_forms.py` (what the forms in the PDFs say).
   - `house/lobbying_disclosures/`: `_tables.py` (one SQL select per table), `__init__.py` (repairs the unreadable
     filings, builds all twelve from one snapshot, checks them, then replaces them together or not at all).
+  - `house/members.py`: who sat in Congress, with `_biographies.py` (the Biographical Directory as it is printed),
+    `_people.py` and `_people_tables.py` (every source's word on who served when, for which party). `_member_lists.py`
+    writes its tables and those of `senate/members.py`, checked, together or not at all.
+  - `house/post_employment.py` and `senate/post_employment.py`: who left each chamber. Both make their rows with
+    `_post_employment.py`, which reads the offices' names.
   - `orcl/rcl/`: `_raw.py` (the raw tables' schemas), `_shared.py` (the register's entries, returns and names, matched
     once for all), `_registrants.py`, `_returns.py`, `_clients.py`, `_files.py`, `_accounts.py` and
     `_accounts_figures.py` (the figures a person read in the statements of accounts), `_write.py` (all thirteen from one
@@ -60,6 +67,7 @@ builds as Arrow, never as Python objects.
     `_ptrs.py` (trades), `_annuals.py` (Parts 1 to 10).
   - `senate/gift_travel.py`: the Senate's gift travel filings, with `_gift_travel_first_pages.py`, the filings seen to
     open with an amendment cover sheet.
+  - `senate/members.py`: today's Senators and committees, with `_history.py` (the Senate's historical pages).
 - **[cyclopts](https://cyclopts.readthedocs.io/en/stable/) exposes it** (`dd_clean/cli.py`):
   `dd-clean bls|fred|ffiec|gleif|house|orcl|senate build`, of all of a source's tables or of the datasets
   (`ces`) and tables (`ces.monthly`) named, and `dd-clean bls describe`. A build first asks that every live file of the
