@@ -317,7 +317,6 @@ DATASET: Final = Dataset(
     "of each that the lake lacks (about 2,000, 91 GB)",
     tasks,
     Subset("ids of the documents to read, YEAR/TOKEN as in their address", one),
-    clean=False,
     resumes=True,
     stops=True,
 )
