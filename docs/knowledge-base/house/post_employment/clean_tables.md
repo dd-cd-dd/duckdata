@@ -54,7 +54,7 @@ That is 681 rows, 679 departures. Compared with `house.members` on 2027-01-01 no
 
 ## Joining
 
-**The Members' own rows to `house.members`.** By last name, first initial and the day, 668 of the 681 rows find one Member. Left over are 11 whose name is spelt or ordered in another way, and two pairs of namesakes who served together: Duncan Hunter, father and son, and Mike Rogers of Michigan and of Alabama.
+**The Members' own rows to `house.members`.** By last name, first initial and the day, 669 of the 681 rows find one Member. Left over are 10 whose name is spelt or ordered in another way, and two pairs of namesakes who served together: Duncan Hunter, father and son, and Mike Rogers of Michigan and of Alabama.
 
 ```sql
 select
@@ -76,7 +76,7 @@ having count(distinct k.bioguide_id) = 1
 order by n.termination_date desc;
 ```
 
-On 12 of the 668 rows the last name and initial fit two people, and the first name decides.
+On 12 of the 669 rows the last name and initial fit two people, and the first name decides.
 
 **Staff to the Member they worked for.** Staff can stay on the payroll after their Member has gone, hence 70 days:
 
@@ -106,7 +106,7 @@ having count(distinct k.bioguide_id) = 1
 order by n.termination_date desc, n.person_name;
 ```
 
-It finds 2,099 of 2,116. For 15 nobody is found: Members whose name the two lists write or order in another way, such as `ROCHESTER, LISA BLUNT`. Two left a `ROGERS, MIKE`, of whom there were two. The 140 rows of [vacant districts](names_and_offices.md#vacant-districts) have no Member's name.
+It finds 2,100 of 2,116. For 14 nobody is found: Members whose name the two lists write or order in another way, such as `ROCHESTER, LISA BLUNT`. Two left a `ROGERS, MIKE`, of whom there were two. The 140 rows of [vacant districts](names_and_offices.md#vacant-districts) have no Member's name.
 
 **Committees** join `house.members.committees` on `committee_code`: all 23 codes are there.
 
