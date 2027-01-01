@@ -146,7 +146,9 @@ _NO_PARTY: Final = (
     r"Territorial|Judge|Justice|Presidential|Governor|President|National|Law|Chief|General|Major|Infantry|"
     r"Marine|Volunteer|Jefferson County|B-29|PT)\b"
 )
-_NAMED: Final = rf"(?P<party>(?!{_NO_PARTY})[A-Z][\w’-]+(?: (?!{_NO_PARTY}|Party\b)[A-Z][\w’-]+)*)"  # noqa: RUF001
+_NAMED: Final = (
+    rf"(?P<party>(?!{_NO_PARTY})[A-Z][\w’-]+(?: (?!{_NO_PARTY}|Party\b|\w+’s\b)[A-Z][\w’-]+)*)"  # noqa: RUF001
+)
 _ELECTED: Final = re.compile(
     r"\b(?:(?:re-?)?elected|appointed|seated|served|serving|election|continued|credentials)\b[^;]*?"
     rf"\b(?:as an?|(?:as the |as a )?candidate of the) {_NAMED}"
@@ -349,7 +351,7 @@ def read_biographies(pages: Mapping[int, str]) -> Books:  # noqa: PLR0915 - one 
             told: str = (said["when"] if "when" in said.groupdict() else said[0] + after) or ""
             named: list[int] = [ORDINALS[x.lower()] for x in _CONGRESSES.findall(told)]
             days: list[date] = [
-                x for day in re.findall(_DAY, told) + re.findall(_DAY, clause) * moved
+                x for day in re.findall(_DAY, told) + re.findall(_DAY, clause)[::-1] * moved
                 if (x := _day(day))
             ]  # fmt: skip
             years: list[str] = re.findall(r"\b\d{4}\b", told)

@@ -275,7 +275,8 @@ def read_changed(page: str) -> pl.DataFrame:
         )
         for no, line in enumerate(filter(None, lines), 1):
             spell = re.fullmatch(
-                r"(.*?),? ?(?:\w+ \d+, )?(\d{4}) ?(?:[-–]|to) ?(?:\w+ \d+, )?(\d{2,4}|present)?\.?",  # noqa: RUF001
+                r"(.*?),? ?(?:(?:\w+ \d+,|November) )?(\d{4}) ?(?:[-–]|to) ?"  # noqa: RUF001
+                r"(?:\w+ \d+, )?(\d{2,4}|present)?\.?",
                 line,
             )
             party: str | None = None

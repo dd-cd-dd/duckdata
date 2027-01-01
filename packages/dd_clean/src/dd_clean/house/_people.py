@@ -19,6 +19,7 @@ import pypdf
 
 from dd_clean._member_lists import CARRIED, STATES, lay, served
 from dd_clean.house._biographies import read_biographies
+from dd_clean.senate._history import CHANGED
 
 BOOK: Final = "biographical_directory/GPO-CDOC-108hdoc222.pdf"
 TENURE: Final = "member_info/Terms_of_Service.pdf"
@@ -26,8 +27,9 @@ CLERKS: Final = "MemberData.xml"
 """The file of the Members of the current Congress; the others list Members-elect."""
 PARTIES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
     "D": ("Democratic", ("Democrat", "Democratic-Farmer-Labor", "Democrat-Farmer-Labor",
-        "Union Democrat", "Jefferson Democrat")),
-    "R": ("Republican", ("Union Republican",)),
+        "Union Democrat", "Jefferson Democrat", "Democrat-Liberal", "States Rights Democrat",
+        "Van Buren Democrat")),
+    "R": ("Republican", ("Union Republican", "Republican-Conservative", "Progressive Republican")),
     "I": ("Independent", ()),
     "ID": ("Independent Democrat", ("Independent-Democrat",)),
     "IR": ("Independent Republican", ()),
@@ -44,7 +46,7 @@ PARTIES: Final[Mapping[str, tuple[str, tuple[str, ...]]]] = {
     "AJ": ("Anti-Jackson", ("Anti-Jacksonian",)),
     "NR": ("National Republican", ()),
     "N": ("Nullifier", ()),
-    "W": ("Whig", ()),
+    "W": ("Whig", ("States-Rights Whig",)),
     "L": ("Liberty", ()),
     "LO": ("Law & Order", ()),
     "FS": ("Free Soil", ("Free-Soil", "Free Soiler", "Free-Soiler")),
@@ -278,6 +280,18 @@ with book as (
         from b_parties group by all) as p
         on p.biography_no = b.biography_no and p.congress <= s.congress
     where b.bioguide_id is not null and s.chamber <> 'continental'
+), sat as (
+    select distinct bioguide_id, chamber, congress, state from w_told
+), voted as (  -- until 2002 a roll call has no ID: of whom the State had alone by the surname
+    select r.congress::smallint as congress, v.state, v.party[1] as party,
+        {CARRIED.replace("dd_", "v.dd_")}, strptime(r.action_date, '%d-%b-%Y')::date as seen_date,
+        name_key(regexp_replace(split_part(v.name, ',', 1), ' \\(..\\)$', '')) as last_key
+    from h_roll_call_members as v join h_roll_calls as r using (filename) where v.name_id is null
+), voters as (
+    select congress, state, name_key(last_part(name)) as last_key,
+        any_value(bioguide_id) as bioguide_id
+    from w_told where chamber = 'house' and name is not null
+    group by all having count(distinct bioguide_id) = 1
 ), stated as (
     select bioguide_id, chamber, congress from book union
     select bioguide_id, chamber, congress from w_told where told_by in ('senate chronology',
@@ -302,11 +316,31 @@ select bioguide_id, congress, chamber, s.code as state,
         then congress_start(congress + 1) end as end_date, 'biographical directory' as told_by,
     3 as rank, {CARRIED}
 from book left join w_states as s on len(states) = 1 and s.name = states[1]
+union all by name
+select bioguide_id, congress, 'house' as chamber, state, party, seen_date, 'roll call' as told_by,
+    9 as rank, {CARRIED}
+from voted join voters using (congress, state, last_key)
+union all by name
+select t.bioguide_id, t.congress, 'senate' as chamber, t.state, c.party, 'senate party changes'
+    as told_by, 9 as rank, d.*
+from sat as t asof join (select bioguide_id, start_year, arg_max(party, row_no) as party
+    from s_changed where start_year is not null and party is not null group by all) as c
+    on c.bioguide_id = t.bioguide_id and c.start_year <= 1788 + 2 * t.congress
+cross join (select {CARRIED} from s_documents where document_id = '{CHANGED}') as d
+where chamber = 'senate'
+union all by name
+select distinct t.bioguide_id, t.congress, 'senate' as chamber, t.state,
+    unnest(string_split(s.party, '/')) as party, 'senate chronology' as told_by, 9 as rank,
+    true as is_one_of, {CARRIED.replace("dd_", "t.dd_")}
+from w_told as t join s_service as s using (bioguide_id)
+where t.told_by = 'senate chronology' and contains(s.party, '/')
+    and t.congress between congress_of(s.start_date) and congress_of(s.end_date - 1)
 """  # noqa: S608
 """``w_told`` with the service the biographies state, less what GPO's records get wrong: a Member
 who was a child at the time, or whose service is stated and is of other Congresses or the other
 chamber, unless the Record names them there on several days. A span the book ends with a change of
-party goes on."""
+party goes on. The parties a Senator had in turn are told last, as ``is_one_of``: the list does not
+say when, but for those of whom another page does."""
 
 
 def read_tenure(document: bytes) -> pl.DataFrame:

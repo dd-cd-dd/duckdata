@@ -65,7 +65,7 @@ PEOPLE: Final[Mapping[str, Build]] = {
                 then any_value(coalesce(party_name, party)) filter (where party_rank = 1) end
                 as party_name,
             list_sort(coalesce(list(distinct coalesce(code, party)) filter (where party is not null
-                and told_by not in ('hearing', 'terms of service')),
+                and told_by not in ('hearing', 'terms of service') and is_one_of is null),
                 list(distinct coalesce(code, party)) filter (where party is not null))) as parties,
             arg_min(start_date, (rank, start_date)) as start_date,
             arg_min(told_by, (rank, start_date)) filter (where start_date is not null)
@@ -86,9 +86,12 @@ PEOPLE: Final[Mapping[str, Build]] = {
         from (  -- who left and came back within a Congress ended with the last spell
             select *, start_date is null or start_date = max(start_date)
                 over (partition by bioguide_id, congress, chamber, told_by) as is_last,
-                -- who saw a vote or a day's Record goes first, the last of them; then the book
+                -- who saw a vote, or keeps account of who changed, goes first; then whoever saw
+                -- the Member on a day, the last of them; then the book
                 rank() over (partition by bioguide_id, congress, chamber order by party is null,
-                    case when seen_date is not null and told_by <> 'hearing' then 1 else
+                    case when is_one_of then 7 when told_by in ('roll call', 'clerk',
+                        'senate party changes') then 0
+                        when seen_date is not null and told_by <> 'hearing' then 1 else
                         case told_by when 'biographical directory' then 2 when 'history of bills'
                             then 3 when 'hearing' then 5 when 'terms of service' then 6 else 4 end
                     end, seen_date desc) as party_rank,
