@@ -1117,8 +1117,8 @@ create table lake.data.house.members.persons (
     in_house boolean not null,
     in_senate boolean not null,
     states varchar[] not null,
-    first_congress smallint not null,
-    last_congress smallint not null,
+    first_congress smallint,
+    last_congress smallint,
     is_current boolean not null,
     lis_member_id varchar,
     biography_no integer,
@@ -1163,9 +1163,9 @@ comment on column lake.data.house.members.persons.in_senate is
 comment on column lake.data.house.members.persons.states is
 'States represented; empty where no source gives one';
 comment on column lake.data.house.members.persons.first_congress is
-'First Congress in terms';
+'First Congress in terms; null for who died before the oath, as Luke Letlow';
 comment on column lake.data.house.members.persons.last_congress is
-'Last Congress in terms';
+'Last Congress in terms; null for who died before the oath';
 comment on column lake.data.house.members.persons.is_current is
 'Whether the person sits today';
 comment on column lake.data.house.members.persons.lis_member_id is
@@ -1236,7 +1236,7 @@ comment on column lake.data.house.members.name_keys.party is
 comment on column lake.data.house.members.name_keys.valid_from is
 'First day to match from: start_date, else the day the Congress began';
 comment on column lake.data.house.members.name_keys.valid_to is
-'Last day to match to: end_date, else the day the next Congress begins';
+'Last day to match to: end_date, else the first day as a Senator of who left the House for the Senate, else the day the next Congress begins';
 comment on column lake.data.house.members.name_keys.is_stated is
 'Whether the sources state those days; false where the Congress''s stand in';
 comment on column lake.data.house.members.name_keys.same_name_in_state is

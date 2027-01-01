@@ -157,10 +157,12 @@ PEOPLE: Final[Mapping[str, Build]] = {
             coalesce(b.born_date, n.born_date) as born_date,
             case when b.born_date is not null then 'biographical directory'
                 when n.born_date is not null then 'directory' end as born_date_from, b.born,
-            d.died_date, d.told_by as died_date_from, b.died, b.relatives, s.in_house, s.in_senate,
-            s.states, s.first_congress, s.last_congress, s.is_current, l.lis_member_id,
+            d.died_date, d.told_by as died_date_from, b.died, b.relatives,
+            coalesce(s.in_house, false) as in_house, coalesce(s.in_senate, false) as in_senate,
+            coalesce(s.states, []) as states, s.first_congress, s.last_congress,
+            coalesce(s.is_current, false) as is_current, l.lis_member_id,
             b.biography_no, k.dd_effective_date, k.dd_as_at_date, k.dd_sourced_at
-        from known as k join served as s using (bioguide_id)
+        from known as k left join served as s using (bioguide_id)
             left join b_biographies as b using (bioguide_id)
         left join w_born as n using (bioguide_id) left join dead as d using (bioguide_id)
         left join s_senators_lis as l using (bioguide_id)
@@ -200,7 +202,10 @@ PEOPLE: Final[Mapping[str, Build]] = {
                     as last_name_keys, k.first_name_keys,
                 k.first_initials, k.last_name, k.suffix, k.nicknames, t.state, t.district, t.party,
                 coalesce(t.start_date, t.congress_start_date) as valid_from,
-                coalesce(t.end_date, t.congress_end_date) as valid_to,
+                coalesce(t.end_date, (select min(u.start_date) from terms as u
+                    where t.chamber = 'house' and u.chamber = 'senate'
+                        and u.bioguide_id = t.bioguide_id and u.congress = t.congress
+                        and u.start_date > t.congress_start_date), t.congress_end_date) as valid_to,
                 t.start_date is not null and (t.end_date is not null or t.is_current) as is_stated,
                 t.dd_effective_date, t.dd_as_at_date, t.dd_sourced_at
             from terms as t join keys as k using (bioguide_id)

@@ -161,6 +161,10 @@ _CHANGED: Final = re.compile(
 """A change of party, whose day stands behind it or, if not, before it in the clause."""
 
 
+_SENATE: Final = re.compile(r"(?:States|U\.S\.) Senat(?:e|or)\b|(?:to|in) the Senate\b")
+_HOUSE: Final = re.compile(r"(?<!tion in )Congress|House of Rep")
+
+
 def congress_of(day: date) -> int:
     """The Congress of ``day``: one begins on March 4, and since 1935 on January 3, of odd years."""
     first: date = date(day.year, 1, 3) if day.year > 1934 else date(day.year, 3, 4)
@@ -378,17 +382,19 @@ def read_biographies(pages: Mapping[int, str]) -> Books:  # noqa: PLR0915 - one 
         for service_no, (span, (start_date, end_date)) in enumerate(
             zip(spans, days_of, strict=True), 1
         ):
-            before: str = prose[at : span.start()]
-            at = span.end()
-            senate: int = max(before.rfind("States Senate"), before.rfind("U.S. Senate"))
-            house: int = max(before.rfind("Congress"), before.rfind("House of Rep"))
+            # "until his resignation, having been elected to the United States Senate; reelected"
+            last: int = spans[service_no - 2].start() if service_no > 1 else 0
+            heard: str = prose[last : span.start()]
+            senate: int = max((x.start() for x in _SENATE.finditer(heard)), default=-1)
+            house: int = max((x.start() for x in _HOUSE.finditer(heard)), default=-1)
             if start_date and start_date < date(1789, 3, 4):
                 chamber = "continental"
             elif len(seats) == 1:
                 chamber = min(seats)
             elif max(senate, house) >= 0:  # else "reelected in 1970": to the same seat
                 chamber = "senate" if senate > house else "house"
-            clause = before.rpartition("; ")[2].strip(" ,")
+            clause = prose[at : span.start()].rpartition("; ")[2].strip(" ,")
+            at = span.end()
             services.append(
                 {
                     "biography_no": no,

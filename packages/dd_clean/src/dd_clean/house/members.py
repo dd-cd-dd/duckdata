@@ -505,6 +505,16 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
         )
         """,
     ),
+    "one_chamber": (
+        "nobody sits in both chambers for more than 90 days, as the sources' dates can overlap.",
+        """
+        select bioguide_id, congress, h.start_date, h.end_date, s.start_date, s.end_date
+        from terms as h join terms as s using (bioguide_id, congress)
+        where h.chamber = 'house' and s.chamber = 'senate' and h.start_date is not null
+            and h.end_date is not null and s.end_date is not null
+            and least(h.end_date, s.end_date) - greatest(h.start_date, s.start_date) > 90
+        """,
+    ),
     "terms_in_congress": (
         "a term lies in its Congress.",
         """

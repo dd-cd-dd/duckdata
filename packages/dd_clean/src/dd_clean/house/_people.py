@@ -303,16 +303,18 @@ with book as (
     select bioguide_id, chamber, congress from w_told where told_by in ('senate chronology',
         'senate by state')
 )
-select t.* exclude (times) from (
-    select *, count(distinct seen_date) over (partition by bioguide_id, chamber, congress) as times
+select t.* exclude (times, tellings) from (
+    select *, count(distinct seen_date) over (partition by bioguide_id, chamber, congress) as times,
+        count(*) over (partition by bioguide_id, chamber, congress) as tellings
     from w_told
 ) as t left join w_born as n using (bioguide_id)
-where told_by not in ('hearing', 'record')
+where (tellings > 1 or told_by <> 'roll call' or seen_date > congress_start(t.congress) + 10)
+    and (told_by not in ('hearing', 'record')
     or congress_start(t.congress) >= coalesce(n.born_date + interval 24 year, date '1789-01-01')
     and ((t.bioguide_id, t.chamber, t.congress) in (select (bioguide_id, chamber, congress)
             from stated)
         or t.bioguide_id not in (select bioguide_id from stated)
-        or t.congress > 108 and t.chamber = 'house' or told_by = 'record' and times > 1)
+        or t.congress > 108 and t.chamber = 'house' or told_by = 'record' and times > 1))
 union all by name
 select bioguide_id, congress, chamber, s.code as state,
     case when party = 'Republican' and congress < 30 then 'DR' else party end as party,
@@ -344,7 +346,8 @@ where t.told_by = 'senate chronology' and contains(s.party, '/')
 """  # noqa: S608
 """``w_told`` with the service the biographies state, less what GPO's records get wrong: a Member
 who was a child at the time, or whose service is stated and is of other Congresses or the other
-chamber, unless the Record names them there on several days. A span the book ends with a change of
+chamber, unless the Record names them there on several days. Nor did they sit whom the opening roll
+call alone has: Luke Letlow had died, Matt Gaetz declined. A span the book ends with a change of
 party goes on. The parties a Senator had in turn are told last, as ``is_one_of``: the list does not
 say when, but for those of whom another page does."""
 
