@@ -4,7 +4,7 @@
   import { AGENCIES, LENDER_KIND_ORDER, LENDER_KINDS, formatDenialRate } from "../data";
   import { formatCount, formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { beside, pointing } from "../ui";
+  import { beside, pointing, spoken } from "../ui";
   import { median, type Lender } from "./load";
 
   // Largest first, so the small dots are drawn over the big ones.
@@ -96,12 +96,34 @@
       .range([pad.top + HIST, pad.top]),
   );
 
-  // The pointer's or the keyboard's lender, or the pointer's bar; -1 for none.
+  // The pointer's or the keyboard's lender or bar; -1 for none.
   let dot = $state(-1);
   let bar = $state(-1);
   const pointed = $derived(dots[dot]);
   const bin = $derived(bins[bar]);
+  const binFacts = $derived(
+    bin
+      ? [
+          { label: "Lenders", value: formatCount(bin.total), strong: true },
+          ...bin.stack.map((s) => ({
+            label: s.plural,
+            value: formatCount(s.n),
+            colour: s.fill,
+          })),
+          ...(bin.median === undefined
+            ? []
+            : [{ label: "Median denial rate", value: formatPercent(bin.median, 1), strong: true }]),
+        ]
+      : [],
+  );
   const clear = () => ([dot, bar] = [-1, -1]);
+  /** The slider's places: the lenders from 1 up, the bars from -1 down, and 0 for neither. */
+  const place = $derived(bar < 0 ? dot + 1 : bar - bins.length);
+  function step(to: number) {
+    // Between the largest lender and the last bar, an arrow steps over the 0.
+    const at = to === 0 ? (dot === 0 ? -1 : 1) : to;
+    [dot, bar] = at > 0 ? [at - 1, -1] : [-1, bins.length + at];
+  }
   function point(px: number, py: number) {
     clear();
     if (py < pad.top + HIST + 10) bar = bins.findLastIndex((b) => px >= b.x0);
@@ -123,15 +145,21 @@
   <input
     class="sr-only"
     type="range"
-    min="0"
-    max={lenders.length - 1}
-    value={Math.max(0, dot)}
-    aria-label="Lenders, largest first: arrow keys step through them"
+    min={-bins.length}
+    max={lenders.length}
+    value={place}
+    aria-label="Right arrow: lenders, largest first. Left arrow: the bars, from sold all to sold none"
     aria-valuetext={pointed
       ? `${pointed.l.name}, ${formatCount(pointed.l.originated)} loans made, ${formatPercent(pointed.l.soldShare)} sold, ${formatDenialRate(pointed.l)} denied`
-      : "no lender"}
-    oninput={(e) => (dot = e.currentTarget.valueAsNumber)}
-    onfocus={() => (dot = Math.max(0, dot))}
+      : bin
+        ? `${bin.name}: ${spoken(binFacts)}`
+        : "nothing picked"}
+    oninput={(e) => {
+      step(e.currentTarget.valueAsNumber);
+    }}
+    onfocus={() => {
+      if (place === 0) step(1);
+    }}
     {onblur}
     {onkeyup}
   />
@@ -252,17 +280,7 @@
         {...beside((bin.x0 + bin.x1) / 2, width, 24)}
         top={plotTop}
         title={bin.name}
-        facts={[
-          { label: "Lenders", value: formatCount(bin.total), strong: true },
-          ...bin.stack.map((s) => ({
-            label: s.plural,
-            value: formatCount(s.n),
-            colour: s.fill,
-          })),
-          ...(bin.median === undefined
-            ? []
-            : [{ label: "Median denial rate", value: formatPercent(bin.median, 1), strong: true }]),
-        ]}
+        facts={binFacts}
       />
     {/if}
   {/if}
