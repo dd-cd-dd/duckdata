@@ -114,6 +114,18 @@ def read_page(page: PageObject, faces: dict[int, Face]) -> list[Run]:  # noqa: P
             last: Run | None = runs[-1] if runs else None
             if (
                 last
+                and left < last.right - 0.5
+                and any(
+                    abs(run.top - top) < 0.3
+                    and run.left - 0.5 < left
+                    and right < run.right + 0.5
+                    and letter in run.text
+                    for run in runs[-4:]
+                )
+            ):
+                continue  # printed again on top of itself: DO, DOCUM, CUME, ENT
+            if (
+                last
                 and last.bold == bold
                 and abs(last.top - top) < 0.3
                 and -1 < left - last.right < GAP

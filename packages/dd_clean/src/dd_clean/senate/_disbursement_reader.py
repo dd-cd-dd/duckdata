@@ -32,6 +32,8 @@ SUMMED: Final[Mapping[str, str]] = {
 """The kinds of expense that have lines, and a sum below them, as the sheets write them: of the
 others the sheets have a sum alone. The first is of people, in one report only, which has the sum
 of the classes of their pay as well."""
+HEADING: Final = 30.0
+"""The height of the heading of the lines at most, in points."""
 MARGIN: Final = re.compile(r"[A-C] ?- ?[\d,]+")
 """The number of a page, which stands upright in a few reports."""
 LINE: Final = 2.0
@@ -505,24 +507,36 @@ def read_report(pages: Iterable[tuple[int, Sequence[Run], bool]]) -> Report:  # 
     for page_no, runs, is_picture in pages:
         heads: list[Run] = [r for r in runs if r.text.startswith("DOCUMENT NO")]
         days: list[Run] = [
-            r for name in ("POSTED", "START", "END") for r in runs if r.text == name and r.bold
+            r
+            for name in ("POSTED", "START", "END")
+            for r in runs
+            if heads and r.text == name and 0 <= r.top - heads[0].top < HEADING
         ]
         if not heads or len(days) != 3:
-            if not report.accounts and any(
+            is_summary: bool = any(
                 r.text.startswith(("APPROPRIATION TITLE", "FUNDING ADJUSTMENTS")) for r in runs
-            ):
+            )
+            if is_summary and not report.accounts:  # a second part begins with it again
                 found, number, title, left = _summary(page_no, runs, number, title)
                 report.appropriations.extend(found)
                 report.unread.extend(left)
-            for run in runs:
-                if of := MAIL.match(run.text):
-                    lines_of_mail, left = _mail(
-                        page_no, (r for r in runs if r.top > run.top), (int(of[1]), int(of[2]))
-                    )
-                    report.mail.extend(lines_of_mail)
-                    report.unread.extend(left)
+            mail: list[tuple[Run, re.Match[str]]] = [
+                (run, of) for run in runs if (of := MAIL.match(run.text))
+            ]
+            for run, of in mail:
+                posted, left = _mail(
+                    page_no, (r for r in runs if r.top > run.top), (int(of[1]), int(of[2]))
+                )
+                report.mail.extend(posted)
+                report.unread.extend(left)
             if report.accounts and is_picture:
                 report.unread.append((page_no, "a picture"))
+            elif (
+                report.accounts
+                and not (is_summary or mail)
+                and any(MONEY.fullmatch(r.text) for r in runs)
+            ):
+                report.unread.append((page_no, "dollars without the headings of the lines"))
             continue
         above: list[Run] = [r for r in runs if r.top < heads[0].top - LINE]
         if any(r.text.startswith("NET FUNDS") for r in above):
