@@ -3,7 +3,8 @@
 ``filings`` has a row per filing that any of the Clerk's three lists names (``_filings``),
 ``documents`` and ``pages`` the text of their PDFs (``dd_clean._documents``), ``asset_types`` the
 key to the asset codes in them, ``ptr_reports`` and ``ptr_transactions`` the trades in the Periodic
-Transaction Reports (``_ptrs``). The columns: V43 and V44 in ``incubator/``.
+Transaction Reports (``_ptrs``), ``schedule_reports`` and a table for each schedule what the annual,
+candidate and like reports list (``_reports``). The columns: V43 to V45 in ``incubator/``.
 """
 
 from typing import Final
@@ -20,6 +21,7 @@ from dd_clean.house.financial_disclosures._filings import (
     build_filings,
 )
 from dd_clean.house.financial_disclosures._ptrs import PTR_REPORTS, PTR_TRANSACTIONS, write_ptrs
+from dd_clean.house.financial_disclosures._reports import LINES, SCHEDULE_REPORTS, write_reports
 from dd_flock.staging import transaction
 from duckdata import EFFECTIVE_DATE
 
@@ -38,13 +40,16 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
     version: int = snapshot(con)
     filings, asset_types = build_filings(con, version), build_asset_types(con, version)
     replace_together(con, [(FILINGS, filings), (ASSET_TYPES, asset_types)])
-    rows |= write_ptrs(con, snapshot(con), WORKERS)
+    version = snapshot(con)
+    rows |= write_ptrs(con, version, WORKERS) | write_reports(con, version, WORKERS)
     differs: str = f"f.document_id = d.document_id and f.{EFFECTIVE_DATE} <> d.{EFFECTIVE_DATE}"
     for of in (
         documents_table(DATASET).name,
         pages_table(DATASET).name,
         PTR_REPORTS.name,
         PTR_TRANSACTIONS.name,
+        SCHEDULE_REPORTS.name,
+        *(of.name for of in LINES.values()),
     ):
         if con.sql(f"from {of} as d semi join {FILINGS.name} as f on {differs} limit 1").fetchall():
             with transaction(con):

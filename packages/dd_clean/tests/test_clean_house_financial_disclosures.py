@@ -5,10 +5,11 @@ from datetime import date
 from typing import Final
 
 import pytest
-from seed_house_financial_disclosures import APPLE, trade_report
+from seed_house_financial_disclosures import ANNUAL, APPLE, schedule_report, trade_report
 
 from dd_clean import cli
 from dd_clean.house.financial_disclosures._forms import read_form
+from dd_clean.house.financial_disclosures._schedules import parse as parse_schedules
 from dd_clean.house.financial_disclosures._trades import parse
 from duckdata import open_lake
 
@@ -51,12 +52,12 @@ def test_a_filing_says_whether_its_pdf_is_held(lake: Execute) -> None:
         f"dd_effective_date, dd_as_at_date, dd_sourced_at from {RAW}.asset_type_codes"
     )
     assert built(
-        "select doc_id, pdf_status, pdf_missing_status, text_status, page_text ilike '%apple%' "
-        "from filings left join documents using (document_id) left join pages using (document_id) "
-        "order by document_id"
+        "select doc_id, pdf_status, pdf_missing_status, text_status, "
+        "bool_or(page_text ilike '%apple%') from filings left join documents using (document_id) "
+        "left join pages using (document_id) group by all order by min(document_id)"
     ) == [
-        ("8135597", "not_fetched", None, None, None),
-        ("10000001", "not_fetched", None, None, None),
+        ("8135597", "held", None, "text", True),
+        ("10000001", "held", None, "text", False),
         ("8000", "missing", 404, None, None),
         ("8200001", "held", None, "none", False),
         ("20000001", "held", None, "text", True),
@@ -114,6 +115,46 @@ def test_what_cannot_be_read_is_null_and_named() -> None:
     assert (trade.transaction_date, trade.amount, trade.amount_low) == (None, "a lot", None)
     assert [p.partition(":")[0] for p in report.problems] == ["it says it is filing 7", "page 1"]
     assert report.problems[1].endswith("its date, amount cannot be read")
+
+
+def test_an_asset_is_read_with_its_account_and_the_ends_of_its_band(lake: Execute) -> None:
+    assert built(
+        "select line_no, filer_name, report_type, filing_year, asset, subholding_of, "
+        "asset_type_name, ticker, owner_name, value, value_low, value_high, income_types, income, "
+        "income_low, traded_over_1000, description, location, comments from schedule_a_assets"
+    ) == [
+        (1, "Hon. Mark Pocan", "Annual Report", 2007, "Apple Inc. (AAPL) [ST]", "My IRA",
+         "Stocks (including ADRs)", "AAPL", "spouse", "$1,001 - $15,000", 1001, 15000,
+         "Tax-Deferred", None, None, True, "Kept since 1999", None, "See B"),
+        (2, "Hon. Mark Pocan", "Annual Report", 2007, "A farm [FA]", None, None, None, None,
+         "Over $50,000,000", 50000000, None, "Rent", "None", 0, False, None, "Pratt, KS, US", None),
+        (3, "Hon. Mark Pocan", "Annual Report", 2007, "A loan [OT]", None, None, None, "joint",
+         "Undetermined", None, None, "Interest", "$.30", 0.3, False, None, None, None),
+    ]  # fmt: skip
+
+
+def test_a_report_says_how_many_lines_each_of_its_schedules_has(lake: Execute) -> None:
+    assert built(
+        "select parse_status, parse_problems, form, schedule_a_rows, schedule_b_rows, "
+        "schedule_h_rows, schedule_j_rows, investment_vehicle_rows, signed_date "
+        "from schedule_reports order by document_id"
+    ) == [
+        ("parsed", None, "A", 3, 1, 1, None, 1, date(2008, 5, 15)),
+        ("parsed", None, "B", 0, None, None, 1, 1, date(2025, 5, 15)),
+    ]
+
+
+def test_a_cell_or_schedule_that_is_not_understood_is_named() -> None:
+    (source, job, _, below), *_ = ANNUAL[2].rows
+    odd = (*ANNUAL[:2], ANNUAL[2]._replace(rows=((source, job, "a lot", below),)), *ANNUAL[4:])
+    report = parse_schedules(read_form(schedule_report("7", "Annual Report", 2007, *odd)), "7")
+    assert report.problems == (
+        (
+            "schedule C, page 9: line 1, 'Pratt College | Spouse Salary | a lot': "
+            "its amount cannot be read"
+        ),
+        "its form cannot be read",
+    )
 
 
 @pytest.mark.parametrize(

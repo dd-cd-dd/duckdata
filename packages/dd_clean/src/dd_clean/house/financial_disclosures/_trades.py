@@ -6,22 +6,28 @@ report's ``problems``.
 """
 
 import re
-from collections.abc import Iterable, Iterator, Mapping, Sequence
-from datetime import date, datetime
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import date
+from functools import reduce
 from typing import Final, Literal, NamedTuple, TypeIs
 
-from dd_clean.house.financial_disclosures._forms import Form, Mark, Run
+from dd_clean.house.financial_disclosures._forms import (
+    Form,
+    Mark,
+    Run,
+    as_day,
+    dollar_bounds,
+    form_lines,
+    heading_shape,
+    joined,
+    line_text,
+)
 
 type Column = Literal[
     "id", "owner", "asset", "transaction", "date", "notification", "amount", "cap."
 ]
 type Section = Literal["filer", "trades", "vehicles", "comments", "offerings", "signature"]
 type Detail = Literal["filing_status", "subholding_of", "description", "location", "comments"]
-
-
-def _shape(heading: str) -> tuple[str, ...]:
-    """The first letter and the lengths of the words: what is left of small capitals since 2022."""
-    return (heading.strip()[:1].upper(), *(str(len(word)) for word in heading.split()))
 
 
 COLUMNS: Final[tuple[Column, ...]] = (
@@ -31,20 +37,20 @@ COLUMNS: Final[tuple[Column, ...]] = (
 HEADS_BELOW: Final = frozenset({"type", "date", "gains >", "$200?"})
 """The second and third lines of the heads."""
 SECTIONS: Final[Mapping[tuple[str, ...], Section]] = {
-    _shape("Filer Information"): "filer",
-    _shape("Transactions"): "trades",
-    _shape("Asset Class Details"): "vehicles",
-    _shape("Investment Vehicle Details"): "vehicles",
-    _shape("Comments"): "comments",
-    _shape("Initial Public Offerings"): "offerings",
-    _shape("Certification and Signature"): "signature",
+    heading_shape("Filer Information"): "filer",
+    heading_shape("Transactions"): "trades",
+    heading_shape("Asset Class Details"): "vehicles",
+    heading_shape("Investment Vehicle Details"): "vehicles",
+    heading_shape("Comments"): "comments",
+    heading_shape("Initial Public Offerings"): "offerings",
+    heading_shape("Certification and Signature"): "signature",
 }
 DETAILS: Final[Mapping[tuple[str, ...], Detail]] = {
-    _shape("Filing Status"): "filing_status",
-    _shape("Subholding Of"): "subholding_of",
-    _shape("Description"): "description",
-    _shape("Location"): "location",
-    _shape("Comments"): "comments",
+    heading_shape("Filing Status"): "filing_status",
+    heading_shape("Subholding Of"): "subholding_of",
+    heading_shape("Description"): "description",
+    heading_shape("Location"): "location",
+    heading_shape("Comments"): "comments",
 }
 """What the lines below a trade begin with."""
 OWNERS: Final[Mapping[str, str]] = {"SP": "spouse", "DC": "dependent child", "JT": "joint"}
@@ -55,17 +61,12 @@ TRANSACTION_TYPES: Final[Mapping[str, str]] = {
     "E": "exchange",
 }
 FILING_STATUSES: Final = frozenset({"New", "Amended", "Deleted"})
-HEADING_SIZE: Final = 11.5
-"""Points: a section's heading is 12, at the margin; the report's title 21, in the middle."""
 DETAIL_SIZE: Final = 8.8
 """Points: a cell of the table is 9, a detail 8.25 or 8.55."""
 CAPITAL_SIZE: Final = 7
 """Points: a small capital to 2021 is 6."""
 ROW_NEAR: Final = 8
 """Points that the box of a row or a question may be above or below its text."""
-AMOUNT: Final = re.compile(
-    r"(?P<over>(?:[A-Za-z/ ]+ )?Over )?\$(?P<low>[\d,]+(?:\.\d+)?)(?: - \$(?P<high>[\d,]+))?"
-)
 ASSET_CODE: Final = re.compile(r"\[([A-Z0-9]{2})\]$")
 TICKER: Final = re.compile(r"\((?:(?:Ticker|Symbol): )?([A-Z]{1,5}(?:[./$-][A-Z]{1,2})?)\)$")
 """In the form the e-filing system gives it, ``(BRK.B)``, or as some filers write it."""
@@ -124,41 +125,14 @@ def _is_column(word: str) -> TypeIs[Column]:
     return word in COLUMNS
 
 
-def _text(line: Iterable[Run]) -> str:
-    """The runs of a line as one text. The spaces between words are drawn, so nothing is added."""
-    return "".join(run.text for run in line)
-
-
-def _join(before: str, text: str) -> str:
-    """``text`` after what the lines before it hold, as one line."""
-    return " ".join(f"{before} {text}".split())
-
-
-def _day(text: str) -> date | None:
-    """A date as the forms have it, at times without the zero of a day: ``03/4/2015``."""
-    try:
-        return datetime.strptime(text, "%m/%d/%Y").date()  # noqa: DTZ007 - a day, no time
-    except ValueError:
-        return None
-
-
-def _lines(form: Form) -> Iterator[tuple[tuple[str, ...], list[Run]]]:
-    """Each line of the report from the top, its runs in the order drawn, with its heading's shape.
-
-    A section goes on over the end of a page. The headings themselves are left out.
-    """
-    section: tuple[str, ...] = ()
-    lines: list[list[Run]] = []
-    for run in sorted(form.runs, key=lambda run: (run.page_no, run.top)):
-        if lines and run.page_no == lines[-1][0].page_no and run.top - lines[-1][0].top < 1.5:
-            lines[-1].append(run)
-        elif run.text.strip():
-            lines.append([run])
-    for line in lines:
-        if line[0].size > HEADING_SIZE and line[0].left < 30:
-            section = _shape(_text(line))
-        else:
-            yield section, line
+def code_and_ticker(asset: str) -> tuple[str | None, str | None]:
+    """The code that ends the name of an asset, and the ticker that does or stands before it."""
+    code = ASSET_CODE.search(asset)
+    ticker = TICKER.search(asset[: code.start()].rstrip() if code else asset)
+    return (
+        code[1] if code else None,
+        ticker[1] if ticker and ticker[1] not in NOT_TICKERS else None,
+    )
 
 
 def _rows(lines: Iterable[Sequence[Run]]) -> tuple[list[_Row], dict[Column, float], list[str]]:
@@ -172,7 +146,7 @@ def _rows(lines: Iterable[Sequence[Run]]) -> tuple[list[_Row], dict[Column, floa
     lefts: dict[Column, float] = {}
     detail: Detail | None = None
     for line in lines:
-        where: str = f"page {line[0].page_no}: {_text(line)!r}"
+        where: str = f"page {line[0].page_no}: {line_text(line)!r}"
         if line[0].bold:  # the heads, on each page again
             words: list[str] = [run.text.strip().lower() for run in line if run.text.strip()]
             if "owner" in words:
@@ -190,15 +164,15 @@ def _rows(lines: Iterable[Sequence[Run]]) -> tuple[list[_Row], dict[Column, floa
         if small and rows:
             end: int = next((n for n, run in enumerate(line, 1) if ":" in run.text), 0)
             if end and ("\0" in line[0].text or line[min(end, 2) - 1].size < CAPITAL_SIZE):
-                detail = DETAILS.get(_shape(_text(line[:end]).partition(":")[0]))
+                detail = DETAILS.get(heading_shape(line_text(line[:end]).partition(":")[0]))
                 if detail is None or detail in rows[-1].details:
                     problems.append(f"{where} is an unknown detail, or one given twice")
                 else:
-                    rows[-1].details[detail] = _join("", _text(line[end:]))
+                    rows[-1].details[detail] = joined("", line_text(line[end:]))
             elif detail is None:
                 problems.append(f"{where} is a detail without a name")
             else:
-                rows[-1].details[detail] = _join(rows[-1].details[detail], _text(line))
+                rows[-1].details[detail] = joined(rows[-1].details[detail], line_text(line))
             continue
         cells: dict[Column, str] = {}
         for run in line:
@@ -214,7 +188,7 @@ def _rows(lines: Iterable[Sequence[Run]]) -> tuple[list[_Row], dict[Column, floa
             problems.append(f"{where} belongs to no trade")
             continue
         for column, cell in cells.items():
-            rows[-1].cells[column] = _join(rows[-1].cells.get(column, ""), cell)
+            rows[-1].cells[column] = joined(rows[-1].cells.get(column, ""), cell)
     return rows, lefts, problems
 
 
@@ -225,29 +199,22 @@ def _trade(row: _Row, boxes: Sequence[Mark] | None) -> tuple[Trade, list[str]]:
     """
     said: dict[Column, str] = row.cells
     asset: str = said.get("asset", "")
-    code = ASSET_CODE.search(asset)
-    ticker = TICKER.search(asset[: code.start()].rstrip() if code else asset)
-    amount = AMOUNT.fullmatch(said.get("amount", ""))
-    low: float | None = float(amount["low"].replace(",", "")) if amount else None
-    high: str | None = amount["high"] if amount else None
+    code, ticker = code_and_ticker(asset)
+    bounds: tuple[float, float | None] | None = dollar_bounds(said.get("amount", ""))
     box: list[bool] = [b.ticked for b in boxes or () if abs(b.top - row.top) < ROW_NEAR]
     trade = Trade(
         page_no=row.page_no,
         transaction_id=said.get("id"),
         owner_code=said.get("owner"),
         asset=asset or None,
-        asset_type_code=code[1] if code else None,
-        ticker=ticker[1] if ticker and ticker[1] not in NOT_TICKERS else None,
+        asset_type_code=code,
+        ticker=ticker,
         transaction_type_code=said.get("transaction"),
-        transaction_date=_day(said.get("date", "")),
-        notification_date=_day(said.get("notification", "")),
+        transaction_date=as_day(said.get("date", "")),
+        notification_date=as_day(said.get("notification", "")),
         amount=said.get("amount"),
-        amount_low=low,
-        amount_high=float(high.replace(",", ""))
-        if high
-        else None
-        if amount and amount["over"]
-        else low,
+        amount_low=bounds[0] if bounds else None,
+        amount_high=bounds[1] if bounds else None,
         capital_gain_over_200=any(box) if box else None,
         filing_status=row.details.get("filing_status"),
         subholding_of=row.details.get("subholding_of") or None,
@@ -262,7 +229,7 @@ def _trade(row: _Row, boxes: Sequence[Mark] | None) -> tuple[Trade, list[str]]:
         "type": trade.transaction_type_code not in TRANSACTION_TYPES,
         "date": trade.transaction_date is None,
         "notification date": trade.notification_date is None,
-        "amount": amount is None,
+        "amount": bounds is None,
         "box for a capital gain": boxes is not None and not box,
         "filing status": trade.filing_status not in FILING_STATUSES,
     }
@@ -274,13 +241,13 @@ def parse(form: Form, doc_id: str) -> Report:
     problems: list[str] = []
     of: dict[Section, list[list[Run]]] = {}
     printed: set[str] = set()
-    for shape, line in _lines(form):
-        if found := FILING_ID.fullmatch(_text(line)):
+    for shape, line in form_lines(form):
+        if found := FILING_ID.fullmatch(line_text(line)):
             printed.add(found[1])
         elif section := SECTIONS.get(shape):
             of.setdefault(section, []).append(line)
         elif shape:
-            problems.append(f"page {line[0].page_no}: {_text(line)!r} is in an unknown section")
+            problems.append(f"page {line[0].page_no}: {line_text(line)!r} is in an unknown section")
     if "trades" not in of:
         raise ValueError("it has no section for transactions")
     if printed != {doc_id}:
@@ -305,8 +272,8 @@ def parse(form: Form, doc_id: str) -> Report:
         if run.bold:
             about[run.text.strip()] = ""
         elif about:
-            about[[*about][-1]] = _join(about[[*about][-1]], run.text)
-    signature: str = _join("", " ".join(_text(line) for line in of.get("signature", [])))
+            about[[*about][-1]] = joined(about[[*about][-1]], run.text)
+    signature: str = reduce(joined, map(line_text, of.get("signature", [])), "")
     signer, _, signed = signature.rpartition("Digitally Signed: ")[2].rpartition(",")
     offered: list[bool] = [
         mark.left < yes.left
@@ -321,9 +288,9 @@ def parse(form: Form, doc_id: str) -> Report:
         filer_status=about.get("Status:") or None,
         state_district=about.get("State/District:") or None,
         signed_by=signer.strip() or None,
-        signed_date=_day(signed.strip()),
+        signed_date=as_day(signed.strip()),
         initial_public_offering=offered[0] if len(offered) == 1 else None,
-        comments=_join("", " ".join(_text(line) for line in of.get("comments", []))) or None,
+        comments=reduce(joined, map(line_text, of.get("comments", [])), "") or None,
         trades=tuple(trades),
         problems=(),
     )
