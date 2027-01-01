@@ -355,7 +355,10 @@ RAW: Final[Mapping[str, pl.DataFrame]] = {
              "Congressional Candidate (KS/01)", "0", "Candidate/Misc"),
         ),
         "asset_type_codes": _rows(
-            ("asset_code", "asset_name"), ("ST", "Stocks (including ADRs)")
+            ("asset_code", "asset_name"),
+            ("ST", "Stocks (including ADRs)"),
+            ("FA", "Farms"),
+            ("OT", "Other"),
         ),
         "documents": pl.DataFrame(
             [

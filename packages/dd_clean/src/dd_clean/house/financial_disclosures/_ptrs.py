@@ -11,12 +11,13 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._financial_disclosures import HOUSE_OWNERS, HOUSE_TRANSACTION_TYPES
 from dd_clean._lake import LakeFrame, Table, columns
-from dd_clean._polars import read, replace_together, unique_key
-from dd_clean.house.financial_disclosures._filings import ASSET_TYPES, DATASET
+from dd_clean._polars import replace_together, unique_key
+from dd_clean.house.financial_disclosures._filings import DATASET
 from dd_clean.house.financial_disclosures._reading import frame, newly_read
-from dd_clean.house.financial_disclosures._reports import LINES, line_rows
-from dd_clean.house.financial_disclosures._trades import OWNERS, TRANSACTION_TYPES, Report, parse
+from dd_clean.house.financial_disclosures._reports import LINES, kinds_of_asset, line_rows
+from dd_clean.house.financial_disclosures._trades import Report, parse
 from duckdata import LINEAGE
 from duckdata.registry import table
 
@@ -40,7 +41,7 @@ class PtrReports(TypedDict, closed=True):
     signed_by: nw.String
     signed_date: nw.Date
     initial_public_offering: nw.Boolean
-    comments: nw.String
+    filer_comments: nw.String
     sha256: nw.String
     parser_version: nw.Int64
     dd_effective_date: nw.Date
@@ -59,14 +60,15 @@ class PtrTransactions(TypedDict, closed=True):
     state_district: nw.String
     transaction_id: nw.String
     filing_status: nw.String
-    owner_code: nw.String
-    owner_name: nw.String
-    asset: nw.String
-    asset_type_code: nw.String
+    owner: nw.String
+    owner_as_published: nw.String
+    asset_name: nw.String
+    asset_type: nw.String
+    asset_type_as_published: nw.String
     asset_type_name: nw.String
     ticker: nw.String
-    transaction_type_code: nw.String
-    transaction_type_name: nw.String
+    transaction_type: nw.String
+    transaction_type_as_published: nw.String
     transaction_date: nw.Date
     notification_date: nw.Date
     amount: nw.String
@@ -76,7 +78,7 @@ class PtrTransactions(TypedDict, closed=True):
     subholding_of: nw.String
     description: nw.String
     location: nw.String
-    comments: nw.String
+    comment: nw.String
     dd_effective_date: nw.Date
     dd_as_at_date: nw.Datetime
     dd_sourced_at: nw.Datetime
@@ -99,7 +101,7 @@ PTR_REPORTS: Final = Table[LakeFrame, PtrReportsRows](
             "signed_by",
             "signed_date",
             "initial_public_offering",
-            "comments",
+            "filer_comments",
         }
     ),
 )
@@ -117,9 +119,7 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
 
     ``version`` is the lake's snapshot to take ``documents`` and the PDFs of it from.
     """
-    kinds: pl.DataFrame = read(
-        con, ASSET_TYPES, columns=["asset_type_code", "asset_type_name"], version=version
-    ).collect()
+    kinds: pl.DataFrame = kinds_of_asset(con, version)
     for some, came_of in newly_read(
         con,
         PTR_REPORTS,
@@ -167,11 +167,11 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
                 ),
                 on="document_id",
             )
-            .join(kinds.lazy(), on="asset_type_code", how="left")
+            .join(kinds.lazy(), on="asset_type_as_published", how="left")
             .with_columns(
-                owner_name=pl.col("owner_code").replace_strict(OWNERS, default=None),
-                transaction_type_name=pl.col("transaction_type_code").replace_strict(
-                    TRANSACTION_TYPES, default=None
+                owner=pl.col("owner_as_published").replace_strict(HOUSE_OWNERS, default=None),
+                transaction_type=pl.col("transaction_type_as_published").replace_strict(
+                    HOUSE_TRANSACTION_TYPES, default=None
                 ),
             )
             .select(PTR_TRANSACTIONS.schema.names())

@@ -9,6 +9,8 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 - [Members](#members): every Senator since 1789 and the seat held, and today's Senators and their committees
 - [Post-employment reports](#post-employment-reports): who left the Senate since 2007, and until when they may not lobby it
 
+The clean tables have the [Bioguide ID](../house/members/clean_tables.md#which-datasets-have-the-id) of the Senators they name, and where the House publishes the same thing its table has [the same columns and words](financial_disclosures/clean_tables.md#words-shared-with-the-house).
+
 ## Financial disclosure reports
 
 What Senators, former Senators and candidates file about their assets, income, debts, posts and trades, `duckdata.data.senate.financial_disclosures`: 5,745 reports filed 2012-01-13 to 2026-12-30, on 2026-12-31, in twenty-one tables. Start with `reports`. Overview and quirks: [financial_disclosures/README.md](financial_disclosures/README.md); how the tables are derived and queried: [clean_tables.md](financial_disclosures/clean_tables.md); every column: [clean](financial_disclosures/financial_disclosures_clean_data_dictionary.md) and [raw](financial_disclosures/financial_disclosures_data_dictionary.md) data dictionaries.
@@ -45,8 +47,8 @@ The assets on the latest annual report of each Senator, with the bounds of their
 with last_report as (
     select report_id
     from duckdata.data.senate.financial_disclosures.annual_reports
-    where report_kind = 'annual' and parse_status in ('parsed', 'inconsistent') and is_superseded is not true
-    qualify row_number() over (partition by bioguide_id order by report_year desc, date_filed desc) = 1
+    where report_kind = 'annual' and parse_status in ('parsed', 'checks_failed') and is_superseded is not true
+    qualify row_number() over (partition by bioguide_id order by report_year desc, filing_date desc) = 1
 )
 
 select filer_name, report_year, asset_name, value, value_low, value_high, income_types, url
@@ -85,10 +87,10 @@ order by received;
 Whose offices took the most?
 
 ```sql
-select senator_bioguide_id, any_value(office_name) as office, count(*) as trips
+select member_bioguide_id, any_value(member_name) as office, count(*) as trips
 from duckdata.data.senate.gift_travel.filings
-where trip_filing_no = 1 and senator_bioguide_id is not null
-group by senator_bioguide_id
+where trip_filing_no = 1 and member_bioguide_id is not null
+group by member_bioguide_id
 order by trips desc
 limit 10;
 ```

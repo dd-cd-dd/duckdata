@@ -4,7 +4,7 @@
 create table lake.data.senate.financial_disclosures.annual_reports (
     report_id varchar not null,
     parse_status varchar not null,
-    parse_error varchar,
+    parse_problems varchar,
     line_count bigint,
     title varchar not null,
     report_date date,
@@ -18,7 +18,7 @@ create table lake.data.senate.financial_disclosures.annual_reports (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -35,8 +35,8 @@ Look here before a count of lines: a report on paper is unparsed_scan and has no
 comment on column lake.data.senate.financial_disclosures.annual_reports.report_id is
 'Key: joins reports, annual_report_parts and the tables of the Parts';
 comment on column lake.data.senate.financial_disclosures.annual_reports.parse_status is
-'parsed, inconsistent, partial, failed, unparsed_scan, not_opened, not_fetched';
-comment on column lake.data.senate.financial_disclosures.annual_reports.parse_error is
+'parsed, checks_failed, parsed_with_gaps, unparsed_layout, _scan, not_opened, ...';
+comment on column lake.data.senate.financial_disclosures.annual_reports.parse_problems is
 'By Part, what could not be read or which numbers skip or repeat';
 comment on column lake.data.senate.financial_disclosures.annual_reports.line_count is
 'Its lines in the tables of the Parts; null if it was not read';
@@ -64,7 +64,7 @@ comment on column lake.data.senate.financial_disclosures.annual_reports.report_k
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.annual_reports.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.annual_reports.date_filed is
+comment on column lake.data.senate.financial_disclosures.annual_reports.filing_date is
 'Day it was filed online, or received on paper';
 comment on column lake.data.senate.financial_disclosures.annual_reports.is_amendment is
 'Its title says so; online it repeats the whole report';
@@ -73,7 +73,7 @@ comment on column lake.data.senate.financial_disclosures.annual_reports.is_super
 comment on column lake.data.senate.financial_disclosures.annual_reports.url is
 'Address of the report';
 comment on column lake.data.senate.financial_disclosures.annual_reports.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.annual_reports.dd_as_at_date is
 'As in reports';
 comment on column lake.data.senate.financial_disclosures.annual_reports.dd_sourced_at is
@@ -86,13 +86,13 @@ create table lake.data.senate.financial_disclosures.annual_report_parts (
     answer varchar,
     line_count bigint,
     parse_status varchar not null,
-    parse_error varchar,
+    parse_problems varchar,
     filer_name varchar not null,
     bioguide_id varchar,
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -113,12 +113,12 @@ comment on column lake.data.senate.financial_disclosures.annual_report_parts.par
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.part_name is
 'Heading of the Part: Assets, Liabilities, ...';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.answer is
-'Yes, No, Not required, This is not my first report.; null for 4a, or failed';
+'Yes, No, Not required, This is not my first report.; null for 4a, or unread';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.line_count is
-'Its lines in the table of the Part; null if it failed';
+'Its lines in the table of the Part; null if it was not read';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.parse_status is
-'parsed, inconsistent or failed';
-comment on column lake.data.senate.financial_disclosures.annual_report_parts.parse_error is
+'parsed; checks_failed: numbers skip or repeat; unparsed_layout';
+comment on column lake.data.senate.financial_disclosures.annual_report_parts.parse_problems is
 'What could not be read, or which numbers skip or repeat';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.filer_name is
 'As in reports';
@@ -130,7 +130,7 @@ comment on column lake.data.senate.financial_disclosures.annual_report_parts.rep
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.annual_report_parts.date_filed is
+comment on column lake.data.senate.financial_disclosures.annual_report_parts.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -139,7 +139,7 @@ comment on column lake.data.senate.financial_disclosures.annual_report_parts.is_
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.url is
 'Address of the report';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.annual_report_parts.dd_sourced_at is
@@ -151,7 +151,7 @@ create table lake.data.senate.financial_disclosures.honoraria (
     item_no bigint not null,
     payment_date date not null,
     activity varchar not null,
-    amount double not null,
+    amount_usd double not null,
     payer_name varchar,
     payer_location varchar,
     recipient varchar not null,
@@ -162,7 +162,7 @@ create table lake.data.senate.financial_disclosures.honoraria (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -186,7 +186,7 @@ comment on column lake.data.senate.financial_disclosures.honoraria.payment_date 
 'Date on the page';
 comment on column lake.data.senate.financial_disclosures.honoraria.activity is
 'Appearance, Speech or Article';
-comment on column lake.data.senate.financial_disclosures.honoraria.amount is
+comment on column lake.data.senate.financial_disclosures.honoraria.amount_usd is
 'Exact, in dollars';
 comment on column lake.data.senate.financial_disclosures.honoraria.payer_name is
 'Who paid';
@@ -208,7 +208,7 @@ comment on column lake.data.senate.financial_disclosures.honoraria.report_kind i
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.honoraria.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.honoraria.date_filed is
+comment on column lake.data.senate.financial_disclosures.honoraria.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.honoraria.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -217,7 +217,7 @@ comment on column lake.data.senate.financial_disclosures.honoraria.is_superseded
 comment on column lake.data.senate.financial_disclosures.honoraria.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.honoraria.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.honoraria.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.honoraria.dd_sourced_at is
@@ -241,7 +241,7 @@ create table lake.data.senate.financial_disclosures.earned_income (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -290,7 +290,7 @@ comment on column lake.data.senate.financial_disclosures.earned_income.report_ki
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.earned_income.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.earned_income.date_filed is
+comment on column lake.data.senate.financial_disclosures.earned_income.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.earned_income.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -299,7 +299,7 @@ comment on column lake.data.senate.financial_disclosures.earned_income.is_supers
 comment on column lake.data.senate.financial_disclosures.earned_income.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.earned_income.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.earned_income.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.earned_income.dd_sourced_at is
@@ -315,14 +315,16 @@ create table lake.data.senate.financial_disclosures.assets (
     asset_name varchar,
     asset_category varchar not null,
     asset_type varchar,
+    asset_type_as_published varchar,
     owner varchar not null,
+    owner_as_published varchar not null,
     value varchar,
-    value_low bigint,
-    value_high bigint,
+    value_low double,
+    value_high double,
     income_types varchar,
     income varchar,
-    income_low bigint,
-    income_high bigint,
+    income_low double,
+    income_high double,
     income_other_amount double,
     account_types varchar,
     company varchar,
@@ -348,7 +350,7 @@ create table lake.data.senate.financial_disclosures.assets (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -380,9 +382,13 @@ comment on column lake.data.senate.financial_disclosures.assets.asset_name is
 comment on column lake.data.senate.financial_disclosures.assets.asset_category is
 'Corporate Securities, Mutual Funds, Bank Deposit, ...';
 comment on column lake.data.senate.financial_disclosures.assets.asset_type is
+'stock, mutual_fund, ...: one list for both chambers; null if none or new';
+comment on column lake.data.senate.financial_disclosures.assets.asset_type_as_published is
 'Stock, Mutual Fund, IRA, ...; null in categories that have no types';
 comment on column lake.data.senate.financial_disclosures.assets.owner is
-'Self, Spouse, Joint or Child, seen from the filer';
+'self, spouse, joint or dependent_child, seen from the filer';
+comment on column lake.data.senate.financial_disclosures.assets.owner_as_published is
+'As on the page: Self, Spouse, Joint or Child';
 comment on column lake.data.senate.financial_disclosures.assets.value is
 'Band as on the page, or Unascertainable; null where it has -- (accounts)';
 comment on column lake.data.senate.financial_disclosures.assets.value_low is
@@ -447,7 +453,7 @@ comment on column lake.data.senate.financial_disclosures.assets.report_kind is
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.assets.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.assets.date_filed is
+comment on column lake.data.senate.financial_disclosures.assets.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.assets.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -456,7 +462,7 @@ comment on column lake.data.senate.financial_disclosures.assets.is_superseded is
 comment on column lake.data.senate.financial_disclosures.assets.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.assets.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.assets.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.assets.dd_sourced_at is
@@ -469,12 +475,14 @@ create table lake.data.senate.financial_disclosures.annual_transactions (
     transaction_no bigint not null,
     transaction_date date not null,
     owner varchar not null,
+    owner_as_published varchar not null,
     transaction_type varchar not null,
+    transaction_type_as_published varchar not null,
     ticker varchar,
     asset_name varchar not null,
     amount varchar not null,
-    amount_low bigint not null,
-    amount_high bigint,
+    amount_low double not null,
+    amount_high double,
     comment varchar,
     received_ticker varchar,
     received_asset_name varchar,
@@ -495,7 +503,7 @@ create table lake.data.senate.financial_disclosures.annual_transactions (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -521,9 +529,13 @@ comment on column lake.data.senate.financial_disclosures.annual_transactions.tra
 comment on column lake.data.senate.financial_disclosures.annual_transactions.transaction_date is
 'Day of the trade as the filer gives it';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.owner is
-'Self, Joint, Spouse or Child, seen from the filer';
+'self, spouse, joint or dependent_child, seen from the filer';
+comment on column lake.data.senate.financial_disclosures.annual_transactions.owner_as_published is
+'As on the page: Self, Spouse, Joint or Child';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.transaction_type is
-'Purchase, Sale (Full), Sale (Partial) or Exchange';
+'purchase, sale_full, sale_partial or exchange';
+comment on column lake.data.senate.financial_disclosures.annual_transactions.transaction_type_as_published is
+'As on the page: Purchase, Sale (Full), Sale (Partial) or Exchange';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.ticker is
 'As on the page, of its day; of an exchange the asset given; null if none';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.asset_name is
@@ -574,7 +586,7 @@ comment on column lake.data.senate.financial_disclosures.annual_transactions.rep
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.annual_transactions.date_filed is
+comment on column lake.data.senate.financial_disclosures.annual_transactions.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -583,7 +595,7 @@ comment on column lake.data.senate.financial_disclosures.annual_transactions.is_
 comment on column lake.data.senate.financial_disclosures.annual_transactions.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.annual_transactions.dd_sourced_at is
@@ -596,7 +608,7 @@ create table lake.data.senate.financial_disclosures.gifts (
     gift_date date not null,
     recipient varchar not null,
     gift varchar not null,
-    gift_value double not null,
+    value_usd double not null,
     donor_name varchar,
     donor_location varchar,
     comment varchar,
@@ -606,7 +618,7 @@ create table lake.data.senate.financial_disclosures.gifts (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -633,7 +645,7 @@ comment on column lake.data.senate.financial_disclosures.gifts.recipient is
 'Self, Spouse or a dependent child';
 comment on column lake.data.senate.financial_disclosures.gifts.gift is
 'What was given, in the filer''s words';
-comment on column lake.data.senate.financial_disclosures.gifts.gift_value is
+comment on column lake.data.senate.financial_disclosures.gifts.value_usd is
 'Exact, in dollars';
 comment on column lake.data.senate.financial_disclosures.gifts.donor_name is
 'Who gave it';
@@ -653,7 +665,7 @@ comment on column lake.data.senate.financial_disclosures.gifts.report_kind is
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.gifts.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.gifts.date_filed is
+comment on column lake.data.senate.financial_disclosures.gifts.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.gifts.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -662,7 +674,7 @@ comment on column lake.data.senate.financial_disclosures.gifts.is_superseded is
 comment on column lake.data.senate.financial_disclosures.gifts.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.gifts.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.gifts.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.gifts.dd_sourced_at is
@@ -679,7 +691,7 @@ create table lake.data.senate.financial_disclosures.travel (
     travel_type varchar not null,
     itinerary varchar,
     reimbursed_for varchar,
-    amount double,
+    amount_usd double,
     payer_name varchar,
     payer_location varchar,
     comment varchar,
@@ -689,7 +701,7 @@ create table lake.data.senate.financial_disclosures.travel (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -724,7 +736,7 @@ comment on column lake.data.senate.financial_disclosures.travel.itinerary is
 'In the filer''s words: DC to Tokyo, Japan and return';
 comment on column lake.data.senate.financial_disclosures.travel.reimbursed_for is
 'In the filer''s words: Airfare, Lodging, Meals';
-comment on column lake.data.senate.financial_disclosures.travel.amount is
+comment on column lake.data.senate.financial_disclosures.travel.amount_usd is
 'Amount under that, in dollars; null on most, as few give one';
 comment on column lake.data.senate.financial_disclosures.travel.payer_name is
 'Who paid';
@@ -744,7 +756,7 @@ comment on column lake.data.senate.financial_disclosures.travel.report_kind is
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.travel.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.travel.date_filed is
+comment on column lake.data.senate.financial_disclosures.travel.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.travel.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -753,7 +765,7 @@ comment on column lake.data.senate.financial_disclosures.travel.is_superseded is
 comment on column lake.data.senate.financial_disclosures.travel.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.travel.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.travel.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.travel.dd_sourced_at is
@@ -764,15 +776,16 @@ create table lake.data.senate.financial_disclosures.liabilities (
     line_no bigint not null,
     item_no bigint not null,
     incurred_year bigint not null,
-    debtor varchar not null,
+    owner varchar not null,
+    owner_as_published varchar not null,
     liability_type varchar not null,
     points varchar,
     rate varchar,
     rate_percent double,
     term varchar,
     amount varchar not null,
-    amount_low bigint,
-    amount_high bigint,
+    amount_low double,
+    amount_high double,
     creditor_name varchar,
     creditor_location varchar,
     comment varchar,
@@ -782,7 +795,7 @@ create table lake.data.senate.financial_disclosures.liabilities (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -805,8 +818,10 @@ comment on column lake.data.senate.financial_disclosures.liabilities.item_no is
 '# on the page; no key: a few pages give one number twice';
 comment on column lake.data.senate.financial_disclosures.liabilities.incurred_year is
 'Year the debt was incurred';
-comment on column lake.data.senate.financial_disclosures.liabilities.debtor is
-'Self, Spouse, Joint or Child';
+comment on column lake.data.senate.financial_disclosures.liabilities.owner is
+'Who owes it: self, spouse, joint or dependent_child';
+comment on column lake.data.senate.financial_disclosures.liabilities.owner_as_published is
+'Debtor as on the page: Self, Spouse, Joint or Child';
 comment on column lake.data.senate.financial_disclosures.liabilities.liability_type is
 'Mortgage, Line of Credit, ..., or Other (in the filer''s words)';
 comment on column lake.data.senate.financial_disclosures.liabilities.points is
@@ -841,7 +856,7 @@ comment on column lake.data.senate.financial_disclosures.liabilities.report_kind
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.liabilities.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.liabilities.date_filed is
+comment on column lake.data.senate.financial_disclosures.liabilities.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.liabilities.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -850,7 +865,7 @@ comment on column lake.data.senate.financial_disclosures.liabilities.is_supersed
 comment on column lake.data.senate.financial_disclosures.liabilities.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.liabilities.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.liabilities.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.liabilities.dd_sourced_at is
@@ -875,7 +890,7 @@ create table lake.data.senate.financial_disclosures.positions (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -925,7 +940,7 @@ comment on column lake.data.senate.financial_disclosures.positions.report_kind i
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.positions.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.positions.date_filed is
+comment on column lake.data.senate.financial_disclosures.positions.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.positions.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -934,7 +949,7 @@ comment on column lake.data.senate.financial_disclosures.positions.is_superseded
 comment on column lake.data.senate.financial_disclosures.positions.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.positions.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.positions.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.positions.dd_sourced_at is
@@ -956,7 +971,7 @@ create table lake.data.senate.financial_disclosures.agreements (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -1000,7 +1015,7 @@ comment on column lake.data.senate.financial_disclosures.agreements.report_kind 
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.agreements.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.agreements.date_filed is
+comment on column lake.data.senate.financial_disclosures.agreements.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.agreements.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -1009,7 +1024,7 @@ comment on column lake.data.senate.financial_disclosures.agreements.is_supersede
 comment on column lake.data.senate.financial_disclosures.agreements.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.agreements.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.agreements.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.agreements.dd_sourced_at is
@@ -1029,7 +1044,7 @@ create table lake.data.senate.financial_disclosures.compensation (
     state_code varchar,
     report_kind varchar not null,
     report_year bigint,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     is_superseded boolean,
     url varchar not null,
@@ -1070,7 +1085,7 @@ comment on column lake.data.senate.financial_disclosures.compensation.report_kin
 'annual, candidate, new_filer or termination: they cover other periods';
 comment on column lake.data.senate.financial_disclosures.compensation.report_year is
 'As in reports: of an annual report the calendar year covered';
-comment on column lake.data.senate.financial_disclosures.compensation.date_filed is
+comment on column lake.data.senate.financial_disclosures.compensation.filing_date is
 'Day the report was filed, of an amendment its own';
 comment on column lake.data.senate.financial_disclosures.compensation.is_amendment is
 'The report is an amendment, which repeats the lines it does not change';
@@ -1079,7 +1094,7 @@ comment on column lake.data.senate.financial_disclosures.compensation.is_superse
 comment on column lake.data.senate.financial_disclosures.compensation.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.compensation.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.compensation.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.compensation.dd_sourced_at is

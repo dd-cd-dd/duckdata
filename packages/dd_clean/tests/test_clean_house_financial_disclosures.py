@@ -26,17 +26,19 @@ def built(sql: str) -> list[tuple[object, ...]]:
         return con.sql(sql).fetchall()
 
 
-def test_a_filing_is_one_row_whichever_lists_name_it(lake: Execute) -> None:
+@pytest.mark.usefixtures("name_keys")
+def test_a_filing_is_one_row_whichever_lists_name_it() -> None:
     assert built(
-        "select doc_id, filing_type_code, is_amendment, filing_date, filer_role, "
+        "select doc_id, filing_type_code, report_kind, is_amendment, filing_date, filer_role, "
+        "bioguide_id, "
         "index_rows, member_search_rows, candidate_search_rows from filings order by document_id"
     ) == [
-        ("8135597", "O", False, date(2008, 5, 15), "member", 2, 1, 0),
-        ("10000001", "C", False, date(2024, 7, 1), "candidate", 1, 0, 1),
-        ("30000001", "X", False, date(2024, 6, 30), None, 1, 0, 0),
-        ("8000", "W", False, None, None, 1, 0, 0),
-        ("8200001", "P", True, None, "former_member", 0, 1, 0),
-        ("20000001", "P", None, date(2024, 6, 1), "member", 1, 1, 0),
+        ("8135597", "O", "annual", False, date(2008, 5, 15), "member", None, 2, 1, 0),
+        ("10000001", "C", "candidate", False, date(2024, 7, 1), "candidate", None, 1, 0, 1),
+        ("30000001", "X", "extension", False, date(2024, 6, 30), None, None, 1, 0, 0),
+        ("8000", "W", "withdrawal", False, None, None, None, 1, 0, 0),
+        ("8200001", "P", "ptr", True, None, "former_member", None, 0, 1, 0),
+        ("20000001", "P", "ptr", None, date(2024, 6, 1), "member", "D000628", 1, 1, 0),
     ]
 
 
@@ -80,8 +82,8 @@ def test_a_trade_is_read_from_its_columns_and_the_lines_below(lake: Execute) -> 
     ) == [
         (
             "ptr-pdfs/2024/20000001", 1, 1, "Hon. Neal P. Dunn", "Member", "FL02", None, "New",
-            "SP", "spouse", "Apple Inc. - Common Stock (AAPL) [ST]", "ST",
-            "Stocks (including ADRs)", "AAPL", "S (partial)", "partial sale", date(2024, 5, 7),
+            "spouse", "SP", "Apple Inc. - Common Stock (AAPL) [ST]", "stock", "ST",
+            "Stocks (including ADRs)", "AAPL", "sale_partial", "S (partial)", date(2024, 5, 7),
             date(2024, 5, 9), "$15,001 - $50,000", 15001, 50000, True, "Trust ⇒ IRA",
             "Sold to pay taxes", None, None,
         )
@@ -100,7 +102,7 @@ def test_a_ptr_says_how_it_was_read(lake: Execute) -> None:
 
 def test_the_accounts_of_a_ptr_are_listed_with_their_owners(lake: Execute) -> None:
     assert built(
-        "select page_no, printed_name, report_type, vehicle, owner_name, interest_percent, "
+        "select page_no, printed_name, report_kind, vehicle, owner, interest_percent, "
         "location from investment_vehicles where starts_with(document_id, 'ptr-pdfs/')"
     ) == [(1, "Hon. Neal P. Dunn", None, "Trust", "spouse", 33, "US")]
 
@@ -122,7 +124,7 @@ def test_only_what_can_be_a_ticker_is_one(asset: str, ticker: str | None) -> Non
 def test_an_extension_says_when_a_report_is_due(lake: Execute) -> None:
     assert built(
         "select parse_status, parse_problems, notice_type, printed_name, request_date, "
-        "extension_days, original_due_date, new_due_date, report_type_due, filing_year, "
+        "extension_days, original_due_date, new_due_date, report_type_due, report_year, "
         "signed_date from notices"
     ) == [
         ("parsed", None, "extension", "Mr. Ed Poe", date(2024, 6, 28), 10, date(2024, 7, 1),
@@ -161,16 +163,16 @@ def test_what_cannot_be_read_is_null_and_named() -> None:
 
 def test_an_asset_is_read_with_its_account_and_the_ends_of_its_band(lake: Execute) -> None:
     assert built(
-        "select line_no, printed_name, report_type, filing_year, asset, subholding_of, "
-        "asset_type_name, ticker, owner_name, value, value_low, value_high, income_types, income, "
-        "income_low, traded_over_1000, description, location, comments from schedule_a_assets"
+        "select line_no, printed_name, report_kind, report_year, asset_name, subholding_of, "
+        "asset_type, ticker, owner, value, value_low, value_high, income_types, income, "
+        "income_low, traded_over_1000, description, location, comment from schedule_a_assets"
     ) == [
-        (1, "Hon. Mark Pocan", "Annual Report", 2007, "Apple Inc. (AAPL) [ST]", "My IRA",
-         "Stocks (including ADRs)", "AAPL", "spouse", "$1,001 - $15,000", 1001, 15000,
+        (1, "Hon. Mark Pocan", "annual", 2007, "Apple Inc. (AAPL) [ST]", "My IRA",
+         "stock", "AAPL", "spouse", "$1,001 - $15,000", 1001, 15000,
          "Tax-Deferred", None, None, True, "Kept since 1999", None, "See B"),
-        (2, "Hon. Mark Pocan", "Annual Report", 2007, "A farm [FA]", None, None, None, None,
+        (2, "Hon. Mark Pocan", "annual", 2007, "A farm [FA]", None, "farm", None, None,
          "Over $50,000,000", 50000000, None, "Rent", "None", 0, False, None, "Pratt, KS, US", None),
-        (3, "Hon. Mark Pocan", "Annual Report", 2007, "A loan [OT]", None, None, None, "joint",
+        (3, "Hon. Mark Pocan", "annual", 2007, "A loan [OT]", None, "other", None, "joint",
          "Undetermined", None, None, "Interest", "$.30", 0.3, False, None, None, None),
     ]  # fmt: skip
 

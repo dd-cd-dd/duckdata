@@ -62,14 +62,14 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | `amended_by_report_id` | varchar | 649. Null where there is none, or it is unclear which. | The version after this one: the inverse of `amends_report_id`. |
 | `is_superseded` | boolean | Null where a later version may be of this report or of another. | True if a later version is listed. Keep `is_superseded is not true` for one version of each. |
 | `report_year` | bigint | Null on PTRs and paper. On candidate, new filer and most termination reports only once their page is held. | Annual report and notice: the calendar year covered, from the title. Others: the year eFD files the report under, from its page; mostly the year of filing. |
-| `report_date` | date | PTRs, and termination and new filer reports whose title has a day. | Of a PTR the day of its first filing, in Washington, also on an amendment: count delays to it. On paper `date_filed`. Of the others the day the term ended or began. [Why not the title's day](clean_tables.md#rules-from-raw). |
-| `date_filed` | date | Always. | Day of filing online; day of receipt on paper. 2012-01-13 on. |
+| `report_date` | date | PTRs, and termination and new filer reports whose title has a day. | Of a PTR the day of its first filing, in Washington, also on an amendment: count delays to it. On paper `filing_date`. Of the others the day the term ended or began. [Why not the title's day](clean_tables.md#rules-from-raw). |
+| `filing_date` | date | Always. | Day of filing online; day of receipt on paper. 2012-01-13 on. `date_filed` in raw. |
 | `filed_at` | timestamp | With its page. Never on paper. | Day and time on the page, which names no time zone. It is Washington's by all signs. |
 | `filer_name` | varchar | Always. | `first_name`, `last_name`, `name_suffix`. In capitals on most paper reports. To count people use `bioguide_id`. |
 | `first_name` | varchar | Always. | As listed, with middle names and nicknames: `RAFAEL EDWARD (TED)`. On one report `SENATOR TODD`. |
 | `last_name` | varchar | Always. | As listed, up to the comma. |
 | `name_suffix` | varchar | 378. | As listed, after the comma or at the end of the first name: `Jr`, `Jr.`, `JR`, `II`, `III`, `IV`. |
-| `bioguide_id` | varchar | 5,271: all Senators and former Senators, and 47 reports of 12 candidates who sit or sat in Congress. | Id in the [Biographical Directory](https://bioguide.congress.gov/), [matched by name](clean_tables.md#people). Null on a candidate does not prove that they never sat. |
+| `bioguide_id` | varchar | 5,271: all Senators and former Senators, and 47 reports of 12 candidates who sit or sat in Congress. | Id in the [Biographical Directory](https://bioguide.congress.gov/), [found by name, State and day](clean_tables.md#people). Null for candidates who never sat, and for a new Senator until `house members` is built again. |
 | `filer_type_code` | varchar | Always. | `1` Senator (3,924), `4` candidate (521), `5` former Senator (1,300). |
 | `filer_type_name` | varchar | Always. | The code in words. **What the filer is today**, on reports of any age. |
 | `state_code` | varchar | 5,517. Null on 228 that no state lists, all of Senators or former Senators. | Postal code of the state whose filter lists the report. |
@@ -98,14 +98,14 @@ Derivation, queries and checks: [clean_tables.md](clean_tables.md). Types and co
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `report_id` | varchar | Always. | Key. Joins `reports` and `ptr_transactions`. |
-| `parse_status` | varchar | Always. | `parsed`: every line is in `ptr_transactions`, as many as the page states. `totals_differ`: every line is, but the page states others. `failed`: not as known, no lines. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#trades). |
-| `parse_error` | varchar | `failed` and `totals_differ`. | The line that could not be read, or the two sets of counts: all, self, joint, spouse, child. |
-| `transaction_count` | bigint | `parsed` and `totals_differ`. | Its rows in `ptr_transactions`. |
+| `parse_status` | varchar | Always. | `parsed`: every line is in `ptr_transactions`, as many as the page states. `checks_failed`: every line is, but the page states others. `unparsed_layout`: not as known, no lines. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#trades). |
+| `parse_problems` | varchar | `unparsed_layout` and `checks_failed`. | The line that could not be read, or the two sets of counts: all, self, joint, spouse, child. |
+| `transaction_count` | bigint | `parsed` and `checks_failed`. | Its rows in `ptr_transactions`. |
 | `stated_transaction_count` | bigint | As `transaction_count`. | `(181 transactions total)` above the table of the page. |
 | `stated_self_count`, `stated_joint_count`, `stated_spouse_count`, `stated_child_count` | bigint | As `transaction_count`. | `13 Self`, `52 Joint`, `116 Spouse`, `0 Dependent Child` beside it. |
 | `title` | varchar | Always. | As in `reports`: `Periodic Transaction Report for 05/20/2015 (Amendment 1)`. |
 | `report_date` | date | Always. | As in `reports`: the day of the first filing, also on an amendment. |
-| `date_filed` | date | Always. | As in `reports`. |
+| `filing_date` | date | Always. | As in `reports`. |
 | `filer_name` | varchar | Always. | As in `reports`. |
 | `bioguide_id` | varchar | On all listed. | As in `reports`. |
 | `state_code` | varchar | As in `reports`. | As in `reports`. |
@@ -125,14 +125,17 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `line_no` | bigint | Always. | Place on the page, from 1 at the top. |
 | `transaction_no` | bigint | Always. | `#` on the page, mostly from the highest down. Not a key: a few reports have a number twice. |
 | `transaction_date` | date | Always. | Day of the trade as the filer gives it. 12 are after the day of filing: slips of the filer, kept. |
-| `owner` | varchar | Always. | `Joint` 4,988, `Spouse` 4,946, `Self` 1,611, `Child` 227. |
-| `transaction_type` | varchar | Always. | `Purchase` 6,043, `Sale (Full)` 3,025, `Sale (Partial)` 2,593, `Exchange` 111. |
+| `owner` | varchar | Always. | `joint` 4,988, `spouse` 4,946, `self` 1,611, `dependent_child` 227, seen from the filer: the [words shared with the House](clean_tables.md#words-shared-with-the-house). |
+| `owner_as_published` | varchar | Always. | `Joint`, `Spouse`, `Self`, `Child`. |
+| `transaction_type` | varchar | Always. | `purchase` 6,043, `sale_full` 3,025, `sale_partial` 2,593, `exchange` 111: the [words shared with the House](clean_tables.md#words-shared-with-the-house). |
+| `transaction_type_as_published` | varchar | Always. | `Purchase`, `Sale (Full)`, `Sale (Partial)`, `Exchange`. |
 | `ticker` | varchar | 9,369. | Symbol as on the page, of its day. Of an exchange that of the asset given. |
 | `asset_name` | varchar | Always. | As the filer has it. Of an exchange the asset given. |
-| `asset_type` | varchar | All but 917, filed in 2014 and 2015. | `Stock` 8,952, `Other` 860, `Municipal Security` 491, `Corporate Bond` 332, `Stock Option` 122, `Non-Public Stock` 94, `Cryptocurrency` 4. |
+| `asset_type` | varchar | As `asset_type_as_published`. | `stock`, `option`, `corporate_bond`, ...: the [words shared with the House](clean_tables.md#words-shared-with-the-house). |
+| `asset_type_as_published` | varchar | All but 917, filed in 2014 and 2015. | `Stock` 8,952, `Other` 860, `Municipal Security` 491, `Corporate Bond` 332, `Stock Option` 122, `Non-Public Stock` 94, `Cryptocurrency` 4. |
 | `amount` | varchar | Always. | [Band](what_a_report_contains.md#bands) as written: `$1,001 - $15,000`. |
-| `amount_low` | bigint | Always. | Lower bound in dollars, 1,001. 50,000,000 for `Over $50,000,000`, which the amount is above. |
-| `amount_high` | bigint | All but those of an open band, 1. | Upper bound in dollars, 15,000. |
+| `amount_low` | double | Always. | Lower bound in dollars, 1,001. 50,000,000 for `Over $50,000,000`, which the amount is above. |
+| `amount_high` | double | All but those of an open band, 1. | Upper bound in dollars, 15,000. |
 | `comment` | varchar | 1,143. | The filer's words: an account, a correction, an explanation. |
 | `received_ticker` | varchar | Some exchanges. | Symbol of the asset received. |
 | `received_asset_name` | varchar | 70 of 111 exchanges. | The asset received. |
@@ -150,7 +153,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `crypto_platform` | varchar | Cryptocurrency. | `Exchange/Platform`: `OTC`. |
 | `filer_name`, `bioguide_id`, `state_code`, `url` | as in `reports` | As in `reports`. | Of the report. |
 | `report_date` | date | Always. | Day of the first filing. The days from trade to report run to this one. |
-| `date_filed` | date | Always. | Day this version was filed: of an amendment often a year later. |
+| `filing_date` | date | Always. | Day this version was filed: of an amendment often a year later. |
 | `is_amendment`, `amendment_no`, `amends_report_id`, `is_superseded` | as in `reports` | As in `reports`. | Of the report. An amendment repeats the trades it does not change: count with `is_superseded is not true`. |
 
 ## `duckdata.data.senate.financial_disclosures.annual_reports`
@@ -158,8 +161,8 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `report_id` | varchar | Always. | Key: joins reports, annual_report_parts and the tables of the Parts. |
-| `parse_status` | varchar | Always. | `parsed`: every line of every Part is a row. `inconsistent`: so it is, but a number on the page is missing or there twice. `partial`: at least one Part could not be read. `failed`: none. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#parts-of-annual-reports). |
-| `parse_error` | varchar | All but `parsed`, of reports read. | Each Part with what is odd: `Part 3: 5 follows 3`. |
+| `parse_status` | varchar | Always. | `parsed`: every line of every Part is a row. `checks_failed`: so it is, but a number on the page is missing or there twice. `parsed_with_gaps`: at least one Part could not be read. `unparsed_layout`: none. `unparsed_scan`: on paper. `not_opened`, `not_fetched`: no page, as in `reports`. [Rule](clean_tables.md#parts-of-annual-reports). |
+| `parse_problems` | varchar | All but `parsed`, of reports read. | Each Part with what is odd: `Part 3: 5 follows 3`. |
 | `line_count` | bigint | Reports read. | Lines in the tables of its Parts, together. |
 | `title` | varchar | Always. | As in reports. |
 | `report_date` | date | New filer and termination reports with a day in the title. | As in `reports`. |
@@ -168,7 +171,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `amended_by_report_id` | varchar | As in `reports`. | The version after it. |
 | `attachment_count` | bigint | With its page. | Files attached; `report_files` has them. |
 | `filer_comments` | varchar | Few reports. | Comments at the end of the report, as one line. |
-| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `date_filed`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
+| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `filing_date`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
 
 ## `duckdata.data.senate.financial_disclosures.annual_report_parts`
 
@@ -179,9 +182,9 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `part_name` | varchar | Always. | Heading of the Part: Assets, Liabilities, ... |
 | `answer` | varchar | Null for `4a`, which asks nothing, and where the Part failed. | `Yes`: lines follow. `No`: the filer declares to have nothing. `Not required`: 4b, 5 and 6 of candidates and new filers. `This is not my first report.`: 10. |
 | `line_count` | bigint | Null where the Part failed. | Its rows in the table of the Part. 0 for 4a may mean no trades or not asked: see `report_kind`. |
-| `parse_status` | varchar | Always. | parsed, inconsistent or failed. |
-| `parse_error` | varchar | All but `parsed`. | `5 follows 3`, or the line and the cell that could not be read. |
-| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `date_filed`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
+| `parse_status` | varchar | Always. | `parsed`, `checks_failed` or `unparsed_layout`. |
+| `parse_problems` | varchar | All but `parsed`. | `5 follows 3`, or the line and the cell that could not be read. |
+| `filer_name`, `bioguide_id`, `state_code`, `report_kind`, `report_year`, `filing_date`, `is_amendment`, `is_superseded`, `url` | as in `reports` | As in `reports`. | As in `reports`. |
 
 ## Tables of the Parts of annual reports
 
@@ -195,7 +198,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `is_flagged` | boolean | Always. Not in `assets` and `annual_transactions`. | The page has a flag at the line, `Review before filing`: the form's warning to the filer, still there when it was filed. What it is about is not said. |
 | `filer_name`, `bioguide_id`, `state_code` | varchar | As in `reports`. | Who filed the report. |
 | `report_kind`, `report_year` | varchar, bigint | `report_year` always in these tables so far. | As in `reports`. A candidate's income covers [more than a year](what_a_report_contains.md#which-report-holds-which-part). |
-| `date_filed` | date | Always. | As in `reports`. |
+| `filing_date` | date | Always. | As in `reports`. |
 | `is_amendment`, `is_superseded` | boolean | `is_superseded` is null where unclear. | As in `reports`. Keep `is_superseded is not true`: an amendment repeats every line. |
 | `url` | varchar | Always. | Address of the page. |
 
@@ -205,7 +208,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 |---|---|---|---|
 | `payment_date` | date | Always. | Date on the page. One is of 2106: slips of the filer are kept. |
 | `activity` | varchar | Always. | Appearance, Speech or Article. |
-| `amount` | double | Always. | Exact, in dollars. |
+| `amount_usd` | double | Always. | Exact, in dollars. |
 | `payer_name` | varchar | On all so far. | Who paid. |
 | `payer_location` | varchar | On all so far. | City and state or country, as typed. |
 | `recipient` | varchar | Always. | `A Charity`, `Self` or `Spouse`. [The charity is never named](what_a_report_contains.md#part-1-honoraria). |
@@ -234,15 +237,17 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `ticker` | varchar | About half. | The symbol, where the filer picked the asset from the form's list. |
 | `asset_name` | varchar | All but lines left empty. | As the filer has it, without the ticker that the page puts before it. |
 | `asset_category` | varchar | Always. | `Corporate Securities`, `Mutual Funds`, `Bank Deposit`, ...: [the group](what_a_report_contains.md#types-of-asset). |
-| `asset_type` | varchar | Categories that have types. | `Stock`, `Mutual Fund`, `IRA`, `Residential`, ...: the kind within the group. |
-| `owner` | varchar | Always. | Self, Spouse, Joint or Child, seen from the filer. |
+| `asset_type` | varchar | Always. | `stock`, `mutual_fund`, `retirement_account`, `real_estate`, ...: the type, or where it has none of its own there the category, in the [words shared with the House](clean_tables.md#words-shared-with-the-house). |
+| `asset_type_as_published` | varchar | Categories that have types. | `Stock`, `Mutual Fund`, `IRA`, `Residential`, ...: the kind within the group. |
+| `owner` | varchar | Always. | `self`, `spouse`, `joint` or `dependent_child`, seen from the filer. |
+| `owner_as_published` | varchar | Always. | `Self`, `Spouse`, `Joint` or `Child`. |
 | `value` | varchar | All but lines with `--`, mostly accounts. | [Band](what_a_report_contains.md#bands) as written, `Unascertainable`, or `Over $1,000,000 and held independently by spouse or dependent child`. |
-| `value_low` | bigint | As `value`, but not `Unascertainable`. | Lower bound in dollars. 0 for `None (or less than $1,001)`; 1,000,000 for `Over $1,000,000 ...`, which the value is above. |
-| `value_high` | bigint | As `value_low`, but not for a band that is open. | Upper bound in dollars. 1,000 for `None (or less than $1,001)`. |
+| `value_low` | double | As `value`, but not `Unascertainable`. | Lower bound in dollars. 0 for `None (or less than $1,001)`; 1,000,000 for `Over $1,000,000 ...`, which the value is above. |
+| `value_high` | double | As `value_low`, but not for a band that is open. | Upper bound in dollars. 1,000 for `None (or less than $1,001)`. |
 | `income_types` | varchar | Where the filer ticked any. | As listed, one text: `Dividends, Capital Gains, Other (Return of Capital)`. |
 | `income` | varchar | All but lines left empty, or with an exact amount only. | Band for all its income types together. |
-| `income_low` | bigint | As `income`. | Lower bound in dollars. 0 for `None (or less than $201)`. |
-| `income_high` | bigint | As `income`, but not for a band that is open. | Upper bound in dollars. |
+| `income_low` | double | As `income`. | Lower bound in dollars. 0 for `None (or less than $201)`. |
+| `income_high` | double | As `income`, but not for a band that is open. | Upper bound in dollars. |
 | `income_other_amount` | double | All lines with a type `Other (...)`. | Exact income of that type, which the page writes `Other $5,501.00` beside or in place of a band. One is below zero. The page does not say whether the band includes it: some bands do by their size, some cannot. |
 | `account_types` | varchar | Bank deposits. | `Type`: `Checking, Savings`. |
 | `company` | varchar | 4,498. | Company, of business entities, non-public stock and receivables. |
@@ -271,13 +276,15 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `part` | varchar | Always. | `4a`: copied by eFD from the filer's online PTRs. `4b`: entered by the filer, trades that are not in 4a. |
 | `transaction_no` | bigint | Always. | `#` on the page. |
 | `transaction_date` | date | Always. | As the filer gives it. A few in 4b are of years such as 217 and 2108. |
-| `owner` | varchar | Always. | Self, Joint, Spouse or Child, seen from the filer. |
-| `transaction_type` | varchar | Always. | Purchase, Sale (Full), Sale (Partial) or Exchange. |
+| `owner` | varchar | Always. | `self`, `spouse`, `joint` or `dependent_child`, seen from the filer. |
+| `owner_as_published` | varchar | Always. | `Self`, `Spouse`, `Joint` or `Child`. |
+| `transaction_type` | varchar | Always. | `purchase`, `sale_full`, `sale_partial` or `exchange`. |
+| `transaction_type_as_published` | varchar | Always. | `Purchase`, `Sale (Full)`, `Sale (Partial)` or `Exchange`. |
 | `ticker` | varchar | 26,508. | As on the page, of its day; of an exchange the asset given. |
 | `asset_name` | varchar | Always. | As the filer has it; of an exchange the asset given. |
 | `amount` | varchar | Always. | Band as on the page: $1,001 - $15,000. |
-| `amount_low` | bigint | Always. | Lower bound of the band in dollars; of Over $50,000,000 that figure. |
-| `amount_high` | bigint | On all so far. | Upper bound of the band in dollars. |
+| `amount_low` | double | Always. | Lower bound of the band in dollars; of Over $50,000,000 that figure. |
+| `amount_high` | double | On all so far. | Upper bound of the band in dollars. |
 | `comment` | varchar | 3,914. | The filer's words. |
 | `received_ticker` | varchar | 78. | Of the asset received in an exchange. |
 | `received_asset_name` | varchar | 93. | Asset received in an exchange. |
@@ -301,7 +308,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `gift_date` | date | Always. | Date on the page. |
 | `recipient` | varchar | Always. | Self, Spouse or a dependent child. |
 | `gift` | varchar | Always. | What was given, in the filer's words. |
-| `gift_value` | double | Always. | Exact, in dollars. |
+| `value_usd` | double | Always. | Exact, in dollars. |
 | `donor_name` | varchar | On all so far. | Who gave it. |
 | `donor_location` | varchar | On all so far. | City and state or country, as typed. |
 | `comment` | varchar | None so far. | The filer's words. |
@@ -317,7 +324,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `travel_type` | varchar | Always. | Outside activity, Privately-Sponsored, Personal friendship, ... |
 | `itinerary` | varchar | On all so far. | In the filer's words: DC to Tokyo, Japan and return. |
 | `reimbursed_for` | varchar | On all so far. | In the filer's words: Airfare, Lodging, Meals. |
-| `amount` | double | Few. | The amount under `Reimbursed For`, which the form does not ask for. |
+| `amount_usd` | double | Few. | The amount under `Reimbursed For`, which the form does not ask for. |
 | `payer_name` | varchar | On all so far. | Who paid. |
 | `payer_location` | varchar | On all so far. | City and state or country, as typed. |
 | `comment` | varchar | 114. | The filer's words. |
@@ -327,15 +334,16 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `incurred_year` | bigint | Always. | Year the debt was incurred. |
-| `debtor` | varchar | Always. | Self, Spouse, Joint or Child. |
+| `owner` | varchar | Always. | `self`, `spouse`, `joint` or `dependent_child`, in the [words shared with the House](clean_tables.md#words-shared-with-the-house). |
+| `owner_as_published` | varchar | Always. | Who owes it, the page's "Debtor": `Self`, `Spouse`, `Joint` or `Child`. |
 | `liability_type` | varchar | Always. | `Mortgage`, `Line of Credit`, `Promissory Note`, ..., or `Other (...)` with the filer's word. |
 | `points` | varchar | 1,383. | Points paid, as typed: 0, None, .375. |
 | `rate` | varchar | On all so far. | As on the page, which adds the sign to what was typed: `3.375%`, `Prime+2.75%`, `variable%`. |
 | `rate_percent` | double | Where the rate is one number. | That number. |
 | `term` | varchar | All but a few. | As typed: `30 years`, `30`, `On Demand`. |
 | `amount` | varchar | Always. | [Band](what_a_report_contains.md#bands) as written. The highest owed in the period. |
-| `amount_low` | bigint | On all so far. | Lower bound in dollars. 1,000,000 for `Over $1,000,000 (asset held independently by spouse or dependent child)`. |
-| `amount_high` | bigint | All but those of an open band. | Upper bound in dollars. |
+| `amount_low` | double | On all so far. | Lower bound in dollars. 1,000,000 for `Over $1,000,000 (asset held independently by spouse or dependent child)`. |
+| `amount_high` | double | All but those of an open band. | Upper bound in dollars. |
 | `creditor_name` | varchar | On all so far. | Who is owed. |
 | `creditor_location` | varchar | On all so far. | City and state or country, as typed. |
 | `comment` | varchar | 716. | The filer's words. |
@@ -384,7 +392,7 @@ Counts are of the 11,772 rows from the 1,269 PTRs read. What the page shows: [pe
 | `extension_no` | bigint | Always. | 1 for the first extension of that report, 2 for the next. |
 | `extension_days` | bigint | Always. | Days granted, as the notice says: up to 90. |
 | `new_due_date` | date | Always. | Day the report is now due. |
-| `date_filed` | date | Always. | Day of the notice. |
+| `filing_date` | date | Always. | Day of the notice. |
 | `is_amendment` | boolean | Always. | The list calls the notice an amendment; its page does not. |
 | `amendment_no` | bigint | Null unless `is_amendment`. | 1 for the first amendment. |
 | `filer_name` | varchar | Always. | As in `reports`. |

@@ -45,10 +45,56 @@ reports --report_id--> report_texts          filed online
 | Runs of spaces become one, outer ones go, and HTML entities become characters | 1,156 rows of the list have extra spaces, one has an entity |
 | `last_name` ends at the first comma. What follows is `name_suffix`, unless it is empty or a number | `Hagerty, IV`, `Perdue , Jr`, `Duckworth, 2242854`. `listed_name` keeps it all |
 | `report_year` is the year in the title, else that in the page's window title | `Candidate Report` has no year in the list, but its page is titled `Annual Report for 2018` |
-| `report_date` of a PTR filed online is the day of its first filing in Washington: the day on the page, which is `date_filed` on every first version | The day in the list's title is in UTC on 77 of the 1,843, all filed in the evening, and so one later. In `title` it stays as listed |
+| `report_date` of a PTR filed online is the day of its first filing in Washington: the day on the page, which is `filing_date` on every first version | The day in the list's title is in UTC on 77 of the 1,843, all filed in the evening, and so one later. In `title` it stays as listed |
 | `filed_at` has no time zone | The page names none. The shift above fits Washington time |
 | A table's row is one line of `report_text`, tabs between its cells | The words of a report can be searched, and nothing on the page is lost. The site's menus, buttons and help texts are left out |
+| `filing_date` is `date_filed` in raw | One name for the day of filing in both chambers |
 | A value the source does not give is null | Nothing is filled in: not the 228 missing states either, which [the name would give](names_and_joins.md#state_code) |
+
+### Words shared with the House
+
+Where the [House's reports](../../house/financial_disclosures/clean_tables.md#words-shared-with-the-senate) state the same fact, the column has the same name there, and the same words in it. What the page shows stays beside it, in the column that ends in `_as_published`. The House's page has a query over the trades of both, and what the two do not share.
+
+| Column | Word: what the Senate's page shows |
+|---|---|
+| `owner` | `self`: `Self`. `spouse`: `Spouse`. `joint`: `Joint`. `dependent_child`: `Child`, `Dependent Child` in the totals of a PTR |
+| `transaction_type` | `purchase`: `Purchase`. `sale_full`: `Sale (Full)`. `sale_partial`: `Sale (Partial)`. `exchange`: `Exchange` |
+| `report_kind` | By [title](financial_disclosures_clean_data_dictionary.md#report-kinds). Shared: `annual`, `candidate`, `new_filer`, `termination`, `ptr`, `extension`, `blind_trust`. `miscellaneous` is the Senate's alone |
+| `asset_type` | By type, and where a type is not in the table below by its `asset_category`, as `IRA` by `Retirement Plans` |
+
+| `asset_type` | `asset_type_as_published`, or `asset_category` |
+|---|---|
+| `stock` | `Stock`, `American Depository Receipt` |
+| `private_stock` | `Non-Public Stock` |
+| `option` | `Stock Option` |
+| `corporate_bond` | `Corporate Bond`, `Foreign Bond`, `Foreign Bonds` |
+| `government_security` | `Municipal Security`, `US Treasury/Agency Security`, `Government Securities` |
+| `structured_note` | `Equity Index-Linked Note` |
+| `mutual_fund` | `Mutual Fund`, `Stable Value Fund`, `Common Trust Fund of a Bank` |
+| `exchange_traded_product` | `Exchange Traded Fund/Note` |
+| `private_fund` | `Investment Fund` |
+| `reit` | `REIT` |
+| `cryptocurrency` | `Cryptocurrency` |
+| `commodity_or_currency` | `Commodities/Futures Contract` |
+| `bank_deposit` | `Bank Deposit` |
+| `brokerage_account` | `Brokerage/Managed Account` |
+| `retirement_account` | `Retirement Plans` |
+| `deferred_compensation` | `Deferred Compensation` |
+| `education_savings` | `Education Savings Plans` |
+| `custodial_account` | `UGMA/UTMA` |
+| `insurance` | `Life Insurance` |
+| `annuity` | `Annuity` |
+| `real_estate` | `Residential`, `Commercial`, `Unimproved Land` |
+| `farm` | `Farm/Ranch` |
+| `mineral_rights` | `Mineral Rights` |
+| `business` | `Business Entity` |
+| `trust` | `Trust` |
+| `intellectual_property` | `Intellectual Property` |
+| `personal_property` | `Personal Property` |
+| `receivable` | `Accounts Receivable` |
+| `other` | `Other` |
+
+The House alone has `stock_award`, `asset_backed_security`. A type that is in no list is null and logged by the build.
 
 ### Versions of a report
 
@@ -84,17 +130,17 @@ The list numbers amendments but does not say of which report. The build looks fo
 | A ticker that stands only in the name is left there | `ENB-Enbridge Inc.` has no `ticker` |
 | The filer, the day of filing and the version are those of the report in `reports` | So most questions need no join |
 
-`ptr_reports` has a row for **every** PTR listed and says in `parse_status` how the reading went:
+`ptr_reports` has a row for **every** PTR listed and says in `parse_status` how the reading went, in the [words of all datasets](../../../dev/clean-table-patterns.md#parse_status):
 
 | `parse_status` | Means | Rows in `ptr_transactions` |
 |---|---|---|
 | `parsed` | Every line was read, and they are as many as the totals on the page say, in all and by owner | All |
-| `totals_differ` | Every line was read, but the page says that it has others. `parse_error` has both counts | All |
-| `failed` | Something in the table is not as known: another column, band, owner or type. `parse_error` has the line | None |
+| `checks_failed` | Every line was read, but the page says that it has others. `parse_problems` has both counts | All |
+| `unparsed_layout` | Something in the table is not as known: another column, band, owner or type. `parse_problems` has the line | None |
 | `unparsed_scan` | Filed on paper: images only | None |
 | `not_opened`, `not_fetched` | The page is not held, as in `reports` | None |
 
-A page is read whole or not at all, and one that is `failed` or `totals_differ` does not stop the build: it is logged as a warning.
+A page is read whole or not at all, and one that is `unparsed_layout` or `checks_failed` does not stop the build: it is logged as a warning.
 
 An amendment is marked in both tables, and `amends_report_id` leads to the version before it by the rule [above](#versions-of-a-report): the page states the day of the first filing and the number of the amendment, no more. Of the 191 amendments online 179 are joined. For 11 the filer has two or three PTRs of that day, 8 of them Boozman's, and for 1 none is listed. `is_superseded` is null on the reports that may be the one amended.
 
@@ -115,6 +161,7 @@ An annual, new filer, candidate or termination report filed online is one page o
 | `asset_location` is the last text in parentheses, for the types of asset whose form asks for a place | `Undeveloped land (Block Island, RI)`. For other types parentheses are left in `asset_description` |
 | `rate_percent` is null unless the rate is one number | `Prime+2.75%`, `1.7-12%` |
 | A month is its first day: `Jul 2009` is 2009-07-01 | The page names no day |
+| Who owes a debt is in `owner` of `liabilities`, which the page calls the debtor | It is the same choice as the owner of an asset |
 | Trades are read as those of a PTR, without `asset_type` | The Parts do not show the type |
 | Dates and numbers are the filer's, slips included | A trade of the year 217, a payment in 2106 |
 
@@ -123,16 +170,16 @@ An annual, new filer, candidate or termination report filed online is one page o
 | `parse_status` | Means | Rows |
 |---|---|---|
 | `parsed` | Every line was read, and the numbers the page gives its lines have no gap and no repeat | All |
-| `inconsistent` | Every line was read, but the page's numbers skip or repeat. `parse_error` has each place: `5 follows 3` | All the page has |
-| `partial` (a report only) | At least one Part `failed` | Those of its other Parts |
-| `failed` | Of a Part: another column, band or date, or an answer that does not fit its lines. `parse_error` has the line. Of a report: other sections | None |
+| `checks_failed` | Every line was read, but the page's numbers skip or repeat. `parse_problems` has each place: `5 follows 3` | All the page has |
+| `parsed_with_gaps` (a report only) | At least one Part is `unparsed_layout` | Those of its other Parts |
+| `unparsed_layout` | Of a Part: another column, band or date, or an answer that does not fit its lines. `parse_problems` has the line. Of a report: other sections | None |
 | `unparsed_scan`, `not_opened`, `not_fetched` (a report only) | On paper, or no page held, as in `reports` | None |
 
 The page prints no totals. Three things on it check a reading: a Part has lines if and only if its answer is `Yes`; its lines are numbered; and Part 4a is a copy of the filer's PTRs, which are read apart from it. Of the filers whose online PTRs are all held, 10,847 of 10,847 lines of 4a equal a row of `ptr_transactions` in day, owner, type, asset and band.
 
-A `partial` or `failed` report does not stop the build: it is logged as a warning. There are none. Annual reports by year of filing:
+A `parsed_with_gaps` or `unparsed_layout` report does not stop the build: it is logged as a warning. There are none. Annual reports by year of filing:
 
-| Filed in | Reports | On paper | Not opened | Not fetched yet | `parsed` | `inconsistent` | `partial`, `failed` |
+| Filed in | Reports | On paper | Not opened | Not fetched yet | `parsed` | `checks_failed` | `parsed_with_gaps`, `unparsed_layout` |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | 2012 | 96 | 96 | 0 | 0 | 0 | 0 | 0 |
 | 2013 | 115 | 115 | 0 | 0 | 0 | 0 | 0 |
@@ -151,18 +198,25 @@ A `partial` or `failed` report does not stop the build: it is logged as a warnin
 | 2026 | 260 | 11 | 0 | 111 | 138 | 0 | 0 |
 | All | 2,476 | 441 | 178 | 648 | 1,131 | 78 | 0 |
 
-An `inconsistent` report mostly repeats a number: two lines `17.1`, each another asset. In others a number is missing, such as 4 between 3 and 5, or the line that holds `21.1.1`. Whether a line is missing with it, or the filer deleted it, the page does not say.
+A `checks_failed` report mostly repeats a number: two lines `17.1`, each another asset. In others a number is missing, such as 4 between 3 and 5, or the line that holds `21.1.1`. Whether a line is missing with it, or the filer deleted it, the page does not say.
 
 ### People
 
-eFD has no id of a person. `bioguide_id` comes from a list of 181 names in [`_reports.py`](../../../../packages/dd_clean/src/dd_clean/senate/financial_disclosures/_reports.py), each spelling with its person, made from the Senate's lists of Senators and former Senators, the Congressional Directory and the Clerk's list. It covers all 139 Senators and former Senators in the list, and 12 candidates who sit or sat in Congress. A spelling that is not in it stops the build if the filer is a Senator or former Senator. A candidate's stays null without a word, so a new candidate from the House has to be added by hand.
+eFD has no id of a person. The build finds `bioguide_id` by name in `house.members.name_keys`, [as all datasets do](../../house/members/clean_tables.md#which-datasets-have-the-id):
+
+| Filer | Who counts | Found |
+|---|---|---|
+| Senators and former Senators | Who sat in the Senate for the State up to 3,000 days before the day of filing, or came up to 1,500 days after it | All 5,224 reports. None differs from the list kept by hand before |
+| Candidates | Who sat in either chamber, up to 12,000 days before or 1,500 after. The first name has to be one of theirs, not just alike | 47 of 521 reports, of 12 people. Scott Brown by the State he sat for, Massachusetts, as he ran in New Hampshire |
+
+A candidate who never sat has none. A Senator who is in no list has none until `house members` is scraped and built again: the build logs the name and goes on.
 
 ## Querying the tables
 
 - **Keep one version: `is_superseded is not true`.** An amendment online repeats the whole report.
 - **Group people by `bioguide_id`,** and candidates without one by `filer_name` and `state_code`. Names vary: `MCCONNELL, MITCH` and `McConnell, Jr., A. Mitchell`.
-- **Count delays to `report_date`, not to `date_filed`.** The trades on amendments that stand are a median of 381 days old by the second, 22 by the first.
-- **Do not read the office held from `filer_type_code`.** It is today's. Use `date_filed`, or the words in `office`.
+- **Count delays to `report_date`, not to `filing_date`.** The trades on amendments that stand are a median of 381 days old by the second, 22 by the first.
+- **Do not read the office held from `filer_type_code`.** It is today's. Use `filing_date`, or the words in `office`.
 - **Mind `page_status` in every count that uses a column of the page.** A null `filing_omitted_assets` is no answer, not a "no".
 - **Do not expect the reports of losing candidates.** The list still names them, but [173 of the 521 reports under *candidate* do not open](coverage_and_comparability.md#candidates), most of them of 2023 and 2024. Those have no year, and their versions stay unclear.
 - **Look at `ptr_reports` before you count trades.** 605 of the 2,448 PTRs are on paper, and [some filers use nothing else](periodic_transactions.md#who-files-on-paper).
@@ -179,12 +233,12 @@ Trade reports a year, one version of each:
 
 ```sql
 select
-    year(date_filed) as filed_in,
+    year(filing_date) as filed_in,
     count(*) as reports,
     count(distinct bioguide_id) as filers,
     count_if(is_paper) as on_paper
 from duckdata.data.senate.financial_disclosures.reports
-where report_kind = 'ptr' and is_superseded is not true and is_listed and date_filed < '2027-01-01'
+where report_kind = 'ptr' and is_superseded is not true and is_listed and filing_date < '2027-01-01'
 group by filed_in
 order by filed_in desc
 limit 3;
@@ -199,7 +253,7 @@ limit 3;
 The versions of one report:
 
 ```sql
-select title, date_filed, amendment_no, is_superseded, url
+select title, filing_date, amendment_no, is_superseded, url
 from duckdata.data.senate.financial_disclosures.reports
 where bioguide_id = 'T000461' and report_kind = 'annual' and report_year = 2015
 order by amendment_no nulls first;
@@ -207,7 +261,7 @@ order by amendment_no nulls first;
 
 It has an original and three amendments; the third stands.
 
-The trades in one share, one version of each report. `days` runs to the first filing: an amendment has the `date_filed` of its own, often a year later, and no delay can be counted from it.
+The trades in one share, one version of each report. `days` runs to the first filing: an amendment has the `filing_date` of its own, often a year later, and no delay can be counted from it.
 
 ```sql
 select filer_name, transaction_date, owner, transaction_type, amount, report_date - transaction_date as days, url
@@ -219,18 +273,18 @@ order by transaction_date desc;
 The corrections on paper that a report filed online may have had:
 
 ```sql
-select o.filer_name, o.title, o.date_filed, p.date_filed as amended_on_paper, p.url
+select o.filer_name, o.title, o.filing_date, p.filing_date as amended_on_paper, p.url
 from duckdata.data.senate.financial_disclosures.reports as o
 inner join duckdata.data.senate.financial_disclosures.reports as p
-    on o.bioguide_id = p.bioguide_id and o.report_kind = p.report_kind and p.date_filed >= o.date_filed
+    on o.bioguide_id = p.bioguide_id and o.report_kind = p.report_kind and p.filing_date >= o.filing_date
 where not o.is_paper and o.is_superseded is not true and p.is_paper and p.is_amendment
-order by o.filer_name, o.date_filed, p.date_filed;
+order by o.filer_name, o.filing_date, p.filing_date;
 ```
 
 How much of each year's trading can be read at all?
 
 ```sql
-select year(date_filed) as filed_in, parse_status, count(*) as reports, sum(transaction_count) as trades
+select year(filing_date) as filed_in, parse_status, count(*) as reports, sum(transaction_count) as trades
 from duckdata.data.senate.financial_disclosures.ptr_reports
 where is_superseded is not true
 group by all
@@ -243,8 +297,8 @@ Between which figures do the assets and debts of each Senator lie, in the last a
 with last_report as (
     select report_id, filer_name, report_year
     from duckdata.data.senate.financial_disclosures.annual_reports
-    where report_kind = 'annual' and is_superseded is not true and parse_status in ('parsed', 'inconsistent')
-    qualify row_number() over (partition by bioguide_id order by report_year desc, date_filed desc) = 1
+    where report_kind = 'annual' and is_superseded is not true and parse_status in ('parsed', 'checks_failed')
+    qualify row_number() over (partition by bioguide_id order by report_year desc, filing_date desc) = 1
 ),
 
 owned as (
@@ -293,11 +347,11 @@ order by report_year desc, filer_name;
 Which reports that stand mention a company?
 
 ```sql
-select r.date_filed, r.filer_name, r.title, r.url
+select r.filing_date, r.filer_name, r.title, r.url
 from duckdata.data.senate.financial_disclosures.report_texts as t
 inner join duckdata.data.senate.financial_disclosures.reports as r on t.report_id = r.report_id
 where t.report_text ilike '%nvidia%' and r.is_superseded is not true
-order by r.date_filed desc;
+order by r.filing_date desc;
 ```
 
 The pages of a report on paper, in order:
@@ -326,18 +380,18 @@ with due as (
 ),
 
 unread as (
-    select distinct bioguide_id, year(date_filed) as filed_in
+    select distinct bioguide_id, year(filing_date) as filed_in
     from duckdata.data.senate.financial_disclosures.reports
     where report_kind = 'extension' and (is_paper or page_status <> 'held')
 )
 
-select r.filer_name, r.title, due.due, r.date_filed
+select r.filer_name, r.title, due.due, r.filing_date
 from due
 inner join duckdata.data.senate.financial_disclosures.reports as r
     on due.bioguide_id = r.bioguide_id and due.extended_report_kind = r.report_kind and due.report_year = r.report_year
-left join unread on r.bioguide_id = unread.bioguide_id and year(r.date_filed) = unread.filed_in
-where not r.is_amendment and unread.filed_in is null and r.date_filed > due.due
-order by r.date_filed desc;
+left join unread on r.bioguide_id = unread.bioguide_id and year(r.filing_date) = unread.filed_in
+where not r.is_amendment and unread.filed_in is null and r.filing_date > due.due
+order by r.filing_date desc;
 ```
 
 **A row is a lead to check, not proof of a late report.** A day that falls on a weekend or holiday moves to the next business day, and a waiver is not published.
@@ -361,7 +415,8 @@ The command logs the check with the first rows that fail it and exits 1. The nin
 | `pages_read` | A page laid out otherwise than known, such as an extension notice in other words | Look at it in `report_pages`, and teach `_pages.py` |
 | `titles_known` | A title of a new kind, or one that the site files under another type than before | Find out what it is, and add it to `KINDS` |
 | `labels_found` | A code in the list that the search form does not name | Compare `searches` and `reports` of that landing |
-| `senators_known` | A Senator or former Senator whose name has no Bioguide ID yet | Add the name to `MEMBERS`, with the id from the [Senate's list](https://www.senate.gov/general/contact_information/senators_cfm.xml) |
+| A warning `reports: ... have no Bioguide ID` | Nothing: the reports are there, `bioguide_id` is null | If it names a new Senator, scrape and build `senate members` and `house members`, then this again |
+| A warning that no list has a type of asset | Nothing: `asset_type` is null | Add the type to `SENATE_ASSET_TYPES` in `_financial_disclosures.py` |
 | `pages_agree` | A page whose kind, year or day of filing is not the list's, or only one of them is an amendment | Open the report. Either the page is of another one, or the site has changed |
 | `pages_listed` | A page of a report that no landing of the list names | The list and the pages in raw do not belong together |
 | `documents_shown` | A file that no page held shows | The file is of a page that has changed, or has not landed |
@@ -400,6 +455,6 @@ Of the list as read on 2026-12-31. A later landing moves them; only the first tw
 | `ptr_reports`; of them `unparsed_scan` | 2,448; 605 |
 | `ptr_transactions`, with 1,269 of 1,843 PTRs online held, all `parsed` | 11,772, of which 9,406 are `is_superseded is not true` |
 | `annual_reports`; of them `unparsed_scan` | 2,476; 441 |
-| With 1,209 annual pages held: `parsed`, `inconsistent`, `partial`, `failed` | 1,131, 78, 0, 0 |
+| With 1,209 annual pages held: `parsed`, `checks_failed`, `parsed_with_gaps`, `unparsed_layout` | 1,131, 78, 0, 0 |
 | Lines of Parts 1, 2, 3, 4a, 4b, 5, 6, 7, 8, 9, 10 | 1,731, 2,671, 86,333, 14,098, 19,677, 63, 216, 2,372, 2,775, 1,335, 1,402 |
 | `search_filters` | 59 |

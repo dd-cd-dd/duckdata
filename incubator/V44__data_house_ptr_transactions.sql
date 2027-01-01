@@ -13,7 +13,7 @@ create table lake.data.house.financial_disclosures.ptr_reports (
     signed_by varchar,
     signed_date date,
     initial_public_offering boolean,
-    comments varchar,
+    filer_comments varchar,
     sha256 varchar not null,
     parser_version bigint not null,
     dd_effective_date date not null,
@@ -49,7 +49,7 @@ comment on column lake.data.house.financial_disclosures.ptr_reports.signed_date 
 'Day under Digitally Signed: when it was filed';
 comment on column lake.data.house.financial_disclosures.ptr_reports.initial_public_offering is
 'Whether the filer says they bought shares in an initial public offering';
-comment on column lake.data.house.financial_disclosures.ptr_reports.comments is
+comment on column lake.data.house.financial_disclosures.ptr_reports.filer_comments is
 'Of the filer on the whole report, as one line; null if none';
 comment on column lake.data.house.financial_disclosures.ptr_reports.sha256 is
 'Of the PDF that was read, as in documents';
@@ -71,14 +71,15 @@ create table lake.data.house.financial_disclosures.ptr_transactions (
     state_district varchar,
     transaction_id varchar,
     filing_status varchar,
-    owner_code varchar,
-    owner_name varchar,
-    asset varchar,
-    asset_type_code varchar,
+    owner varchar,
+    owner_as_published varchar,
+    asset_name varchar,
+    asset_type varchar,
+    asset_type_as_published varchar,
     asset_type_name varchar,
     ticker varchar,
-    transaction_type_code varchar,
-    transaction_type_name varchar,
+    transaction_type varchar,
+    transaction_type_as_published varchar,
     transaction_date date,
     notification_date date,
     amount varchar,
@@ -88,7 +89,7 @@ create table lake.data.house.financial_disclosures.ptr_transactions (
     subholding_of varchar,
     description varchar,
     location varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -116,22 +117,24 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.transac
 'Number of the trade that this amends or deletes; the original shows none';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.filing_status is
 'New; Amended: replaces a trade reported before; Deleted: withdraws one';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.owner_code is
-'SP, DC or JT; null if blank: see its account in investment_vehicles';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.owner_name is
-'owner_code in words: spouse, dependent child, joint';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.asset is
+comment on column lake.data.house.financial_disclosures.ptr_transactions.owner is
+'spouse, joint or dependent_child; null if blank, so never self';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.owner_as_published is
+'As printed: SP, DC or JT; null if blank; the account may say';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_name is
 'As written, with ticker and code: 3M Company Common Stock (MMM) [ST]';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_type_code is
-'The code that ends asset, chosen by the filer; null before 2018';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_type is
+'stock, mutual_fund, ...: one list for both chambers; null without a code';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_type_as_published is
+'The code that ends asset_name, chosen by the filer; null before 2018';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.ticker is
-'What ends asset in parentheses if it has the form of a ticker; unchecked';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type_code is
-'As written: P, S, S (partial), E';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type_name is
-'The code in words: purchase, sale, partial sale, exchange';
+'What ends asset_name in parentheses if it looks like a ticker; unchecked';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type is
+'purchase, sale_full, sale_partial or exchange; S unmarked is sale_full';
+comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_type_as_published is
+'As printed: P, S, S (partial), E';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_date is
 'Day of the trade as typed, a few mistyped: one is in 2028';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.notification_date is
@@ -150,7 +153,7 @@ comment on column lake.data.house.financial_disclosures.ptr_transactions.descrip
 'Of the filer, as one line: an option''s terms, a bond''s rate';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.location is
 'Of an asset that is no security: Clarksville, TN, US';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.comments is
+comment on column lake.data.house.financial_disclosures.ptr_transactions.comment is
 'Of the filer on this trade, as one line';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.dd_effective_date is
 'As in filings: day the PTR was filed';

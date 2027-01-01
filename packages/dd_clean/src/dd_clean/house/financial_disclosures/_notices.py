@@ -44,7 +44,7 @@ type Field = Literal[
     "original_due_date",
     "new_due_date",
     "report_type_due",
-    "filing_year",
+    "report_year",
     "termination_date",
     "withdrawal_state",
     "withdrawal_date",
@@ -70,7 +70,7 @@ LABELS: Final[Mapping[str, Field]] = {
     "Extension Length:": "extension_days",
     "New Due Date:": "new_due_date",
     "Report Type Due:": "report_type_due",
-    "Filing Year:": "filing_year",
+    "Filing Year:": "report_year",
     "Original Due Date:": "original_due_date",
     "Filer Termination": "termination_date",  # its second line is Date:
     "Filing Date:": "signed_date",
@@ -90,7 +90,7 @@ ASSUMED: Final = re.compile(
 BELOW: Final = re.compile(r"I have not yet raised .* or spent in excess of \$5,000")
 FIELDS: Final[Mapping[NoticeType, tuple[Field, ...]]] = {
     "extension": ("request_date", "original_due_date", "new_due_date", "report_type_due",
-                  "filing_year"),
+                  "report_year"),
     "withdrawal": ("withdrawal_date", "signed_by", "signed_date"),
     "below_threshold": ("signed_by", "signed_date"),
     "termination_exemption": ("new_position", "position_start", "signed_by", "signed_date"),
@@ -113,7 +113,7 @@ class Notice(NamedTuple):
     original_due_date: date | None
     new_due_date: date | None
     report_type_due: str | None
-    filing_year: int | None
+    report_year: int | None
     termination_date: date | None
     withdrawal_state: str | None
     withdrawal_date: date | None
@@ -201,7 +201,7 @@ def parse(form: Form, doc_id: str) -> Notice:
     days = re.fullmatch(r"(?:(\d+) )?days?", said.get("extension_days", "days"))
     if days is None:
         problems.append(f"its extension length cannot be read: {said.get('extension_days')}")
-    year: str = said.get("filing_year", "")
+    year: str = said.get("report_year", "")
 
     def day(field: Field) -> date | None:
         return as_day(said.get(field, ""))
@@ -216,7 +216,7 @@ def parse(form: Form, doc_id: str) -> Notice:
         original_due_date=day("original_due_date"),
         new_due_date=day("new_due_date"),
         report_type_due=said.get("report_type_due") or None,
-        filing_year=int(year) if year.isdecimal() else None,
+        report_year=int(year) if year.isdecimal() else None,
         termination_date=day("termination_date"),
         withdrawal_state=said.get("withdrawal_state") or None,
         withdrawal_date=day("withdrawal_date"),

@@ -13,6 +13,11 @@ from datetime import date
 from functools import reduce
 from typing import Final, Literal, NamedTuple
 
+from dd_clean._financial_disclosures import (
+    HOUSE_OWNERS,
+    HOUSE_PRINTED_KINDS,
+    HOUSE_TRANSACTION_TYPES,
+)
 from dd_clean.house.financial_disclosures._forms import (
     Form,
     Mark,
@@ -28,9 +33,7 @@ from dd_clean.house.financial_disclosures._forms import (
 from dd_clean.house.financial_disclosures._trades import (
     DETAIL_SIZE,
     FILING_ID,
-    OWNERS,
     ROW_NEAR,
-    TRANSACTION_TYPES,
     Detail,
     Vehicle,
     code_and_ticker,
@@ -67,15 +70,6 @@ SECTIONS: Final[Mapping[tuple[str, ...], Section]] = {
 FORMS: Final[Mapping[str, str]] = {"ABCDEFGHI": "A", "ACDEFJ": "B"}
 """The form by the schedules it has."""
 FILER_STATUSES: Final = frozenset({"Member", "Former Member", "Congressional Candidate"})
-REPORT_TYPES: Final = frozenset(
-    {
-        "Annual Report",
-        "Candidate Report",
-        "New Filer Report",
-        "Terminated Filer Report",
-        "Amendment Report",
-    }
-)
 HEADS: Final[Mapping[Schedule, tuple[tuple[str, ...], ...]]] = {
     "A": (
         ("Asset", "Owner", "Value of Asset", "Income Type(s)", "Income", "Tx. > $1,000?"),
@@ -129,11 +123,11 @@ class Asset(NamedTuple):
     """A line of schedule A. ``income`` is that of the year reported, or to the day of filing."""
 
     page_no: int
-    asset: str | None
+    asset_name: str | None
     subholding_of: str | None
-    asset_type_code: str | None
+    asset_type_as_published: str | None
     ticker: str | None
-    owner_code: str | None
+    owner_as_published: str | None
     value: str | None
     value_low: float | None
     value_high: float | None
@@ -147,19 +141,19 @@ class Asset(NamedTuple):
     traded_over_1000: bool | None
     description: str | None
     location: str | None
-    comments: str | None
+    comment: str | None
 
 
 class Transaction(NamedTuple):
     """A line of schedule B."""
 
     page_no: int
-    asset: str | None
+    asset_name: str | None
     subholding_of: str | None
-    asset_type_code: str | None
+    asset_type_as_published: str | None
     ticker: str | None
-    owner_code: str | None
-    transaction_type_code: str | None
+    owner_as_published: str | None
+    transaction_type_as_published: str | None
     transaction_date_text: str | None
     transaction_date: date | None
     amount: str | None
@@ -168,7 +162,7 @@ class Transaction(NamedTuple):
     capital_gain_over_200: bool | None
     description: str | None
     location: str | None
-    comments: str | None
+    comment: str | None
 
 
 class EarnedIncome(NamedTuple):
@@ -181,30 +175,30 @@ class EarnedIncome(NamedTuple):
     amount_usd: float | None
     preceding_amount: str | None
     preceding_amount_usd: float | None
-    comments: str | None
+    comment: str | None
 
 
 class Liability(NamedTuple):
     """A line of schedule D."""
 
     page_no: int
-    owner_code: str | None
+    owner_as_published: str | None
     creditor: str | None
     date_incurred: str | None
     liability_type: str | None
     amount: str | None
     amount_low: float | None
     amount_high: float | None
-    comments: str | None
+    comment: str | None
 
 
 class Position(NamedTuple):
     """A line of schedule E."""
 
     page_no: int
-    position: str | None
-    organization: str | None
-    comments: str | None
+    position_held: str | None
+    entity_name: str | None
+    comment: str | None
 
 
 class Agreement(NamedTuple):
@@ -214,7 +208,7 @@ class Agreement(NamedTuple):
     agreement_date: str | None
     parties: str | None
     terms: str | None
-    comments: str | None
+    comment: str | None
 
 
 class Gift(NamedTuple):
@@ -225,7 +219,7 @@ class Gift(NamedTuple):
     description: str | None
     value: str | None
     value_usd: float | None
-    comments: str | None
+    comment: str | None
 
 
 class Trip(NamedTuple):
@@ -240,7 +234,7 @@ class Trip(NamedTuple):
     lodging_included: bool | None
     food_included: bool | None
     family_included: bool | None
-    comments: str | None
+    comment: str | None
 
 
 class CharityPayment(NamedTuple):
@@ -253,7 +247,7 @@ class CharityPayment(NamedTuple):
     amount: str | None
     amount_usd: float | None
     charity_name: str | None
-    comments: str | None
+    comment: str | None
 
 
 class Client(NamedTuple):
@@ -262,7 +256,7 @@ class Client(NamedTuple):
     page_no: int
     source: str | None
     duties: str | None
-    comments: str | None
+    comment: str | None
 
 
 type ListedLine = (
@@ -289,7 +283,7 @@ class ScheduleReport(NamedTuple):
     filer_status: str | None
     state_district: str | None
     report_type: str | None
-    filing_year: int | None
+    report_year: int | None
     filing_date: date | None
     period_start: date | None
     period_end: date | None
@@ -299,7 +293,7 @@ class ScheduleReport(NamedTuple):
     certified: bool | None
     signed_by: str | None
     signed_date: date | None
-    comments: str | None
+    filer_comments: str | None
     lines: Mapping[Listed, tuple[ListedLine, ...]]
     """Empty for a schedule that says "None disclosed."; the form has no others than those here."""
     problems: tuple[str, ...]
@@ -439,11 +433,11 @@ def _asset(line: _Line) -> tuple[Asset, dict[str, bool]]:
     least, most, preceding_known = _bounds(said.get("Income Preceding Year"))
     read = Asset(
         page_no=line.page_no,
-        asset=asset.strip() or None,
+        asset_name=asset.strip() or None,
         subholding_of=within.strip() or None,
-        asset_type_code=code,
+        asset_type_as_published=code,
         ticker=ticker,
-        owner_code=owner,
+        owner_as_published=owner,
         value=said.get("Value of Asset"),
         value_low=low,
         value_high=high,
@@ -457,11 +451,11 @@ def _asset(line: _Line) -> tuple[Asset, dict[str, bool]]:
         traded_over_1000=line.ticks.get("Tx. > $1,000?"),
         description=line.details.get("description") or None,
         location=line.details.get("location") or None,
-        comments=line.details.get("comments") or None,
+        comment=line.details.get("comment") or None,
     )
     return read, {
-        "asset": read.asset is None,
-        "owner": owner not in {None, *OWNERS},
+        "asset": read.asset_name is None,
+        "owner": owner not in {None, *HOUSE_OWNERS},
         "value": read.value is None or not known,
         "type of income": read.income_types is None,
         "income": not income_known,
@@ -478,12 +472,12 @@ def _transaction(line: _Line) -> tuple[Transaction, dict[str, bool]]:
     low, high, known = _bounds(said.get("Amount"))
     read = Transaction(
         page_no=line.page_no,
-        asset=asset.strip() or None,
+        asset_name=asset.strip() or None,
         subholding_of=within.strip() or None,
-        asset_type_code=code,
+        asset_type_as_published=code,
         ticker=ticker,
-        owner_code=owner,
-        transaction_type_code=said.get("Tx. Type"),
+        owner_as_published=owner,
+        transaction_type_as_published=said.get("Tx. Type"),
         transaction_date_text=said.get("Date"),
         transaction_date=as_day(said.get("Date", "")),
         amount=said.get("Amount"),
@@ -492,12 +486,12 @@ def _transaction(line: _Line) -> tuple[Transaction, dict[str, bool]]:
         capital_gain_over_200=line.ticks.get("Cap. Gains > $200?"),
         description=line.details.get("description") or None,
         location=line.details.get("location") or None,
-        comments=line.details.get("comments") or None,
+        comment=line.details.get("comment") or None,
     )
     return read, {
-        "asset": read.asset is None,
-        "owner": owner not in {None, *OWNERS},
-        "type": read.transaction_type_code not in TRANSACTION_TYPES,
+        "asset": read.asset_name is None,
+        "owner": owner not in {None, *HOUSE_OWNERS},
+        "type": read.transaction_type_as_published not in HOUSE_TRANSACTION_TYPES,
         "date": read.transaction_date_text is None,
         "amount": read.amount is None or not known,
     }
@@ -507,7 +501,7 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
     """A line of a schedule, and the names of the cells that are not understood."""
     page_no: int = line.page_no
     said: Mapping[str, str] = line.cells
-    comments: str | None = line.details.get("comments") or None
+    comment: str | None = line.details.get("comment") or None
     read: ListedLine
     wrong: dict[str, bool]
     match schedule:
@@ -527,7 +521,7 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 amount_usd=amount,
                 preceding_amount=said.get("Amount Preceding Year"),
                 preceding_amount_usd=preceding,
-                comments=comments,
+                comment=comment,
             )
             wrong = {
                 "source": read.source is None,
@@ -539,17 +533,17 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
             low, high, known = _bounds(said.get("Amount of Liability"))
             read = Liability(
                 page_no=page_no,
-                owner_code=said.get("Owner"),
+                owner_as_published=said.get("Owner"),
                 creditor=said.get("Creditor"),
                 date_incurred=said.get("Date Incurred"),
                 liability_type=said.get("Type"),
                 amount=said.get("Amount of Liability"),
                 amount_low=low,
                 amount_high=high,
-                comments=comments,
+                comment=comment,
             )
             wrong = {
-                "owner": read.owner_code not in {None, *OWNERS},
+                "owner": read.owner_as_published not in {None, *HOUSE_OWNERS},
                 "creditor": read.creditor is None,
                 "date": read.date_incurred is None,
                 "type": read.liability_type is None,
@@ -557,16 +551,19 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
             }
         case "E":
             read = Position(
-                page_no, said.get("Position"), said.get("Name of Organization"), comments
+                page_no, said.get("Position"), said.get("Name of Organization"), comment
             )
-            wrong = {"position": read.position is None, "organization": read.organization is None}
+            wrong = {
+                "position": read.position_held is None,
+                "organization": read.entity_name is None,
+            }
         case "F":
             read = Agreement(
                 page_no,
                 agreement_date=said.get("Date"),
                 parties=said.get("Parties To"),
                 terms=said.get("Terms of Agreement"),
-                comments=comments,
+                comment=comment,
             )
             wrong = {
                 "date": read.agreement_date is None,
@@ -581,7 +578,7 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 description=said.get("Description"),
                 value=said.get("Value"),
                 value_usd=amount,
-                comments=comments,
+                comment=comment,
             )
             wrong = {
                 "source": read.source is None,
@@ -600,7 +597,7 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 lodging_included=line.ticks.get("Lodging?"),
                 food_included=line.ticks.get("Food?"),
                 family_included=line.ticks.get("Family?"),
-                comments=comments,
+                comment=comment,
             )
             wrong = {
                 "source": read.source is None,
@@ -619,7 +616,7 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 amount=said.get("Amount"),
                 amount_usd=amount,
                 charity_name=said.get("Charity Name") or line.details.get("charity_name"),
-                comments=comments,
+                comment=comment,
             )
             wrong = {
                 "source": read.source is None,
@@ -634,11 +631,11 @@ def _read(schedule: Schedule, heads: Sequence[str], line: _Line) -> tuple[Listed
                 page_no,
                 source=said.get("Source (Name and Address)"),
                 duties=said.get("Brief Description of Duties"),
-                comments=comments,
+                comment=comment,
             )
             wrong = {"source": read.source is None, "duties": read.duties is None}
     if schedule not in {"A", "B"}:
-        wrong["details"] = bool(line.details.keys() - {"comments"})
+        wrong["details"] = bool(line.details.keys() - {"comment"})
     if schedule != "B" or said.get("Tx. Type", "S").startswith("S"):  # only a sale has the box
         wrong |= {f"box under {head}": head not in line.ticks for head in heads if head[-1] == "?"}
     return read, [cell for cell, is_wrong in wrong.items() if is_wrong]
@@ -704,7 +701,7 @@ def _itself(of: Mapping[Section, Sequence[Sequence[Run]]], form: Form) -> Schedu
         filer_status=about.get("Status:") or None,
         state_district=about.get("State/District:") or None,
         report_type=about.get("Filing Type:") or None,
-        filing_year=int(year) if year.isdecimal() else None,
+        report_year=int(year) if year.isdecimal() else None,
         filing_date=as_day(about.get("Filing Date:", "")),
         period_start=as_day(start.strip()),
         period_end=as_day(end.strip()),
@@ -714,11 +711,11 @@ def _itself(of: Mapping[Section, Sequence[Sequence[Run]]], form: Form) -> Schedu
         certified=any(certified) if certified else None,
         signed_by=signer.strip() or None,
         signed_date=as_day(signed.strip()),
-        comments=reduce(joined, map(line_text, of.get("comments", [])), "") or None,
+        filer_comments=reduce(joined, map(line_text, of.get("comments", [])), "") or None,
         lines={},
         problems=(),
     )
-    may_lack: set[str] = {"comments"}
+    may_lack: set[str] = {"filer_comments"}
     if report.form == "B":
         may_lack.add("initial_public_offering")
     if "Period Covered:" not in about:
@@ -734,7 +731,7 @@ def _itself(of: Mapping[Section, Sequence[Sequence[Run]]], form: Form) -> Schedu
                 f"it says something new: {said}"
                 for said, known in (
                     (report.filer_status, FILER_STATUSES),
-                    (report.report_type, REPORT_TYPES),
+                    (report.report_type, HOUSE_PRINTED_KINDS),
                 )
                 if said and said not in known
             ),

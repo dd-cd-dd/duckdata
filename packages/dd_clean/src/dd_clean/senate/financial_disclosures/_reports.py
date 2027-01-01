@@ -14,6 +14,7 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._bioguide import bioguide_ids
 from dd_clean._documents import documents_table
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import CheckError, read, refuse, unique_key
@@ -47,75 +48,11 @@ KINDS: Final[Mapping[str, tuple[ReportKind, str]]] = {
 """By its title less the words for an amendment, the kind of a report, and the type the site files
 that kind under."""
 AMENDMENT: Final = r" \(Amendment( \d+)?\)$"
-MEMBERS: Final[Mapping[str, str]] = {
-    "ALEXANDER, ANDREW LAMAR": "A000360", "ALEXANDER, LAMAR": "A000360",
-    "ALLRED, COLIN Z": "A000376", "ALSOBROOKS, ANGELA": "A000382",
-    "ALSOBROOKS, ANGELA D": "A000382", "AMASH, JUSTIN": "A000367", "ARMSTRONG, ALAN": "A000383",
-    "BALDWIN, TAMMY": "B001230", "BANKS, JAMES": "B001299", "BARRASSO, JOHN A": "B001261",
-    "BELL, WESLEY": "B001324", "BENNET, MICHAEL F": "B001267", "BLACKBURN, MARSHA": "B001243",
-    "BLUMENTHAL, RICHARD": "B001277", "BLUNT ROCHESTER, LISA": "B001303", "BLUNT, ROY": "B000575",
-    "BLUNT, ROY D": "B000575", "BOOKER, CORY A": "B001288", "BOOZMAN, JOHN": "B001236",
-    "BOOZMAN, JOHN N": "B001236", "BRAUN, MIKE": "B001310", "BRITT, KATIE": "B001319",
-    "BROWN, SCOTT": "B001268", "BROWN, SHERROD": "B000944", "BUDD, THEODORE P": "B001305",
-    "BURR, RICHARD M": "B001135", "BUTLER, LAPHONZA R": "B001320", "CANTWELL, MARIA": "C000127",
-    "CANTWELL, MARIA E": "C000127", "CAPITO, SHELLEY M": "C001047",
-    "CARDIN, BENJAMIN L": "C000141", "CARPER, THOMAS R": "C000174", "CASEY, ROBERT P": "C001070",
-    "CASEY, ROBERT P (BOB)": "C001070", "CASSIDY, WILLIAM": "C001075", "COCHRAN, THAD": "C000567",
-    "COLLINS, SUSAN M": "C001035", "COONS, CHRISTOPHER A": "C001088", "CORNYN, JOHN": "C001056",
-    "CORTEZ MASTO, CATHERINE": "C001113", "COTTON, TOM": "C001095", "CRAMER, KEVIN J": "C001096",
-    "CRAPO, MICHAEL D": "C000880", "CRUZ, RAFAEL E": "C001098",
-    "CRUZ, RAFAEL EDWARD (TED)": "C001098", "CURTIS, JOHN R": "C001114",
-    "DAINES, STEVE": "D000618", "DUCKWORTH, LADDA TAMMY": "D000622", "DUCKWORTH, TAMMY": "D000622",
-    "DURBIN, RICHARD J": "D000563", "ENZI, MICHAEL B": "E000285", "ERNST, JONI": "E000295",
-    "ERNST, JONI K": "E000295", "FEINSTEIN, DIANNE": "F000062", "FETTERMAN, JOHN": "F000479",
-    "FISCHER, DEB S": "F000463", "FISCHER, DEBRA S": "F000463", "FLEMING, JOHN C": "F000456",
-    "FRANKEN, ALAN S": "F000457", "GALLEGO, RUBEN": "G000574", "GARDNER, CORY": "G000562",
-    "GILLIBRAND, KIRSTEN E": "G000555", "GRAHAM, DARLINE": "G000608", "GRAHAM, LINDSEY": "G000359",
-    "GRAHAM, LINDSEY O": "G000359", "GRASSLEY, CHARLES": "G000386",
-    "GRASSLEY, CHARLES E": "G000386", "GRAYSON, ALAN M": "G000556",
-    "HAGERTY, WILLIAM F": "H000601", "HARRIS, KAMALA": "H001075", "HARRIS, KAMALA D": "H001075",
-    "HASSAN, MAGGIE": "H001076", "HAWLEY, JOSHUA D": "H001089", "HEINRICH, MARTIN": "H001046",
-    "HELMY, GEORGE S": "H001097", "HICKENLOOPER, JOHN W": "H000273", "HIRONO, MAZIE": "H001042",
-    "HIRONO, MAZIE K": "H001042", "HOEVEN, JOHN": "H001061", "HUSTED, JON A": "H001104",
-    "HYDE-SMITH, CINDY": "H001079", "INHOFE, JAMES M": "I000024", "ISAKSON, JOHNNY": "I000055",
-    "JOHNSON, RON": "J000293", "JONES, DOUG": "J000300", "JUSTICE, JAMES CONLEY": "J000312",
-    "KAINE, TIMOTHY M": "K000384", "KELLY, MARK E": "K000377", "KENNEDY, JOHN N": "K000393",
-    "KIM, ANDY": "K000394", "KING, ANGUS S": "K000383", "KLOBUCHAR, AMY J": "K000367",
-    "LANKFORD, JAMES P": "L000575", "LEAHY, PATRICK": "L000174", "LEAHY, PATRICK J": "L000174",
-    "LEE, MICHAEL S": "L000577", "LOEFFLER, KELLY": "L000594", "LUJAN, BEN RAY": "L000570",
-    "LUMMIS, CYNTHIA M": "L000571", "MANCHIN, JOSEPH": "M001183", "MARKEY, EDWARD J": "M000133",
-    "MARSHALL, ROGER W": "M001198", "MCCONNELL, A. MITCHELL": "M000355",
-    "MCCONNELL, MITCH": "M000355", "MCCONNELL, MITCHELL A": "M000355",
-    "MCCORMICK, DAVID H": "M001243", "MCSALLY, MARTHA E": "M001197", "MEIJER, PETER J": "M001186",
-    "MENENDEZ, ROBERT": "M000639", "MERKLEY, JEFFREY A": "M001176", "MOODY, ASHLEY": "M001244",
-    "MORAN, JERRY": "M000934", "MORENO, BERNIE": "M001242", "MUCARSEL-POWELL, DEBBIE": "M001207",
-    "MULLIN, MARKWAYNE": "M001190", "MURKOWSKI, LISA A": "M001153",
-    "MURPHY, CHRISTOPHER": "M001169", "MURRAY, PATTY": "M001111", "MURRAY, PATTY L": "M001111",
-    "OSSOFF, THOMAS J": "O000174", "PADILLA, ALEX": "P000145", "PAUL, RAND": "P000603",
-    "PELTOLA, MARY": "P000619", "PERDUE, DAVID": "P000612", "PERDUE, DAVID A": "P000612",
-    "PETERS, GARY C": "P000595", "PORTMAN, ROBERT J": "P000449", "REED, JACK": "R000122",
-    "REED, JOHN F": "R000122", "RICKETTS, JOHN P": "R000618", "RISCH, JAMES E": "R000584",
-    "ROBERTS, PAT": "R000307", "ROGERS, MIKE": "R000572", "ROMNEY, W. MITT": "R000615",
-    "ROSEN, JACKLYN S": "R000608", "ROUNDS, M. MICHAEL": "R000605", "ROUNDS, MIKE": "R000605",
-    "RUBIO, MARCO": "R000595", "RUBIO, MARCO A": "R000595", "SANDERS, BERNARD": "S000033",
-    "SASSE, BENJAMIN E": "S001197", "SCHATZ, BRIAN E": "S001194", "SCHIFF, ADAM B": "S001150",
-    "SCHMITT, ERIC": "S001227", "SCHUMER, CHARLES E": "S000148", "SCOTT, RICK": "S001217",
-    "SCOTT, TIM": "S001184", "SESSIONS, JEFFERSON B": "S001141", "SHAHEEN, JEANNE": "S001181",
-    "SHEEHY, TIM": "S001232", "SHEEHY, TIMOTHY P": "S001232", "SHELBY, RICHARD C": "S000320",
-    "SINEMA, KYRSTEN": "S001191", "SLOTKIN, ELISSA": "S001208", "SMITH, TINA": "S001203",
-    "STABENOW, DEBBIE": "S000770", "STABENOW, DEBORAH A": "S000770", "SULLIVAN, DAN": "S001198",
-    "SULLIVAN, DANIEL S": "S001198", "SUNUNU, JOHN E": "S001078", "TESTER, JON": "T000464",
-    "TESTER, RAYMOND J": "T000464", "THUNE, JOHN R": "T000250", "TILLIS, THOMAS R": "T000476",
-    "TOOMEY, PATRICK J": "T000461", "TUBERVILLE, THOMAS H": "T000278", "UDALL, THOMAS": "U000039",
-    "UDALL, TOM S": "U000039", "VAN HOLLEN, CHRIS": "V000128", "VANCE, JD": "V000137",
-    "WARNER, MARK R": "W000805", "WARNOCK, RAPHAEL": "W000790", "WARREN, ELIZABETH": "W000817",
-    "WELCH, PETER": "W000800", "WHITEHOUSE, SHELDON": "W000802", "WICKER, ROGER F": "W000437",
-    "WYDEN, RON": "W000779", "WYDEN, RON L": "W000779", "WYDEN, RONALD L": "W000779",
-    "YOUNG, SENATOR TODD": "Y000064", "YOUNG, TODD": "Y000064"}  # fmt: skip
-"""The Bioguide ID of each filer who sits or sat in Congress, by the name in the list, in capitals
-and without a suffix: from the Senate's lists of Senators and of former Senators, for Lindsey Graham
-and for the candidates who sat in the House from GPO's Congressional Directory and the Clerk's
-list."""
+SENATORS: Final = ("1", "5")
+"""The types of filer that are Senators and former Senators: on all their reports, those of before
+they were elected among them."""
+SAT_FOR: Final[Mapping[str, str]] = {"BROWN, SCOTT": "MA"}
+"""Candidates who sat in Congress for a State other than the one they ran in."""
 
 
 class Reports(TypedDict, closed=True):
@@ -132,7 +69,7 @@ class Reports(TypedDict, closed=True):
     is_superseded: nw.Boolean
     report_year: nw.Int64
     report_date: nw.Date
-    date_filed: nw.Date
+    filing_date: nw.Date
     filed_at: nw.Datetime
     filer_name: nw.String
     first_name: nw.String
@@ -175,7 +112,7 @@ class ExtensionNotices(TypedDict, closed=True):
     extension_no: nw.Int64
     extension_days: nw.Int64
     new_due_date: nw.Date
-    date_filed: nw.Date
+    filing_date: nw.Date
     is_amendment: nw.Boolean
     amendment_no: nw.Int64
     filer_name: nw.String
@@ -442,15 +379,15 @@ def _versions(reports: pl.LazyFrame) -> pl.LazyFrame:
     ).select("report_id", "amends_report_id")
     paper: pl.LazyFrame = reports.filter(pl.col("is_paper"))
     amended: pl.LazyFrame = (
-        paper.select("report_id", "filer", "report_kind", "date_filed")
+        paper.select("report_id", "filer", "report_kind", "filing_date")
         .join(
             paper.filter("is_amendment").select(
-                "filer", "report_kind", by="report_id", amended_on="date_filed"
+                "filer", "report_kind", by="report_id", amended_on="filing_date"
             ),
             on=["filer", "report_kind"],
         )
         .filter(
-            (pl.col("by") != pl.col("report_id")) & (pl.col("amended_on") >= pl.col("date_filed"))
+            (pl.col("by") != pl.col("report_id")) & (pl.col("amended_on") >= pl.col("filing_date"))
         )
         .select("report_id", maybe=pl.lit(value=True))
         .unique()
@@ -492,7 +429,11 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
     ).lazy()
     listed: pl.LazyFrame = every.filter(
         pl.col(SOURCED_AT) == pl.col(SOURCED_AT).max().over("report_id")
-    ).with_columns(is_listed=pl.col(SOURCED_AT) == pl.col(SOURCED_AT).max())
+    ).select(
+        pl.all().exclude("date_filed"),
+        filing_date="date_filed",
+        is_listed=pl.col(SOURCED_AT) == pl.col(SOURCED_AT).max(),
+    )
     filters: pl.DataFrame = read(
         con, SEARCHES, columns=[*SEARCHES.schema.names()], version=version
     ).collect()
@@ -535,7 +476,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
             attachment_count=(pl.col("file_kind") == "attachment").sum().cast(pl.Int64),
         )
     )
-    reports: pl.DataFrame = (
+    named: pl.DataFrame = (
         listed.with_columns(
             pl.col("title", "first_name", "last_name", "office").map_elements(
                 tidy, return_dtype=pl.String
@@ -559,10 +500,49 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
             filer_name=pl.concat_str(
                 "first_name", "last_name", "name_suffix", separator=" ", ignore_nulls=True
             ),
-            bioguide_id=pl.concat_str("last_name", "first_name", separator=", ")
-            .str.to_uppercase()
-            .replace_strict(MEMBERS, default=None, return_dtype=pl.String),
+            said_name=pl.concat_str("last_name", "first_name", separator=", ").str.to_uppercase(),
         )
+        .collect()
+    )
+    is_senator: pl.Expr = pl.col("filer_type_code").is_in(SENATORS)
+    of_senators: pl.DataFrame = bioguide_ids(
+        con,
+        REPORTS.name,
+        named.filter(is_senator).select(
+            "last_name",
+            "state_code",
+            key="report_id",
+            first_names="first_name",
+            day="filing_date",
+            chamber=pl.lit("senate"),
+            least=0,
+        ),
+        version=version,
+        before=1500,
+        after=3000,
+    )
+    # a candidate may have sat in either chamber, or share the name of a Senator
+    of_candidates: pl.DataFrame = bioguide_ids(
+        con,
+        REPORTS.name,
+        named.filter(~is_senator).select(
+            "last_name",
+            key="report_id",
+            first_names="first_name",
+            day="filing_date",
+            state_code=pl.col("said_name").replace_strict(SAT_FOR, default=pl.col("state_code")),
+            chamber=pl.lit(None, pl.String()),
+            least=2,
+        ),
+        version=version,
+        before=1500,
+        after=12000,
+        all_sat=False,
+    ).join(of_senators, "bioguide_id", "anti")
+    ids: pl.DataFrame = pl.concat([of_senators, of_candidates]).rename({"key": "report_id"})
+    reports: pl.DataFrame = (
+        named.lazy()
+        .join(ids.lazy(), on="report_id", how="left")
         .join(labels["filer_type"], on="filer_type_code", how="left")
         .join(labels["report_type"], on="report_type_code", how="left")
         .join(labels["state"], on="state_code", how="left")
@@ -581,10 +561,7 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
         .join(shown, on="report_id", how="left")
         .with_columns(
             pl.when("has_page").then(pl.col("page_image_count", "attachment_count").fill_null(0)),
-            filer=pl.coalesce(
-                "bioguide_id",
-                pl.concat_str("last_name", "first_name", separator=", ").str.to_uppercase(),
-            ),
+            filer=pl.coalesce("bioguide_id", "said_name"),
             title_year=pl.col("title").str.extract(r" for (?:CY )?(\d{4})\b").cast(pl.Int64),
             page_status=pl.when("has_page")
             .then(pl.lit("held"))
@@ -607,9 +584,9 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
             # its title shares with the report it amends may be in UTC
             report_date=pl.coalesce(
                 "page_day",
-                pl.when("is_first_ptr").then("date_filed"),
+                pl.when("is_first_ptr").then("filing_date"),
                 pl.when((pl.col("report_kind") == "ptr") & ~pl.col("is_paper")).then(
-                    pl.col("date_filed").filter("is_first_ptr").min().over("filer", "title_day")
+                    pl.col("filing_date").filter("is_first_ptr").min().over("filer", "title_day")
                 ),
                 "title_day",
             ),
@@ -642,16 +619,6 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
             | (pl.col("state_code").is_not_null() & pl.col("state_name").is_null())
         ).select("report_id", "filer_type_code", "report_type_code", "state_code"),
     )
-    refuse(
-        REPORTS.name,
-        "senators_known",
-        "a Senator or former Senator has a Bioguide ID in MEMBERS. Add who is new, or the new "
-        "spelling of a name, with the ID the Senate's list of Senators gives.",
-        of.filter(pl.col("filer_type_code").is_in(["1", "5"]) & pl.col("bioguide_id").is_null())
-        .select("listed_name", "state_code")
-        .unique()
-        .sort("listed_name"),
-    )
     # the list's number of an amendment stands: on a few pages it is one higher
     number: pl.Expr = pl.col("heading").str.extract(AMENDMENT).str.strip_chars().cast(pl.Int64)
     for row in of.filter(number != pl.col("amendment_no")).collect().iter_rows(named=True):
@@ -681,9 +648,9 @@ def build_tables(con: duckdb.DuckDBPyConnection, version: int) -> Built:
                     )
                 )
                 | (pl.col("title_year") != pl.col("page_year"))
-                | (pl.col("filed_at").dt.date() != pl.col("date_filed"))
+                | (pl.col("filed_at").dt.date() != pl.col("filing_date"))
             )
-        ).select("report_id", "title", "heading", "page_year", "date_filed", "filed_at"),
+        ).select("report_id", "title", "heading", "page_year", "filing_date", "filed_at"),
     )
     refuse(
         REPORTS.name,

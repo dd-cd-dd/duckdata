@@ -11,6 +11,8 @@ On a local `duckdata.open_lake()` connection, swap the `duckdata.` prefix for `l
 - [Members](#members): who sat in the House and the Senate since 1789, with the Bioguide ID that joins the other datasets
 - [Post-employment notifications](#post-employment-notifications): who left the House since 2007, and until when they may not lobby it
 
+The clean tables have the [Bioguide ID](members/clean_tables.md#which-datasets-have-the-id) of the Members they name, and where the Senate publishes the same thing its table has [the same columns and words](financial_disclosures/clean_tables.md#words-shared-with-the-senate).
+
 ## Financial disclosures
 
 What Members, former Members and candidates file about their assets, income, debts and trades, `duckdata.data.house.financial_disclosures`: each of 43,314 filings since 2008 with its PDF, and the e-filed ones read into tables. Start with `filings`. Counts are of the lists of 2026-12-31. Overview and quirks: [financial_disclosures/README.md](financial_disclosures/README.md); how the tables are derived and queried: [clean_tables.md](financial_disclosures/clean_tables.md); every column: [clean](financial_disclosures/financial_disclosures_clean_data_dictionary.md) and [raw](financial_disclosures/financial_disclosures_data_dictionary.md) data dictionaries.
@@ -53,7 +55,7 @@ limit 20;
 Who traded one share, here Nvidia's?
 
 ```sql
-select f.filing_date, t.printed_name, t.owner_name, t.transaction_type_name, t.transaction_date, t.amount, f.pdf_url
+select f.filing_date, t.printed_name, t.owner, t.transaction_type, t.transaction_date, t.amount, f.pdf_url
 from duckdata.data.house.financial_disclosures.ptr_transactions as t
 inner join duckdata.data.house.financial_disclosures.filings as f on t.document_id = f.document_id
 where t.ticker = 'NVDA'

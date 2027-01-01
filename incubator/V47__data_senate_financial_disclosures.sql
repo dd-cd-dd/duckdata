@@ -15,7 +15,7 @@ create table lake.data.senate.financial_disclosures.reports (
     is_superseded boolean,
     report_year bigint,
     report_date date,
-    date_filed date not null,
+    filing_date date not null,
     filed_at timestamp,
     filer_name varchar not null,
     first_name varchar not null,
@@ -77,7 +77,7 @@ comment on column lake.data.senate.financial_disclosures.reports.report_year is
 'Calendar year covered, or the eFD''s for the report; null for PTRs and paper';
 comment on column lake.data.senate.financial_disclosures.reports.report_date is
 'Of a PTR the day of its first filing; else when a term began or ended';
-comment on column lake.data.senate.financial_disclosures.reports.date_filed is
+comment on column lake.data.senate.financial_disclosures.reports.filing_date is
 'Day it was filed online, or received on paper';
 comment on column lake.data.senate.financial_disclosures.reports.filed_at is
 'When it was filed, by the clock of the page (Washington); online only';
@@ -136,7 +136,7 @@ comment on column lake.data.senate.financial_disclosures.reports.not_opened_answ
 comment on column lake.data.senate.financial_disclosures.reports.is_listed is
 'In the site''s list at the last scrape';
 comment on column lake.data.senate.financial_disclosures.reports.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.reports.dd_as_at_date is
 'When the site last gave its place in the list, its page or its refusal';
 comment on column lake.data.senate.financial_disclosures.reports.dd_sourced_at is
@@ -149,7 +149,7 @@ create table lake.data.senate.financial_disclosures.extension_notices (
     extension_no bigint not null,
     extension_days bigint not null,
     new_due_date date not null,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     amendment_no bigint,
     filer_name varchar not null,
@@ -178,7 +178,7 @@ comment on column lake.data.senate.financial_disclosures.extension_notices.exten
 'Days granted, as the notice has them';
 comment on column lake.data.senate.financial_disclosures.extension_notices.new_due_date is
 'When the report is now due';
-comment on column lake.data.senate.financial_disclosures.extension_notices.date_filed is
+comment on column lake.data.senate.financial_disclosures.extension_notices.filing_date is
 'Day of the notice';
 comment on column lake.data.senate.financial_disclosures.extension_notices.is_amendment is
 'The list calls it an amendment; the notice does not';
@@ -193,7 +193,7 @@ comment on column lake.data.senate.financial_disclosures.extension_notices.state
 comment on column lake.data.senate.financial_disclosures.extension_notices.notice_form is
 'regular or, on a few, generic: from its address; they say the same';
 comment on column lake.data.senate.financial_disclosures.extension_notices.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.extension_notices.dd_as_at_date is
 'When the site served the notice';
 comment on column lake.data.senate.financial_disclosures.extension_notices.dd_sourced_at is

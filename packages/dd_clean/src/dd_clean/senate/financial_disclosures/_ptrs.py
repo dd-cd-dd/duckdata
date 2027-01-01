@@ -2,7 +2,8 @@
 
 The page of a PTR filed online is one table of nine columns under the totals of its lines, the same
 since the first of 2014. A page is read whole or not at all: where anything in the table is not as
-known, the report is ``failed``, has no trades, and the build goes on. A PTR on paper has no words.
+known, the report is ``unparsed_layout``, has no trades, and the build goes on. A PTR on paper
+has no words.
 """
 
 import html
@@ -16,6 +17,12 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._documents import ParseStatus
+from dd_clean._financial_disclosures import (
+    SENATE_ASSET_TYPES,
+    SENATE_OWNERS,
+    SENATE_TRANSACTION_TYPES,
+)
 from dd_clean._lake import LakeFrame, Table, columns
 from dd_clean._polars import read
 from dd_clean.senate.financial_disclosures._pages import CUT, words
@@ -28,14 +35,10 @@ from dd_clean.senate.financial_disclosures._reports import (
 from duckdata import LINEAGE
 from duckdata.registry import table
 
-type ParseStatus = Literal[
-    "parsed",  # every line is a row, and the rows are as many as the page says, by owner too
-    "totals_differ",  # every line is a row, but the page says that it has others
-    "failed",  # the table is not laid out as known: it has no rows
-    "unparsed_scan",
-    "not_opened",
-    "not_fetched",
-]
+type ReportStatus = ParseStatus | Literal["not_opened", "not_fetched"]
+"""``checks_failed`` if the page says that it has other numbers of trades, in all or by owner, than
+it lists; ``unparsed_layout`` if the table is not as known, which then has no rows. The last two
+have no page in raw, and the fetch of it says why."""
 
 HEADER: Final = (
     "#",
@@ -48,9 +51,6 @@ HEADER: Final = (
     "Amount",
     "Comment",
 )
-OWNERS: Final = ("Self", "Joint", "Spouse", "Child")
-"""In the order of the totals, which call the last ``Dependent Child``."""
-TYPES: Final = ("Purchase", "Sale (Full)", "Sale (Partial)", "Exchange")
 TOTALS: Final = re.compile(
     r"\((\d+) transactions? total\) (\d+) Self (\d+) Joint (\d+) Spouse (\d+) Dependent Child"
 )
@@ -85,13 +85,16 @@ class Trade(NamedTuple):
     transaction_no: int
     transaction_date: date
     owner: str
+    owner_as_published: str
     transaction_type: str
+    transaction_type_as_published: str
     ticker: str | None
     asset_name: str
     asset_type: str | None
+    asset_type_as_published: str | None
     amount: str
-    amount_low: int
-    amount_high: int | None
+    amount_low: float
+    amount_high: float | None
     comment: str | None
     received_ticker: str | None
     received_asset_name: str | None
@@ -170,8 +173,8 @@ def read_trade(
         not band
         or not strike
         or not given
-        or owner not in OWNERS
-        or kind not in TYPES
+        or owner not in SENATE_OWNERS
+        or kind not in SENATE_TRANSACTION_TYPES
         or len(names) > 2
         or len(symbols) > len(names)
         or (received is not None and kind != "Exchange")
@@ -190,14 +193,17 @@ def read_trade(
         line_no=line_no,
         transaction_no=int(number),
         transaction_date=date.strptime(day, "%m/%d/%Y"),
-        owner=owner,
-        transaction_type=kind,
+        owner=SENATE_OWNERS[owner],
+        owner_as_published=owner,
+        transaction_type=SENATE_TRANSACTION_TYPES[kind],
+        transaction_type_as_published=kind,
         ticker=ticker,
         asset_name=given,
-        asset_type=asset_type or None,
+        asset_type=SENATE_ASSET_TYPES.get(asset_type),
+        asset_type_as_published=asset_type or None,
         amount=amount,
-        amount_low=int((band[1] or band[3]).replace(",", "")),
-        amount_high=int(band[2].replace(",", "")) if band[2] else None,
+        amount_low=float((band[1] or band[3]).replace(",", "")),
+        amount_high=float(band[2].replace(",", "")) if band[2] else None,
         comment=None if comment in {"", "--"} else comment,
         received_ticker=received_ticker,
         received_asset_name=received,
@@ -255,7 +261,7 @@ class PtrReports(TypedDict, closed=True):
 
     report_id: nw.String
     parse_status: nw.String
-    parse_error: nw.String
+    parse_problems: nw.String
     transaction_count: nw.Int64
     stated_transaction_count: nw.Int64
     stated_self_count: nw.Int64
@@ -264,7 +270,7 @@ class PtrReports(TypedDict, closed=True):
     stated_child_count: nw.Int64
     title: nw.String
     report_date: nw.Date
-    date_filed: nw.Date
+    filing_date: nw.Date
     filer_name: nw.String
     bioguide_id: nw.String
     state_code: nw.String
@@ -287,13 +293,16 @@ class PtrTransactions(TypedDict, closed=True):
     transaction_no: nw.Int64
     transaction_date: nw.Date
     owner: nw.String
+    owner_as_published: nw.String
     transaction_type: nw.String
+    transaction_type_as_published: nw.String
     ticker: nw.String
     asset_name: nw.String
     asset_type: nw.String
+    asset_type_as_published: nw.String
     amount: nw.String
-    amount_low: nw.Int64
-    amount_high: nw.Int64
+    amount_low: nw.Float64
+    amount_high: nw.Float64
     comment: nw.String
     received_ticker: nw.String
     received_asset_name: nw.String
@@ -313,7 +322,7 @@ class PtrTransactions(TypedDict, closed=True):
     bioguide_id: nw.String
     state_code: nw.String
     report_date: nw.Date
-    date_filed: nw.Date
+    filing_date: nw.Date
     is_amendment: nw.Boolean
     amendment_no: nw.Int64
     amends_report_id: nw.String
@@ -333,7 +342,7 @@ PTR_REPORTS: Final = Table[LakeFrame, PtrReportsRows](
     ("report_id",),
     nullable=frozenset(
         {
-            "parse_error",
+            "parse_problems",
             "transaction_count",
             *Totals._fields,
             "bioguide_id",
@@ -353,6 +362,7 @@ PTR_TRANSACTIONS: Final = Table[LakeFrame, PtrTransactionsRows](
         {
             "ticker",
             "asset_type",
+            "asset_type_as_published",
             "amount_high",
             "comment",
             "received_ticker",
@@ -384,7 +394,7 @@ def build_ptrs(
 ) -> tuple[PtrReportsRows, PtrTransactionsRows]:
     """The two tables at the lake's snapshot ``version``, of the PTRs among ``reports``, checked.
 
-    A PTR that is ``failed`` or whose ``totals_differ`` is logged, and does not stop the build.
+    A PTR that cannot be read or whose totals differ is logged, and does not stop the build.
     """
     pages: pl.DataFrame = read(
         con,
@@ -393,26 +403,28 @@ def build_ptrs(
         where="url like '%/search/view/ptr/%'",
         version=version,
     ).collect()
-    status: dict[str, tuple[ParseStatus, str | None, int | None, *tuple[int | None, ...]]] = {}
+    status: dict[str, tuple[ReportStatus, str | None, int | None, *tuple[int | None, ...]]] = {}
     trades: list[tuple[str | int | float | date | None, ...]] = []
+    new: set[str] = set()
     for report_id, page in pages.select("report_id", "html").iter_rows():
         try:
             totals, lines = read_trades(page)
         except ValueError as e:
-            status[report_id] = ("failed", f"{e}", None, *(None for _ in Totals._fields))
+            status[report_id] = ("unparsed_layout", f"{e}", None, *(None for _ in Totals._fields))
             continue
-        owners: list[str] = [trade.owner for trade in lines]
-        counted = Totals(len(lines), *(owners.count(owner) for owner in OWNERS))
+        owners: list[str] = [trade.owner_as_published for trade in lines]
+        counted = Totals(len(lines), *(owners.count(owner) for owner in SENATE_OWNERS))
         differ: str | None = (
             None if counted == totals else f"stated {(*totals,)}, read {(*counted,)}"
         )
         status[report_id] = (
-            "totals_differ" if differ else "parsed",
+            "checks_failed" if differ else "parsed",
             differ,
             len(lines),
             *totals,
         )
         trades += [(report_id, *trade) for trade in lines]
+        new |= {t.asset_type_as_published or "" for t in lines if t.asset_type is None} - {""}
     for report_id, (read_as, error, *_) in status.items():
         if error:
             logger.warning(f"{PTR_REPORTS.name}: {report_id} {read_as}: {error}")
@@ -421,9 +433,11 @@ def build_ptrs(
     )
     parsed = pl.DataFrame(
         [(report_id, *of) for report_id, of in status.items()],
-        {**dict.fromkeys(("report_id", "parse_status", "parse_error"), pl.String()), **counts},
+        {**dict.fromkeys(("report_id", "parse_status", "parse_problems"), pl.String()), **counts},
         orient="row",
     )
+    if new:
+        logger.warning(f"{PTR_TRANSACTIONS.name}: not in SENATE_ASSET_TYPES yet: {sorted(new)}")
     dtypes: pl.Schema = PTR_TRANSACTIONS.schema.to_polars()
     ptrs: pl.LazyFrame = reports.lazy().filter(pl.col("report_kind") == "ptr")
     return (

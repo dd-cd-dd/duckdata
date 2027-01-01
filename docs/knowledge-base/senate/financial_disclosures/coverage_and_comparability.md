@@ -102,7 +102,7 @@ Online filing began in January 2014; the first online report is of 2014-01-29. A
 
 Say which reports a figure is based on. Members now need approval to file on paper (p. 5 of the [instructions](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf)), so the share falls: 22 of 533 in 2026.
 
-`date_filed` is the day of filing online and the day the Secretary received it on paper.
+`filing_date`, in raw `date_filed`, is the day of filing online and the day the Secretary received it on paper.
 
 ## Count one version of a report
 

@@ -12,25 +12,19 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import date
 from itertools import repeat
 from types import NoneType
-from typing import Final, Literal, NamedTuple, Protocol, get_args
+from typing import Final, NamedTuple, Protocol, get_args
 
 import duckdb
 import narwhals as nw
 import polars as pl
 
-from dd_clean._documents import documents_table
+from dd_clean._documents import ParseStatus, documents_table
 from dd_clean._lake import Declared
 from dd_clean._polars import read
 from dd_clean.house.financial_disclosures._filings import DATASET, FILINGS
 from dd_clean.house.financial_disclosures._forms import Form, read_form
 from duckdata import LINEAGE, SOURCED_AT, current
 from duckdata.registry import table
-
-type ParseStatus = Literal[
-    "parsed", "parsed_with_gaps", "unparsed_scan", "unparsed_layout", "unparsed_file"
-]
-"""All of it understood; some of it not, which ``parse_problems`` names; no text to read; text, but
-no such report of the e-filing system; a file that pypdf cannot open."""
 
 PER_COMMIT: Final = 500
 """PDFs read in one transaction: what a killed build reads again."""
@@ -41,12 +35,14 @@ DTYPES: Final[Mapping[type, nw.dtypes.DType]] = {
     bool: nw.Boolean(),
     date: nw.Date(),
 }
-NAMES: Final[Mapping[str, str]] = {
-    "owner_code": "owner_name",
-    "asset_type_code": "asset_type_name",
-    "transaction_type_code": "transaction_type_name",
+TOLD: Final[Mapping[str, str]] = {
+    "owner_as_published": "owner",
+    "asset_type_as_published": "asset_type",
+    "transaction_type_as_published": "transaction_type",
+    "report_type": "report_kind",
 }
-"""The column that has a code in words, which follows it in every table."""
+"""The column that has what a report says in the words of both chambers
+(``dd_clean._financial_disclosures``), which stands before it in every table."""
 
 
 class Parsed(Protocol):
@@ -165,11 +161,13 @@ def columns_of(of: type[NamedTuple]) -> dict[str, nw.dtypes.DType]:
     """The columns that hold the fields of ``of``, by what these are if they are not None."""
     said: dict[str, nw.dtypes.DType] = {}
     for field, annotation in get_annotations(of).items():
+        if field in TOLD:
+            said[TOLD[field]] = nw.String()
         match [kind for kind in get_args(annotation) or (annotation,) if kind is not NoneType]:
             case [kind] if kind in DTYPES:
                 said[field] = DTYPES[kind]
             case _:  # the lines and the problems, which are no columns
                 continue
-        if field in NAMES:
-            said[NAMES[field]] = nw.String()
+        if field == "asset_type_as_published":
+            said["asset_type_name"] = nw.String()
     return said

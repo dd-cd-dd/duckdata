@@ -100,6 +100,29 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | A column that is never null in the data declared `not null`, though the source does not promise it | Used | A nullable column that is never null makes every reader handle a case that does not occur; the day it occurs the build fails and the change is a deliberate migration |
 | A `preliminary` flag from a release calendar | Rejected | Not in the data; `dd_as_at_date` names the vintage. QCEW derives its `preliminary` from which files raw holds instead (`year >=` the latest quarterly file's year: a year is final once a later year's file exists) |
 
+### `parse_status`
+
+Every table that says how far a document or page was read into columns uses these words, so that one filter works on all. A status beside them is a state that no other dataset has. `parse_problems` says what was wrong, as text; where the problems are lists to work through, they have columns of their own (`unread_lines`, `unreconciled`, `failed_checks`, `unread_answers`).
+
+| `parse_status` | Means | Its rows |
+|---|---|---|
+| `parsed` | Everything asked for was read, and what the document says of itself agrees: its totals, counts or numbering, where it has any | All |
+| `parsed_with_gaps` | Something was not read, and is named | The rest |
+| `checks_failed` | Everything was read, but a total, count or numbering that the document gives disagrees | All |
+| `unparsed_scan` | Images alone: there is no OCR | None |
+| `unparsed_layout` | It has text, but not laid out in a way we know | None |
+| `unparsed_file` | The file cannot be opened | None |
+
+| Dataset | Tables | Statuses of its own |
+|---|---|---|
+| [House financial disclosures](../knowledge-base/house/financial_disclosures/clean_tables.md#how-the-trades-are-read) | `ptr_reports`, `schedule_reports`, `notices` | None |
+| [Senate financial disclosures](../knowledge-base/senate/financial_disclosures/clean_tables.md#trades) | `ptr_reports`, `annual_reports`, `annual_report_parts` | `not_opened`, `not_fetched`: no page to read, as in `reports.page_status` |
+| [House gift travel](../knowledge-base/house/gift_travel/clean_tables.md#what-the-forms-give) | `trip_documents`, `traveler_forms`, `sponsor_forms`, `trip_approvals` | `unparsed_blank`: the form's words are text and the answers are not; `no_form` |
+| [Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md#shape) | `trip_documents` | None |
+| [House disbursements](../knowledge-base/house/disbursements/clean_tables.md#books-read-for-their-lines) | `parses`, `table_parses` | `part_of_book`: a volume, whose book is read whole elsewhere; `not_printed`: the book has no such table |
+
+`text_status` of the `documents` tables is another question, whether a file has text, not what was made of it. A scan is `none` there and `unparsed_scan` here; a file that cannot be opened is `unreadable` there and `unparsed_file` here.
+
 ## Build and write
 
 | Pattern | Status | Why, and what was observed |

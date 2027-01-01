@@ -4,7 +4,7 @@
 create table lake.data.senate.financial_disclosures.ptr_reports (
     report_id varchar not null,
     parse_status varchar not null,
-    parse_error varchar,
+    parse_problems varchar,
     transaction_count bigint,
     stated_transaction_count bigint,
     stated_self_count bigint,
@@ -13,7 +13,7 @@ create table lake.data.senate.financial_disclosures.ptr_reports (
     stated_child_count bigint,
     title varchar not null,
     report_date date not null,
-    date_filed date not null,
+    filing_date date not null,
     filer_name varchar not null,
     bioguide_id varchar,
     state_code varchar,
@@ -36,8 +36,8 @@ Look here before a count of trades: those on paper are unparsed_scan';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.report_id is
 'Key: joins reports and ptr_transactions';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.parse_status is
-'parsed, totals_differ, failed, unparsed_scan, not_opened, not_fetched';
-comment on column lake.data.senate.financial_disclosures.ptr_reports.parse_error is
+'parsed; checks_failed: totals differ; unparsed_layout, _scan; not_opened, ...';
+comment on column lake.data.senate.financial_disclosures.ptr_reports.parse_problems is
 'What could not be read, or which totals differ; null for other statuses';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.transaction_count is
 'Its rows in ptr_transactions; null if it was not read';
@@ -54,8 +54,8 @@ comment on column lake.data.senate.financial_disclosures.ptr_reports.stated_chil
 comment on column lake.data.senate.financial_disclosures.ptr_reports.title is
 'As in reports; its day is of the first filing, not of a trade: report_date';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.report_date is
-'Day of its first filing, also of an amendment; on paper date_filed';
-comment on column lake.data.senate.financial_disclosures.ptr_reports.date_filed is
+'Day of its first filing, also of an amendment; on paper filing_date';
+comment on column lake.data.senate.financial_disclosures.ptr_reports.filing_date is
 'Day it was filed online, or received on paper';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.filer_name is
 'As in reports';
@@ -76,7 +76,7 @@ comment on column lake.data.senate.financial_disclosures.ptr_reports.is_supersed
 comment on column lake.data.senate.financial_disclosures.ptr_reports.url is
 'Address of the report';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.dd_as_at_date is
 'As in reports';
 comment on column lake.data.senate.financial_disclosures.ptr_reports.dd_sourced_at is
@@ -88,13 +88,16 @@ create table lake.data.senate.financial_disclosures.ptr_transactions (
     transaction_no bigint not null,
     transaction_date date not null,
     owner varchar not null,
+    owner_as_published varchar not null,
     transaction_type varchar not null,
+    transaction_type_as_published varchar not null,
     ticker varchar,
     asset_name varchar not null,
     asset_type varchar,
+    asset_type_as_published varchar,
     amount varchar not null,
-    amount_low bigint not null,
-    amount_high bigint,
+    amount_low double not null,
+    amount_high double,
     comment varchar,
     received_ticker varchar,
     received_asset_name varchar,
@@ -114,7 +117,7 @@ create table lake.data.senate.financial_disclosures.ptr_transactions (
     bioguide_id varchar,
     state_code varchar,
     report_date date not null,
-    date_filed date not null,
+    filing_date date not null,
     is_amendment boolean not null,
     amendment_no bigint,
     amends_report_id varchar,
@@ -140,14 +143,20 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.transa
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.transaction_date is
 'Day of the trade as the filer gives it, slips of the pen included';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.owner is
-'Self, Spouse, Joint or Child, seen from the filer';
+'self, spouse, joint or dependent_child, seen from the filer';
+comment on column lake.data.senate.financial_disclosures.ptr_transactions.owner_as_published is
+'As on the page: Self, Spouse, Joint or Child';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.transaction_type is
-'Purchase, Sale (Full), Sale (Partial) or Exchange';
+'purchase, sale_full, sale_partial or exchange';
+comment on column lake.data.senate.financial_disclosures.ptr_transactions.transaction_type_as_published is
+'As on the page: Purchase, Sale (Full), Sale (Partial) or Exchange';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.ticker is
 'As on the page, of its day; of an exchange the asset given; null if none';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.asset_name is
 'As the filer has it; of an exchange the asset given';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.asset_type is
+'stock, mutual_fund, ...: one list for both chambers; null if none or new';
+comment on column lake.data.senate.financial_disclosures.ptr_transactions.asset_type_as_published is
 'Stock, Corporate Bond, Stock Option, ...; null where empty, as to 2015';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.amount is
 'Band as on the page: $1,001 - $15,000';
@@ -193,7 +202,7 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.state_
 'As in reports';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.report_date is
 'Day of the first filing, also on an amendment: for the days to report';
-comment on column lake.data.senate.financial_disclosures.ptr_transactions.date_filed is
+comment on column lake.data.senate.financial_disclosures.ptr_transactions.filing_date is
 'Day this version was filed: of an amendment often a year later';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.is_amendment is
 'The report is an amendment, which repeats the trades it does not change';
@@ -206,7 +215,7 @@ comment on column lake.data.senate.financial_disclosures.ptr_transactions.is_sup
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.url is
 'Address of the page with the line';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.dd_effective_date is
-'date_filed';
+'filing_date';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.dd_as_at_date is
 'When the site served the page';
 comment on column lake.data.senate.financial_disclosures.ptr_transactions.dd_sourced_at is

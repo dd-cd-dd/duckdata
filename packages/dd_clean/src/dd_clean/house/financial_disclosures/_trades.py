@@ -12,6 +12,7 @@ from functools import reduce
 from math import inf
 from typing import Final, Literal, NamedTuple, TypeIs
 
+from dd_clean._financial_disclosures import HOUSE_OWNERS, HOUSE_TRANSACTION_TYPES
 from dd_clean.house.financial_disclosures._forms import (
     Form,
     Mark,
@@ -30,7 +31,7 @@ type Column = Literal[
 ]
 type Section = Literal["filer", "trades", "vehicles", "comments", "offerings", "signature"]
 type Detail = Literal[
-    "filing_status", "subholding_of", "description", "location", "comments", "charity_name"
+    "filing_status", "subholding_of", "description", "location", "comment", "charity_name"
 ]
 
 
@@ -54,17 +55,10 @@ DETAILS: Final[Mapping[tuple[str, ...], Detail]] = {
     heading_shape("Subholding Of"): "subholding_of",
     heading_shape("Description"): "description",
     heading_shape("Location"): "location",
-    heading_shape("Comments"): "comments",
+    heading_shape("Comments"): "comment",
     heading_shape("Charity Name"): "charity_name",
 }
 """What the lines below a trade begin with; the last stands on schedule I only."""
-OWNERS: Final[Mapping[str, str]] = {"SP": "spouse", "DC": "dependent child", "JT": "joint"}
-TRANSACTION_TYPES: Final[Mapping[str, str]] = {
-    "P": "purchase",
-    "S": "sale",
-    "S (partial)": "partial sale",
-    "E": "exchange",
-}
 FILING_STATUSES: Final = frozenset({"New", "Amended", "Deleted"})
 DETAIL_SIZE: Final = 8.8
 """Points: a cell of the table is 9, a detail 8.25 or 8.55."""
@@ -79,7 +73,7 @@ NOT_TICKERS: Final = frozenset(
     {"ADR", "ADS", "AMEX", "EIF", "ETF", "IRA", "LLC", "NYSE", "OTC", "REIT", "SSDI"}
 )
 """What else stands there and has the form of one: a kind of asset, or where it is traded."""
-NOT_OF_SHARES: Final = frozenset({*OWNERS, "BA", "EF", "IH", "MF", "PE", "RE", "RP"})
+NOT_OF_SHARES: Final = frozenset({*HOUSE_OWNERS, "BA", "EF", "IH", "MF", "PE", "RE", "RP"})
 """Owners and kinds of asset, which are tickers too: of shares alone they are taken as such."""
 SHARES: Final = frozenset({"ST", "OP", "RS", None})
 """The codes of stocks, options and restricted stock, or none, as before 2018."""
@@ -98,11 +92,11 @@ class Trade(NamedTuple):
 
     page_no: int
     transaction_id: str | None
-    owner_code: str | None
-    asset: str | None
-    asset_type_code: str | None
+    owner_as_published: str | None
+    asset_name: str | None
+    asset_type_as_published: str | None
     ticker: str | None
-    transaction_type_code: str | None
+    transaction_type_as_published: str | None
     transaction_date: date | None
     notification_date: date | None
     amount: str | None
@@ -113,7 +107,7 @@ class Trade(NamedTuple):
     subholding_of: str | None
     description: str | None
     location: str | None
-    comments: str | None
+    comment: str | None
 
 
 class Vehicle(NamedTuple):
@@ -121,11 +115,11 @@ class Vehicle(NamedTuple):
 
     page_no: int
     vehicle: str | None
-    owner_code: str | None
+    owner_as_published: str | None
     interest_percent: float | None
     location: str | None
     description: str | None
-    comments: str | None
+    comment: str | None
 
 
 class Report(NamedTuple):
@@ -137,7 +131,7 @@ class Report(NamedTuple):
     signed_by: str | None
     signed_date: date | None
     initial_public_offering: bool | None
-    comments: str | None
+    filer_comments: str | None
     trades: tuple[Trade, ...]
     vehicles: tuple[Vehicle, ...]
     problems: tuple[str, ...]
@@ -237,11 +231,11 @@ def _trade(row: _Row, boxes: Sequence[Mark] | None) -> tuple[Trade, list[str]]:
     trade = Trade(
         page_no=row.page_no,
         transaction_id=said.get("id"),
-        owner_code=said.get("owner"),
-        asset=asset or None,
-        asset_type_code=code,
+        owner_as_published=said.get("owner"),
+        asset_name=asset or None,
+        asset_type_as_published=code,
         ticker=ticker,
-        transaction_type_code=said.get("transaction"),
+        transaction_type_as_published=said.get("transaction"),
         transaction_date=as_day(said.get("date", "")),
         notification_date=as_day(said.get("notification", "")),
         amount=said.get("amount"),
@@ -253,13 +247,13 @@ def _trade(row: _Row, boxes: Sequence[Mark] | None) -> tuple[Trade, list[str]]:
         subholding_of=row.details.get("subholding_of", "").replace(" > ", " ⇒ ") or None,
         description=row.details.get("description") or None,
         location=row.details.get("location") or None,
-        comments=row.details.get("comments") or None,
+        comment=row.details.get("comment") or None,
     )
     wrong: dict[str, bool] = {
         "ID": not (trade.transaction_id or "0").isdigit(),
-        "owner": trade.owner_code not in {None, *OWNERS},
-        "asset": trade.asset is None,
-        "type": trade.transaction_type_code not in TRANSACTION_TYPES,
+        "owner": trade.owner_as_published not in {None, *HOUSE_OWNERS},
+        "asset": trade.asset_name is None,
+        "type": trade.transaction_type_as_published not in HOUSE_TRANSACTION_TYPES,
         "date": trade.transaction_date is None,
         "notification date": trade.notification_date is None,
         "amount": bounds is None,
@@ -328,17 +322,17 @@ def listed_vehicles(
         parts = VEHICLE.fullmatch(whole_name)
         owner: str | None = parts["owner"] if parts else None
         percent: str | None = parts["percent"] if parts else None
-        if owner not in {None, *OWNERS}:
+        if owner not in {None, *HOUSE_OWNERS}:
             problems.append(f"page {page_no}: the owner of {whole_name!r} cannot be read")
         vehicles.append(
             Vehicle(
                 page_no,
                 vehicle=parts["name"] if parts else whole_name,
-                owner_code=owner,
+                owner_as_published=owner,
                 interest_percent=float(percent) if percent else None,
                 location=details.get("location") or None,
                 description=details.get("description") or None,
-                comments=details.get("comments") or None,
+                comment=details.get("comment") or None,
             )
         )
     return vehicles, problems
@@ -400,7 +394,7 @@ def parse(form: Form, doc_id: str) -> Report:
         signed_by=signer.strip() or None,
         signed_date=as_day(signed.strip()),
         initial_public_offering=offered[0] if len(offered) == 1 else None,
-        comments=reduce(joined, map(line_text, of.get("comments", [])), "") or None,
+        filer_comments=reduce(joined, map(line_text, of.get("comments", [])), "") or None,
         trades=tuple(trades),
         vehicles=(*vehicles,),
         problems=(),
@@ -408,6 +402,6 @@ def parse(form: Form, doc_id: str) -> Report:
     problems += [
         f"its {name.replace('_', ' ')} cannot be read"
         for name, value in report._asdict().items()
-        if value is None and name != "comments"
+        if value is None and name != "filer_comments"
     ]
     return report._replace(problems=tuple(problems))

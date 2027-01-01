@@ -7,6 +7,7 @@ create table lake.data.house.financial_disclosures.filings (
     document_id varchar not null,
     doc_id varchar not null,
     folder_year bigint not null,
+    report_kind varchar not null,
     filing_type_code varchar not null,
     filing_type_name varchar not null,
     is_amendment boolean,
@@ -16,6 +17,7 @@ create table lake.data.house.financial_disclosures.filings (
     first_name varchar not null,
     last_name varchar not null,
     name_suffix varchar,
+    bioguide_id varchar,
     filer_role varchar,
     state_code varchar,
     state_name varchar,
@@ -51,6 +53,8 @@ comment on column lake.data.house.financial_disclosures.filings.doc_id is
 'The Clerk''s DocID; not unique: 9110829 is in six years. 7 digits: a scan';
 comment on column lake.data.house.financial_disclosures.filings.folder_year is
 'Year the Clerk files it under: of filing, or from 2014 the year covered';
+comment on column lake.data.house.financial_disclosures.filings.report_kind is
+'ptr, annual, candidate, amendment, extension, ...; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.filings.filing_type_code is
 'The index''s letter: P trades, O annual, A amendment, C candidate, X extension';
 comment on column lake.data.house.financial_disclosures.filings.filing_type_name is
@@ -69,6 +73,8 @@ comment on column lake.data.house.financial_disclosures.filings.last_name is
 'In capitals on most filings before 2014: compare with ilike';
 comment on column lake.data.house.financial_disclosures.filings.name_suffix is
 'As typed: Jr., JR. or Jr, II, III; null if none';
+comment on column lake.data.house.financial_disclosures.filings.bioguide_id is
+'Of a Member or former Member, by name, State and day; null if not just one fits';
 comment on column lake.data.house.financial_disclosures.filings.filer_role is
 'member, former_member or candidate, by the search; null if in neither';
 comment on column lake.data.house.financial_disclosures.filings.state_code is
@@ -113,6 +119,7 @@ comment on column lake.data.house.financial_disclosures.filings.dd_sourced_at is
 create table lake.data.house.financial_disclosures.asset_types (
     asset_type_code varchar not null,
     asset_type_name varchar not null,
+    asset_type varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -126,6 +133,8 @@ comment on column lake.data.house.financial_disclosures.asset_types.asset_type_c
 'Key: two letters or digits, such as ST';
 comment on column lake.data.house.financial_disclosures.asset_types.asset_type_name is
 'The House''s words for it: Stocks (including ADRs)';
+comment on column lake.data.house.financial_disclosures.asset_types.asset_type is
+'The word of both chambers for it: stock, mutual_fund; null if new';
 comment on column lake.data.house.financial_disclosures.asset_types.dd_effective_date is
 'UTC day of dd_as_at_date';
 comment on column lake.data.house.financial_disclosures.asset_types.dd_as_at_date is

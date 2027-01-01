@@ -12,8 +12,9 @@ create table lake.data.house.financial_disclosures.schedule_reports (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     filing_date date,
     period_start date,
     period_end date,
@@ -23,7 +24,7 @@ create table lake.data.house.financial_disclosures.schedule_reports (
     certified boolean,
     signed_by varchar,
     signed_date date,
-    comments varchar,
+    filer_comments varchar,
     schedule_a_rows bigint,
     schedule_b_rows bigint,
     schedule_c_rows bigint,
@@ -63,9 +64,11 @@ comment on column lake.data.house.financial_disclosures.schedule_reports.filer_s
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_reports.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_reports.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_reports.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_reports.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_reports.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_reports.filing_date is
 'Day it was filed, as printed';
@@ -85,7 +88,7 @@ comment on column lake.data.house.financial_disclosures.schedule_reports.signed_
 'Name under Digitally Signed';
 comment on column lake.data.house.financial_disclosures.schedule_reports.signed_date is
 'Day under Digitally Signed';
-comment on column lake.data.house.financial_disclosures.schedule_reports.comments is
+comment on column lake.data.house.financial_disclosures.schedule_reports.filer_comments is
 'Of the filer on the whole report, as one line; null if none';
 comment on column lake.data.house.financial_disclosures.schedule_reports.schedule_a_rows is
 'Its rows in schedule_a_assets; 0 if it says None disclosed';
@@ -127,15 +130,17 @@ create table lake.data.house.financial_disclosures.schedule_a_assets (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
-    asset varchar,
+    report_year bigint,
+    asset_name varchar,
     subholding_of varchar,
-    asset_type_code varchar,
+    asset_type varchar,
+    asset_type_as_published varchar,
     asset_type_name varchar,
     ticker varchar,
-    owner_code varchar,
-    owner_name varchar,
+    owner varchar,
+    owner_as_published varchar,
     value varchar,
     value_low double,
     value_high double,
@@ -149,7 +154,7 @@ create table lake.data.house.financial_disclosures.schedule_a_assets (
     traded_over_1000 boolean,
     description varchar,
     location varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -173,24 +178,28 @@ comment on column lake.data.house.financial_disclosures.schedule_a_assets.filer_
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset is
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_name is
 'As written, with ticker and code: Apple Inc. (AAPL) [ST]';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.subholding_of is
 'Accounts or vehicles it is held in, as the filer names them, ⇒ between';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_type_code is
-'The code that ends asset, chosen by the filer; null if filed before 2018';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_type is
+'stock, mutual_fund, ...: one list for both chambers; null without a code';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_type_as_published is
+'The code that ends asset_name, chosen by the filer; null before 2018';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.ticker is
-'What ends asset in parentheses if it has the form of a ticker; unchecked';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner_code is
-'SP, DC or JT; null if left blank, which need not mean the filer';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner_name is
-'owner_code in words: spouse, dependent child, joint';
+'What ends asset_name in parentheses if it looks like a ticker; unchecked';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner is
+'spouse, joint or dependent_child; null if blank, so never self';
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.owner_as_published is
+'As printed: SP, DC or JT; null if left blank, which need not mean the filer';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.value is
 'As written, mostly a band: $1,001 - $15,000, None, Undetermined';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.value_low is
@@ -217,7 +226,7 @@ comment on column lake.data.house.financial_disclosures.schedule_a_assets.descri
 'Of the filer, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.location is
 'Of an asset that is no security: Clarksville, TN, US';
-comment on column lake.data.house.financial_disclosures.schedule_a_assets.comments is
+comment on column lake.data.house.financial_disclosures.schedule_a_assets.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_a_assets.dd_effective_date is
 'As in filings: day the report was filed';
@@ -233,17 +242,19 @@ create table lake.data.house.financial_disclosures.schedule_b_transactions (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
-    asset varchar,
+    report_year bigint,
+    asset_name varchar,
     subholding_of varchar,
-    asset_type_code varchar,
+    asset_type varchar,
+    asset_type_as_published varchar,
     asset_type_name varchar,
     ticker varchar,
-    owner_code varchar,
-    owner_name varchar,
-    transaction_type_code varchar,
-    transaction_type_name varchar,
+    owner varchar,
+    owner_as_published varchar,
+    transaction_type varchar,
+    transaction_type_as_published varchar,
     transaction_date_text varchar,
     transaction_date date,
     amount varchar,
@@ -252,7 +263,7 @@ create table lake.data.house.financial_disclosures.schedule_b_transactions (
     capital_gain_over_200 boolean,
     description varchar,
     location varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -276,28 +287,32 @@ comment on column lake.data.house.financial_disclosures.schedule_b_transactions.
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset is
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_name is
 'As written, with ticker and code: Apple Inc. (AAPL) [ST]';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.subholding_of is
 'Accounts or vehicles it is held in, as the filer names them, ⇒ between';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_type_code is
-'The code that ends asset, chosen by the filer; null if filed before 2018';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_type is
+'stock, mutual_fund, ...: one list for both chambers; null without a code';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_type_as_published is
+'The code that ends asset_name, chosen by the filer; null before 2018';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.asset_type_name is
 'The House''s words for the code, from asset_types';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.ticker is
-'What ends asset in parentheses if it has the form of a ticker; unchecked';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner_code is
-'SP, DC or JT; null if left blank, which need not mean the filer';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner_name is
-'owner_code in words: spouse, dependent child, joint';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_type_code is
-'As written: P, S, S (partial), E';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_type_name is
-'The code in words: purchase, sale, partial sale, exchange';
+'What ends asset_name in parentheses if it looks like a ticker; unchecked';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner is
+'spouse, joint or dependent_child; null if blank, so never self';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.owner_as_published is
+'As printed: SP, DC or JT; null if left blank, which need not mean the filer';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_type is
+'purchase, sale_full, sale_partial or exchange; S unmarked is sale_full';
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_type_as_published is
+'As printed: P, S, S (partial), E';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_date_text is
 'As written: 05/7/2013, Monthly, Quarterly, Bi-weekly';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.transaction_date is
@@ -314,7 +329,7 @@ comment on column lake.data.house.financial_disclosures.schedule_b_transactions.
 'Of the filer, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.location is
 'Of an asset that is no security: Clarksville, TN, US';
-comment on column lake.data.house.financial_disclosures.schedule_b_transactions.comments is
+comment on column lake.data.house.financial_disclosures.schedule_b_transactions.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_b_transactions.dd_effective_date is
 'As in filings: day the report was filed';
@@ -330,15 +345,16 @@ create table lake.data.house.financial_disclosures.schedule_c_earned_income (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     source varchar,
     income_type varchar,
     amount varchar,
     amount_usd double,
     preceding_amount varchar,
     preceding_amount_usd double,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -361,9 +377,11 @@ comment on column lake.data.house.financial_disclosures.schedule_c_earned_income
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.source is
 'Who paid, as written';
@@ -377,7 +395,7 @@ comment on column lake.data.house.financial_disclosures.schedule_c_earned_income
 'Of the year before, as written; form B only';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.preceding_amount_usd is
 'In dollars; null if blank or N/A';
-comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.comments is
+comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_c_earned_income.dd_effective_date is
 'As in filings: day the report was filed';
@@ -393,17 +411,18 @@ create table lake.data.house.financial_disclosures.schedule_d_liabilities (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
-    owner_code varchar,
-    owner_name varchar,
+    report_year bigint,
+    owner varchar,
+    owner_as_published varchar,
     creditor varchar,
     date_incurred varchar,
     liability_type varchar,
     amount varchar,
     amount_low double,
     amount_high double,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -426,14 +445,16 @@ comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.f
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
-comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.owner_code is
-'SP, DC or JT; null if left blank, which need not mean the filer';
-comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.owner_name is
-'owner_code in words: spouse, dependent child, joint';
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.owner is
+'spouse, joint or dependent_child; null if blank, so never self';
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.owner_as_published is
+'As printed: SP, DC or JT; null if left blank, which need not mean the filer';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.creditor is
 'As written';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.date_incurred is
@@ -446,7 +467,7 @@ comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.a
 'Lower end in dollars; for Over $50,000,000, 50000000';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.amount_high is
 'Upper end in dollars; null if "over"; amount_low if the amount is exact';
-comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.comments is
+comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_d_liabilities.dd_effective_date is
 'As in filings: day the report was filed';
@@ -462,11 +483,12 @@ create table lake.data.house.financial_disclosures.schedule_e_positions (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
-    position varchar,
-    organization varchar,
-    comments varchar,
+    report_year bigint,
+    position_held varchar,
+    entity_name varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -489,15 +511,17 @@ comment on column lake.data.house.financial_disclosures.schedule_e_positions.fil
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_e_positions.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
-comment on column lake.data.house.financial_disclosures.schedule_e_positions.position is
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.position_held is
 'As written: Board Member, Trustee';
-comment on column lake.data.house.financial_disclosures.schedule_e_positions.organization is
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.entity_name is
 'As written';
-comment on column lake.data.house.financial_disclosures.schedule_e_positions.comments is
+comment on column lake.data.house.financial_disclosures.schedule_e_positions.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_e_positions.dd_effective_date is
 'As in filings: day the report was filed';
@@ -513,12 +537,13 @@ create table lake.data.house.financial_disclosures.schedule_f_agreements (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     agreement_date varchar,
     parties varchar,
     terms varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -541,9 +566,11 @@ comment on column lake.data.house.financial_disclosures.schedule_f_agreements.fi
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_f_agreements.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_f_agreements.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_f_agreements.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.agreement_date is
 'As written: a day, a month or a year';
@@ -551,7 +578,7 @@ comment on column lake.data.house.financial_disclosures.schedule_f_agreements.pa
 'As written';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.terms is
 'As written';
-comment on column lake.data.house.financial_disclosures.schedule_f_agreements.comments is
+comment on column lake.data.house.financial_disclosures.schedule_f_agreements.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_f_agreements.dd_effective_date is
 'As in filings: day the report was filed';
@@ -567,13 +594,14 @@ create table lake.data.house.financial_disclosures.schedule_g_gifts (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     source varchar,
     description varchar,
     value varchar,
     value_usd double,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -596,9 +624,11 @@ comment on column lake.data.house.financial_disclosures.schedule_g_gifts.filer_s
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_g_gifts.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_g_gifts.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_g_gifts.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.source is
 'Who gave it, as written';
@@ -608,7 +638,7 @@ comment on column lake.data.house.financial_disclosures.schedule_g_gifts.value i
 'As written: $2,400';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.value_usd is
 'In dollars';
-comment on column lake.data.house.financial_disclosures.schedule_g_gifts.comments is
+comment on column lake.data.house.financial_disclosures.schedule_g_gifts.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_g_gifts.dd_effective_date is
 'As in filings: day the report was filed';
@@ -624,8 +654,9 @@ create table lake.data.house.financial_disclosures.schedule_h_travel (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     source varchar,
     start_date date,
     end_date date,
@@ -634,7 +665,7 @@ create table lake.data.house.financial_disclosures.schedule_h_travel (
     lodging_included boolean,
     food_included boolean,
     family_included boolean,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -657,9 +688,11 @@ comment on column lake.data.house.financial_disclosures.schedule_h_travel.filer_
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_h_travel.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_h_travel.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_h_travel.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.source is
 'Who paid, as written';
@@ -677,7 +710,7 @@ comment on column lake.data.house.financial_disclosures.schedule_h_travel.food_i
 'Box ticked: food was paid';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.family_included is
 'Box ticked: a relative''s trip was paid too';
-comment on column lake.data.house.financial_disclosures.schedule_h_travel.comments is
+comment on column lake.data.house.financial_disclosures.schedule_h_travel.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_h_travel.dd_effective_date is
 'As in filings: day the report was filed';
@@ -693,15 +726,16 @@ create table lake.data.house.financial_disclosures.schedule_i_charity_payments (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     source varchar,
     activity varchar,
     activity_date date,
     amount varchar,
     amount_usd double,
     charity_name varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -724,9 +758,11 @@ comment on column lake.data.house.financial_disclosures.schedule_i_charity_payme
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.source is
 'Who paid, as written';
@@ -740,7 +776,7 @@ comment on column lake.data.house.financial_disclosures.schedule_i_charity_payme
 'In dollars';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.charity_name is
 'As written; some leave it blank';
-comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.comments is
+comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_i_charity_payments.dd_effective_date is
 'As in filings: day the report was filed';
@@ -756,11 +792,12 @@ create table lake.data.house.financial_disclosures.schedule_j_compensation (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     source varchar,
     duties varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -783,15 +820,17 @@ comment on column lake.data.house.financial_disclosures.schedule_j_compensation.
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.schedule_j_compensation.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.report_type is
 'As printed: Annual Report, Candidate Report, Amendment Report, ...';
-comment on column lake.data.house.financial_disclosures.schedule_j_compensation.filing_year is
+comment on column lake.data.house.financial_disclosures.schedule_j_compensation.report_year is
 'As printed: year an annual report covers, else mostly that of filing';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.source is
 'Name and address of who paid, as written';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.duties is
 'What the filer did for it, as written';
-comment on column lake.data.house.financial_disclosures.schedule_j_compensation.comments is
+comment on column lake.data.house.financial_disclosures.schedule_j_compensation.comment is
 'Of the filer on this line, as one line';
 comment on column lake.data.house.financial_disclosures.schedule_j_compensation.dd_effective_date is
 'As in filings: day the report was filed';
@@ -807,15 +846,16 @@ create table lake.data.house.financial_disclosures.investment_vehicles (
     printed_name varchar,
     filer_status varchar,
     state_district varchar,
+    report_kind varchar,
     report_type varchar,
-    filing_year bigint,
+    report_year bigint,
     vehicle varchar,
-    owner_code varchar,
-    owner_name varchar,
+    owner varchar,
+    owner_as_published varchar,
     interest_percent double,
     location varchar,
     description varchar,
-    comments varchar,
+    comment varchar,
     dd_effective_date date not null,
     dd_as_at_date timestamptz not null,
     dd_sourced_at timestamptz not null
@@ -826,7 +866,7 @@ comment on table lake.data.house.financial_disclosures.investment_vehicles is
 
 One row per vehicle listed at the end of an e-filed report or PTR
 vehicle is what the assets and trades have in subholding_of
-owner_code can say whose a trade is that has none itself';
+owner can say whose a trade is that has none itself';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.document_id is
 'The report; joins filings, and schedule_reports or ptr_reports';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.line_no is
@@ -839,23 +879,25 @@ comment on column lake.data.house.financial_disclosures.investment_vehicles.file
 'As printed: Member, Former Member, Congressional Candidate';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.state_district is
 'As printed: TX06';
+comment on column lake.data.house.financial_disclosures.investment_vehicles.report_kind is
+'annual, candidate, new_filer, termination or amendment; the Senate''s words';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.report_type is
 'As printed: Annual Report, Candidate Report, ...; null on a PTR';
-comment on column lake.data.house.financial_disclosures.investment_vehicles.filing_year is
+comment on column lake.data.house.financial_disclosures.investment_vehicles.report_year is
 'As printed: year an annual report covers; null on a PTR';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.vehicle is
 'As the filer names it, with those it is in before it, ⇒ between';
-comment on column lake.data.house.financial_disclosures.investment_vehicles.owner_code is
-'SP, DC or JT; null if none is given';
-comment on column lake.data.house.financial_disclosures.investment_vehicles.owner_name is
-'owner_code in words: spouse, dependent child, joint';
+comment on column lake.data.house.financial_disclosures.investment_vehicles.owner is
+'spouse, joint or dependent_child; null if blank, so never self';
+comment on column lake.data.house.financial_disclosures.investment_vehicles.owner_as_published is
+'As printed: SP, DC or JT; null if none is given';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.interest_percent is
 'Share of the vehicle that is owned, if printed: 50';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.location is
 'As written';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.description is
 'Of the filer, as one line';
-comment on column lake.data.house.financial_disclosures.investment_vehicles.comments is
+comment on column lake.data.house.financial_disclosures.investment_vehicles.comment is
 'Of the filer on this vehicle, as one line';
 comment on column lake.data.house.financial_disclosures.investment_vehicles.dd_effective_date is
 'As in filings: day the report was filed';
@@ -877,7 +919,7 @@ create table lake.data.house.financial_disclosures.notices (
     original_due_date date,
     new_due_date date,
     report_type_due varchar,
-    filing_year bigint,
+    report_year bigint,
     termination_date date,
     withdrawal_state varchar,
     withdrawal_date date,
@@ -925,7 +967,7 @@ comment on column lake.data.house.financial_disclosures.notices.new_due_date is
 'Day it is due now: take the latest of a filer''s requests';
 comment on column lake.data.house.financial_disclosures.notices.report_type_due is
 'As printed: Original Report (annual), Candidate Report, ...';
-comment on column lake.data.house.financial_disclosures.notices.filing_year is
+comment on column lake.data.house.financial_disclosures.notices.report_year is
 'Of the report that is due, as printed: the year an annual one covers';
 comment on column lake.data.house.financial_disclosures.notices.termination_date is
 'Of an extension for a last report: day the filer left office';

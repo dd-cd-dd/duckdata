@@ -12,11 +12,16 @@ import narwhals as nw
 import polars as pl
 from loguru import logger
 
+from dd_clean._financial_disclosures import (
+    HOUSE_OWNERS,
+    HOUSE_PRINTED_KINDS,
+    HOUSE_TRANSACTION_TYPES,
+)
 from dd_clean._lake import LINEAGE_COLUMNS, Table
 from dd_clean._polars import read, replace_together, unique_key
 from dd_clean.house.financial_disclosures._filings import ASSET_TYPES, DATASET
 from dd_clean.house.financial_disclosures._reading import (
-    NAMES,
+    TOLD,
     columns_of,
     frame,
     newly_read,
@@ -38,7 +43,6 @@ from dd_clean.house.financial_disclosures._schedules import (
     Vehicle,
     parse,
 )
-from dd_clean.house.financial_disclosures._trades import OWNERS, TRANSACTION_TYPES
 from duckdata import LINEAGE
 from duckdata.registry import table
 
@@ -47,7 +51,14 @@ PARSER_VERSION: Final = 3
 otherwise."""
 TYPES: Final = ("O", "A", "T", "H", "C")
 """The letters of ``filings`` whose reports have schedules."""
-OF_REPORT: Final = ("printed_name", "filer_status", "state_district", "report_type", "filing_year")
+OF_REPORT: Final = (
+    "printed_name",
+    "filer_status",
+    "state_district",
+    "report_kind",
+    "report_type",
+    "report_year",
+)
 """What each line of a schedule repeats of its report."""
 
 
@@ -108,6 +119,20 @@ SCHEDULE_REPORTS: Final = Table(
 )
 
 
+def kinds_of_asset(con: duckdb.DuckDBPyConnection, version: int) -> pl.DataFrame:
+    """What each code of an asset means, to join to the lines that have it."""
+    return (
+        read(
+            con,
+            ASSET_TYPES,
+            columns=["asset_type", "asset_type_code", "asset_type_name"],
+            version=version,
+        )
+        .rename({"asset_type_code": "asset_type_as_published"})
+        .collect()
+    )
+
+
 def line_rows(
     of: Table,
     lines: Mapping[str, Sequence[ListedLine]],
@@ -116,8 +141,8 @@ def line_rows(
 ) -> pl.DataFrame:
     """The rows of ``of`` for the ``lines`` of some reports, by ``document_id``.
 
-    ``reports`` has the lineage of each and of ``OF_REPORT`` what its form prints, ``kinds`` the
-    names of the asset codes.
+    ``reports`` has the lineage of each and of ``OF_REPORT`` what its form prints, ``kinds`` what
+    ``kinds_of_asset`` says.
     """
     rows: pl.LazyFrame = (
         frame(
@@ -128,7 +153,7 @@ def line_rows(
             ],
             of.schema.to_polars(),
         )
-        .drop(*OF_REPORT, *NAMES.values(), *LINEAGE, strict=False)
+        .drop(*OF_REPORT, *TOLD.values(), "asset_type_name", *LINEAGE, strict=False)
         .join(
             reports.lazy().select(
                 "document_id",
@@ -138,18 +163,18 @@ def line_rows(
             on="document_id",
         )
     )
-    if "owner_code" in of.schema:
+    if "owner" in of.schema:
         rows = rows.with_columns(
-            owner_name=pl.col("owner_code").replace_strict(OWNERS, default=None)
+            owner=pl.col("owner_as_published").replace_strict(HOUSE_OWNERS, default=None)
         )
-    if "transaction_type_code" in of.schema:
+    if "transaction_type" in of.schema:
         rows = rows.with_columns(
-            transaction_type_name=pl.col("transaction_type_code").replace_strict(
-                TRANSACTION_TYPES, default=None
+            transaction_type=pl.col("transaction_type_as_published").replace_strict(
+                HOUSE_TRANSACTION_TYPES, default=None
             )
         )
-    if "asset_type_code" in of.schema:
-        rows = rows.join(kinds.lazy(), on="asset_type_code", how="left")
+    if "asset_type" in of.schema:
+        rows = rows.join(kinds.lazy(), on="asset_type_as_published", how="left")
     built: pl.DataFrame = (
         rows.select(of.schema.names())
         .cast({c: d for c, d in of.schema.to_polars().items() if c in OF_REPORT})
@@ -165,9 +190,7 @@ def write_reports(con: duckdb.DuckDBPyConnection, version: int, workers: int) ->
 
     ``version`` is the lake's snapshot to take ``documents`` and the PDFs of it from.
     """
-    kinds: pl.DataFrame = read(
-        con, ASSET_TYPES, columns=["asset_type_code", "asset_type_name"], version=version
-    ).collect()
+    kinds: pl.DataFrame = kinds_of_asset(con, version)
     unread: dict[str, None] = dict.fromkeys(
         field for field in ScheduleReport._fields if field not in {"lines", "problems"}
     )
@@ -197,6 +220,9 @@ def write_reports(con: duckdb.DuckDBPyConnection, version: int, workers: int) ->
                     for document_id, (status, problems, report) in came_of.items()
                 ],
                 SCHEDULE_REPORTS.schema.to_polars(),
+            )
+            .with_columns(
+                report_kind=pl.col("report_type").replace_strict(HOUSE_PRINTED_KINDS, default=None)
             )
             .join(some.lazy(), on="document_id")
             .select(SCHEDULE_REPORTS.schema.names())

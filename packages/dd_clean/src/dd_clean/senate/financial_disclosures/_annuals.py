@@ -2,13 +2,13 @@
 
 The page has the same twelve sections since the first of 2014: Parts 1 to 10, of which the fourth is
 two, then the attachments and comments, which ``_pages`` reads. ``PARTS`` says how each Part is laid
-out. A Part is read whole or not at all: one laid out otherwise than known is ``failed`` and has no
-lines, the others keep theirs, and the build goes on. A report on paper has no words.
+out. A Part is read whole or not at all: one laid out otherwise than known is ``unparsed_layout``
+and has no lines, the others keep theirs, and the build goes on. A report on paper has no words.
 """
 
 import annotationlib
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from datetime import date
 from typing import Final, Literal, NamedTuple, get_args
 
@@ -16,10 +16,11 @@ import duckdb
 import polars as pl
 from loguru import logger
 
+from dd_clean._financial_disclosures import SENATE_ASSET_TYPES, SENATE_OWNERS, Owner
 from dd_clean._lake import Table, landed
 from dd_clean._polars import read
 from dd_clean.senate.financial_disclosures._pages import CUT, words
-from dd_clean.senate.financial_disclosures._ptrs import Trade, read_trade, typed_day
+from dd_clean.senate.financial_disclosures._ptrs import ReportStatus, Trade, read_trade, typed_day
 from dd_clean.senate.financial_disclosures._reports import (
     DATASET,
     REPORT_PAGES,
@@ -32,17 +33,8 @@ from duckdata.registry import table
 type Part = Literal["1", "2", "3", "4a", "4b", "5", "6", "7", "8", "9", "10"]
 type PartStatus = Literal[
     "parsed",  # every line is a row, and the page numbers them without a gap
-    "inconsistent",  # every line is a row, but a number is missing or there twice
-    "failed",  # not laid out as known: it has no rows
-]
-type ReportStatus = Literal[
-    "parsed",  # so are all its Parts
-    "inconsistent",  # all its Parts were read, at least one of them inconsistent
-    "partial",  # at least one Part failed
-    "failed",  # the page does not have the Parts known: none was read
-    "unparsed_scan",
-    "not_opened",
-    "not_fetched",
+    "checks_failed",  # every line is a row, but a number is missing or there twice
+    "unparsed_layout",  # it has no rows
 ]
 
 
@@ -53,7 +45,7 @@ class Honorarium(NamedTuple):
     item_no: int
     payment_date: date
     activity: str
-    amount: float
+    amount_usd: float
     payer_name: str | None
     payer_location: str | None
     recipient: str
@@ -88,14 +80,16 @@ class Asset(NamedTuple):
     asset_name: str | None
     asset_category: str
     asset_type: str | None
+    asset_type_as_published: str | None
     owner: str
+    owner_as_published: str
     value: str | None
-    value_low: int | None
-    value_high: int | None
+    value_low: float | None
+    value_high: float | None
     income_types: str | None
     income: str | None
-    income_low: int | None
-    income_high: int | None
+    income_low: float | None
+    income_high: float | None
     income_other_amount: float | None
     account_types: str | None
     company: str | None
@@ -126,7 +120,7 @@ class Gift(NamedTuple):
     gift_date: date
     recipient: str
     gift: str
-    gift_value: float
+    value_usd: float
     donor_name: str | None
     donor_location: str | None
     comment: str | None
@@ -145,7 +139,7 @@ class Trip(NamedTuple):
     travel_type: str
     itinerary: str | None
     reimbursed_for: str | None
-    amount: float | None
+    amount_usd: float | None
     payer_name: str | None
     payer_location: str | None
     comment: str | None
@@ -158,15 +152,16 @@ class Liability(NamedTuple):
     line_no: int
     item_no: int
     incurred_year: int
-    debtor: str
+    owner: str
+    owner_as_published: str
     liability_type: str
     points: str | None
     rate: str | None
     rate_percent: float | None
     term: str | None
     amount: str
-    amount_low: int | None
-    amount_high: int | None
+    amount_low: float | None
+    amount_high: float | None
     creditor_name: str | None
     creditor_location: str | None
     comment: str | None
@@ -315,20 +310,26 @@ class Section(NamedTuple):
     lines: Sequence[Line]
 
 
-def _band(said: str) -> tuple[int | None, int | None]:
+def _band(said: str) -> tuple[float | None, float | None]:
     """The bounds of a band in whole dollars; None where it is open, or the filer gives no value."""
     if said in {"", "--", "Unascertainable"}:
         return None, None
     if not (m := BAND.fullmatch(said)):
         raise ValueError(f"no band: {said!r}")
-    low, high, over, under = (int(part.replace(",", "")) if part else None for part in m.groups())
-    return (0, under - 1) if under else (over if low is None else low, high)
+    low, high, over, under = (float(part.replace(",", "")) if part else None for part in m.groups())
+    return (0.0, under - 1) if under else (over if low is None else low, high)
 
 
 def _exact(said: str) -> float:
     if not (m := EXACT.fullmatch(said)):
         raise ValueError(f"no exact amount: {said!r}")
     return float(m[1].replace(",", ""))
+
+
+def _owner(said: str) -> Owner:
+    if said not in SENATE_OWNERS:
+        raise ValueError(f"no owner: {said!r}")
+    return SENATE_OWNERS[said]
 
 
 def _asset(line_no: int, said: list[str]) -> Asset:
@@ -379,8 +380,10 @@ def _asset(line_no: int, said: list[str]) -> Asset:
         ticker=words(shown[1] or "") or None,
         asset_name=words(shown[2]) or None,
         asset_category=category,
-        asset_type=kind or None,
-        owner=owner,
+        asset_type=SENATE_ASSET_TYPES.get(kind) or SENATE_ASSET_TYPES.get(category),
+        asset_type_as_published=kind or None,
+        owner=_owner(owner),
+        owner_as_published=owner,
         value=None if value == "--" else value,
         value_low=value_low,
         value_high=value_high,
@@ -423,7 +426,7 @@ def _line(part: Part, line_no: int, said: list[str]) -> Line:
                 item_no=int(number),
                 payment_date=date.strptime(day, "%m/%d/%Y"),
                 activity=activity,
-                amount=_exact(amount),
+                amount_usd=_exact(amount),
                 payer_name=payer or None,
                 payer_location=place or None,
                 recipient=recipient,
@@ -473,7 +476,7 @@ def _line(part: Part, line_no: int, said: list[str]) -> Line:
                 gift_date=date.strptime(day, "%m/%d/%Y"),
                 recipient=recipient,
                 gift=gift,
-                gift_value=_exact(amount),
+                value_usd=_exact(amount),
                 donor_name=donor or None,
                 donor_location=place or None,
                 comment=comment or None,
@@ -492,7 +495,7 @@ def _line(part: Part, line_no: int, said: list[str]) -> Line:
                 travel_type=kind,
                 itinerary=itinerary or None,
                 reimbursed_for=spent or None,
-                amount=_exact(amount) if amount else None,
+                amount_usd=_exact(amount) if amount else None,
                 payer_name=payer or None,
                 payer_location=place or None,
                 comment=comment or None,
@@ -508,7 +511,8 @@ def _line(part: Part, line_no: int, said: list[str]) -> Line:
                 line_no=line_no,
                 item_no=int(number),
                 incurred_year=int(year),
-                debtor=debtor,
+                owner=_owner(debtor),
+                owner_as_published=debtor,
                 liability_type=kind,
                 points=None if points in {"", "-"} else points,
                 rate=rate or None,
@@ -614,7 +618,7 @@ def _read_part(part: Part, section: str) -> Section:
     holders: set[str] = {number.rpartition(".")[0] for number in numbers}
     return Section(
         answer,
-        "inconsistent" if odd else "parsed",
+        "checks_failed" if odd else "parsed",
         ", ".join(odd) or None,
         [
             line._replace(has_holdings=line.asset_no in holders)
@@ -640,7 +644,7 @@ def read_parts(page: str) -> dict[Part, Section]:
         try:
             read_as[part] = _read_part(part, sections[heading])
         except ValueError as e:
-            read_as[part] = Section(None, "failed", f"{e}", ())
+            read_as[part] = Section(None, "unparsed_layout", f"{e}", ())
     return read_as
 
 
@@ -661,7 +665,7 @@ class Filed(NamedTuple):
     state_code: str | None
     report_kind: str
     report_year: int | None
-    date_filed: date
+    filing_date: date
     is_amendment: bool
     is_superseded: bool | None
     url: str
@@ -671,7 +675,7 @@ class AnnualReport(NamedTuple):
     """The first columns of ``annual_reports``."""
 
     parse_status: str
-    parse_error: str | None
+    parse_problems: str | None
     line_count: int | None
     title: str
     report_date: date | None
@@ -690,10 +694,12 @@ class AnnualPart(NamedTuple):
     answer: str | None
     line_count: int | None
     parse_status: str
-    parse_error: str | None
+    parse_problems: str | None
 
 
-def _declared(name: str, of: type[tuple[object, ...]], *key: str, without: str = "") -> Table:
+def _declared(
+    name: str, of: type[tuple[object, ...]], *key: str, without: Collection[str] = ()
+) -> Table:
     """The clean table ``name``: ``report_id``, the fields of ``of`` and ``Filed``, the lineage.
 
     ``key`` follows ``report_id``, and those of it that are no field stand before the fields. A
@@ -706,7 +712,7 @@ def _declared(name: str, of: type[tuple[object, ...]], *key: str, without: str =
     dtypes: dict[str, pl.DataType] = {
         field: DTYPES[next((kind for kind in get_args(typed) if kind in DTYPES), typed)]
         for field, typed in fields.items()
-        if field != without
+        if field not in without
     }
     return landed(
         table("data", DATASET, name),
@@ -717,13 +723,15 @@ def _declared(name: str, of: type[tuple[object, ...]], *key: str, without: str =
     )
 
 
+OF_A_PTR: Final = ("asset_type", "asset_type_as_published")
+"""What the Parts do not say of a trade."""
 ANNUAL_REPORTS: Final = _declared("annual_reports", AnnualReport)
 ANNUAL_REPORT_PARTS: Final = _declared("annual_report_parts", AnnualPart, "part")
 LINES: Final[Mapping[tuple[Part, ...], Table]] = {
     ("1",): _declared("honoraria", Honorarium, "line_no"),
     ("2",): _declared("earned_income", Earning, "line_no"),
     ("3",): _declared("assets", Asset, "line_no"),
-    ("4a", "4b"): _declared("annual_transactions", Trade, "part", "line_no", without="asset_type"),
+    ("4a", "4b"): _declared("annual_transactions", Trade, "part", "line_no", without=OF_A_PTR),
     ("5",): _declared("gifts", Gift, "line_no"),
     ("6",): _declared("travel", Trip, "line_no"),
     ("7",): _declared("liabilities", Liability, "line_no"),
@@ -752,32 +760,40 @@ def build_annuals(
     status: list[tuple[str, ReportStatus, str | None, int | None]] = []
     parts: list[tuple[str | int | None, ...]] = []
     lines: dict[Part, list[tuple[str | int | float | date | None, ...]]] = {p: [] for p in PARTS}
+    new: set[str] = set()
     for report_id, page in pages.select("report_id", "html").iter_rows():
         try:
             read_as = read_parts(page)
         except ValueError as e:
-            status.append((report_id, "failed", f"{e}", None))
+            status.append((report_id, "unparsed_layout", f"{e}", None))
             continue
         errors: list[str] = [f"Part {p}: {s.error}" for p, s in read_as.items() if s.error]
         found: set[PartStatus] = {section.status for section in read_as.values()}
         status.append(
             (
                 report_id,
-                "partial"
-                if "failed" in found
-                else "inconsistent"
-                if "inconsistent" in found
+                "parsed_with_gaps"
+                if "unparsed_layout" in found
+                else "checks_failed"
+                if "checks_failed" in found
                 else "parsed",
                 "; ".join(errors) or None,
                 sum(len(section.lines) for section in read_as.values()),
             )
         )
         for part, (answer, part_status, error, rows) in read_as.items():
-            count: int | None = None if part_status == "failed" else len(rows)
+            count: int | None = None if part_status == "unparsed_layout" else len(rows)
             parts.append((report_id, part, PARTS[part][0], answer, count, part_status, error))
             lines[part] += [(report_id, part, *row) for row in rows]
+            new |= {
+                f"{row.asset_category}: {row.asset_type_as_published}"
+                for row in rows
+                if isinstance(row, Asset) and row.asset_type is None
+            }
+    if new:
+        logger.warning(f"{ANNUAL_REPORTS.name}: not in SENATE_ASSET_TYPES yet: {sorted(new)}")
     for report_id, read_as, error, _ in status:
-        if read_as in {"failed", "partial"}:
+        if read_as in {"unparsed_layout", "parsed_with_gaps"}:
             logger.warning(f"{ANNUAL_REPORTS.name}: {report_id} {read_as}: {error}")
     of: pl.LazyFrame = reports.lazy().filter(
         pl.col("report_kind").is_in(["annual", "candidate", "new_filer", "termination"])
@@ -788,7 +804,7 @@ def build_annuals(
     text: pl.DataType = pl.String()
     read_status = pl.LazyFrame(
         status,
-        {"report_id": text, "parse_status": text, "parse_error": text, "line_count": pl.Int64()},
+        {"report_id": text, "parse_status": text, "parse_problems": text, "line_count": pl.Int64()},
         orient="row",
     )
     read_lines: list[tuple[Table, pl.DataFrame]] = []

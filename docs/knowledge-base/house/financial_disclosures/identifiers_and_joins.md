@@ -1,6 +1,6 @@
 # Identifiers and joins
 
-What identifies a filing, a person, a seat and an asset, and how to reach other data. No dataset shares an id with this one: every join on people is by name and seat.
+What identifies a filing, a person, a seat and an asset, and how to reach other data. The source gives people no id; the clean `filings` has the Bioguide ID of Members, which joins the other House and Senate datasets.
 
 ## Filings
 
@@ -30,7 +30,7 @@ The searches also have 7-digit PTRs of 2012 and 2013 that start with 2.
 
 ## People
 
-There is no id. A person is `prefix`, `last`, `first`, `suffix` as typed for that filing.
+In raw there is no id. A person is `prefix`, `last`, `first`, `suffix` as typed for that filing.
 
 - **Compare without case and accents.** Names to 2013 are in capitals.
 - **`first` varies most:** it holds middle names, initials and titles. 161 pairs of last name and seat that carry `Hon.` have more than one spelling of `first`. Do not join on it.
@@ -40,6 +40,8 @@ There is no id. A person is `prefix`, `last`, `first`, `suffix` as typed for tha
 - **`Hon.` marks most Members,** not all, and a few candidates. The searches tell better: `Former Member (PA07)`, `Congressional Candidate (TX21)`, or a bare seat for other Members.
 
 ### Members, with Bioguide IDs
+
+**`filings.bioguide_id` of the clean tables has it** for 24,470 of the 24,540 filings of Members and former Members, [found by name, State and day](../members/clean_tables.md#which-datasets-have-the-id). The rest of this section is about raw.
 
 The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) has `bioguideID` and a `statedistrict` in the form of `state_dst`. It is in the lake as `duckdata.raw.house.members.members`, with `statedistrict`, `bioguide_id` and `lastname`. Matched on 2026-12-31 on seat and last name, without case and accents:
 
@@ -53,11 +55,11 @@ The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) 
 
 ## The Senate
 
-The Senate keeps its own system with other forms, ids and search ([its own dataset](../../senate/financial_disclosures/README.md)). A Member who moved there has reports in both, joined by name only. Type [`E`](filing_types.md#notices) marks most such moves, with the date. The bands, schedules and the law are the same; the lists of what a PTR leaves out [differ](../../senate/financial_disclosures/periodic_transactions.md#what-must-be-reported).
+The Senate keeps its own system with other forms, ids and search ([its own dataset](../../senate/financial_disclosures/README.md)). A Member who moved there has reports in both, joined by `bioguide_id`, in tables with [the same columns and words](clean_tables.md#words-shared-with-the-senate). Type [`E`](filing_types.md#notices) marks most such moves, with the date. The bands, schedules and the law are the same; the lists of what a PTR leaves out [differ](../../senate/financial_disclosures/periodic_transactions.md#what-must-be-reported).
 
 ## Gift travel
 
-Trips paid by private sponsors, for official work, are filed with the Clerk within 15 days of return, with sponsor, dates, places and cost ([House gift travel filings](../../../sourcing/house/GTF_gift_travel_filings.md)). [Schedule H](schedules_and_value_bands.md#c-to-j) of the annual report repeats those over the minimal value, without cost, beside trips paid by foreign governments, which are not in the gift travel filings. Join on the Member's name and the dates of the trip. Staff are in the gift travel filings and not here.
+Trips paid by private sponsors, for official work, are filed with the Clerk within 15 days of return, with sponsor, dates, places and cost ([House gift travel filings](../../../sourcing/house/GTF_gift_travel_filings.md)). [Schedule H](schedules_and_value_bands.md#c-to-j) of the annual report repeats those over the minimal value, without cost, beside trips paid by foreign governments, which are not in the gift travel filings. Join on `bioguide_id` to `member_bioguide_id` there, and the dates of the trip. Staff are in the gift travel filings and not here.
 
 ## Disbursements
 

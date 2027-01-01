@@ -53,7 +53,7 @@ The Committee may extend annual, new filer, candidate and termination reports, [
 
 - **Late by more than 30 days: $200**, which the Committee may waive ([13106(d)](https://www.law.cornell.edu/uscode/text/5/13106), p. 7). So a PTR filed 46 to 75 days after the trade is late without a penalty.
 - **Knowing and wilful falsification or failure to file**: a civil penalty of [up to $50,000](https://www.law.cornell.edu/uscode/text/5/13106) and prosecution under 18 U.S.C. 1001.
-- **No field says that a report was late**, penalised or excused. Compare `date_filed` with the due date and the extension notices. Penalties and waivers are not in eFD.
+- **No field says that a report was late**, penalised or excused. Compare `filing_date` with the due date and the extension notices. Penalties and waivers are not in eFD.
 
 ## Amendments
 

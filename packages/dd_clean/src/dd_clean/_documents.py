@@ -64,6 +64,18 @@ alter table lake.data.{dataset}.pages set sorted by (document_id, page_no);
 type TextStatus = Literal["text", "partial", "none", "unreadable", "not_pdf"]
 """Every page has text; some have; none has (a scan); pypdf cannot read the file; an image, a web
 page or anything else that is no PDF."""
+type ParseStatus = Literal[
+    "parsed",
+    "parsed_with_gaps",
+    "checks_failed",
+    "unparsed_scan",
+    "unparsed_layout",
+    "unparsed_file",
+]
+"""``parse_status``, in every dataset that reads facts out of documents or pages: all that is asked
+for was read; some of it was not, and another column says what; all was read, but a sum, count or
+numbering that the document itself gives disagrees; no text to read, only images; text, but not laid
+out in a way we know; the file cannot be opened. A dataset adds only states that no other has."""
 WINDOW_BYTES: Final = 64 << 20
 """Of documents read from the lake at a time: what is in memory at once."""
 COMMIT_BYTES: Final = 1 << 30
