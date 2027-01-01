@@ -121,6 +121,6 @@ const SHORT_COUNTRIES: ReadonlyMap<string, string> = new Map([
   ["VI", "US Virgin Islands"],
   ["UM", "US Outlying Islands"],
 ]);
-/** An ISO 3166-1 code in words: "GB" is "United Kingdom". */
+/** An ISO 3166-1 code in words: "GB" is "United Kingdom"; a few records have none. */
 export const countryName = (code: string): string =>
-  SHORT_COUNTRIES.get(code) ?? regions.of(code) ?? code;
+  code === "" ? "Unknown country" : (SHORT_COUNTRIES.get(code) ?? regions.of(code) ?? code);

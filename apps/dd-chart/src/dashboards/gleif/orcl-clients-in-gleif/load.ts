@@ -39,7 +39,7 @@ const PARENTS: ReadonlyMap<string, string> = new Map(
 export const UK = "GB";
 /** The quarters up to the last one held in which a client is taken as recent. */
 export const RECENT = 4;
-/** A country with fewer dots than this goes into the last row with the others. */
+/** A country with fewer dots than this goes into the last row with the others, as does none. */
 const LEAST = 3;
 
 /**
@@ -219,11 +219,11 @@ where e.legal_jurisdiction_country = '${UK}'
   const countries = [...groupBy(abroad, (t) => t.parent.country)]
     .map(([code, entities]) => rowOf(code, countryName(code), entities))
     .toSorted((a, b) => b.dots.length - a.dots.length || a.name.localeCompare(b.name, "en-GB"));
-  const small = countries.filter((r) => r.dots.length < LEAST);
+  const small = countries.filter((r) => r.code === "" || r.dots.length < LEAST);
   return {
     rows: [
       rowOf(UK, countryName(UK), home),
-      ...countries.filter((r) => r.dots.length >= LEAST),
+      ...countries.filter((r) => !small.includes(r)),
       rowOf(
         "",
         plural(small.length, "other country", "other countries"),
