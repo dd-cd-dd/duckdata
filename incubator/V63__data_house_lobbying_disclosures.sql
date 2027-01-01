@@ -66,6 +66,7 @@ create table lake.data.house.lobbying_disclosures.registrations (
     contact_email varchar,
     signer_name varchar,
     signer_email varchar,
+    absent_fields varchar[] not null,
     has_convictions boolean,
     is_imported boolean,
     pages bigint,
@@ -207,8 +208,10 @@ comment on column lake.data.house.lobbying_disclosures.registrations.signer_name
 'Who signed, often with a title: Jane Doe, Partner';
 comment on column lake.data.house.lobbying_disclosures.registrations.signer_email is
 'E-mail of who signed; null in nearly all files';
+comment on column lake.data.house.lobbying_disclosures.registrations.absent_fields is
+'Null fields not in the file: of a person, given but withheld; else not asked';
 comment on column lake.data.house.lobbying_disclosures.registrations.has_convictions is
-'Whether it lists a lobbyist''s conviction; null before the form asked';
+'Whether it lists a lobbyist''s conviction; null where not asked or not said';
 comment on column lake.data.house.lobbying_disclosures.registrations.is_imported is
 'The file''s imported mark, which the House does not explain';
 comment on column lake.data.house.lobbying_disclosures.registrations.pages is
@@ -298,6 +301,7 @@ create table lake.data.house.lobbying_disclosures.reports (
     contact_email varchar,
     signer_name varchar,
     signer_email varchar,
+    absent_fields varchar[] not null,
     has_convictions boolean,
     is_imported boolean,
     pages bigint,
@@ -458,8 +462,10 @@ comment on column lake.data.house.lobbying_disclosures.reports.signer_name is
 'Who signed, often with a title: Jane Doe, Partner';
 comment on column lake.data.house.lobbying_disclosures.reports.signer_email is
 'E-mail of who signed; null in nearly all files';
+comment on column lake.data.house.lobbying_disclosures.reports.absent_fields is
+'Null fields not in the file: of a person, given but withheld; else not asked';
 comment on column lake.data.house.lobbying_disclosures.reports.has_convictions is
-'Whether it lists a lobbyist''s conviction; null before the form asked';
+'Whether it lists a lobbyist''s conviction; null where not asked or not said';
 comment on column lake.data.house.lobbying_disclosures.reports.is_imported is
 'The file''s imported mark, which the House does not explain';
 comment on column lake.data.house.lobbying_disclosures.reports.pages is
@@ -489,6 +495,7 @@ create table lake.data.house.lobbying_disclosures.activities (
     issue_area_code varchar,
     issue_area_name varchar,
     specific_issues varchar,
+    specific_issues_texts varchar[] not null,
     is_house_contacted boolean not null,
     is_senate_contacted boolean not null,
     government_entities bigint not null,
@@ -527,6 +534,8 @@ comment on column lake.data.house.lobbying_disclosures.activities.issue_area_nam
 'issue_area_code in words';
 comment on column lake.data.house.lobbying_disclosures.activities.specific_issues is
 'Bills and subjects, as typed; several texts have a blank line between';
+comment on column lake.data.house.lobbying_disclosures.activities.specific_issues_texts is
+'Its texts one by one where there are several; else empty';
 comment on column lake.data.house.lobbying_disclosures.activities.is_house_contacted is
 'Whether the House is among the bodies contacted';
 comment on column lake.data.house.lobbying_disclosures.activities.is_senate_contacted is
@@ -981,6 +990,7 @@ create table lake.data.house.lobbying_disclosures.contribution_reports (
     contact_name varchar,
     contact_phone varchar,
     contact_email varchar,
+    absent_fields varchar[] not null,
     xml_error varchar,
     misnamed_elements varchar[] not null,
     source_file varchar not null,
@@ -1075,6 +1085,8 @@ comment on column lake.data.house.lobbying_disclosures.contribution_reports.cont
 'Null in nearly all files';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.contact_email is
 'Null in nearly all files';
+comment on column lake.data.house.lobbying_disclosures.contribution_reports.absent_fields is
+'Null fields not in the file: of a person, given but withheld; else not asked';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.xml_error is
 'Why the file is no valid XML; it was read without the character named';
 comment on column lake.data.house.lobbying_disclosures.contribution_reports.misnamed_elements is

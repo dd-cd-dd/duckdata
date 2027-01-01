@@ -4,7 +4,7 @@ They read ``raw_registrations``, ``raw_reports`` and ``raw_contribution_reports`
 ``dd_scrape`` parsed it, and the tables made before them. The migration declares their columns.
 """
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from typing import Final, Literal, NamedTuple
 
 from duckdata import LINEAGE
@@ -101,6 +101,8 @@ class Build(NamedTuple):
     """What no two rows share."""
     select: str
     """Text is without the white space around it, null where that leaves none."""
+    sparse: tuple[str, ...] = ()
+    """Columns that few filings fill, mostly by an oversight of the House: all may lose them."""
 
 
 MACROS: Final = rf"""
@@ -139,10 +141,10 @@ create or replace temp macro issue_areas() as
     map {{{", ".join(f"'{code}': '{name}'" for code, name in ISSUE_AREAS.items())}}};
 create or replace temp macro area_name(code) as case when tidy(code) is not null
     then coalesce(issue_areas()[tidy(code)], error('no issue area known: ' || code)) end;
-create or replace temp macro areas(codes) as
-    list_filter(list_transform(codes, lambda c: tidy(c)), lambda c: c is not null);
+create or replace temp macro texts(sent) as
+    list_filter(list_transform(sent, lambda s: tidy(s)), lambda s: s is not null);
 create or replace temp macro area_names(codes) as
-    list_transform(areas(codes), lambda c: area_name(c));
+    list_transform(texts(codes), lambda c: area_name(c));
 
 -- the names of a few filings have a comma of their own: Energy, Dept of
 create or replace temp macro bodies(sent) as
@@ -217,6 +219,43 @@ _FORM_ENDS: Final = f"""
         ticked(imported) as is_imported,
         try_cast(tidy(pages) as bigint) as pages,
         xml_error, error_elements as misnamed_elements, {_CARRIED}"""
+
+
+_CONTACT: Final = (
+    "contact_prefix",
+    "contact_name",
+    "contact_phone",
+    "contact_intl_phone",
+    "contact_email",
+    "signer_email",
+)
+"""Of LD-1 and LD-2, what the House leaves out where it was given: a thousand files have it."""
+_FILER: Final = (
+    "lobbyist_id",
+    "address1",
+    "address2",
+    "city",
+    "state",
+    "zip",
+    "country",
+    "contact_prefix",
+    "contact_phone",
+    "contact_email",
+)
+"""The same of LD-203, whose ``contact_name`` is there."""
+
+
+def _absent(names: Iterable[str], **renamed: str) -> str:
+    """``absent_fields``: the columns ``names``, and ``renamed`` by raw name, of no element.
+
+    Between them they are those that ``dd_scrape`` marks as not in every file: it refuses a file
+    that lacks another.
+    """
+    fields: Mapping[str, str] = {name: name for name in names} | renamed
+    cases: str = ", ".join(f"if({raw} is null, '{field}', null)" for raw, field in fields.items())
+    return f"list_filter([{cases}], lambda c: c is not null) as absent_fields"
+
+
 _ABOUT: Final = """
         f.house_id, f.registrant_name, f.client_name, f.report_year, f.report_period,
         f.is_latest"""
@@ -321,13 +360,15 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(prin_client_zip) as client_principal_zip,
                 tidy(prin_client_zip_ext) as client_principal_zip_ext,
                 tidy(prin_client_country) as client_principal_country,
-                areas(alis) as issue_area_codes,
+                texts(alis) as issue_area_codes,
                 area_names(alis) as issue_area_names,
                 tidy(specific_issues) as specific_issues,
-                tidy(affiliated_url) as affiliated_url, {_FORM_ENDS}
+                tidy(affiliated_url) as affiliated_url,
+                {_absent(_CONTACT, conviction_disclosure_indicator="has_convictions")}, {_FORM_ENDS}
             from raw_registrations
         )
         window versions as (partition by {_CLIENT} order by {_FILED})""",  # noqa: S608
+        ("xml_error", *_CONTACT),
     ),
     "reports": Build(
         ("filing_id",),
@@ -374,12 +415,23 @@ BUILDS: Final[Mapping[str, Build]] = {
                 tidy(updates_prin_client_country) as new_client_principal_country,
                 tidy(updates_general_description) as new_client_description,
                 tidy(updates_affiliated_url) as new_affiliated_url,
-                areas(updates_inactive_alis) as removed_issue_area_codes,
-                area_names(updates_inactive_alis) as removed_issue_area_names, {_FORM_ENDS}
+                texts(updates_inactive_alis) as removed_issue_area_codes,
+                area_names(updates_inactive_alis) as removed_issue_area_names,
+                {
+            _absent(
+                _CONTACT,
+                conviction_disclosure_indicator="has_convictions",
+                principal_country="registrant_principal_country",
+                client_govt_entity="is_client_government_entity",
+                updates_affiliated_url="new_affiliated_url",
+                imported="is_imported",
+            )
+        }, {_FORM_ENDS}
             from raw_reports
         )
         window versions as (partition by {_CLIENT}, report_year, report_period order by {_FILED})
         """,  # noqa: S608
+        ("xml_error", *_CONTACT),
     ),
     "activity_lobbyists": Build(
         ("filing_id", "activity_no", "lobbyist_no"),
@@ -437,9 +489,10 @@ BUILDS: Final[Mapping[str, Build]] = {
             select f.filing_id, i.activity_no, {_ABOUT},
                 tidy(a.issue_area_code) as issue_area_code,
                 area_name(a.issue_area_code) as issue_area_name,
-                nullif(array_to_string(list_filter(
-                    list_transform(a.specific_issues, lambda d: tidy(d)), lambda d: d is not null
-                ), chr(10) || chr(10)), '') as specific_issues,
+                nullif(array_to_string(texts(a.specific_issues), chr(10) || chr(10)), '')
+                    as specific_issues,
+                if(len(texts(a.specific_issues)) > 1, texts(a.specific_issues), [])
+                    as specific_issues_texts,
                 tidy(a.foreign_entity_issues) as foreign_entity_interest,
                 coalesce(e.is_house_contacted, false) as is_house_contacted,
                 coalesce(e.is_senate_contacted, false) as is_senate_contacted,
@@ -568,9 +621,9 @@ BUILDS: Final[Mapping[str, Build]] = {
                 {_SIGNED},
                 ticked(certifiedcontent) as is_certified,
                 ticked(no_contributions) as is_no_contributions,
-                list_filter(list_transform(pacs, lambda p: tidy(p.name)), lambda n: n is not null)
-                    as pac_names,
+                texts(list_transform(pacs, lambda p: p.name)) as pac_names,
                 tidy(comments) as comments,
+                {_absent(_FILER, contact_name="contact_name", zipext="zip_ext")},
                 xml_error, error_elements as misnamed_elements, {_CARRIED}
             from raw_contribution_reports
         )
@@ -579,6 +632,7 @@ BUILDS: Final[Mapping[str, Build]] = {
                 report_period
             order by {_FILED}
         )""",  # noqa: S608
+        ("xml_error", "zip_ext", *_FILER),
     ),
     "contributions": Build(
         ("filing_id", "contribution_no"),

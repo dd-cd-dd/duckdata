@@ -139,9 +139,10 @@ _ZIPS: Final[Mapping[str, Mapping[str, bytes]]] = {
             report_type="Q3",
             signed_date="10/19/2026 4:05:06 PM",
             income="40000.0",
+            contact_email="ann@smithlee.example",
             alis=_BLANK
             + _activity("TAX", "H.R. 1", "U.S. SENATE,,Energy, Dept of", _lobbyist("Ann", "Lee")),
-        ),
+        ).replace(b"<contact_phone></contact_phone>", b""),
         # an amendment with a character XML has no place for
         "300000003.xml": _filing(
             "LOBBYINGDISCLOSURE2",

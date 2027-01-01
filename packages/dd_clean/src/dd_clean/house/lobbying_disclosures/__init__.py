@@ -150,7 +150,9 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
         path: str = table("data", NAME, name)
         declared: pl.Schema = pl.DataFrame(con.sql(f"from {path} limit 0")).schema
         tables[name] = Table(path, nw.Schema.from_polars(declared), made.key)
-        built[path] = stage(con, tables[name], made.select)
+        # a lake with some of the ZIPs may have no filing of a form, or none that lists an item
+        rowless: bool = name != "source_files"
+        built[path] = stage(con, tables[name], made.select, sparse=made.sparse, rowless=rowless)
         staged: pl.Schema = pl.DataFrame(con.sql(f"from {name} limit 0")).schema
         if staged != declared:
             raise ValueError(f"{path}: the migration has {declared}, the build {staged}")

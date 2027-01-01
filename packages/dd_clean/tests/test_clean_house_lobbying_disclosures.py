@@ -65,10 +65,13 @@ def test_a_blank_line_of_the_form_is_no_row(lake: Execute) -> None:
     assert found("select issue_area_codes, issue_area_names from registrations") == [
         (["TAX", "HCR"], ["Taxation/Internal Revenue Code", "Health Issues"])
     ]
-    assert found("select activity_no, lobbyists, specific_issues from activities order by all") == [
-        (1, 1, "H.R. 1"),
-        (1, 1, "H.R. 1\n\nS. 2"),
-        (2, 1, "H.R. 1"),
+    assert found(
+        "select activity_no, lobbyists, specific_issues, specific_issues_texts "
+        "from activities order by all"
+    ) == [
+        (1, 1, "H.R. 1", []),
+        (1, 1, "H.R. 1\n\nS. 2", ["H.R. 1", "S. 2"]),
+        (2, 1, "H.R. 1", []),
     ]
 
 
@@ -112,6 +115,24 @@ def test_filings_that_are_lost_leave_the_tables_as_they_were(
         cli.app(["house", "build", "lobbying_disclosures"])
     assert says in "".join([*logs, str(stopped.value)])
     assert found("select filing_id, income_usd from reports order by all") == before
+
+
+def test_a_contact_the_house_withholds_is_told_from_one_not_given(lake: Execute) -> None:
+    contacts = (
+        "select contact_phone, contact_email, absent_fields from reports "
+        "where house_document_id = 300000002"
+    )
+    assert built(contacts) == [(None, "ann@smithlee.example", ["contact_phone"])]
+    lake(
+        "update lake.raw.house.lobbying_disclosures.reports set contact_email = null"
+    )  # the only one there was
+    assert built(contacts) == [(None, None, ["contact_phone", "contact_email"])]
+
+
+def test_some_of_the_zips_are_built_alone(lake: Execute) -> None:
+    lake("delete from lake.raw.house.lobbying_disclosures.archives where filename like 'LD/%'")
+    assert built("select count(*) from contribution_reports") == [(2,)]
+    assert found("select count(*) from reports") == [(0,)]
 
 
 def test_a_zip_says_which_filings_it_has_lost(lake: Execute) -> None:
