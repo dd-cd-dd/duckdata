@@ -13,11 +13,12 @@ export const ERAS = [1950, 1960, 1970, 1980, 1990, 2000, 2010, RECENT].map((from
 
 /**
  * One row per (industry, calendar month), averaged over the window's full years: total nonfarm and a
- * partition of it. Every level-3 sector published in every month of the window is a row; each
- * supersector keeps a row for what its shown sectors leave out (all of it when none is shown),
- * dropped when they add up to it within 0.1%. So before BLS published all of a supersector's sectors
- * (state and local government from 1955, transportation 1972, most others 1990) its remainder stands
- * in. The window starts a month early, so January has a change from the December before.
+ * partition of it. Every level-3 sector published by the window's first January is a row (BLS
+ * publishes a series up to the newest month or not at all); each supersector keeps a row for what
+ * its shown sectors leave out (all of it when none is shown), dropped when they add up to it within
+ * 0.1%. So before BLS published all of a supersector's sectors (state and local government from
+ * 1955, transportation 1972, most others 1990) its remainder stands in. The window starts a month
+ * early, so January has a change from the December before.
  */
 const readMonths = (from: number) => {
   const end = from === RECENT ? "" : ` and date < DATE '${String(from + 10)}-01-01'`;
@@ -37,41 +38,33 @@ const readMonths = (from: number) => {
     adjustedChange: Float64;
     /** The window's last full year. */
     last: Int32;
-  }>(`with w as (
-  select industry_code as code, date,
-    any_value(industry_name) as name, any_value(display_level) as level,
-    any_value(supersector_industry_code) as parent,
+  }>(`with sectors as (
+  select industry_code as code, industry_name as name, display_level as level,
+    supersector_industry_code as parent, date,
     sum(employment) filter (where not seasonally_adjusted) as nsa,
     sum(employment) filter (where seasonally_adjusted) as sa
   from lake.data.bls.ces.monthly
   where date >= DATE '${String(from - 1)}-12-01'${end} and display_level in (0, 2, 3)
-  group by industry_code, date
+  group by code, name, level, parent, date
   qualify year(date) < year(max(date) over () + interval 1 month)
-), whole as (
-  select code from w where year(date) >= ${String(from)}
-  group by code having count(*) = (select count(distinct date) from w where year(date) >= ${String(from)})
-), kids as (
-  select parent, date, sum(nsa) as nsa, sum(sa) as sa
-  from w semi join whole using (code) where level = 3 group by all
-), series as (
-  select code, name, false as rest, date, nsa, sa, nsa as outer_nsa
-  from w semi join whole using (code) where level in (0, 3)
-  union all
-  select w.code, name, k.parent is not null, w.date,
-    w.nsa - coalesce(k.nsa, 0), w.sa - coalesce(k.sa, 0), w.nsa
-  from w left join kids k on k.parent = w.code and k.date = w.date
-  where level = 2
-), d as (
-  select *, nsa - lag(nsa) over p as nsa_change, sa - lag(sa) over p as sa_change
-  from series window p as (partition by code order by date)
+    and (level < 3 or min(date) over (partition by code) <= DATE '${String(from)}-01-01')
+), shown as (
+  select s.code, s.name, s.date, s.nsa as whole, count(kid.code) > 0 as rest,
+    s.nsa - coalesce(sum(kid.nsa), 0) as nsa, s.sa - coalesce(sum(kid.sa), 0) as sa
+  from sectors s
+  left join sectors kid on kid.level = 3 and kid.parent = s.code and kid.date = s.date
+  group by s.code, s.name, s.date, s.nsa, s.sa
+), changes as (
+  select *, nsa - lag(nsa) over past as nsa_change, sa - lag(sa) over past as sa_change
+  from shown window past as (partition by code order by date)
 )
-select code, any_value(name) as name, bool_or(rest) as rest, (month(date) - 1)::int as month,
+select code, name, rest, (month(date) - 1)::int as month,
   avg(nsa / sa - 1) as gap, avg(nsa - sa) as jobs,
   avg(nsa_change) as rawChange, avg(sa_change) as adjustedChange,
-  (select max(year(date)) from w)::int as last
-from d where year(date) >= ${String(from)}
-group by code, month
-having min(abs(nsa) / outer_nsa) > 0.001
+  max(year(date))::int as last
+from changes where year(date) >= ${String(from)}
+group by all
+having min(abs(nsa) / whole) > 0.001
 order by code, month`);
 };
 
