@@ -26,7 +26,7 @@
 </script>
 
 <Frame
-  title="The first jobs number rests on less of the sample than in 2015"
+  title="The share of the sample behind the first jobs number peaked in 2015"
   deck="Share of the survey's sample in by the first print and by each revision, 12-month averages; the thin line is the monthly first print. Below, private employers' monthly response rate, which counts refusals as part of the sample."
   {load}
   what="the survey's collection rates"

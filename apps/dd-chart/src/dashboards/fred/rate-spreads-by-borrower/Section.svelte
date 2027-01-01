@@ -10,7 +10,7 @@
 </script>
 
 <Frame
-  title="The premium for a low credit score has shrunk since 2019"
+  title="The premium for a low credit score shrank after 2019"
   deck="How far 30-year fixed mortgage rates sit above or below a benchmark (conforming loan, score 740 or more, at least 20% down), in basis points (0.01 percentage point), quarterly averages."
   {load}
   what="Optimal Blue's daily mortgage rates"

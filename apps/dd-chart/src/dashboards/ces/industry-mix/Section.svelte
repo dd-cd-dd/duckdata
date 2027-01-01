@@ -10,7 +10,7 @@
 </script>
 
 <Frame
-  title="Manufacturing has gone from the largest employer to the sixth"
+  title="Manufacturing, once the largest employer, has been passed by sector after sector"
   deck="Jobs by supersector, annual averages. Dots: another sector passes manufacturing."
   {load}
   what="annual jobs by supersector"
