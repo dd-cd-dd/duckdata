@@ -19,6 +19,7 @@ import pytest
 from pdfs import pdf
 from seed_house_financial_disclosures import RAW as RAW_HOUSE_FINANCIAL_DISCLOSURES
 from seed_senate_financial_disclosures import RAW as RAW_SENATE_FINANCIAL_DISCLOSURES
+from seed_house_gift_travel import RAW as RAW_HOUSE_GIFT_TRAVEL
 
 from dd_clean._lake import Declared
 from dd_clean.orcl.rcl._raw import RAW as RCL
@@ -965,6 +966,7 @@ def raw_lake(
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
                 *RAW_HOUSE_FINANCIAL_DISCLOSURES.items(),
                 *RAW_SENATE_FINANCIAL_DISCLOSURES.items(),
+                *RAW_HOUSE_GIFT_TRAVEL.items(),
                 *RAW_RCL.items(),
                 *((table("raw", "gleif.golden_copy", n), df) for n, df in RAW_GLEIF.items()),
                 *((table("raw", "gleif.code_lists", n), df) for n, df in RAW_CODE_LISTS.items()),
