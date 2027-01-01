@@ -26,9 +26,11 @@ builds as Arrow, never as Python objects.
   column-checked. The FRED metadata builds (`fred/_meta_*.py`) are narwhals expressions over those frames, compiled to
   SQL and run by DuckDB, collected once.
 - **[polars](https://pola.rs/) does the rest of the wrangling** (`dd_clean/_polars.py`): the BLS, FRED observations,
-  HMDA, lobbyist register, House and Senate builds are polars, and every check is polars too. GLEIF and the House's
-  lobbying filings alone are built and checked in DuckDB SQL, over temp tables: the Golden Copy's nine tables are one
-  snapshot, which takes 12 GB as frames, the lobbying filings' twelve another, and the code lists share the checks.
+  HMDA, lobbyist register and most House and Senate builds are polars, and every check is polars too. GLEIF, the
+  House's lobbying filings and the lists of Members alone are built and checked in DuckDB SQL, over temp tables
+  (`stage` and `swap` in `dd_clean/_sql.py`): the Golden Copy's nine tables are one snapshot, which takes 12 GB as
+  frames, the lobbying filings' twelve another, the tables of both chambers' Members two more, and the code lists
+  share the checks.
   `read` pushes a build's projection and row filter, and the choice of each unit's current landing
   (`duckdata.current`), into DuckDB's scan of the lake and hands the rows over as an Arrow stream; `replace` streams the
   built rows back as Arrow batches and swaps them for the rows they supersede in one transaction; `replace_together`

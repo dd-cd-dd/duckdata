@@ -17,7 +17,7 @@ import polars as pl
 
 from dd_clean._lake import Table
 from dd_clean._polars import refuse, snapshot
-from dd_clean.gleif._write import stage, swap
+from dd_clean._sql import stage, swap
 from dd_flock import lakes
 from dd_flock.staging import transaction
 from duckdata import LINEAGE, SOURCED_AT, current, tables

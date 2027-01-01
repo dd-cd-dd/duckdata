@@ -18,7 +18,7 @@ from loguru import logger
 
 from dd_clean._lake import Table
 from dd_clean._polars import refuse, snapshot
-from dd_clean.gleif._write import stage, swap
+from dd_clean._sql import stage, swap
 from dd_clean.house.lobbying_disclosures._tables import BUILDS, MACROS, Build
 from dd_flock.staging import transaction
 from dd_scrape.house.lobbying_disclosures._forms import FORMS, FormName, Value, read, schema
