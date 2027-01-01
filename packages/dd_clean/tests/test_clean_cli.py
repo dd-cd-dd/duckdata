@@ -75,13 +75,34 @@ def test_a_dataset_built_whole_is_one_line_of_builds(
             "orcl.rcl": fails,
         },
     )
-    with pytest.raises(SystemExit, match=r"^1 of 2 tables failed: golden_copy$"):
+    with pytest.raises(SystemExit, match=r"^1 of 2 datasets failed: golden_copy$"):
         app("build")
     assert "a bad row" in logs[-1]
     assert capsys.readouterr().out.split() == ["lake.data.gleif.code_lists.roles", "3", "rows"]
     app("build code_lists", result_action="return_value")
     with pytest.raises(SystemExit, match=r"^gleif has no dataset rcl: golden_copy, code_lists$"):
         app("build rcl")
+
+
+@pytest.mark.usefixtures("lake")
+def test_what_a_build_leaves_on_its_connection_does_not_reach_the_next(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def leaves(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+        con.execute("create temp macro day(sent) as 99")
+        return {"lake.data.gleif.golden_copy.entities": 1}
+
+    def asks(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
+        [(day,)] = con.sql("select day(date '2026-05-17')").fetchall()
+        return {"lake.data.gleif.code_lists.roles": day}
+
+    app = cli.whole("gleif", {"gleif.golden_copy": leaves, "gleif.code_lists": asks})
+    app("build", result_action="return_value")
+    assert capsys.readouterr().out.split()[-3:] == [
+        "lake.data.gleif.code_lists.roles",
+        "17",
+        "rows",
+    ]
 
 
 @pytest.mark.usefixtures("lake")

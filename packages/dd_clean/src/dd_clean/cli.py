@@ -540,13 +540,20 @@ def whole(source: str, builds: Mapping[KnownDatasetName, Build]) -> App:
         if unknown := sorted(set(datasets) - set(of)):
             sys.exit(f"{source} has no dataset {', '.join(unknown)}: {', '.join(of)}")
 
-        def one(con: duckdb.DuckDBPyConnection, dataset: str) -> None:
-            for name, rows in of[dataset](con).items():
-                _wrote(name, rows)
+        def one(dataset: str) -> None:
+            # a connection of its own: a build may leave settings, macros and temp tables on it
+            with open_lake("write") as con:
+                for name, rows in of[dataset](con).items():
+                    _wrote(name, rows)
 
         todo: list[str] = chosen(datasets, list(of))
         scopes = [f"lake.{layer}.{source}.{dataset}" for dataset in todo for layer in LAYERS]
-        _each("write", scopes, todo, one)
+        with _lake("read", scopes):
+            pass  # a file missing of any ends it before the first is built
+        try:
+            _tried("datasets", {dataset: dataset for dataset in todo}, one)
+        except ValueError as e:
+            sys.exit(str(e))
 
     sub: App = App(
         name=source, help=f"Read lake.raw.{source} (from dd-scrape), write lake.data.{source}."
