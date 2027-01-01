@@ -24,17 +24,14 @@ export const loadSurvey = () =>
     a3: Nullable;
     /** a1 averages 11 months or more, so it can be the peak. */
     full: Bool;
-  }>(`with rates as (
-  select date, collection_rate_first_closing_pct as c1, collection_rate_second_closing_pct as c2,
-    collection_rate_third_closing_pct as c3, private_response_rate_third_closing_pct as rr
-  from lake.data.bls.ces.collection_rates
-)
-select (year(date) * 12 + month(date) - 1)::int as month, c1, c2, c3, rr,
+  }>(`select (year(date) * 12 + month(date) - 1)::int as month,
+  collection_rate_first_closing_pct as c1, collection_rate_second_closing_pct as c2,
+  collection_rate_third_closing_pct as c3, private_response_rate_third_closing_pct as rr,
   if(count(c1) over past >= 6 and count(c1) over rest > 0, avg(c1) over past, null) as a1,
   if(count(c2) over past >= 6 and count(c2) over rest > 0, avg(c2) over past, null) as a2,
   if(count(c3) over past >= 6 and count(c3) over rest > 0, avg(c3) over past, null) as a3,
   count(c1) over past >= 11 as "full"
-from rates
+from lake.data.bls.ces.collection_rates
 window past as (order by date range between interval 11 month preceding and current row),
   rest as (order by date rows between current row and unbounded following)
 order by date`);
