@@ -6,7 +6,7 @@ Raw lake tables: six in `duckdata.raw.house.financial_disclosures`, each ending 
 
 **Modes:** `--from-scratch` and `--if-changed`, for all PDFs or those of a folder, a folder's year or one filing: `just scrape --if-changed house financial_disclosures [ptr-pdfs | financial-pdfs/2020 | ptr-pdfs/2024/20024612]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). `--resume` goes on with a run that stopped.
 
-One record is one filing with the Clerk: an annual, new-filer, candidate, termination, amendment, extension or periodic transaction report (PTR), or a notice. The law is [title I of the Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13103) of 1978; the [STOCK Act](https://www.govinfo.gov/content/pkg/PLAW-112publ105/html/PLAW-112publ105.htm) added PTRs from July 2012. The Senate has a system of its own, researched [below](#senate-efd-not-collected) and not collected.
+One record is one filing with the Clerk: an annual, new-filer, candidate, termination, amendment, extension or periodic transaction report (PTR), or a notice. The law is [title I of the Ethics in Government Act](https://www.law.cornell.edu/uscode/text/5/13103) of 1978; the [STOCK Act](https://www.govinfo.gov/content/pkg/PLAW-112publ105/html/PLAW-112publ105.htm) added PTRs from July 2012. The Senate has a system of its own, a [dataset of its own](../senate/EFD_financial_disclosure_reports.md) here.
 
 | Table | What | Source | Rows, 2026-12-31 |
 |---|---|---|---:|
@@ -24,6 +24,7 @@ One record is one filing with the Clerk: an annual, new-filer, candidate, termin
 - **No list is whole.** The index lacks 990 PDFs that a search names, 978 of them PTRs of 2012 and 2013; the searches lack 557 of the index. So all three are read ([how they differ](../../knowledge-base/house/financial_disclosures/coverage_and_gaps.md#three-lists-that-disagree)).
 - **The contents are in the PDFs only,** a third of them scans without text ([how to read them](../../knowledge-base/house/financial_disclosures/reading_the_pdfs.md)). Amounts are [bands](../../knowledge-base/house/financial_disclosures/schedules_and_value_bands.md#value-bands).
 - **PTRs leave trades out:** funds, ETFs, real property and more ([list](../../knowledge-base/house/financial_disclosures/periodic_transaction_reports.md#what-is-reported)). Candidates file none.
+- **Trips are listed without their cost** (Schedule H). Those that private sponsors paid for are also filed [one by one](../../knowledge-base/house/gift_travel/rules_and_deadlines.md#trips-that-are-filed-elsewhere), cost included.
 - **Records may go.** By [law](https://www.law.cornell.edu/uscode/text/5/13107) reports are destroyed 6 years after a Member leaves, 6 years after receipt for others, 1 year after a losing candidacy. The Clerk still lists and serves filings of 2008.
 - **No identifier of a person,** only name, state and district ([joins](../../knowledge-base/house/financial_disclosures/identifiers_and_joins.md#people)).
 
@@ -72,7 +73,7 @@ All on `disclosures-clerk.house.gov`; the asset codes are on `fd.house.gov`. No 
 | Lists and PDFs | None needed | Free | Nothing | All that is collected |
 | [Written application](https://www.law.cornell.edu/uscode/text/5/13107) for staff reports | Legislative Resource Center, B81 Cannon, (202) 226-5200 | Copies may carry a reproduction or mailing fee; no price found | Name, occupation, address, whom you act for, and that you know the prohibited uses. The application is public | Staff reports, kept 6 years. By mail or email: unverified |
 
-`disclosures-clerk.house.gov` has no `robots.txt`. The Senate's use agreement is [below](#senate-keys).
+`disclosures-clerk.house.gov` has no `robots.txt`.
 
 ### Not collected
 
@@ -136,67 +137,7 @@ Where no filing date is known (711 index rows, and the 990 PDFs only a search na
 
 `dd_as_at_date` of the index is that of the ZIP, rebuilt daily, not of the row.
 
-## Senate eFD (not collected)
-
-Found through the [Senate eFD](https://efdsearch.senate.gov/search/home/). Not in the lake. Senators, candidates for the Senate, officers and senior staff file with the Secretary of the Senate, under the same law and the same [policy](#policy). Everything on the Senate in this file is in this section.
-
-### Senate coverage
-
-- **Online, Senators and candidates only,** by the same 2013 law. Received since 2012-01-01.
-- **Records expire.** The [Senate](https://efdsearch.senate.gov/search/home/) says it applies the 6-year and 1-year limits online, so save its reports early.
-- **Bands:** the Senate uses "None (or less than $1,001)" for the lowest.
-- **PTRs leave trades out.** They cover trades over $1,000. The [Senate](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf) (p. 43) excludes real property, certificates of deposit, trades inside the family, Treasury securities and money market funds.
-- **Identifiers.** No Bioguide ID; search rows give only name and office. E-filed PTRs and annual reports have a `Ticker` column for transactions.
-
-### Senate links
-
-| Link | Why |
-|---|---|
-| [Senate eFD](https://efdsearch.senate.gov/search/home/) | Senate search, behind a one-checkbox agreement. Needs the [US proxy](../../../infra/README.md) |
-| [Senate instructions, CY 2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf) | The counterpart of the House guide (March 2026): Parts 1 to 10 field by field, PTR rules, deadlines, amendments, public access. Needs the US proxy |
-| [Senate Ethics](https://www.ethics.senate.gov/ethicsrules/financialdisclosure/) | Rules, FAQs and guidance notices. Needs the US proxy |
-| [Senate Office of Public Records](https://www.senate.gov/legislative/Public_Disclosure/financial-disclosure.htm) | Holds the Senate reports, staff ones included: who files, phone and email. Needs the US proxy |
-| [Senators, XML](https://www.senate.gov/general/contact_information/senators_cfm.xml) | Current Senators with name, state and `bioguide_id`. Answers directly |
-| [senate-stock-watcher-data](https://github.com/timothycarambat/senate-stock-watcher-data) | Senate trades as JSON; last push 2021-03-16; scanned filings have no trades |
-
-### Senate access
-
-Workable through the [US proxy](../../../infra/README.md) once the use agreement is submitted. A JSON endpoint lists every report, and reports filed online open as HTML pages, not PDFs. There is no bulk file, and no API documentation was found.
-
-| Channel | Result | Notes |
-|---|---|---|
-| [Senate eFD home](https://efdsearch.senate.gov/search/home/) | 200 via the US proxy | The agreement form: `POST` to the same address with `prohibition_agreement=1` and the page's `csrfmiddlewaretoken`. Without it, [search](https://efdsearch.senate.gov/search/) and report addresses redirect here |
-| Senate report list | JSON, after the agreement | `POST /search/report/data/` with header `X-CSRFToken` (from the `csrftoken` cookie) and DataTables paging (`start`, `length`, `order[0][column]`; at most 100 rows whatever `length` asks). Filters: `report_types` and `filer_types` (lists such as `[11]`), `submitted_start_date`, `submitted_end_date`, `candidate_state`, `senator_state`, `first_name`, `last_name`. Rows: first name, last name, office, linked title, date. 5,745 reports on 2026-12-31, filed 2012-01-13 to 2026-12-30: 3,924 by Senators, 1,300 by former Senators, 521 by candidates. Paging can skip rows (see Difficulties). Working [code](https://raw.githubusercontent.com/0jc1/carney/main/src/carney/sources/congress/senate/efd.py) by a third party, not run here |
-| Senate online reports | HTML, after the agreement | `/search/view/annual/{id}/` (2,035 rows: annual, candidate, new filer, termination): Parts 1 to 10 as headed tables. `/search/view/ptr/{id}/` (1,843): one table of trades with `Transaction Date`, `Owner`, `Ticker`, `Asset Name`, `Asset Type`, `Type`, `Amount`, `Comment`, the same in all 8 opened, 2014 to 2026. `/search/view/extension-notice/{regular or generic}/{id}/` (752). The first are from 2014 |
-| Senate paper reports | GIF page images, after the agreement | `/search/view/paper/{id}/` (1,115 rows, all of those from 2012 and 2013), images on `efd-media-public.senate.gov`; needs OCR. 605 are PTRs. The one image tried opened without the proxy or a session (213 KB) |
-
-Senate filter codes: `report_types` 7 annual, 11 PTR, 10 extension, 14 blind trust, 15 other; `filer_types` 1 Senator, 4 candidate, 5 former Senator.
-
-- **Senate paging skips rows**: reports with the same date have no fixed order, so pages of 100 repeat some and drop as many. One pass by date returned 5,745 rows but only 5,729 reports; another by last name, in date windows, supplied the missing 16. Merge two sort orders on the report link until the distinct count equals `recordsTotal`.
-- **Senate refusals**: one report page in about 100 requests through the proxy was refused, then opened on every retry. Retry before stopping.
-- **Amendments** are in the titles: `(Amendment 1)`.
-
-### Senate keys
-
-| What | Where | Cost | Asks for | Unlocks |
-|---|---|---|---|---|
-| Senate use agreement | [eFD home page](https://efdsearch.senate.gov/search/home/) | Free | One checkbox, no personal details. Accepted for this project on 2026-12-31 (commit `3d93a4f`) | Search and reports, per session: keep the `sessionid` cookie. One still worked after 30 minutes; the limit is unverified |
-| [Written application](https://www.law.cornell.edu/uscode/text/5/13107) for staff reports | Office of Public Records, 144 Hart, (202) 224-0322 | As in the House | As in the House | Staff reports, kept 6 years |
-
-### Senate updates
-
-| Aspect | Detail |
-|---|---|
-| Update frequency | Newest report on 2026-12-31 was dated 2026-12-30; schedule unverified |
-| Revised in place | An amendment is a new filing beside the original |
-| Removed | Taken down 6 years after a Senator leaves, 1 year after a candidacy ends |
-| Size | Unverified |
-
-Observed 2026-12-31. The eFD has no `robots.txt`.
-
 ## Updates and revisions
-
-House only; the Senate's are [above](#senate-updates).
 
 | Aspect | Detail |
 |---|---|

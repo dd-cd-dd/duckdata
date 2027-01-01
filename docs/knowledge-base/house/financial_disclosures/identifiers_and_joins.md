@@ -53,7 +53,7 @@ The Clerk's [list of Members](https://clerk.house.gov/xml/lists/MemberData.xml) 
 
 ## The Senate
 
-The Senate keeps its own system with other forms, ids and search ([sourcing](../../../sourcing/house/FD_financial_disclosure_reports.md#senate-efd-not-collected)). A Member who moved there has reports in both, joined by name only. Type [`E`](filing_types.md#notices) marks most such moves, with the date. The bands, schedules and the law are the same; the lists of what a PTR leaves out [differ](../../../sourcing/house/FD_financial_disclosure_reports.md#senate-coverage).
+The Senate keeps its own system with other forms, ids and search ([its own dataset](../../senate/financial_disclosures/README.md)). A Member who moved there has reports in both, joined by name only. Type [`E`](filing_types.md#notices) marks most such moves, with the date. The bands, schedules and the law are the same; the lists of what a PTR leaves out [differ](../../senate/financial_disclosures/periodic_transactions.md#what-must-be-reported).
 
 ## Gift travel
 

@@ -64,7 +64,7 @@ None needed.
 | What bears the 1,162 [page numbers of no listed filing](../../knowledge-base/senate/gift_travel/coverage_and_quality.md#the-page-stamps-count-what-is-missing) | Not in the index, so there is no address to ask for. The same office is the one to ask |
 | Text of the PDFs | They are scans. Reading them takes OCR, which has not been run |
 | Blank forms, regulations | Linked from the knowledge base; they change seldom |
-| Reimbursed travel in financial disclosures | Another system, [eFD](../house/FD_financial_disclosure_reports.md) |
+| Reimbursed travel in financial disclosures | Another dataset, [eFD](EFD_financial_disclosure_reports.md) |
 
 ## Format
 

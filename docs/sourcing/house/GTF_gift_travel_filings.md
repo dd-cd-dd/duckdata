@@ -41,12 +41,7 @@ Which trips are filed at all, and which go elsewhere: [coverage](../../knowledge
 
 The Ethics Committee's rules, forms and reports are listed in the [knowledge base](../../knowledge-base/house/gift_travel/README.md#references).
 
-The Senate's counterpart, a dataset of its own:
-
-| Link | Why |
-|---|---|
-| [Senate travel page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | Due 30 days after the trip, kept online up to four years. Needs the [US proxy](../../../infra/README.md) |
-| [Senate ZIP](https://giftrule-disclosure.senate.gov/media/giftruledownloads/giftruledata.zip) | Answers directly: one XML of 1,992 filings, with date received and PDF address, without sponsor or destination |
+The Senate has its own database, [collected apart](../senate/GRT_gift_rule_travel_filings.md). Filings there are due 30 days after the trip and stay online up to four years, and its index has neither sponsor nor destination. The two are compared [here](../../knowledge-base/senate/gift_travel/rules_and_deadlines.md#against-the-house).
 
 ## Access
 
