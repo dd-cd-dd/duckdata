@@ -1,24 +1,31 @@
 """Members of Congress by Bioguide ID, into ``lake.raw.house.members``: today's and the past's.
 
-Four parts, each a task and a transaction of its own:
+Five parts, each a task:
 
 - ``lists``, the Clerk's XML of the current Congress and of Members-elect, and its committee sheet;
 - ``directory``, GPO's records of the Congressional Directory, which name the Members of both
   chambers from the 105th Congress to the 117th;
 - ``roll_calls``, the roster of the first House roll call of each month and the last of each year;
-- ``documents``, the Clerk's lists that are PDFs, and the Directories whose record names nobody.
+- ``documents``, the Clerk's lists that are PDFs or pages, every volume of the Congressional
+  Directory, and the Biographical Directory of 1774 to 2005 in print;
+- ``records``, the Members whom GPO's records of committee hearings to 1994, and of an issue of the
+  Congressional Record a month since, name.
 
-The Biographical Directory itself, bioguide.congress.gov, is not asked: its robots.txt refuses us.
+The Biographical Directory online, bioguide.congress.gov, is not asked: its robots.txt refuses us.
 See ``docs/sourcing/house/MEM_member_lists.md``.
 """
 
 import io
 import json
 import re
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Collection, Iterable, Mapping
 from datetime import date
+from itertools import batched
+from pathlib import Path
 from typing import Final, Literal, get_args
 from xml.etree import ElementTree as ET
+from xml.etree.ElementTree import Element
 
 import niquests
 import polars as pl
@@ -28,6 +35,7 @@ from dd_scrape._documents import land_documents
 from dd_scrape._member_lists import (
     SESSION,
     Listed,
+    Page,
     changed,
     documents,
     fetch,
@@ -40,7 +48,7 @@ from dd_scrape._run import Dataset, Landed, Mode, Run, Subset, Task, landed
 from duckdata import SOURCED_AT, current, open_lake
 from duckdata.registry import table
 
-type Part = Literal["lists", "directory", "roll_calls", "documents"]
+type Part = Literal["lists", "directory", "roll_calls", "documents", "records"]
 """What a task lands, and its subset token."""
 
 PARTS: Final[tuple[Part, ...]] = get_args(Part.__value__)
@@ -60,8 +68,16 @@ OLDER_PDFS: Final = (
     "member_info/UTTD-119.pdf",
 )
 """The same of the PDFs; those of earlier Congresses are gone."""
+PAGES: Final = ("Members/ViewVacancies", "Members/ViewMemberOaths")
+"""Tabs of the Members page with dates the XML lacks: of a special election, of the secrecy oath."""
+BIOGRAPHIES: Final = "GPO-CDOC-108hdoc222"
+"""The Biographical Directory of the United States Congress, 1774-2005, printed 2005-01-03."""
 FIRST_ROLL_CALLS: Final = 1990
 """The first year whose roll calls the Clerk serves."""
+LAST_HEARINGS: Final = 1994
+"""The last year whose hearings are read: the Congressional Record online begins with it."""
+BATCH: Final = 500
+"""Records to a transaction, some ten minutes of asking."""
 LAST_ROLL: Final = 999
 """The Clerk lists and links rolls of four digits, 1000 to 1186 of 2007, but answers a 404."""
 
@@ -306,6 +322,35 @@ DIRECTORY_MEMBER_SAME: Final[Mapping[str, str | None]] = {
     "name/description": "United States Congress Member",
 }
 
+RECORD: Final[Mapping[str, str]] = {
+    ":extension/:accessId": "package_id",
+    ":extension/:collectionCode": "collection",
+    ":titleInfo/:title": "title",
+    ":titleInfo/:partNumber": "part_number",
+    ":originInfo/:dateIssued": "date_issued",
+    ":extension/:docClass": "doc_class",
+    ":extension/:chamber": "chamber",
+    ":extension/:congress": "congress",
+    ":extension/:session": "session",
+    ":physicalDescription/:extent": "pages",
+    ":location/:url[@displayLabel='PDF rendition']": "pdf_url",
+}
+"""By its path, ``:`` for the namespace; whatever more a record has, its ``extension`` keeps."""
+MENTION: Final[Mapping[str, str]] = {
+    "@bioGuideId": "bioguide_id",
+    "@authorityId": "authority_id",
+    "@gpoId": "gpo_id",
+    "@chamber": "chamber",
+    "@congress": "congress",
+    "@party": "party",
+    "@state": "state",
+    "@role": "role",
+    "name[parsed]": "name_parsed",
+    "name[authority-fnf]": "name_first_last",
+    "name[authority-lnf]": "name_last_first",
+}
+MENTION_OPTIONAL: Final = frozenset(MENTION.values()) - {"congress", "role"}
+
 ROLL_CALL: Final[Mapping[str, str]] = {
     "majority": "majority",
     "committee": "committee",
@@ -458,6 +503,22 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
     return done
 
 
+def sitemap(collection: str, into: Path, years: Collection[int] = ()) -> dict[str, str]:
+    """GPO's packages of ``collection`` and when each last changed, of ``years`` or of them all."""
+    index: str = fetch(f"{GPO}/sitemap/{collection}_sitemap_index.xml", into).body.decode()
+    packages: dict[str, str] = {}
+    for url, year in sorted(
+        set(re.findall(rf"<loc>([^<]*/{collection}_(\d{{4}})_sitemap\.xml)</loc>", index))
+    ):
+        if not years or int(year) in years:
+            for package in ET.fromstring(fetch(url, into).body):
+                of = flat(package)
+                packages[of["loc"].rpartition("/")[2]] = of["lastmod"]
+    if not packages:
+        raise ValueError(f"GPO's sitemaps list no {collection}: {index[:200]!r}")
+    return packages
+
+
 def directory(run: Run, mode: Mode) -> list[Landed]:
     """GPO's record of every edition of the Congressional Directory, and the Members they name.
 
@@ -474,16 +535,8 @@ def directory(run: Run, mode: Mode) -> list[Landed]:
             held = frozenset(
                 con.sql(f"select package_id, sitemap_lastmod from {current(editions)}").fetchall()  # noqa: S608
             )
-    index = fetch(f"{GPO}/sitemap/CDIR_sitemap_index.xml", into).body.decode()
-    packages: dict[str, str] = {}
-    for year in sorted(set(re.findall(r"<loc>([^<]*/CDIR_\d{4}_sitemap\.xml)</loc>", index))):
-        for url in ET.fromstring(fetch(year, into).body):
-            of = flat(url)
-            packages[of["loc"].rpartition("/")[2]] = of["lastmod"]
-    if not packages:
-        raise ValueError(f"GPO's sitemaps list no edition: {index[:200]!r}")
     heads, granules, members = list[pl.DataFrame](), list[pl.DataFrame](), list[pl.DataFrame]()
-    for package, lastmod in packages.items():
+    for package, lastmod in sitemap("CDIR", into).items():
         if (package, lastmod) in held:
             continue
         page = fetch(f"{GPO}/metadata/pkg/{package}/mods.xml", into)
@@ -536,6 +589,9 @@ def directory(run: Run, mode: Mode) -> list[Landed]:
             sections.append(row(without(values, GRANULE_SAME), GRANULE, optional=GRANULE_OPTIONAL))
         if not named and 1997 <= issued.year <= 2022:
             raise ValueError(f"{package}: GPO's record names no Member")
+        seats = Counter(m["chamber"] for m in named)
+        if named and (seats["H"] < 435 or seats["S"] < 100):
+            logger.warning(f"{package}: seats vacant, or Members GPO's record leaves out: {seats}")
         heads.append(
             frame([head], EDITION.values(), page, issued)
             .drop("row_no")
@@ -558,12 +614,53 @@ def directory(run: Run, mode: Mode) -> list[Landed]:
     )
 
 
+def roll(name: str, page: Page, year: int, number: int) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """A row of ``roll_calls`` and its rows of ``roll_call_members``.
+
+    ``ValueError`` where the totals are not the roster's, or the roll is another.
+    """
+    root = ET.fromstring(page.body)
+    if (metadata := root.find("vote-metadata")) is None or root.tag != "rollcall-vote":
+        raise ValueError(f"{name}: a <{root.tag}>, no roll call")
+    head = row(
+        {
+            k: v
+            for k, v in flat(metadata, skip=OTHER_TOTALS).items()
+            if k != "vote-totals/totals-by-vote/total-stub"
+        },
+        ROLL_CALL,
+        optional=(*TOTALS, *ROLL_CALL_OPTIONAL),
+    )
+    roster = [
+        row(
+            flat(vote),
+            RECORDED,
+            optional=("name_id", "sort_field", "unaccented_name") if year < 2003 else (),
+        )
+        for vote in root.iterfind("vote-data/recorded-vote")
+    ]
+    counted = [head[t] for t in TOTALS] + [
+        e.text for e in metadata.iterfind("vote-totals/totals-by-candidate/candidate-total")
+    ]
+    total: int = sum(int(count or 0) for count in counted)
+    if not roster or total != len(roster):
+        raise ValueError(f"{name}: totals of {total}, a roster of {len(roster)}")
+    taken: date = date.strptime(head["action_date"] or "", "%d-%b-%Y")
+    in_session: bool = date(year, 1, 1) <= taken < date(year + 1, 1, 4)
+    if not in_session or head["rollcall_num"] != str(number):
+        raise ValueError(f"{name}: roll {head['rollcall_num']} of {taken}")
+    return (
+        frame([head], ROLL_CALL.values(), page, taken, filename=name).drop("row_no"),
+        frame(roster, RECORDED.values(), page, taken, filename=name),
+    )
+
+
 def roll_calls(run: Run, mode: Mode) -> list[Landed]:
     """The roster of the first roll call of each month and of the last of each year.
 
     A Member absent from all of them served for less than a month, between two. ``if-changed``
-    leaves out the rolls the lake holds, and the years it landed after their session.
-    ``ValueError`` where a year's list skips a number, or a roll's totals are not its roster's.
+    leaves out the years it landed after their session, and reads the others again: the Clerk may
+    have corrected a roll. ``ValueError`` where a year's list skips a number, or is another year's.
     """
     calls: str = table("raw", "house.members", "roll_calls")
     if landed(calls, run):
@@ -584,11 +681,15 @@ def roll_calls(run: Run, mode: Mode) -> list[Landed]:
         if year in over:
             continue
         folder: str = f"{CLERK}/evslegacy/{year}"
+        text: str = ""
         try:
-            text: str = fetch(f"{folder}/index.asp", into).body.decode("latin-1")
+            text = fetch(f"{folder}/index.asp", into).body.decode("latin-1")
         except niquests.exceptions.HTTPError as e:
-            if year < run.sourced_at.year or e.response is None or e.response.status_code != 404:
+            if e.response is None or e.response.status_code != 404:
                 raise
+        if f"year={year}&" not in text:  # until its first, the last year's are sent
+            if year < run.sourced_at.year:
+                raise ValueError(f"{folder}: not the roll calls of {year}")
             logger.info(f"{year}: no roll call yet")
             continue
         for more in sorted(set(re.findall(r'(?i)href="(ROLL_\d+\.asp)"', text)), reverse=True):
@@ -607,72 +708,169 @@ def roll_calls(run: Run, mode: Mode) -> list[Landed]:
         firsts: dict[str, int] = {months[n]: n for n in served}
         for number in sorted({*firsts.values(), served[0]}):
             name = f"evs/{year}/roll{number:03}.xml"
-            if name in held:
-                continue
             page = fetch(f"{CLERK}/{name}", into)
-            root = ET.fromstring(page.body)
-            if (metadata := root.find("vote-metadata")) is None or root.tag != "rollcall-vote":
-                raise ValueError(f"{name}: a <{root.tag}>, no roll call")
-            head = row(
-                {
-                    k: v
-                    for k, v in flat(metadata, skip=OTHER_TOTALS).items()
-                    if k != "vote-totals/totals-by-vote/total-stub"
-                },
-                ROLL_CALL,
-                optional=(*TOTALS, *ROLL_CALL_OPTIONAL),
-            )
-            roster = [
-                row(
-                    flat(vote),
-                    RECORDED,
-                    optional=("name_id", "sort_field", "unaccented_name") if year < 2003 else (),
-                )
-                for vote in root.iterfind("vote-data/recorded-vote")
-            ]
-            counted = [head[t] for t in TOTALS] + [
-                e.text for e in metadata.iterfind("vote-totals/totals-by-candidate/candidate-total")
-            ]
-            total: int = sum(int(count or 0) for count in counted)
-            if not roster or total != len(roster):
-                raise ValueError(f"{name}: totals of {total}, a roster of {len(roster)}")
-            taken: date = date.strptime(head["action_date"] or "", "%d-%b-%Y")
-            in_session: bool = date(year, 1, 1) <= taken < date(year + 1, 1, 4)
-            if not in_session or head["rollcall_num"] != str(number):
-                raise ValueError(f"{name}: roll {head['rollcall_num']} of {taken}")
-            heads.append(
-                frame([head], ROLL_CALL.values(), page, taken, filename=name).drop("row_no")
-            )
-            rosters.append(frame(roster, RECORDED.values(), page, taken, filename=name))
+            head, roster = roll(name, page, year, number)
+            heads.append(head)
+            rosters.append(roster)
     if not heads:
         return []
-    return land(
-        run,
-        "house.members",
-        {"roll_calls": pl.concat(heads), "roll_call_members": pl.concat(rosters)},
-        "filename",
+    frames = {"roll_calls": pl.concat(heads), "roll_call_members": pl.concat(rosters)}
+    if mode == "if-changed":
+        frames = changed("house.members", frames, "filename")
+    return land(run, "house.members", frames, "filename")
+
+
+type Tree = dict[str, str | list[Tree]]
+"""An XML element: its ``tag``, its attributes, and its ``text`` or its ``children``."""
+
+
+def tree(e: Element) -> Tree:
+    """``e`` with everything under it, without namespaces."""
+    told: Tree = {"tag": e.tag.rpartition("}")[2], **e.attrib}
+    if len(e):
+        return told | {"children": [tree(child) for child in e]}
+    return told | ({"text": e.text} if e.text else {})
+
+
+def mentions(package: str, page: Page, lastmod: str) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """A row of ``gpo_records`` and its rows of ``gpo_record_members``, each Member as first named.
+
+    The ``extension`` of the first is every element of the record's own, the Members left out.
+    """
+    root = ET.fromstring(page.body)
+    mods: str = root.tag.removesuffix("mods")
+    head: dict[str, str | None] = {
+        column: root.findtext(path.replace(":", mods)) for path, column in RECORD.items()
+    }
+    if head["package_id"] != package or not head["title"] or not head["date_issued"]:
+        raise ValueError(f"{package}: the record is of {head}")
+    issued: date = date.fromisoformat(head["date_issued"])
+    about: list[Tree] = [
+        tree(e)
+        for extension in root.iterfind(f"{mods}extension")
+        for e in extension
+        if e.tag != f"{mods}congMember"
+    ]
+    head |= {
+        "extension": json.dumps(about, ensure_ascii=False),
+        "sitemap_lastmod": lastmod,
+    }
+    named: list[dict[str, str | None]] = []
+    for member in root.iter(f"{mods}congMember"):
+        others = member.findall(f"{mods}name[@type='authority-other']")
+        for name in others:
+            member.remove(name)
+        sent = {path: value for path, value in flat(member, by={"name": "type"}).items() if path}
+        named.append(
+            row(sent, MENTION, optional=MENTION_OPTIONAL)
+            | {"names_other": json.dumps([name.text or "" for name in others], ensure_ascii=False)}
+        )
+    columns = (*MENTION.values(), "names_other")
+    return (
+        frame([head], head, page, issued).drop("row_no"),
+        frame(named, columns, page, issued, package_id=package)
+        .group_by(pl.exclude("row_no"), maintain_order=True)
+        .agg(mentions=pl.len().cast(pl.Int64()))
+        .with_row_index("row_no", 1)
+        .cast({"row_no": pl.Int64()}),
     )
 
 
-def files(run: Run, _: Mode) -> list[Landed]:
-    """The Clerk's PDFs, those it no longer links included, and editions of the Directory.
+def records(run: Run, mode: Mode) -> list[Landed]:
+    """The Members named by GPO's records of hearings and of the Congressional Record.
 
-    Of an edition whose record names no Member, the text GPO made of the volume, or its PDF where
-    there is none. It is asked after when the edition itself has landed anew, or is not held.
+    A hearing's are the committee's members. An issue's are those who spoke or voted that day; read
+    are the middle one of each past month, as its first and last are often without business, and
+    each Congress's opening day. A Member named several times alike is one row. They land newest
+    first, ``BATCH`` to a transaction. ``if-changed`` leaves out those whose sitemap date the lake
+    holds, a resumed run those it has landed. A package listed but not served is logged.
+    """
+    heads, mentioned = (
+        table("raw", "house.members", name) for name in ("gpo_records", "gpo_record_members")
+    )
+    into = run.dir("house.members") / "records"
+    with open_lake() as con:
+        ours = {
+            str(package)
+            for (package,) in con.execute(
+                f"select package_id from {heads} where {SOURCED_AT} = ?",  # noqa: S608
+                [run.sourced_at],
+            ).fetchall()
+        }
+        held: frozenset[tuple[object, ...]] = frozenset(
+            con.sql(f"select package_id, sitemap_lastmod from {current(heads)}").fetchall()  # noqa: S608
+            if mode == "if-changed"
+            else ()
+        )
+    issues: dict[str, str] = sitemap("CREC", into)
+    months: dict[str, list[str]] = {}
+    for package in sorted(issues):
+        if not re.fullmatch(r"CREC-\d{4}-\d\d-\d\d", package):
+            raise ValueError(f"{package}: not the Congressional Record of a day")
+        months.setdefault(package[5:12], []).append(package)
+    openings: dict[str, str] = {
+        package[5:9]: package
+        for package in sorted(issues, reverse=True)
+        if int(package[5:9]) % 2 and package[10:] >= "01-03"
+    }
+    past: str = f"{run.sourced_at:%Y-%m}"
+    read = {days[len(days) // 2] for month, days in months.items() if month < past}
+    hearings = sitemap("CHRG", into, range(1789, LAST_HEARINGS + 1))
+    wanted: dict[str, str] = {p: issues[p] for p in sorted(read | {*openings.values()})[::-1]}
+    # CHRG-95hhrg96217 is the 95th Congress's
+    newest = sorted(hearings, key=lambda p: (int(re.sub(r"\D.*", "", p[5:])), p), reverse=True)
+    wanted |= {p: hearings[p] for p in newest}
+    todo: list[str] = [p for p, at in wanted.items() if p not in ours and (p, at) not in held]
+    logger.info(f"{len(todo):,} of {len(wanted):,} records to read")
+    total: Counter[str] = Counter()
+    for batch in batched(todo, BATCH, strict=False):
+        packages, members, absent = list[pl.DataFrame](), list[pl.DataFrame](), list[str]()
+        for package in batch:
+            try:
+                page = fetch(f"{GPO}/metadata/pkg/{package}/mods.xml", into)
+            except (ValueError, niquests.exceptions.HTTPError) as e:
+                if isinstance(e, niquests.exceptions.HTTPError) and (
+                    e.response is None or e.response.status_code not in (404, 410)
+                ):
+                    raise
+                logger.warning(f"{package}: listed but not served: {e}")
+                absent.append(package)
+                continue
+            head, people = mentions(package, page, wanted[package])
+            packages.append(head)
+            members.append(people)
+        if len(absent) * 10 > len(batch) + 10:
+            raise ValueError(f"GPO serves {len(absent)} of {len(batch)} records not: {absent[:5]}")
+        if packages:
+            frames = {"gpo_records": pl.concat(packages), "gpo_record_members": pl.concat(members)}
+            for name, rows in land(run, "house.members", frames, "package_id"):
+                total[name] += rows
+    return [Landed(name, total[name]) for name in (heads, mentioned) if total[name]]
+
+
+def files(run: Run, _: Mode) -> list[Landed]:
+    """The Clerk's PDFs, those it no longer links included, and the Directories' volumes.
+
+    Of an edition of the Congressional Directory the text GPO made of it, or its PDF where there is
+    none. It is asked after when the edition itself has landed anew, or is not held.
     """
     page = fetch(f"{CLERK}/Members", run.dir("house.members")).body.decode()
-    linked = sorted(set(re.findall(r"/((?:member|committee)_info/[\w-]+\.pdf)", page)))
-    listed = {path: Listed(f"{CLERK}/{path}") for path in dict.fromkeys((*linked, *OLDER_PDFS))}
-    editions, members, held = (
-        table("raw", "house.members", name)
-        for name in ("directory_editions", "directory_members", "documents")
+    linked = sorted(set(re.findall(r"/((?:member|committee)_info/[\w/-]+\.pdf)", page)))
+    listed = {
+        path: Listed(f"{CLERK}/{path}") for path in dict.fromkeys((*linked, *OLDER_PDFS, *PAGES))
+    } | {
+        f"biographical_directory/{BIOGRAPHIES}.pdf": Listed(
+            f"{GPO}/content/pkg/{BIOGRAPHIES}/pdf/{BIOGRAPHIES}.pdf", date(2005, 1, 3)
+        )
+    }
+    editions, held = (
+        table("raw", "house.members", name) for name in ("directory_editions", "documents")
     )
     with open_lake() as con:
         for package, url, issued in con.execute(
             f"select package_id, coalesce(text_url, pdf_url), date_issued from {current(editions)} "  # noqa: S608
-            f"and package_id not in (select package_id from {members}) and ({SOURCED_AT} = ? "
-            f"or not exists (from {held} where document_id like '%/' || package_id || '.%')) "
-            "order by 1",
+            f"and ({SOURCED_AT} = ? or not exists "
+            f"(from {held} where document_id like 'directory/' || package_id || '.%')) order by 1",
             [run.sourced_at],
         ).fetchall():
             suffix: str = str(url).rpartition(".")[2]
@@ -684,7 +882,7 @@ def files(run: Run, _: Mode) -> list[Landed]:
         "house.members",
         documents(run, "house.members", listed),
         SESSION,
-        media_types=("application/pdf", "text/plain"),
+        media_types=("application/pdf", "text/html", "text/plain"),
     )
 
 
@@ -698,13 +896,20 @@ def named(token: str) -> Part:
 
 def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
     """A task for each part named, or for every one."""
-    scrapes = {"lists": lists, "directory": directory, "roll_calls": roll_calls, "documents": files}
+    scrapes = {
+        "lists": lists,
+        "directory": directory,
+        "roll_calls": roll_calls,
+        "documents": files,
+        "records": records,
+    }
     return [Task(p, scrapes[p]) for p in dict.fromkeys(map(named, subset)) or PARTS]
 
 
 DATASET: Final = Dataset(
     "Members of Congress by Bioguide ID: the Clerk's current lists, the Congressional Directory "
-    "since 1997, rosters of House roll calls since 1990 (about 1,600 requests, 35 min)",
+    "since 1997, rosters of House roll calls since 1990, the Members that GPO's records of "
+    "hearings and of the Congressional Record name (about 13,600 requests, 5 h)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", named),
     clean=False,

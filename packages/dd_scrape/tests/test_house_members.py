@@ -32,32 +32,80 @@ ROLL: Final = """<rollcall-vote><vote-metadata><majority>R</majority><congress>1
 <vote-data><recorded-vote><legislator name-id="A000370" sort-field="Adams"
 unaccented-name="Adams" party="D" state="NC" role="legislator">Adams</legislator>
 <vote>Aye</vote></recorded-vote></vote-data></rollcall-vote>"""
+LISTED: Final = "<url><loc>https://a/{0}</loc><lastmod>2026</lastmod></url>"
+MODS: Final = """<mods xmlns="http://www.loc.gov/mods/v3"><titleInfo><title>T</title></titleInfo>
+<originInfo><dateIssued>1995-01-04</dateIssued></originInfo><extension><accessId>{0}</accessId>
+<collectionCode>{1}</collectionCode>
+<congMember bioGuideId="S000001" congress="97" role="VOTED YES"><name type="authority-other">Al</name>
+</congMember><congMember bioGuideId="S000001" congress="97" role="VOTED YES">
+<name type="authority-other">Al</name></congMember>
+<congMember congress="97" role="SPEAKING"><name type="parsed">Mr. X</name></congMember>
+</extension></mods>"""
 
 
-def test_the_first_roll_call_of_a_month_and_the_last_land_once(
+def test_the_first_roll_call_of_a_month_and_the_last_land_once_and_when_corrected(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     days: list[str] = ["6-Jan", "7-Jan", "3-Feb"]
+    roll: list[str] = [ROLL]
 
     def fetch(url: str, _: Path) -> Page:
         name: str = url.removeprefix(members.CLERK)
-        if name == "/evslegacy/2026/index.asp":
+        if name.endswith("/index.asp"):  # of 2026, and of 2027 before its first roll call
             return Page("".join(LINE.format(n, d) for n, d in enumerate(days, 1)).encode(), AT)
         number = int(name[-7:-4])
-        return Page(ROLL.format(number, days[number - 1]).encode(), AT)
+        return Page(roll[0].format(number, days[number - 1]).encode(), AT)
 
     monkeypatch.setattr(members, "fetch", fetch)
     monkeypatch.setattr(members, "FIRST_ROLL_CALLS", 2026)
     calls, rosters = (f"lake.raw.house.members.{t}" for t in ("roll_calls", "roll_call_members"))
-    first, second = (Run(datetime(2026, 12, day, tzinfo=UTC), tmp_path) for day in (23, 24))
+    first, second, third = (
+        Run(datetime(*day, tzinfo=UTC), tmp_path)
+        for day in ((2026, 12, 23), (2027, 1, 1), (2027, 1, 2))
+    )
     assert members.roll_calls(first, "from-scratch") == [Landed(calls, 2), Landed(rosters, 2)]
     assert members.roll_calls(first, "from-scratch") == []  # resumed after it landed
     assert members.roll_calls(second, "if-changed") == []
     days.append("4-Feb")
     assert members.roll_calls(second, "if-changed") == [Landed(calls, 1), Landed(rosters, 1)]
-    assert lake("select filename from lake.raw.house.members.roll_calls")[
+    roll[0] = ROLL.replace("Aye", "No")
+    assert members.roll_calls(third, "if-changed") == [Landed(calls, 3), Landed(rosters, 3)]
+    assert lake("select distinct filename from lake.raw.house.members.roll_calls")[
         "filename"
     ].sort().to_list() == [f"evs/2026/roll00{n}.xml" for n in (1, 3, 4)]
+
+
+def test_an_issue_a_month_each_opening_day_and_every_old_hearing_are_read_once(
+    lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    issues: list[str] = [f"CREC-1995-{d}" for d in ("01-04", "01-05", "01-06", "02-01")]
+
+    def fetch(url: str, _: Path) -> Page:
+        name: str = url.rpartition("/")[2]
+        of: str = name[:4]
+        if name.endswith("_index.xml"):
+            body = f"<loc>{members.GPO}/{of}_1995_sitemap.xml</loc>"
+            body += f"<loc>{members.GPO}/{of}_1981_sitemap.xml</loc>" * (of == "CHRG")
+        elif name == "CREC_1995_sitemap.xml":
+            body = f"<u>{''.join(LISTED.format(issue) for issue in issues)}</u>"
+        elif name == "CHRG_1981_sitemap.xml":
+            body = f"<u>{LISTED.format('CHRG-97hhrg1')}</u>"
+        else:
+            package: str = url.split("/")[-2]
+            body = MODS.format(package, package[:4])
+        return Page(body.encode(), AT)
+
+    monkeypatch.setattr(members, "fetch", fetch)
+    first, second = (Run(datetime(1995, 2, day, tzinfo=UTC), tmp_path) for day in (23, 24))
+    records, people = (f"lake.raw.house.members.{t}" for t in ("gpo_records", "gpo_record_members"))
+    assert members.records(first, "from-scratch") == [Landed(records, 3), Landed(people, 6)]
+    assert members.records(first, "from-scratch") == []  # resumed after it landed
+    assert members.records(second, "if-changed") == []
+    assert sorted(lake(f"select package_id from {records}")["package_id"]) == [
+        *("CHRG-97hhrg1", "CREC-1995-01-04", "CREC-1995-01-05")
+    ]
+    named = lake(f"select role, mentions, names_other from {people} where package_id like 'CHRG%'")
+    assert sorted(named.rows()) == [("SPEAKING", 1, "[]"), ("VOTED YES", 2, '["Al"]')]
 
 
 def test_an_element_unknown_missing_or_repeated_is_refused() -> None:

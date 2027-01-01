@@ -12,6 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Final, Literal, get_args
 from xml.etree import ElementTree as ET
+from zoneinfo import ZoneInfo
 
 import polars as pl
 from loguru import logger
@@ -86,9 +87,10 @@ SEATED: Final = {
 def snapshot(run: Run) -> dict[str, Page]:
     """The two lists of Senators and each committee's file, by address, as they stood together.
 
-    They are files of three kinds, the last two written anew each morning. So the first of each
-    kind is asked after again once all are read, and a ``ValueError`` if it changed meanwhile. Only
-    files known to agree are kept for ``--resume``.
+    The list of the Legislative Information System and the committees' files are written anew each
+    morning, some minutes apart. So a ``ValueError`` unless those of the committees in the menu
+    are of the list's own day in Washington, and, once all are read, if any file has changed
+    meanwhile. Only files known to agree are kept for ``--resume``.
     """
     into, part = run.dir("senate.members") / "lists", run.dir("senate.members") / "lists.part"
     held: bool = into.exists()
@@ -103,6 +105,16 @@ def snapshot(run: Run) -> dict[str, Page]:
         url: fetch(url, source)
         for url in (CONTACTS, LIS, *(f"{SENATE}/{MEMBERSHIPS}{code}.xml" for code in codes))
     }
+    days: dict[str, date] = {
+        url: page.as_at.astimezone(ZoneInfo("America/New_York")).date()
+        for url, page in pages.items()
+        if url != CONTACTS
+    }
+    if late := sorted(url for url, day in days.items() if day != days[LIS]):
+        raise ValueError(
+            f"{len(late)} committees' files are not of {days[LIS]}, as {LIS} is: {late[0]} is of "
+            f"{days[late[0]]}. Scrape again after 05:20 in Washington"
+        )
     named: set[str] = set(re.findall(r'code="([A-Z]{4})00"', pages[LIS].body.decode()))
     for code in sorted(named.difference(codes)):  # a committee that has ended has left the menu
         url: str = f"{SENATE}/{MEMBERSHIPS}{code}.xml"
@@ -111,8 +123,8 @@ def snapshot(run: Run) -> dict[str, Page]:
         except ValueError as e:
             logger.warning(f"{code}: a Senator's committee without a file of its own: {e}")
     if not held:
-        for url in [*pages][:3]:
-            if (now := modified(url)) != pages[url].as_at:
+        for url, page in pages.items():
+            if (now := modified(url)) != page.as_at:
                 raise ValueError(f"{url}: changed at {now} while the lists were read: scrape again")
         part.replace(into)
     return pages
@@ -148,6 +160,7 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
     }
     day: date = date.strptime(clock["lastUpdate/date"], "%A, %B %d, %Y")
     by_lis, sits = list[dict[str, str | None]](), list[dict[str, str | None]]()
+    places: list[set[tuple[str, ...]]] = [set(), set()]
     for senator in root.iterfind("senator"):
         own = row(
             flat(senator, skip=("committees",)), SENATOR_LIS, optional=("leadership_position",)
@@ -158,6 +171,10 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
             | row(flat(c), SITS, optional=("position",))
             for c in senator.iterfind("committees/committee")
         ]
+        places[0] |= {
+            (c.get("code", ""), str(own["last"]).strip(), str(own["state"]))
+            for c in senator.iterfind("committees/committee")
+        }
     frames["senators_lis"] = frame(by_lis, (*SENATOR_LIS.values(), *stamped), page, day)
     frames["senators_lis_committees"] = frame(
         sits, ("lis_member_id", "bioguide_id", *SITS.values()), page, day
@@ -195,6 +212,11 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
             ]
         if not members:
             raise ValueError(f"{code}: a committee without a member")
+        places[1] |= {
+            (f"{code}00", str(m["last"]).strip(), str(m["state"]))
+            for m in members
+            if not m["subcommittee_code"]
+        }
         committees.append(frame(listed, listed[0], page, page.as_at.date()))
         seated.append(frame(members, members[0], page, page.as_at.date()))
     for name, files in (("committees", committees), ("committee_members", seated)):
@@ -209,6 +231,8 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
         raise ValueError(f"a Bioguide ID twice: {len(ids)} and {len(others)} distinct")
     if ids ^ others:  # both are true to the source: the Senate updates them at different times
         logger.warning(f"in one list of Senators alone: {', '.join(sorted(ids ^ others))}")
+    if apart := sorted(places[0] ^ places[1]):
+        logger.warning(f"{len(apart)} places on a committee in one source alone: {apart}")
     if mode == "if-changed":
         clocks = ("last_updated", *stamped)
         frames = changed("senate.members", frames, ignore=clocks)
@@ -254,7 +278,7 @@ def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
 
 DATASET: Final = Dataset(
     "Senators by Bioguide ID, today's lists and committees as one snapshot, and the Senate's "
-    "historical lists as files (about 85 requests, 2 min)",
+    "historical lists as files (about 120 requests, 3 min)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", part_of),
     clean=False,

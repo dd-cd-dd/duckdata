@@ -30,7 +30,7 @@ COMMITTEE: Final = b"""<committee_membership><committees><majority_party>R</majo
 </committees></committee_membership>"""
 
 
-def served(phone: str, day: int) -> Callable[[str, Path], Page]:
+def served(phone: str, day: int, committees: datetime = AT) -> Callable[[str, Path], Page]:
     """A ``fetch`` of the Senate's lists as rewritten on that day of December."""
 
     def fetch(url: str, into: Path) -> Page:
@@ -44,7 +44,7 @@ def served(phone: str, day: int) -> Callable[[str, Path], Page]:
             stamp = f"<date>Tuesday, December {day}, 2026</date><time>5:00:13 AM EST</time>"
             body = f"<senators><lastUpdate>{stamp}</lastUpdate>{people}</senators>".encode()
         elif url.endswith("SLIN.xml"):
-            body = COMMITTEE
+            return Page(COMMITTEE, committees)
         else:
             body = f'<option value="/{members.MEMBERSHIPS}SLIN.htm">'.encode()
         return Page(body, AT)
@@ -54,10 +54,6 @@ def served(phone: str, day: int) -> Callable[[str, Path], Page]:
 
 def unmoved(_: str) -> datetime:
     return AT
-
-
-def moved(_: str) -> datetime:
-    return AT + timedelta(seconds=1)
 
 
 def test_the_lists_land_as_one_snapshot_when_more_than_their_clocks_changed(
@@ -74,12 +70,15 @@ def test_the_lists_land_as_one_snapshot_when_more_than_their_clocks_changed(
     assert sorted(runs["d"]) == ["2026-12-22", "2026-12-24"]
 
 
-def test_lists_that_changed_while_they_were_read_are_not_kept(
+def test_lists_that_changed_while_they_were_read_or_are_of_two_days_are_not_kept(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(members, "fetch", served("1", 22))
-    monkeypatch.setattr(members, "modified", moved)
     run = Run(AT, tmp_path)
+    monkeypatch.setattr(members, "modified", unmoved)
+    monkeypatch.setattr(members, "fetch", served("1", 22, AT - timedelta(days=1)))
+    with pytest.raises(ValueError, match="files are not of 2026-12-22"):
+        members.snapshot(run)
+    monkeypatch.setattr(members, "fetch", served("1", 22, AT + timedelta(minutes=10)))
     with pytest.raises(ValueError, match="while the lists were read"):
         members.snapshot(run)
     assert not (run.dir("senate.members") / "lists").exists()

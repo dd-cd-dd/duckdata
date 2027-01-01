@@ -45,6 +45,8 @@ _UNITS: Final[Mapping[str, tuple[str, ...]]] = {
     "house.members.directory_editions": ("package_id",),
     "house.members.directory_granules": ("package_id",),
     "house.members.directory_members": ("package_id",),
+    "house.members.gpo_records": ("package_id",),
+    "house.members.gpo_record_members": ("package_id",),
     "senate.members": (),
     "orcl.rcl": (),
     "ukec.pef": (),
