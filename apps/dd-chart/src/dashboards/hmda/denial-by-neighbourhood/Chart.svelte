@@ -86,34 +86,39 @@
         <text x={inner / 2} y={tall + 44} text-anchor="middle" class="axis-title"
           >Minority share of the tract's residents</text
         >
-        {#each yTicks as t (t)}
-          <line x1={0} x2={inner} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
-        {/each}
-        {#if active !== undefined}
-          <rect x={x(active * 10)} width={x(10)} y={0} height={tall} fill={ink.wash} />
-          <line x1={mid(active)} x2={mid(active)} y1={0} y2={tall} stroke={ink.axis} />
-        {/if}
-        {#each lines as line (line.label)}
-          <polyline
-            points={line.points.map((p) => `${String(p.x)},${String(p.y)}`).join(" ")}
-            fill="none"
-            stroke={line.stroke}
-            stroke-width="2"
-            stroke-linejoin="round"
-            stroke-linecap="round"
-          />
-          {#each line.points as p (p.bin)}
-            <circle cx={p.x} cy={p.y} r={active === p.bin ? 5 : 4} fill={line.stroke} />
+        <g class="on-white">
+          <rect width={inner} height={tall + 1} fill={ink.surface} />
+          {#each yTicks as t (t)}
+            <line x2={inner} y1={y(t)} y2={y(t)} stroke={t === 0 ? ink.axis : ink.hairline} />
           {/each}
-          {@const first = line.points[0]}
+          {#if active !== undefined}
+            <rect x={x(active * 10)} width={x(10)} height={tall} fill={ink.wash} />
+            <line x1={mid(active)} x2={mid(active)} y2={tall} stroke={ink.axis} />
+          {/if}
+          {#each lines as line (line.label)}
+            <polyline
+              points={line.points.map((p) => `${String(p.x)},${String(p.y)}`).join(" ")}
+              fill="none"
+              stroke={line.stroke}
+              stroke-width="2"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
+            {#each line.points as p (p.bin)}
+              <circle cx={p.x} cy={p.y} r={active === p.bin ? 5 : 4} fill={line.stroke} />
+            {/each}
+          {/each}
+        </g>
+        <!-- Each line's name, level with its first point and clear of the white field. -->
+        {#each lines as { label, points: [first] } (label)}
           {#if first !== undefined}
             <text
-              x={first.x - 10}
+              x={-8}
               y={first.y}
               dy="0.32em"
               text-anchor="end"
               class="mark-label"
-              fill={ink.primary}>{line.label}</text
+              fill={ink.primary}>{label}</text
             >
           {/if}
         {/each}
