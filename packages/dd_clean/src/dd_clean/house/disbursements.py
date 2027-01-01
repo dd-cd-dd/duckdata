@@ -248,6 +248,14 @@ TRANSACTION_CODES: Final = {
 """The House's: https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/transaction-codes."""
 NO_PERSON: Final = r"\b(?:DIST(?:RICT)? OF|CAUCUS|COALITION|STUDY COMMITTEE|ACTIONS TEAM|ENERGY &)"
 """What follows ``HON.`` where the office is a vacant seat or, in 2022 Q4, a caucus."""
+IN_BOOK: Final = {
+    "2019 OFFICE OF THE DEMOCRATIC WHIP": "2019 OFFICE OF THE MINORITY WHIP",
+    "2020 OFFICE OF THE DEMOCRATIC WHIP": "2020 OFFICE OF THE MINORITY WHIP",
+    "2022 OFFICE OF THE DEMOCRATIC WHIP": "2022 OFFICE OF THE MINORITY WHIP",
+    "2022 HON.  LAWSON  JR.": "2022 HON. JR. LAWSON, JR.",
+    "2022 HON. SUSTAINABLE ENERGY & ENVIRON": "2022 SUSTAINABLE ENERGY & ENVIRONMENT",
+}
+"""The heading in the book of each office it words otherwise than the CSVs, found by voucher."""
 TOLERATED: Final = 20
 """One office in so many may differ between the two CSVs, as in the scrape: the sums are the
 House's own, and at most 5 of some 1,000 do."""
@@ -512,15 +520,16 @@ def build_offices(transactions: pl.DataFrame, summary: pl.DataFrame) -> pl.DataF
 def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFrame:
     """A row per page of a quarter's book and office of ``offices`` it prints amounts of.
 
-    An office's heading is ``organization`` with its commas back and, from its second page on,
-    ``-Con.`` after it. Only left-hand pages repeat it: a right-hand one goes on with the last
-    office of the page before.
+    An office's heading is ``organization`` with its commas back, a caucus with or without ``HON.``,
+    or as in ``IN_BOOK``; from its second page on, ``-Con.`` follows it. Only left-hand pages repeat
+    it: a right-hand one goes on with the last office of the page before.
     """
 
     def plain(name: pl.Expr) -> pl.Expr:
-        return name.str.to_uppercase().str.replace_all(r"[^A-Z0-9]", "")
+        return name.str.to_uppercase().str.replace_all(r"\bHON\.|[^A-Z0-9]", "")
 
     line: pl.Expr = pl.col("line").str.strip_chars()
+    office: pl.Expr = plain(pl.col("organization").replace(IN_BOOK))
     return (
         pages.lazy()
         .sort("page_no")
@@ -534,9 +543,7 @@ def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFra
         )
         .with_columns(
             heading=pl.when(
-                pl.col("heading").is_in(
-                    offices.select(plain(pl.col("organization")))["organization"].implode()
-                )
+                pl.col("heading").is_in(offices.select(office)["organization"].implode())
             ).then("heading")
         )
         .with_columns(
@@ -549,7 +556,7 @@ def build_office_pages(pages: pl.DataFrame, offices: pl.DataFrame) -> pl.DataFra
             | (line.str.contains(r"\d\.\d\d$") & (pl.col("headed") >= pl.col("page_no") - 1))
         )
         .join(
-            offices.lazy().select("quarter", "organization", heading=plain(pl.col("organization"))),
+            offices.lazy().select("quarter", "organization", heading=office),
             on="heading",
         )
         .select(OFFICE_PAGES.schema.names())
@@ -693,6 +700,16 @@ def build(con: duckdb.DuckDBPyConnection) -> dict[str, int]:
                 con, raw, columns=raw.schema.names(), version=version, files={"quarter": quarter}
             ).collect()
             for raw in (RAW_DETAIL, RAW_SUMMARY)
+        )
+        code: pl.Expr = _text("fiscal_year_or_legislative_year")
+        refuse(
+            TRANSACTIONS.name,
+            "budget_year_agrees",
+            f"{quarter}: the budget year code, as LY2026, has the year organization starts with.",
+            detail.lazy()
+            .filter(~pl.col("organization").str.contains(code.str.slice(2)))
+            .select("organization", "fiscal_year_or_legislative_year")
+            .unique(),
         )
         file_names = (names[files[quarter, "detail"]], names[files[quarter, "summary"]])
         document_id: str = f"{quarter}/single_volume"
