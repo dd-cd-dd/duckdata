@@ -24,7 +24,7 @@
       </span>
       <span class="inline-flex items-center gap-1.5">
         <span class="h-3 w-2" style:background-color={ink.wash}></span>
-        May {PANDEMIC}
+        Pandemic, May {PANDEMIC}
       </span>
       <span class="inline-flex items-center gap-1.5">
         <span class="h-3 w-px" style:background-color={ink.axis}></span>
