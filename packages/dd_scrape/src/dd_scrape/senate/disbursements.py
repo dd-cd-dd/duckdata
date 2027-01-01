@@ -451,7 +451,6 @@ DATASET: Final = Dataset(
     "every report on govinfo, and the files the lake lacks",
     tasks,
     Subset("ids of the govinfo packages whose files to read, GPO-CDOC-119sdoc8", one),
-    clean=False,
     resumes=True,
     stops=True,
 )
