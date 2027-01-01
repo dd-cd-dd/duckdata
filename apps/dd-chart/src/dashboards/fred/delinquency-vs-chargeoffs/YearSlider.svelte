@@ -37,6 +37,7 @@
     active = d;
   }
   function key(e: KeyboardEvent) {
+    if (e.key === "Escape") pick(undefined);
     const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
     if (step === 0) return;
     e.preventDefault();

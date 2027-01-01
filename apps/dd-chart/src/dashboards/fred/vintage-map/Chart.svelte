@@ -143,6 +143,7 @@
     ArrowDown: [0, -1],
   };
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") cursor = undefined;
     const step = STEPS[e.key];
     if (step === undefined) return;
     e.preventDefault();

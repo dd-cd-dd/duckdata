@@ -47,6 +47,7 @@
     at = gaps.indexOf(Math.min(...gaps));
   }
   function onkeydown(e: KeyboardEvent) {
+    if (e.key === "Escape") at = undefined;
     const now = at ?? end;
     const step = e.shiftKey ? 4 : 1;
     const next = new Map([
