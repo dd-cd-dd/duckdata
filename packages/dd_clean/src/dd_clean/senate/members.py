@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from typing import Final
 
 import duckdb
+from loguru import logger
 
 from dd_clean._documents import write_documents
 from dd_clean._member_lists import (
@@ -207,10 +208,6 @@ CHECKS: Final[Mapping[str, tuple[str, str]]] = {
             "group by state having count(*) > 2"
         ),
     ),
-    "service_has_ids": (
-        "the page of the State gives the Bioguide ID of all but three periods of service at most.",
-        "select * from service_periods where bioguide_id is null qualify count(*) over () > 3",
-    ),
     "deaths_counted": (
         "the page of those who died in office counts as many as it lists.",
         (
@@ -240,4 +237,14 @@ def build(con: duckdb.DuckDBPyConnection) -> Mapping[str, int]:
     view_raw(con, "house.members", "h", version)
     view_raw(con, "senate.members", "s", version)
     lay_history(con, version)
-    return {**rows, **write(con, "senate.members", BUILDS, CHECKS)}
+    rows |= write(con, "senate.members", BUILDS, CHECKS)
+    unknown: list[tuple[str]] = con.sql(
+        "select name_as_printed from lake.data.senate.members.service_periods "
+        "where bioguide_id is null and last_name <> 'Vare' order by service_no"
+    ).fetchall()
+    if unknown:  # besides William Vare, whom the Senate never seated
+        logger.warning(
+            f"service_periods: {len(unknown)} have no Bioguide ID, the last that of "
+            f"{unknown[-1][0]}. Is a new Senator not yet on the page of the State?"
+        )
+    return rows

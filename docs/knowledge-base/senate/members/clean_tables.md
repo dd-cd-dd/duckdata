@@ -76,8 +76,9 @@ All tables but the three of documents are replaced in one transaction; a refused
 | `seats_kept` | No place is lost | Two Senators of a State share a surname: the join needs a first name |
 | `service_in_order` | The list of service runs by year, and none ends before it starts | The PDF has a new layout, or a misprint |
 | `states_agree` | No seat is held by two at once, and no State has three Senators | A page has a new layout, or a misprint |
-| `service_has_ids` | All but three periods of service have an ID | A Senator is new in the chronological list and not yet on the page of the State, or the reverse |
 | `deaths_counted` | The page lists as many dead as it says | The page has a new layout |
+
+A new Senator stops nothing: while the chronological list has one whom the page of the State has not, `service_periods.bioguide_id` is null and the build warns. William Vare, whom the Senate never seated, has none for good.
 
 The raw tables of `house.members` must have landed: they have the other spellings of a name. `just build senate members` takes fifteen seconds.
 
