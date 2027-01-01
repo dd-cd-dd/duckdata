@@ -16,11 +16,11 @@ comment on table lake.data.senate.gift_travel.trip_documents is
 
 One row per PDF in documents; none could so far: the forms are scans
 No other table has those facts; look at the PDF at filings.pdf_url
-A status other than unparsed_scan is news: a form that has text';
+unparsed_form or unparsed_text is news: a PDF with text to read';
 comment on column lake.data.senate.gift_travel.trip_documents.document_id is
 'Key: the filing; joins filings, documents and pages';
 comment on column lake.data.senate.gift_travel.trip_documents.parse_status is
-'unparsed_scan: no form has text; unparsed_form: one has; unparsed_file';
+'unparsed_scan; _form: one has text; _text: page 1 has, unknown; _file: broken';
 comment on column lake.data.senate.gift_travel.trip_documents.form_page_nos is
 'Pages whose text has the title of a form; empty if none';
 comment on column lake.data.senate.gift_travel.trip_documents.text_page_nos is

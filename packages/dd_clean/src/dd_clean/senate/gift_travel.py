@@ -17,13 +17,14 @@ from loguru import logger
 from dd_clean._documents import documents_table, pages_table, write_documents
 from dd_clean._lake import LakeFrame, Table, columns, landed
 from dd_clean._polars import read, refuse, replace, replace_together, snapshot, unique_key
+from dd_clean.senate._gift_travel_first_pages import AMENDMENT_COVERS, FIRST_PAGES_READ
 from duckdata import LINEAGE, SOURCED_AT
 from duckdata.registry import KnownDatasetName, table
 
 type FilerRole = Literal["member", "employee"]
-type ParseStatus = Literal["unparsed_scan", "unparsed_form", "unparsed_file"]
-"""No form of the PDF has text, so they are images; one has, and nothing reads it yet; the PDF
-itself could not be read."""
+type ParseStatus = Literal["unparsed_scan", "unparsed_form", "unparsed_text", "unparsed_file"]
+"""No form of the PDF has text, so they are images; one has, and nothing reads it yet; page 1, which
+is a form, has text without its title; the PDF itself could not be read."""
 
 DATASET: Final[KnownDatasetName] = "senate.gift_travel"
 WORKERS: Final = 2
@@ -79,23 +80,15 @@ SENATORS: Final[Mapping[str, str]] = {
 Senators and of former Senators, and for Lindsey Graham from GPO's Congressional Directory."""
 OTHER_OFFICES: Final = frozenset({"BERRY, SONCERIA"})
 """Offices of no Senator: she was the Secretary of the Senate."""
-TRIP: Final = (
-    "filer_last_name",
-    "filer_first_name",
-    "office_name",
-    "begin_travel_date",
-    "end_travel_date",
-)
-"""What filings of one trip have in common: the index has no word for it."""
 FORM_TITLES: Final = (
     r"(?i)post[- ]travel\s+disclosure\s+of\s+travel\s+expenses"  # RE-2, RE-3
-    r"|RE-1\s+Employee\s+Pre-Travel\s+Authorization"
+    r"|employee\s+pre[- ]travel\s+authorization"  # RE-1
     r"|cover\s+sheet\s+for\s+amendment\s+of\s+post-travel"
-    r"|private\s+sponsor\s+travel\s+certification\s+form\s+\d"  # the foot of each of its pages
+    r"|private\s+sponsor\s+travel\s+certification\s+form"
     r"|sponsor\s+signature\s+page"
 )
-"""The titles of the forms that say who paid, where to and how much, as the Ethics Committee's
-blanks have them in their text. Its guidance quotes some, so a match is a page to look at."""
+"""The titles of the forms that say who paid, where to and how much, those of 2011 included. Other
+papers quote some, so a match is a page to look at."""
 
 
 class Filings(TypedDict, closed=True):
@@ -113,6 +106,8 @@ class Filings(TypedDict, closed=True):
     date_received: nw.Date
     transaction_date: nw.Date
     reporting_year: nw.Int64
+    opens_with_amendment_cover: nw.Boolean
+    trip_id: nw.String
     trip_filing_no: nw.Int64
     trip_filing_count: nw.Int64
     page_count: nw.Int64
@@ -145,7 +140,7 @@ FILINGS: Final = Table[LakeFrame, FilingsRows](
     table("data", DATASET, "filings"),
     columns(Filings),
     ("document_id",),
-    nullable=frozenset({"senator_bioguide_id"}),
+    nullable=frozenset({"senator_bioguide_id", "opens_with_amendment_cover"}),
 )
 _PAGE_NOS: Final = nw.List(nw.Int32())
 TRIP_DOCUMENTS: Final = Table[LakeFrame, TripDocumentsRows](
@@ -179,6 +174,10 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
 
     The Senate drops a filing four years after it was received, so the current landing says only
     which filings are still listed: what is said of one comes from the last landing that lists it.
+
+    The index has no word for a trip. Filings of one filer and office are of one trip where they
+    begin on the same day or share more than a day: the dates of an amendment are often typed
+    otherwise, while of two trips in a row the last day of one can be the first of the next.
     """
     current: pl.LazyFrame = read(con, INDEX, columns=["document_id"], version=version)
     # every landing, unlike any other read of raw: a filing dropped since is in the earlier ones
@@ -186,10 +185,28 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
         con.sql(f"from {INDEX.name} at (version => {version:d})")
     ).lazy()
     held: pl.LazyFrame = read(
-        con, documents_table(DATASET), columns=["document_id"], version=version
+        con, documents_table(DATASET), columns=["document_id", SOURCED_AT], version=version
+    ).select(
+        "document_id",
+        pdf_held=pl.lit(value=True),
+        opens_with_amendment_cover=pl.when(pl.col(SOURCED_AT) == FIRST_PAGES_READ).then(
+            pl.col("document_id").is_in(AMENDMENT_COVERS)
+        ),
     )
     said: list[str] = [c for c in INDEX.schema if c not in LINEAGE]
-    trip_order = pl.struct("date_received", "transaction_date", "document_id")
+    filer = (
+        "filer_last_name",
+        "filer_first_name",
+        pl.coalesce("senator_bioguide_id", "office_name"),
+    )
+    dates = ("begin_travel_date", "end_travel_date")
+    begins, ended = pl.col("begin_travel_date"), pl.col("end_travel_date").cum_max().shift()
+    order = (
+        "date_received",
+        pl.col("opens_with_amendment_cover").fill_null(value=False),
+        "transaction_date",
+        "document_id",
+    )
     built: pl.DataFrame = (
         listed.with_columns(
             index_version_count=pl.struct(said).n_unique().over("document_id").cast(pl.Int64)
@@ -204,14 +221,25 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
             }
         )
         .join(current.with_columns(in_index=True).unique(), "document_id", "left")
-        .join(held.with_columns(pdf_held=True), "document_id", "left")
+        .join(held, "document_id", "left")
         .with_columns(
             pl.col("in_index", "pdf_held").fill_null(value=False),
             pl.col("reporting_year", "page_count").cast(pl.Int64),
             filer_role=pl.col("report_title").replace_strict(ROLES, default=None),
             senator_bioguide_id=pl.col("office_name").replace_strict(SENATORS, default=None),
-            trip_filing_no=trip_order.rank("ordinal").over(TRIP).cast(pl.Int64),
-            trip_filing_count=pl.len().over(TRIP).cast(pl.Int64),
+        )
+        .with_columns(
+            trip=((begins > begins.shift()) & (begins >= ended))
+            .fill_null(value=False)
+            .over(filer, order_by=dates)
+        )
+        .with_columns(trip=pl.col("trip").cum_sum().over(filer, order_by=dates))
+        .with_columns(
+            trip_id=pl.col("document_id").sort_by(order).first().over(*filer, "trip"),
+            trip_filing_no=pl.int_range(1, pl.len() + 1, dtype=pl.Int64).over(
+                *filer, "trip", order_by=order
+            ),
+            trip_filing_count=pl.len().over(*filer, "trip").cast(pl.Int64),
         )
         .select(FILINGS.schema.names())
         .sort("document_id")
@@ -265,8 +293,9 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
 def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDocumentsRows:
     """How far each PDF held at the lake's snapshot ``version`` can be read for its trip.
 
-    No form has text so far, so there is nothing to parse, and the status says it of each PDF. A
-    form that does is logged: should the Senate put up PDFs with text, a parser is worth writing.
+    No form has text so far, so there is nothing to parse, and the status says it of each PDF. One
+    with text on a form or on page 1 is logged: should the Senate put up such PDFs, a parser is
+    worth writing.
     """
     texts: pl.LazyFrame = (
         read(
@@ -286,6 +315,7 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
     status: dict[ParseStatus, pl.Expr] = {
         "unparsed_file": pl.col("text_status").is_in(["unreadable", "not_pdf"]),
         "unparsed_form": pl.col("form_page_nos").list.len() > 0,
+        "unparsed_text": pl.col("text_page_nos").list.contains(1),
     }
     scan: ParseStatus = "unparsed_scan"
     built: pl.DataFrame = (
@@ -310,7 +340,9 @@ def build_trip_documents(con: duckdb.DuckDBPyConnection, version: int) -> TripDo
     if not TRIP_DOCUMENTS.staged(built):  # only narrows the type, as in build_filings
         raise ValueError(f"{TRIP_DOCUMENTS.name} has drifted from its schema: {built.schema}")
     unique_key(TRIP_DOCUMENTS.name, TRIP_DOCUMENTS.key, built.lazy())
-    if with_text := built.filter(pl.col("parse_status") == "unparsed_form").height:
+    if with_text := built.filter(
+        pl.col("parse_status").is_in(["unparsed_form", "unparsed_text"])
+    ).height:
         logger.warning(f"{TRIP_DOCUMENTS.name}: {with_text:,} PDFs have a form with text to parse")
     return built
 

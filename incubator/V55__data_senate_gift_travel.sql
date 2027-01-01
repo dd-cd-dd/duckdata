@@ -16,6 +16,8 @@ create table lake.data.senate.gift_travel.filings (
     date_received date not null,
     transaction_date date not null,
     reporting_year bigint not null,
+    opens_with_amendment_cover boolean,
+    trip_id varchar not null,
     trip_filing_no bigint not null,
     trip_filing_count bigint not null,
     page_count bigint not null,
@@ -59,10 +61,14 @@ comment on column lake.data.senate.gift_travel.filings.transaction_date is
 'Day the PDF was put up: that of receipt or later';
 comment on column lake.data.senate.gift_travel.filings.reporting_year is
 'Year of transaction_date, not of the trip';
+comment on column lake.data.senate.gift_travel.filings.opens_with_amendment_cover is
+'Seen on page 1; null: a PDF not looked at. Some amendments have no cover';
+comment on column lake.data.senate.gift_travel.filings.trip_id is
+'document_id of the trip''s first filing: same filer and office, dates overlap';
 comment on column lake.data.senate.gift_travel.filings.trip_filing_no is
-'1 is the first received of a trip: same filer, office and dates';
+'1 is the first of the trip: by day received, then cover sheets last';
 comment on column lake.data.senate.gift_travel.filings.trip_filing_count is
-'Filings of that trip; above 1 mostly amended, which the Senate does not say';
+'Filings with that trip_id; above 1 it was mostly amended';
 comment on column lake.data.senate.gift_travel.filings.page_count is
 'Pages of the PDF as the Senate counts them';
 comment on column lake.data.senate.gift_travel.filings.pdf_url is

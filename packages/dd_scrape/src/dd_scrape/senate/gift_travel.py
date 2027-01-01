@@ -1,8 +1,8 @@
 """Travel that others paid for, as the Senate discloses it, into ``lake.raw.senate.gift_travel``.
 
 The index of the Gift Rule / Outside Paid Travel Database lands whole in ``filings``, then the PDF
-of each filing in ``documents``. The Senate rebuilds the index nightly and drops a filing four years
-after it was received, so the PDFs are asked for in the order of receipt, oldest first.
+of each filing in ``documents``. The Senate drops a filing four years after it was received, so the
+PDFs are asked for in the order of receipt, oldest first.
 See ``docs/sourcing/senate/GRT_gift_rule_travel_filings.md``.
 """
 

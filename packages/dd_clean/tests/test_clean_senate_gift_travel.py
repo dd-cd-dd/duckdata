@@ -1,6 +1,7 @@
 """``dd-clean senate build gift_travel``: every filing ever listed, and its PDF."""
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Final
 
 import pytest
@@ -29,6 +30,7 @@ def test_a_filing_is_as_last_listed_even_once_the_senate_has_dropped_it() -> Non
         "from filings order by date_received, document_id"
     ) == [
         ("2023/first", False, 11, 1, 1),
+        ("2023/next", True, 12, 1, 2),
         ("2023/second", True, 12, 2, 2),
         ("2023/clerk", True, 12, 1, 2),
         ("2023/member", True, 12, 1, 2),
@@ -36,16 +38,30 @@ def test_a_filing_is_as_last_listed_even_once_the_senate_has_dropped_it() -> Non
 
 
 @pytest.mark.usefixtures("lake")
-def test_filings_of_one_trip_are_numbered_in_the_order_of_receipt() -> None:
+def test_filings_of_overlapping_dates_are_one_trip_and_those_that_only_meet_are_two() -> None:
     assert built(
-        "select document_id, trip_filing_no, trip_filing_count from filings "
+        "select document_id, trip_id, trip_filing_no, trip_filing_count from filings "
         "order by date_received, document_id"
     ) == [
-        ("2023/first", 1, 2),
-        ("2023/second", 2, 2),
-        ("2023/clerk", 1, 1),
-        ("2023/member", 1, 1),
+        ("2023/first", "2023/first", 1, 2),
+        ("2023/next", "2023/next", 1, 1),
+        ("2023/second", "2023/first", 2, 2),
+        ("2023/clerk", "2023/clerk", 1, 1),
+        ("2023/member", "2023/member", 1, 1),
     ]
+
+
+def test_an_amendment_known_by_its_cover_comes_after_a_filing_of_the_same_day(
+    lake: Execute, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lake(f"update {RAW} set date_received = '2023-01-03' where document_id = '2023/first'")  # noqa: S608
+    module = "dd_clean.senate.gift_travel"
+    monkeypatch.setattr(f"{module}.FIRST_PAGES_READ", datetime(2027, 1, 2, tzinfo=UTC))
+    monkeypatch.setattr(f"{module}.AMENDMENT_COVERS", frozenset({"2023/first"}))
+    assert built(
+        "select document_id, opens_with_amendment_cover, trip_filing_no from filings "
+        "where trip_filing_count = 2 or filer_role = 'member' order by document_id"
+    ) == [("2023/first", True, 2), ("2023/member", False, 1), ("2023/second", None, 1)]
 
 
 @pytest.mark.usefixtures("lake")
@@ -57,6 +73,7 @@ def test_a_filing_names_its_senator_and_leads_to_its_pages() -> None:
     ) == [
         ("employee", "B001320", True, "none", 1, ""),
         ("employee", "B001320", True, "none", 2, ""),
+        ("employee", "B001320", False, None, None, None),
         ("employee", "B001320", False, None, None, None),
         ("employee", None, False, None, None, None),
         ("member", "B001305", True, "text", 1, "Paris"),
@@ -73,6 +90,17 @@ def test_a_pdf_says_whether_a_form_of_it_has_text() -> None:
         ("2023/first", "unparsed_scan", [], []),
         ("2023/member", "unparsed_form", [2], [1, 2]),
     ]
+
+
+@pytest.mark.usefixtures("lake")
+def test_a_pdf_with_text_but_no_known_form_is_not_called_a_scan(
+    monkeypatch: pytest.MonkeyPatch, logs: list[str]
+) -> None:
+    monkeypatch.setattr("dd_clean.senate.gift_travel.FORM_TITLES", "RE-9")
+    assert built("select document_id from trip_documents where parse_status = 'unparsed_text'") == [
+        ("2023/member",)
+    ]
+    assert any("1 PDFs have a form with text to parse" in line for line in logs)
 
 
 @pytest.mark.parametrize(
