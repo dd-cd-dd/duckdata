@@ -2,6 +2,8 @@
 -- dd-clean senate build lobbying_disclosures replaces all of them together from raw.senate.lobbying_disclosures.
 create schema lake.data.senate.lobbying_disclosures;
 call lake.set_option('parquet_compression', 'zstd', schema => 'data.senate.lobbying_disclosures');
+-- a file passes target_file_size by up to a row group, of which the default of 122,880 rows can take 11 MB here
+call lake.set_option('parquet_row_group_size', 61440, schema => 'data.senate.lobbying_disclosures');
 
 create table lake.data.senate.lobbying_disclosures.filings (
     filing_uuid varchar not null,
@@ -454,7 +456,7 @@ comment on column lake.data.senate.lobbying_disclosures.filings.client_senate_id
 comment on column lake.data.senate.lobbying_disclosures.filings.client_name is
 'The client''s name now, as in clients';
 comment on column lake.data.senate.lobbying_disclosures.filings.is_self_lobbying is
-'Whether the registrant lobbies for itself; null where not stated';
+'Whether the registrant lobbies for itself; null where not stated, as on most firms''';
 comment on column lake.data.senate.lobbying_disclosures.filings.is_client_government_entity is
 'Whether the client is a state or local government; null where not stated';
 comment on column lake.data.senate.lobbying_disclosures.filings.income_usd is
@@ -687,9 +689,9 @@ comment on column lake.data.senate.lobbying_disclosures.foreign_entities.is_late
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.entity_name is
 'The entity';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.contribution_usd is
-'What it gave towards the lobbying';
+'What it gave towards the lobbying; 0 where none is stated';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.ownership_percent is
-'Its share of the client, 0 to 100';
+'Its share of the client, 0 to 100; 0 where none is stated';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.address is
 'Street address';
 comment on column lake.data.senate.lobbying_disclosures.foreign_entities.city is
@@ -947,7 +949,7 @@ comment on column lake.data.senate.lobbying_disclosures.contributions.contributi
 comment on column lake.data.senate.lobbying_disclosures.contributions.contribution_type_name is
 'That kind in words';
 comment on column lake.data.senate.lobbying_disclosures.contributions.contributor_name is
-'Who gave: Self, or the PAC or firm';
+'Who gave: the filer by name, or a PAC of theirs';
 comment on column lake.data.senate.lobbying_disclosures.contributions.payee_name is
 'Who was paid';
 comment on column lake.data.senate.lobbying_disclosures.contributions.honoree_name is
@@ -1042,7 +1044,7 @@ comment on column lake.data.senate.lobbying_disclosures.clients.is_self_lobbying
 comment on column lake.data.senate.lobbying_disclosures.clients.is_client_government_entity is
 'Whether it is a state or local government; null where not stated';
 comment on column lake.data.senate.lobbying_disclosures.clients.effective_date is
-'First day of the lobbying; null if none or an impossible one is given';
+'The client''s effective date today; null if none or an impossible one is given';
 comment on column lake.data.senate.lobbying_disclosures.clients.effective_date_text is
 'As sent: 1899-12-30 and 1950-12-30 stand for no date';
 comment on column lake.data.senate.lobbying_disclosures.clients.state_code is
