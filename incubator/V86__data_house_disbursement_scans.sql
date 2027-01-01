@@ -104,9 +104,9 @@ comment on column lake.data.house.disbursement_scans.volumes.page_texts_landed i
 comment on column lake.data.house.disbursement_scans.volumes.text_page_share is
 'Share of the PDF''s pages with any text. Null until it lands';
 comment on column lake.data.house.disbursement_scans.volumes.garbled_word_share is
-'Share of the PDF''s words no one would write. Null as above or no words';
+'Share of its words no one would write. Null until it lands or without words';
 comment on column lake.data.house.disbursement_scans.volumes.mean_confidence is
-'GPO''s program''s own, 0 to 1, of the words landed. Null before any is';
+'How sure GPO''s program was of its words, 0 to 1. Null until page texts land';
 comment on column lake.data.house.disbursement_scans.volumes.pdf_document_id is
 'File name of the PDF; joins documents and pages';
 comment on column lake.data.house.disbursement_scans.volumes.pdf_url is
@@ -198,7 +198,7 @@ For the heading and caption GPO shows, and where in its tree they are.';
 comment on column lake.data.house.disbursement_scans.listing.package_id is
 'govinfo package; joins volumes';
 comment on column lake.data.house.disbursement_scans.listing.title is
-'As listed: ends with the Serial Set volume, after a semicolon';
+'As listed: with the Serial Set volume after it, but for committee prints';
 comment on column lake.data.house.disbursement_scans.listing.browse_line1 is
 'Heading shown: citation and title, cut at about 200 characters';
 comment on column lake.data.house.disbursement_scans.listing.browse_line2 is
@@ -463,7 +463,7 @@ comment on column lake.data.house.disbursement_scans.documents.bytes is
 comment on column lake.data.house.disbursement_scans.documents.sha256 is
 'Hash of the file';
 comment on column lake.data.house.disbursement_scans.documents.page_count is
-'Pages of the PDF. Null if it is none';
+'Pages of the PDF. Null if it is no PDF';
 comment on column lake.data.house.disbursement_scans.documents.text_page_count is
 'Those with text. Null if it is no PDF';
 comment on column lake.data.house.disbursement_scans.documents.text_status is

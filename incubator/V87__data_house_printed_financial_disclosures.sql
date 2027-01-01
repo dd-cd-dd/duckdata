@@ -105,9 +105,9 @@ comment on column lake.data.house.printed_financial_disclosures.volumes.page_tex
 comment on column lake.data.house.printed_financial_disclosures.volumes.text_page_share is
 'Share of the PDF''s pages with any text. Null until it lands';
 comment on column lake.data.house.printed_financial_disclosures.volumes.garbled_word_share is
-'Share of the PDF''s words no one would write. Null as above or no words';
+'Share of its words no one would write. Null until it lands or without words';
 comment on column lake.data.house.printed_financial_disclosures.volumes.mean_confidence is
-'GPO''s program''s own, 0 to 1, of the words landed. Null before any is';
+'How sure GPO''s program was of its words, 0 to 1. Null until page texts land';
 comment on column lake.data.house.printed_financial_disclosures.volumes.pdf_document_id is
 'File name of the PDF; joins documents and pages';
 comment on column lake.data.house.printed_financial_disclosures.volumes.pdf_url is
@@ -464,7 +464,7 @@ comment on column lake.data.house.printed_financial_disclosures.documents.bytes 
 comment on column lake.data.house.printed_financial_disclosures.documents.sha256 is
 'Hash of the file';
 comment on column lake.data.house.printed_financial_disclosures.documents.page_count is
-'Pages of the PDF. Null if it is none';
+'Pages of the PDF. Null if it is no PDF';
 comment on column lake.data.house.printed_financial_disclosures.documents.text_page_count is
 'Those with text. Null if it is no PDF';
 comment on column lake.data.house.printed_financial_disclosures.documents.text_status is

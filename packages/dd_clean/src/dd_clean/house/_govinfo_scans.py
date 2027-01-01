@@ -838,9 +838,11 @@ def build[V: pl.DataFrame](
         read(
             con,
             scans(dataset).pages,
-            columns=["package_id", "word_count", "mean_confidence"],
+            columns=["document_id", "package_id", "word_count", "mean_confidence"],
             version=version,
         )
+        # a page text GPO has replaced is held until the new one lands, and is not counted
+        .join(files.filter("is_landed"), on="document_id", how="semi")
         .group_by("package_id")
         .agg(
             page_texts_landed=pl.len().cast(pl.Int32),
