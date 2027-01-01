@@ -64,7 +64,7 @@ comment on column lake.data.house.financial_disclosures.ptr_reports.dd_sourced_a
 
 create table lake.data.house.financial_disclosures.ptr_transactions (
     document_id varchar not null,
-    transaction_no bigint not null,
+    line_no bigint not null,
     page_no bigint not null,
     printed_name varchar,
     filer_status varchar,
@@ -102,7 +102,7 @@ Scanned PTRs are not in it: ptr_reports says which were read
 An Amended row repeats a trade: leave out those and Deleted to count once';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.document_id is
 'The PTR; joins filings and ptr_reports';
-comment on column lake.data.house.financial_disclosures.ptr_transactions.transaction_no is
+comment on column lake.data.house.financial_disclosures.ptr_transactions.line_no is
 'Place in the PTR, from 1; key with document_id';
 comment on column lake.data.house.financial_disclosures.ptr_transactions.page_no is
 'Page of the PDF the trade begins on';
@@ -169,4 +169,4 @@ Since 2014 no list marks a PTR that amends others: see ptr_reports';
 comment on column lake.data.house.financial_disclosures.filings.is_amendment is
 'Listed as an amendment; null for PTRs from 2014, where ptr_reports says';
 alter table lake.data.house.financial_disclosures.ptr_reports set sorted by (document_id);
-alter table lake.data.house.financial_disclosures.ptr_transactions set sorted by (document_id, transaction_no);
+alter table lake.data.house.financial_disclosures.ptr_transactions set sorted by (document_id, line_no);

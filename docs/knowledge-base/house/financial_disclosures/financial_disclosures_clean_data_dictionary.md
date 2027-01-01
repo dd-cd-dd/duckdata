@@ -9,7 +9,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types and comm
 | [`duckdata.data.house.financial_disclosures.filings`](#duckdatadatahousefinancial_disclosuresfilings) | One row per filing: `document_id`. | 43,314 | `yearly_index`, `member_search`, `candidate_search`, `documents_missing`, and the days of `documents` |
 | [`duckdata.data.house.financial_disclosures.documents`](#duckdatadatahousefinancial_disclosuresdocuments) | One row per PDF held: `document_id`. | One per PDF landed | `documents` |
 | [`duckdata.data.house.financial_disclosures.pages`](#duckdatadatahousefinancial_disclosurespages) | One row per page of a PDF: (`document_id`, `page_no`). | One per page | `documents` |
-| [`duckdata.data.house.financial_disclosures.ptr_transactions`](#duckdatadatahousefinancial_disclosuresptr_transactions) | One row per trade in an e-filed Periodic Transaction Report (PTR): (`document_id`, `transaction_no`). | 15,058 in folder years 2025 and 2026 | `documents` |
+| [`duckdata.data.house.financial_disclosures.ptr_transactions`](#duckdatadatahousefinancial_disclosuresptr_transactions) | One row per trade in an e-filed Periodic Transaction Report (PTR): (`document_id`, `line_no`). | 15,058 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.ptr_reports`](#duckdatadatahousefinancial_disclosuresptr_reports) | One row per PTR held, scans too: `document_id`. | One per PTR landed | `documents` |
 | [`duckdata.data.house.financial_disclosures.schedule_a_assets`](#duckdatadatahousefinancial_disclosuresschedule_a_assets) | One row per asset in an e-filed annual, new filer, candidate or termination report, or an amendment: (`document_id`, `line_no`). | 73,550 in folder years 2025 and 2026 | `documents` |
 | [`duckdata.data.house.financial_disclosures.schedule_b_transactions`](#duckdatadatahousefinancial_disclosuresschedule_b_transactions) | One row per trade in them. Key as above. | 17,414 in folder years 2025 and 2026 | `documents` |
@@ -123,7 +123,7 @@ Counts are of the 15,058 trades of folder years 2025 and 2026. "Always" below `p
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | The PTR. Joins `ptr_reports` and `filings`, which has the `filing_date`. |
-| `transaction_no` | bigint | Always. | Place in the PTR, from 1. |
+| `line_no` | bigint | Always. | Place in the PTR, from 1. |
 | `page_no` | bigint | Always. | Page of the PDF on which the trade begins; joins `pages`. |
 | `printed_name` | varchar | Always. | As printed on the PTR, with the title: `Hon. Julia Letlow`. |
 | `filer_status` | varchar | Always. | As printed: `Member`, `Former Member`. |

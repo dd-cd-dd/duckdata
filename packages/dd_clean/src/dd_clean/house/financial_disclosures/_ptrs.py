@@ -52,7 +52,7 @@ class PtrTransactions(TypedDict, closed=True):
     """The columns of ``lake.data.house.financial_disclosures.ptr_transactions``."""
 
     document_id: nw.String
-    transaction_no: nw.Int64
+    line_no: nw.Int64
     page_no: nw.Int64
     printed_name: nw.String
     filer_status: nw.String
@@ -106,9 +106,9 @@ PTR_REPORTS: Final = Table[LakeFrame, PtrReportsRows](
 PTR_TRANSACTIONS: Final = Table[LakeFrame, PtrTransactionsRows](
     table("data", DATASET, "ptr_transactions"),
     columns(PtrTransactions),
-    ("document_id", "transaction_no"),
+    ("document_id", "line_no"),
     nullable=frozenset(PtrTransactions.__annotations__)
-    - {"document_id", "transaction_no", "page_no", *LINEAGE},
+    - {"document_id", "line_no", "page_no", *LINEAGE},
 )
 
 
@@ -149,7 +149,7 @@ def write_ptrs(con: duckdb.DuckDBPyConnection, version: int, workers: int) -> di
                 }
             )
             trades += [
-                {**trade._asdict(), "document_id": document_id, "transaction_no": no}
+                {**trade._asdict(), "document_id": document_id, "line_no": no}
                 for no, trade in enumerate(report.trades, 1)
             ]
         reports: pl.DataFrame = (
