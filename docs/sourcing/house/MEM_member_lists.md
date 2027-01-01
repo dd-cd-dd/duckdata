@@ -1,8 +1,10 @@
 # Members of Congress by Bioguide ID
 
-Found on the Clerk's [Members page](https://clerk.house.gov/Members), govinfo's
-[Congressional Directory](https://www.govinfo.gov/app/collection/cdir) and the Clerk's
-[roll call votes](https://clerk.house.gov/Votes).
+Found on the Clerk's [Members page](https://clerk.house.gov/Members) and
+[roll call votes](https://clerk.house.gov/Votes), and in govinfo's
+[Congressional Directory](https://www.govinfo.gov/app/collection/cdir),
+[hearings](https://www.govinfo.gov/app/collection/chrg) and
+[Congressional Record](https://www.govinfo.gov/app/collection/crec).
 
 Raw tables, in `duckdata.raw.house.members`, scraped by `just scrape --from-scratch house members`:
 
@@ -18,20 +20,42 @@ Raw tables, in `duckdata.raw.house.members`, scraped by `just scrape --from-scra
 | `directory_members` | a Member of either chamber in an edition | `package_id` | the same |
 | `roll_calls` | a House roll call | `filename` | the Clerk's roll call XML |
 | `roll_call_members` | a Member in a roll call, with the vote | `filename` | the same |
-| `documents` | a part of a file kept as served | `document_id` | the Clerk's PDFs, the Directory's texts |
+| `gpo_records` | a committee hearing to 1994, or a day's Congressional Record since | `package_id` | govinfo's MODS records |
+| `gpo_record_members` | a Member named in one, with the role | `package_id` | the same |
+| `documents` | a part of a file kept as served | `document_id` | the Clerk's PDFs and pages, both Directories' volumes |
 
-The Bioguide ID is the official identifier of a person who served in Congress. The Clerk's XML gives
-it for today's Members, the Directory for Members of both chambers in 22 editions from June 1997 to
-October 2022, and the rosters for whoever voted in the House since 2003. Together they hold 1,720
-IDs. Today's Senators are in [the Senate's lists](../senate/MEM_member_lists.md).
+The Bioguide ID is the official identifier of a person who served in Congress. Where it comes from,
+by period:
 
-## The Biographical Directory is not used
+| Period | Chambers | Source of the ID |
+|---|---|---|
+| 1955 to 1981 | both | the committee named in the record of a hearing |
+| 1982 to 1993 | both | almost none: the next row has those who still served in 1994 |
+| since 1994 | both | the Congressional Record, one issue a month |
+| 1997 to 2022 | both | 22 editions of the Congressional Directory |
+| since 2003 | House | roll call rosters |
+| today | House | the Clerk's XML; Senators are in [the Senate's lists](../senate/MEM_member_lists.md) |
 
-[bioguide.congress.gov](https://bioguide.congress.gov/) is the ID's own source and goes back to 1774.
-Its [robots.txt](https://bioguide.congress.gov/robots.txt) disallows everything except to named
-search engines, its front page answered a plain request with 403 and a browser challenge
-(2026-12-31), and no policy was found that allows automated access. So it is not asked, and there is
-no `house.bioguide`. history.house.gov has the same robots.txt.
+All but the hearings hold 1,904 IDs (2027-01-01). A Member who left before 1955, or who served only
+between 1982 and 1993, has no ID here but is named in the texts of `documents`.
+
+## The Biographical Directory
+
+- [bioguide.congress.gov](https://bioguide.congress.gov/) is the ID's own source and goes back to
+  1774. Its [robots.txt](https://bioguide.congress.gov/robots.txt) disallows everything except to
+  named search engines, its front page answered a plain request with 403 and a browser challenge
+  (2026-12-31), and no policy was found that allows automated access. So it is not asked, and there
+  is no `house.bioguide`. history.house.gov has the same robots.txt.
+- Its printed edition, the
+  [Biographical Directory of the United States Congress, 1774-2005](https://www.govinfo.gov/app/details/GPO-CDOC-108hdoc222),
+  is in `documents` as `biographical_directory/GPO-CDOC-108hdoc222.pdf`: 2,225 pages with a text
+  layer, a biography of every Member to 2005 with birth, death, party and dates of service, and the
+  Members of each Congress. It has no Bioguide IDs: match by name, state and dates.
+- The Library of Congress serves the fuller list, with every term and party of each Member, at
+  [api.congress.gov](https://github.com/LibraryOfCongress/api.congress.gov/blob/main/Documentation/MemberEndpoint.md):
+  2,697 Members on 2027-01-01, some of whom left in the 1970s. It needs a
+  [free key](https://api.congress.gov/sign-up/), which this project does not have, so it is not
+  collected.
 
 ## The Clerk's lists
 
@@ -56,13 +80,25 @@ no `house.bioguide`. history.house.gov has the same robots.txt.
 
 - The [sitemap index](https://www.govinfo.gov/sitemap/CDIR_sitemap_index.xml) leads to 239 editions.
   Each has a record at `https://www.govinfo.gov/metadata/pkg/{package_id}/mods.xml`.
-- The records of the 22 editions from `CDIR-1997-06-04` to `CDIR-2022-10-26` have one section per
+- The records of the 22 editions from `CDIR-1997-06-04` to `CDIR-2022-10-26` have a section per
   Member: 11,646 entries, all but 15 with a Bioguide ID, and 1,428 people. The 15 are vacant seats
   and a few names that GPO did not match.
-- The records of the other 217 editions name nobody. For those, 1869 to 1995,
-  2024 and 2026, GPO's text of the volume is kept in `documents` as `directory/{package_id}.txt`. It
-  has no IDs, and that of the scanned volumes is machine-read, with errors. The PDFs are not
-  collected: four scanned volumes sampled had 99 to 196 MB each.
+- Four of the 22 leave Members out, so absence from one does not mean that somebody did not serve.
+  The volume itself has them. The other 18 have 432 to 441 House entries and 98 to 100 Senators.
+
+  | Edition | House entries | Senate entries |
+  |---|---|---|
+  | `CDIR-1997-06-04` | 427 | 98 |
+  | `CDIR-1999-06-15` | 395 | 96 |
+  | `CDIR-2000-02-01` | 395 | 96 |
+  | `CDIR-2000-10-01` | 396 | 96 |
+
+- The records of the other 217 editions, 1869 to 1995, 2024 and 2026, name nobody.
+- Every volume is in `documents`: GPO's text of those 217 as `directory/{package_id}.txt`, and the
+  PDF of the 22, which have no such text, as `directory/{package_id}.pdf`. They hold the committees
+  and their staff, terms of service and the departments, which the records do not. The text of the
+  scanned volumes is machine-read, with errors. Their PDFs are not collected: four sampled had 99 to
+  196 MB each.
 
 ## Roll call rosters
 
@@ -74,15 +110,46 @@ no `house.bioguide`. history.house.gov has the same robots.txt.
   less than a month can be missing.
 - Bioguide IDs (`name_id`) start in 2003. Before that there is a surname, party and state.
 - A vote for Speaker has totals by candidate and none of yeas and nays.
+- Until the first roll call of a year, the Clerk answers for it with the list of the year before. The
+  scraper reads the year off the list and goes without.
 - The Clerk lists rolls 1000 to 1186 of 2007 but answers 404 for their files, so November and
   December 2007 are missing.
 - The first roll call of a Congress may name Members-elect who had not yet been sworn in.
 
+## Hearings and the Congressional Record
+
+- `https://www.govinfo.gov/metadata/pkg/{package_id}/mods.xml` has GPO's record of each. The sitemaps
+  of [hearings](https://www.govinfo.gov/sitemap/CHRG_sitemap_index.xml) and of
+  [the Record](https://www.govinfo.gov/sitemap/CREC_sitemap_index.xml) list them by year.
+- **Hearings** (`collection` `CHRG`): all 11,057 that the sitemaps date to 1994 or before, nearly all
+  of 1961 to 1981. A record names the members of the committee or subcommittee, with `role`
+  `COMMMEMBER`, chamber, party and state. Of 87 sampled from the 84th to the 97th Congress
+  (1955-1982), 78 do; of the 188 from the 103rd (1993-1994), none. Later hearings, over 1,000 a year, are
+  not collected: other sources have those IDs.
+- **The Record** (`CREC`, from 1994-01-25): the middle issue of each month and the opening day of each
+  Congress, 405 of 6,066 issues. A record names whoever spoke or voted that day, in either chamber,
+  with `role` `SPEAKING`, `VOTED YES`, `VOTED NO`, `VOTED PRESENT` or `NOT VOTING - NV`. They name
+  1,782 people, 184 of them in no list above. 25 other issues, picked at random, named 1,588 and not
+  one new.
+- A day of two issues has two IDs, told apart by number or volume: `CREC-2023-01-03-v168` closes the
+  117th Congress and `CREC-2023-01-03-v169` opens the 118th.
+- `gpo_record_members` has a row per distinct entry of a record, `mentions` the number of times it is
+  there. A name that GPO did not match has `name_parsed` and no ID: 861 of the 234,331 rows of the
+  Record. `ids_other` has GPO's own numbers for the person.
+- A date can be wrong: `CHRG-109shrg26254`, a hearing of 2005, is dated 1936.
+- Of a hearing everything but the Members is in `extension`, as JSON: dates held, committees, bills,
+  agencies, nominees. The titles of an issue's articles are not landed.
+
 ## Documents
 
-The Clerk's PDFs under `member_info/` and `committee_info/`: official lists by state, telephone lists,
-terms of service, similar names, committee lists and the user guide. Those of the 116th to 118th
-Congresses are still served but no longer linked; the 113th to 115th answer 404.
+Besides the volumes above, the Clerk's:
+
+- PDFs under `member_info/` and `committee_info/`: official lists by state, telephone lists, terms of
+  service, similar names, committee lists, the user guide, the statistics of the 2024 election and the
+  nominees of 2026. Those of the 116th to 118th Congresses are still served but no longer linked; the
+  113th to 115th answer 404.
+- two pages, `Members/ViewVacancies` and `Members/ViewMemberOaths`: how each seat fell vacant and was
+  filled in this Congress, and the days on which Members swore the oaths of office and of secrecy.
 
 ## Access
 
@@ -92,18 +159,19 @@ Congresses are still served but no longer linked; the 113th to 115th answer 404.
 | www.govinfo.gov | [robots.txt](https://www.govinfo.gov/robots.txt) allows these paths |
 
 Neither states a rate limit; the scraper sends at most one request a second. No account or proxy is
-needed. A full run is about 1,600 requests and 35 minutes.
+needed. A full run is about 13,100 requests and four to five hours, three quarters of it hearings. They
+land 500 at a time, and `--resume` goes on from the last.
 
 ## Lineage
 
-| Column | Clerk's XML | Committee sheet | Directory | Roll calls | Documents |
+| Column | Clerk's XML | Committee sheet | Directory, hearings, Record | Roll calls | Documents |
 |---|---|---|---|---|---|
-| `dd_effective_date` | its `publish-date` | the day it was served | the edition's date | the day of the vote | the edition's date, else `Last-Modified`, else the day of the run |
+| `dd_effective_date` | its `publish-date` | the day it was served | the date of issue, of a hearing its first day | the day of the vote | the edition's date, else `Last-Modified`, else the day of the run |
 | `dd_as_at_date` | `Last-Modified` | `Date` | `Last-Modified` | `Date` | `Last-Modified`, else `Date` |
 
 The tables of one kind of file land in one transaction. A file can have no rows in a detail table, as
 the Members-elect have no committees. So read a detail table at the current landing of its head
-(`member_files`, `directory_editions` or `roll_calls`), not at the detail table's own latest.
+(`member_files`, `directory_editions`, `roll_calls` or `gpo_records`), not at the detail table's own latest.
 
 ## Updates and revisions
 
@@ -112,4 +180,4 @@ the Members-elect have no committees. So read a detail table at the current land
 | Update frequency | `MemberData.xml` when a seat or an assignment changes; a new Congress starts 2027-01-03. The Directory about every two years. Roll calls on the day of the vote |
 | Revised in place | Yes, `MemberData.xml` and the PDFs. GPO also reissues old Directory records: most were last modified in July 2026 |
 | Vintages | None published for the Clerk's lists; the landings are the only history |
-| Change detection | `--if-changed` lands an XML whose rows differ from the current landing, a Directory edition whose sitemap date moved, roll calls not held, and documents whose `Last-Modified` and bytes changed. A roll call corrected after it landed is not noticed |
+| Change detection | `--if-changed` lands an XML whose rows differ from the current landing, a govinfo record whose sitemap date moved, roll calls not held, and documents whose `Last-Modified` and bytes changed. A roll call corrected after it landed is noticed until a run has read its year after the session ended; later only by `--from-scratch` |

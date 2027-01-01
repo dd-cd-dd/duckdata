@@ -16,8 +16,8 @@ Raw tables, in `duckdata.raw.senate.members`, scraped by `just scrape --from-scr
 | `documents` | a part of a file kept as served |
 
 Today's 100 Senators with their Bioguide IDs, the LIS IDs that Senate roll call votes use, and the
-members of the 27 committees that have a file. Senators of the past are in
-[the Congressional Directory](../house/MEM_member_lists.md#the-congressional-directory).
+members of the 27 committees that have a file. The IDs of past
+Senators are in [`house.members`](../house/MEM_member_lists.md), from GPO's records of both chambers.
 
 ## Files
 
@@ -31,11 +31,13 @@ members of the 27 committees that have a file. Senators of the past are in
   ended: `JSIK`, the inaugural ceremonies of 2024, was last written on 2026-09-03. Joint committees list their Senators only.
 - `committee_members` has no ID, only a first name, last name, state and party.
   `senators_lis_committees` has the IDs, for full committees and not subcommittees.
-- The two agree on all 445 places on a full committee (2026-12-31).
+- The two agree on all 445 places on a full committee (2026-12-31). Every scrape compares them and logs
+  a place that one alone has.
 - Spaces inside and after names are the Senate's own and are kept.
-- The files are one snapshot and land in one transaction, or none does. The first file of each kind
-  is asked after again when all are read: if its `Last-Modified` moved, the scrape stops and keeps
-  nothing. That can happen around 05:00 to 05:20 in Washington.
+- The files are one snapshot and land in one transaction, or none does. The scrape stops and keeps
+  nothing if a committee in the menu has a file of another day, in Washington, than
+  `cvc_member_data.xml`, or if the `Last-Modified` of any file moved while they were read. Either can
+  happen between 05:00 and 05:20 there: scrape again later.
 - The two lists of Senators are kept by different offices. A Senator in one alone is logged, not
   refused: after a change one can be ahead of the other.
 
@@ -57,8 +59,8 @@ www.senate.gov has no robots.txt: the request is redirected to a not-found page.
 [privacy page](https://www.senate.gov/general/privacy.htm) says that the site's information "is
 considered public information and may be distributed or copied unless otherwise specified". Apart from `senators_cfm.xml` the site refuses connections from outside the United States,
 so requests go through the [US proxy](../../../infra/README.md). A missing file answers with a redirect, which
-the scraper refuses. The scraper sends at most one request a second; a full run is about 90
-requests and two minutes.
+the scraper refuses. The scraper sends at most one request a second; a full run is about 120
+requests and four minutes.
 
 ## Lineage
 
