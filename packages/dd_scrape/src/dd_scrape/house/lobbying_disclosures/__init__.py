@@ -457,6 +457,5 @@ DATASET: Final = Dataset(
         "reports) and years (2026); LD 2026 is that year's registrations and reports",
         check,
     ),
-    clean=False,
     resumes=True,
 )

@@ -12,6 +12,7 @@ from loguru import logger
 
 from dd_clean import bls, fred, gleif
 from dd_clean.ffiec import hmda
+from dd_clean.house import lobbying_disclosures as house_lobbying_disclosures
 from dd_clean.orcl import rcl
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
@@ -57,6 +58,7 @@ type Build = Callable[[duckdb.DuckDBPyConnection], Mapping[str, int]]
 
 BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
     # "<source>.<dataset>": <its module>.build,
+    "house.lobbying_disclosures": house_lobbying_disclosures.build,
 }
 """The datasets of the sources that have no app above, each built whole, in this order."""
 
