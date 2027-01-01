@@ -10,7 +10,12 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 [HMDA](../knowledge-base/ffiec/hmda/clean_tables.md),
 [GLEIF Golden Copy](../knowledge-base/gleif/golden_copy/clean_tables.md),
 [GLEIF code lists](../knowledge-base/gleif/code_lists/clean_tables.md),
-[RCL](../knowledge-base/orcl/rcl/clean_tables.md)); the lake mechanics are in [lake-patterns.md](lake-patterns.md).
+[House financial disclosures](../knowledge-base/house/financial_disclosures/clean_tables.md),
+[House gift travel](../knowledge-base/house/gift_travel/clean_tables.md),
+[House lobbying disclosures](../knowledge-base/house/lobbying_disclosures/clean_tables.md),
+[RCL](../knowledge-base/orcl/rcl/clean_tables.md),
+[Senate financial disclosures](../knowledge-base/senate/financial_disclosures/clean_tables.md),
+[Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md)); the lake mechanics are in [lake-patterns.md](lake-patterns.md).
 
 ## Shape
 

@@ -44,7 +44,8 @@ The same shape for every dataset; OEWS is the example. The datasets that exist a
 `duckdata.registry.KnownDatasetName`, and each producer's sourcing README
 ([bls](../sourcing/bls/README.md), [fanniemae](../sourcing/fanniemae/README.md),
 [ffiec](../sourcing/ffiec/README.md), [fred](../sourcing/fred/README.md), [gleif](../sourcing/gleif/README.md),
-[orcl](../sourcing/orcl/README.md), [ukec](../sourcing/ukec/README.md)) lists their tables.
+[house](../sourcing/house/README.md), [orcl](../sourcing/orcl/README.md), [senate](../sourcing/senate/README.md),
+[ukec](../sourcing/ukec/README.md)) lists their tables.
 
 ```mermaid
 flowchart LR
@@ -246,7 +247,7 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
 - **`dd_as_at_date`**: according to the source, when the data was last modified: the server's
   `Last-Modified` of the file that delivered the row (for a zipped file, of the zip). It is a
   timestamp despite its name: [change detection](#change-detection) compares it for equality, to the
-  second, and a `date` would miss a same-day re-upload. Three exceptions. In
+  second, and a `date` would miss a same-day re-upload. Four exceptions. In
   `data.fred.series.observations`: the value's publication date, its ALFRED vintage at 00:00
   America/Chicago stored as UTC, or FRED's `Last-Modified` where ALFRED holds none (the row's
   `as_at_basis` says which). The raw table keeps the API's timestamp; the clean table dates each
@@ -256,8 +257,11 @@ dataset's rule and values are in its sourcing file and data dictionaries, which 
   ([sourcing](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md)).
   In the CSV tables of `raw.gleif.code_lists`: when GLEIF put the file on its site, from the
   address that serves it, as its `Last-Modified` is that of a cache ([sourcing](../sourcing/gleif/CODE_LISTS_names_behind_the_codes.md#lineage-columns)).
+  In `raw.house.lobbying_disclosures`: the time of the filing's own file in its ZIP, as the House builds the ZIPs anew
+  ([sourcing](../sourcing/house/LD_lobbying_disclosures.md#lineage-columns)).
   The fallback, where a source sends no `Last-Modified` and states no modification time in the
-  data (`raw.ukec.pef`, the API's lists in `raw.gleif.code_lists`): the response's `Date`, the time
+  data (`raw.ukec.pef`, the API's lists in `raw.gleif.code_lists`, the searches of `raw.house.financial_disclosures` and
+  `raw.house.gift_travel`, the list and pages of `raw.senate.financial_disclosures`): the response's `Date`, the time
   of the download.
 - **`dd_sourced_at`**: the start of the run that downloaded the row, whole UTC seconds, which is
   also the stamp of the run's [cache](#cache) directories. It is never a build's own clock.
@@ -285,7 +289,7 @@ observation by and its availability is the `realtime_start` column
 ([as_at_dates.md](../knowledge-base/fred/series/as_at_dates.md)).
 
 Each dataset has exactly one rule, cited in the final table of its sourcing file. The rules take
-five shapes:
+seven shapes:
 
 | Kind of row | Rule | Example |
 |---|---|---|
@@ -294,6 +298,8 @@ five shapes:
 | any file with no period | the UTC date of `dd_as_at_date` | `ce.period` -> `2019-11-01` |
 | an observation of a source that keeps its own vintages (`raw.fred.series.observations`, and `data.fred.series.observations` unchanged: `= date`) | the observation's own date: the period, with no lag | `GDP` `2026-07-01` -> `2026-07-01`; `SP500` `2026-12-03` -> `2026-12-03` |
 | a row the source stamps with its own publication date (`raw.ukec.pef`) | that date in the source's time zone, with no lag; where the stamp is null or a placeholder, the date the row was reported to the source, then the end of its reporting period; a registration's approval date. Not nominal: the source restamps some old rows, which moves them | `/Date(1782860400000)/`, 2026-06-30 23:00 UTC -> `2026-07-01` |
+| a filing (`raw.house.financial_disclosures`, `raw.house.lobbying_disclosures`, `raw.senate.financial_disclosures`, `raw.senate.gift_travel`) | the day it was filed or received, or for lobbying signed, with no lag, for its documents too; where none is stated or it is in the future, an upper bound that the sourcing file gives; for searches, code lists and lists of files, the UTC date of `dd_as_at_date` | `1/23/2026` -> `2026-01-23` |
+| a filing whose day is not stated, with a legal deadline (`raw.house.gift_travel`) | the day it was due: the return date plus 15 days, not moved for weekends; a withdrawn filing, without a date, takes the UTC date of `dd_as_at_date` | return `12/14/2026` -> `2026-12-29` |
 
 `dd_scrape.bls.effective_date(name, as_at)` derives it for every BLS file from the shape of the
 file name; a source with one rule for all its files (HMDA) passes the constant in its own sink.
@@ -317,7 +323,10 @@ What follows is the same for every dataset:
   later, which carry a later `Last-Modified` or vintage;
   `data.fred.series.observations` instead checks `dd_as_at_date` against the commit time of the
   raw snapshot it read; in `raw.ukec.pef` and for the API's lists in `raw.gleif.code_lists` and
-  `data.gleif.code_lists`, whose `dd_as_at_date` is the time of each download, after the run's start; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
+  `data.gleif.code_lists`, whose `dd_as_at_date` is the time of each download, after the run's start; for the same
+  reason in `raw.house.financial_disclosures` (the searches, the asset codes and `documents_missing`),
+  `raw.house.gift_travel.search_results` and `raw.senate.financial_disclosures` (all but `documents`), and in the
+  tables of `data` built from them; and in `raw.orcl.rcl` and `data.orcl.rcl` but their GOV.UK-dated tables: the register renders
   each page on request and its other hosts send only `Date`, so a stamp falls near its download,
   mostly after the run's start
   ([lineage](../sourcing/orcl/RCL_register_of_consultant_lobbyists.md#lineage-columns)));
@@ -331,7 +340,9 @@ What follows is the same for every dataset:
   1 for a month, quarter, half or year, the last day of a month for a fiscal year, which FRED dates
   at its end, any day of a daily, weekly or biweekly series; and so in `data.fred.series.series`,
   whose `dd_effective_date` is the max over the series' observations; nor in `raw.ukec.pef`, dated
-  by the day of publication, report or registration).
+  by the day of publication, report or registration, nor in `raw` and `data` of `house.financial_disclosures`,
+  `house.gift_travel`, `house.lobbying_disclosures`, `senate.financial_disclosures` and `senate.gift_travel`, dated by
+  the day a filing was filed, received, signed or due).
   Nothing relates a period row's effective date to its as-at date: a file can be stamped before
   its release, and old files are restamped years later.
 
@@ -386,15 +397,22 @@ have one meaning here and in the other docs.
 - A **landing** is a unit's rows of one `dd_sourced_at`. It commits whole, in one transaction, or not at all, and a
   unit lands once per run.
 - A **crawl** is a scrape of a whole dataset page by page. All its tables land in one transaction, but for `documents`,
-  whose documents land after the rest, in batches.
+  whose documents land after the rest, in batches, and so do the report pages of `senate.financial_disclosures`.
 - The **current** landing of a unit is the one readers take, whole. Older ones stay, told apart by the lineage columns.
 
 | Raw tables | Unit | Current landing |
 |---|---|---|
 | `bls.oews`, `bls.ces`, `bls.sae`, `gleif.golden_copy` | The table: one source file each. The Golden Copy's three tables land together, in one transaction | The greatest `dd_as_at_date`, then `dd_sourced_at` |
 | `bls.qcew`, `ffiec.hmda`, `fanniemae.sflp` | A `filename` | The same |
-| `fred.catalog`, `orcl.rcl`, `ukec.pef`, `gleif.code_lists` | The table; of `gleif.code_lists`, one list | The greatest `dd_sourced_at`, in each table on its own |
+| `fred.catalog`, `orcl.rcl`, `ukec.pef`, `gleif.code_lists`, `senate.gift_travel` | The table; of `gleif.code_lists`, one list | The greatest `dd_sourced_at`, in each table on its own |
 | `fred.series`: `series`, `release`, `tags` | A series (`id` or `series_id`) | The greatest `dd_sourced_at` |
+| `house.financial_disclosures`: `member_search`, `candidate_search`, `asset_type_codes` | The table | The greatest `dd_sourced_at`, in each table on its own |
+| `house.financial_disclosures`: `yearly_index` | A `filename` | The greatest `dd_sourced_at` |
+| `house.financial_disclosures`: `documents_missing` | A `document_id` | The greatest `dd_sourced_at` |
+| `house.gift_travel` | In `yearly_index` a `filename`; in `search_results` the whole table | The greatest `dd_sourced_at` |
+| `house.lobbying_disclosures` | A `filename`: a ZIP, or in `listings` a list | The greatest `dd_sourced_at`; of `unreadable`, the rows of the ZIP's current landing in `archives` |
+| `senate.financial_disclosures`: `searches`, `reports` | The table | The greatest `dd_sourced_at` |
+| `senate.financial_disclosures`: `report_pages`, `reports_not_opened` | A `report_id` | The greatest `dd_sourced_at` |
 | `documents`, of any dataset | A `document_id` | The greatest `dd_sourced_at` |
 | `fred.series.observations` | The row | None: readers take the last `dd_sourced_at` of each `series_id`, `date` and `realtime_start` |
 
@@ -436,7 +454,8 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 - **`--from-scratch`** lands everything asked for. It opens no data file the lake held before, so none need be on this
   machine. What the lake holds already lands again, as the newer landing that readers take. Documents are the
   exception: in either mode one lands only when it is new or its `sha256` has changed, and the files of `documents`
-  must be on this machine. (`fred.series` leaves out
+  must be on this machine. A report page of `senate.financial_disclosures`, which cannot be edited, lands once too.
+  (`fred.series` leaves out
   a series that a run started later has landed: when an old run is resumed, or two runs overlap. The next
   `--if-changed` lands what FRED has updated since.)
 - **`--if-changed`** leaves out what the lake holds already, as well as the source lets it tell. It needs all the
@@ -447,12 +466,17 @@ A scrape names one of two modes. Not every dataset has both, and some take a sub
 | BLS, HMDA, SFLP | A file whose served `Last-Modified` equals the `dd_as_at_date` of any landing held. One request asks; a file the lake holds nothing of is downloaded without asking | Content changed under the same `Last-Modified`; an upload replaced by another between two runs |
 | `gleif.golden_copy` | A publish whose cut-off is the `dd_as_at_date` of a landing held. One request finds the latest; a publish named is not asked for | A file replaced under the same cut-off |
 | `gleif.code_lists` | A list whose rows, version and address equal the current landing's. It is downloaded to tell | An issuer's accreditation that changes while the others are read |
+| `house.financial_disclosures` | An index file, a search or the codes whose rows equal the current landing's; they are downloaded to tell. A PDF the lake holds, unasked | A PDF replaced under the same number: `--from-scratch` with a folder's year asks again |
+| `house.gift_travel` | A yearly file, or the search result, whose rows equal the current landing's: both are downloaded to tell. A PDF the lake holds, unasked | A PDF replaced at its address: `--from-scratch` asks each for its `Last-Modified` |
+| `house.lobbying_disclosures` | A ZIP whose listed time is that of its newest file and whose `Content-Length` is the current landing's, by one request each; of the others, one whose files have the same names, checksums, sizes and times | A filing changed in a ZIP that keeps its length while the list lags |
+| `senate.financial_disclosures` | The list, where its rows equal the last landed and no page or file is missing. A page or file held | Nothing known: a filed report cannot be edited, and an amendment is a report of its own |
+| `senate.gift_travel` | The index, where its rows equal those last landed. A PDF held, unless its filing has changed or is dated after the file held, and its `Last-Modified` has moved | A PDF replaced with no change to its filing: `--from-scratch` finds it |
 | `fred.series` | A series whose `last_updated`, as its release lists it, equals the one held. Of a series it does crawl, the observations that equal the last sourced ones. A series not held, or that its release does not list, is crawled | An edit of a title, note, popularity or tag that leaves `last_updated` alone |
 
 The test on a file is equality with any landing held, not "newer": where a source goes back to an older upload the lake
-holds, nothing lands and the newer one stays current. Contents and checksums are not compared, but for GLEIF's code
-lists, which are small and have no date to go by: there a list that goes back lands once more, and is current. The cache
-is not consulted.
+holds, nothing lands and the newer one stays current. Contents and checksums are not compared but where the table
+says so, for lists and ZIPs with no date to go by, or one that moves when nothing else does: there one that goes back
+lands once more, and is current. The cache is not consulted.
 
 The FRED catalog, RCL and PEF have `--from-scratch` only.
 

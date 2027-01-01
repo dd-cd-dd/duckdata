@@ -62,6 +62,8 @@ neither can publish, nor pull the other's. The way out is to copy the files betw
 11 GB of 31 GB. One process at a time scrapes, builds or merges a given dataset. `fred catalog` and `fred series` share
 one key's 120 requests a minute, so run them one after the other. A `gleif golden_copy` scrape takes 9 GB by itself
 and its build 8 GB, so run each alone. `gleif` without a dataset is both of GLEIF's, for scrape and build alike.
+`house financial_disclosures` and `house gift_travel` ask the same host: each keeps its own pace, and the two together
+stay at about one request a second, so never run either twice at once.
 
 ## Datasets
 
@@ -79,7 +81,12 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 | `fred catalog` | from scratch | 1 h 43 min, about 12,000 requests | With `fred series` |
 | `gleif golden_copy` | both | 8 min, 2 of them the download, 1.3 GB of zips (2026-12-30). Once a month: every landing is a full copy. A subset is one publish, by its UTC cut-off, and a run takes one: `just scrape --from-scratch gleif golden_copy 20261201-0000`. A backfill leaves out the publishes of 2023-07-31 to 2023-08-10, whose relationships are short at the source: take `20230730-1600` or `20230811-0000` instead ([coverage](../sourcing/gleif/GOLDEN_COPY_lei_level_1_and_2.md#coverage-and-limitations)) | 101 s for all nine tables, which are built together (2026-12-31) |
 | `gleif code_lists` | both | Under 90 s, 58 requests; one list, such as `roles`, a few seconds (2026-12-31). A subset is lists by name: `just scrape --if-changed gleif code_lists roles issuers`. GLEIF keeps no old version, so a version not scraped while current is missed | 1 s for all eight tables (2026-12-31) |
+| `house financial_disclosures` | both | If changed, some minutes: 25 requests for the lists, then the new PDFs at 40 a minute. From scratch about 18 h for 43,314 PDFs, 6 GB (estimated), in one process only; `--resume` goes on. To find PDFs the Clerk has replaced, ask a folder's year again: `just scrape --from-scratch house financial_disclosures financial-pdfs/2020` | 3 s with nothing new. Only new PDFs are read: 6 min 19 s for 5,378 (2027-01-01), so about 50 min for all (computed) |
+| `house gift_travel` | both | First crawl about 7 h: 10,004 PDFs, about 39 GB, a request every 2.5 s. If changed, 21 requests and the new PDFs. From scratch asks of every PDF held, as long as the first. A subset is filing years or `DocID`s: `just scrape --if-changed house gift_travel 2020`. The Clerk removes a filing after six years, so one not scraped by then is missed | Reads the new PDFs first, 873 in 4 min, so about 45 min for all (computed), then the lists in about a second (2026-12-31) |
+| `house lobbying_disclosures` | both | 61 min from scratch on a busy machine, 154 requests, 2.7 GB of ZIPs (2026-12-31); with nothing new about 3 min, a request a second (estimated from 10 ZIPs in 18 s, 2027-01-01). A subset is `LD`, `LC`, years or ZIPs: `just scrape --if-changed house lobbying_disclosures LD 2026` | 80 s and 4.4 GB for all 12 tables, which are built together; 3 min 38 s on a busy machine (2027-01-01) |
 | `orcl rcl` | from scratch | 24 min, 13,577 requests at no more than 10 starts a second (2026-12-21); the scraper sets no such cap | 10 s (2026-12-23) |
+| `senate financial_disclosures` | both | From scratch some 6 h: the list 310 requests and 11 min, 5,745 pages two seconds apart, over 7,400 page images and attachments. If changed, the list, then what is new. Needs `US_PROXY` outside the US. Reports are taken off eFD: scrape before the January after an election, when Senators' six years end | 16 s for all 21 tables (2027-01-01) |
+| `senate gift_travel` | both | 80 min for 1,992 PDFs, 90.8 GB, two downloads at a time (2026-12-31); 9 min replayed from a cache. Seconds with nothing new. From scratch also asks for the date of every PDF held, about 35 min (computed) | 29 min for all PDFs with two processes, 4 s with none new (2027-01-01). An office it does not know stops it: expect that when a Senator takes office ([what to do](../knowledge-base/senate/gift_travel/clean_tables.md#what-a-person-does-when-a-check-refuses)) |
 | `ukec pef` | from scratch | 16 min, 6,764 requests (2026-12-21) | None: raw only |
 
 A scrape prints a line per table it landed in, `ce.series   1,234 rows -> lake.raw.bls.ces.series`, or `ce.series
@@ -90,8 +97,10 @@ its tables must be built, `loans` first, before anything is published. `just bui
 one fails: run it again until it exits 0.
 
 **Growth.** Every landing adds its full size, here and online, and none is deleted. One landing of all of SFLP is 1,788
-files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of the Golden Copy 47 and 0.8 GB; any other dataset is under 80
-files and 0.4 GB. A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake
+files and 28 GB, of QCEW 924 and 16 GB, of HMDA 744 and 14 GB, of the Golden Copy 47 and 0.8 GB, of the House's lobbying
+filings 314 and 0.3 GB; any other dataset without documents is under 80 files and 0.4 GB. Documents land once each, but
+are the largest: Senate gift travel has 5,383 files and 88 GB, House gift travel some 2,250 and 39 GB (estimated), House
+financial disclosures some 400 and 6 GB (estimated). A year of the Golden Copy is then 560 files and 9 GB landed monthly, 280 GB landed daily. The published lake
 holds 8,068 files (2026-12-24) of the 20,000 a Pages deployment takes.
 
 ## Failures
@@ -110,7 +119,8 @@ failed; what is left:
   after 30 s, then 60 s, then 120 s.
 - **A refusal** (a 403, or a 429 that lasts) ends the whole run. Find the cause before asking that source again. The
   same goes for any 4xx from Fannie Mae, whose first failure ends its run.
-- **A crawl** that dies has landed nothing, and its responses are kept: the printed command ends in `--resume`, which
+- **A crawl** that dies has landed nothing, or of documents and report pages the batches it has committed, and its
+  responses are kept: the printed command ends in `--resume`, which
   asks only for the rest. `--resume` always continues the dataset's newest run, so resume a dead crawl before starting
   any other scrape of that dataset.
 - **`Transaction conflict`**: another process landed in the same table meanwhile. Run it again; where that process
@@ -121,7 +131,9 @@ failed; what is left:
   person something no rerun answers, such as a new statement of accounts to read or a firm's name to settle
   ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)), and a GLEIF build
   what a new code means (what to do: [Golden Copy](../knowledge-base/gleif/golden_copy/clean_tables.md#what-a-person-does-when-a-check-refuses),
-  [code lists](../knowledge-base/gleif/code_lists/clean_tables.md#what-a-person-does-when-a-check-refuses)).
+  [code lists](../knowledge-base/gleif/code_lists/clean_tables.md#what-a-person-does-when-a-check-refuses)). The builds
+  of the House and the Senate stop at what they do not know, such as a new Senator, filing type or code: the
+  `clean_tables.md` of each dataset ([House](../knowledge-base/house/README.md), [Senate](../knowledge-base/senate/README.md)) has the same section.
 
 FRED's 429s and 5xxs in the log are retried and are not failures. They come in bursts about :00 and :30 past the hour,
 and a 502's body is several lines of HTML. To find real failures, grep `HTTP 403|ERROR|Traceback`: a bare `403` matches
