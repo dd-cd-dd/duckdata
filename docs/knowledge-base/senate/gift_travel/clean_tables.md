@@ -17,7 +17,9 @@ Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, wh
 | The row says what the last landing that lists the filing says | The Senate can correct a row. `index_version_count` is above 1 where it has, `in_index` false where it has dropped the filing |
 | `filer_role` is read from `report_title` | The title is the only sign of a Member. On all 107 of their filings the office is their own |
 | `senator_bioguide_id` stands beside `office_name` | Names are no key: `BUTLER, LAPHONZA` and `BUTLER., LAPHONZA` are one Senator. The build has the ID of each office, from the Senate's lists of [Senators](https://www.senate.gov/general/contact_information/senators_cfm.xml) and [former Senators](https://www.senate.gov/senators/Biographical/former_senators_alphabetical.htm), and Lindsey Graham's from GPO's [Congressional Directory](https://www.govinfo.gov/app/collection/cdir) |
-| `trip_filing_no` and `trip_filing_count` number the filings of a trip | The index does not mark amendments. Same filer, office and dates is the nearest it comes: 84 trips have several filings |
+| `trip_id` puts the filings of a trip together, `trip_filing_no` and `trip_filing_count` number them | The index has no word for a trip. Same filer and office, and dates that begin on one day or share more than a day, is the nearest it comes: 99 trips have several filings. On a shared day alone two trips meet, and [stay two](names_and_joins.md#trips-and-groups) |
+| `opens_with_amendment_cover` is kept in code | The index does not mark amendments and the PDFs have no text, so people looked at the first page of every PDF of the landing of 2026-12-31: [the 172](../../../../packages/dd_clean/src/dd_clean/senate/_gift_travel_first_pages.py). Null for a PDF landed since, also for a new version of an old one, until someone looks at those and moves the date in that file |
+| Of filings received on one day, cover sheets come last | An amendment follows what it amends. Else the order is that of `transaction_date`, then of `document_id`, which means nothing |
 | Names, titles and dates are as sent | A correction would be a guess, for the PDF is a scan |
 
 `trip_documents` has a row for every PDF in `documents`. Its `parse_status`:
@@ -26,18 +28,21 @@ Why `duckdata.data.senate.gift_travel` has its shape, how to query it safely, wh
 |---|---|---:|
 | `unparsed_scan` | No form of the PDF has text, so the forms are images. `text_page_nos` has the pages of other papers that do | 1,992 |
 | `unparsed_form` | The text of a page has the title of a form, in `form_page_nos`. Nothing reads it yet; the build logs a warning | 0 |
+| `unparsed_text` | Page 1, which is a form, has text, but no page the title of one. The build warns likewise | 0 |
 | `unparsed_file` | The file cannot be read as a PDF: `documents.text_status` is `unreadable` or `not_pdf` | 0 |
 
-- **There is no table of trip details,** with sponsors or sums, since it would have no rows. None of the three statuses says that a trip cost nothing or had no sponsor.
-- **A form is known by its title,** as the Ethics Committee's blanks have it in their text: RE-1, RE-2, RE-3, the cover sheet, the sponsor's certification and a joint sponsor's signature page. The rule finds each of them on the present blanks. Of the forms of 2011 it knows RE-2 and RE-3 by their titles, seen as images. Guidance that quotes a title would match too.
+- **There is no table of trip details,** with sponsors or sums, since it would have no rows. None of the statuses says that a trip cost nothing or had no sponsor.
+- **A form is known by its title,** as the Ethics Committee's blanks have it in their text: RE-1, RE-2, RE-3, the cover sheet, the sponsor's certification and a joint sponsor's signature page. The rule finds each of them on the present blanks, and has the titles of the forms of 2011 as seen on images. Guidance that quotes a title would match too. A title that a scanner's text has garbled does not match: `unparsed_text` catches it on page 1, `text_page_nos` elsewhere.
 
 ## Querying
 
-- **Count trips with `trip_filing_no = 1`,** filings without it.
+- **Count trips with `trip_filing_no = 1`,** filings without it. 86 of the 1,889 trips are known by an amendment alone.
+- **Leave amendments out** with `opens_with_amendment_cover is distinct from true`, which keeps the PDFs nobody has looked at. 17 more filings amend without a cover sheet: they have `trip_filing_no` above 1.
 - **Group by `senator_bioguide_id`,** not by `office_name`.
 - **That Senator signed as supervisor.** Staff of a committee are under one too, and the index does not tell them from the Senator's own ([the office](names_and_joins.md#the-office-is-a-senator)).
 - **A later filing need not replace an earlier one.** Many are a cover sheet with the one page that was wrong, others the whole form again, and two of 8 May 2023 are the same papers stamped twice ([first](https://giftrule-disclosure.senate.gov/media/2023/sa9yNvU4UqtcJ89vc2GQ.pdf), [second](https://giftrule-disclosure.senate.gov/media/2023/YQsVOhihf0eeSSUSQ1HdQ.pdf)). Read both.
-- **Some amendments stand alone,** with `trip_filing_count` 1: the first filing came before 2023, or the Senate typed [other dates](coverage_and_quality.md#wrong-dates).
+- **Some amendments stand alone,** 81 with `trip_filing_count` 1: the first filing came before 2023, or the Senate typed dates that do not overlap.
+- **`trip_id` can change** when an earlier filing of the trip comes to light: use it within one build.
 - **A filer is a name** ([the traveller](names_and_joins.md#the-traveller)).
 - **Use a left join to `documents`.** A PDF can be missing at the Senate or not landed yet: `pdf_held` says so.
 - **The bytes are in raw** ([how to put them together](../../../dev/extraction-patterns.md#documents)).
@@ -53,7 +58,7 @@ order by trips desc
 limit 5;
 ```
 
-On 2026-12-31: Bill Cassidy 82, Martin Heinrich 58, Mike Lee 55, Ted Cruz 53, Chris Coons 49.
+On 2026-12-31: Bill Cassidy 82, Martin Heinrich 57, Mike Lee 54, Ted Cruz 53, Chris Coons 49.
 
 Which filings of Senators are there, with the size of the PDF?
 
@@ -95,7 +100,7 @@ The command logs the check with the first rows that fail it and exits 1. `filing
 - **What the index said earlier of a filing,** where `index_version_count` is above 1. None has yet. Raw has it: query `raw.senate.gift_travel.filings` by `document_id`.
 - **Earlier versions of a PDF,** and all bytes. Raw has them.
 - **When each index was landed.** A row has the last that lists it.
-- **What is in the PDFs:** sponsor, destination, purpose, cost, committee, whether it is an amendment. They are scans.
+- **What is in the PDFs:** sponsor, destination, purpose, cost, committee. They are scans.
 - **An ID of the filer.** The Senate gives none.
 - **Party and state.** They are the Senator's, and party changes: join on `senator_bioguide_id`.
 
@@ -107,8 +112,9 @@ Of the index of 2026-12-31. No check holds them.
 |---|---|
 | Filings, and distinct `document_id` in all landings of raw | 1,992 |
 | `filer_role`: `employee`, `member` | 1,885, 107 |
-| Trips (`trip_filing_no = 1`) | 1,905 |
-| Trips with 2 and 3 filings | 81, 3 |
+| Trips (`trip_filing_no = 1`) | 1,889 |
+| Trips with 2 and 3 filings | 95, 4 |
+| `opens_with_amendment_cover`: true, false, null | 172, 1,820, 0 |
 | Filer names, `office_name`, `senator_bioguide_id` | 1,076, 119, 117 |
 | Sum of `page_count` in `filings` | 43,700 |
 | The same by year of `date_received`, 2023 to 2026 | 10,555, 10,082, 7,882, 15,181 |

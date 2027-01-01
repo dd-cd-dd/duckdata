@@ -39,7 +39,7 @@ Measured 2026-12-31.
 | Index | [giftruledata.zip](https://giftrule-disclosure.senate.gov/media/giftruledownloads/giftruledata.zip) | 200, 95 KB: a ZIP of one file, `giftrule.xml` (822 KB). `Last-Modified` and `ETag` |
 | PDF | `https://giftrule-disclosure.senate.gov/media/{year}/{token}.pdf`, from the index | 200 for all 1,992, by `HEAD`, each with its length and `Last-Modified` |
 | [Search page](https://giftrule-disclosure.senate.gov/) | The host's root | 403 from its firewall, directly and through the proxy. Not used |
-| [Landing page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | `www.senate.gov` | 403 directly, 200 through the proxy. Links the search and the ZIP, and states the ZIP's date, nothing else. Not read by the scraper |
+| [Landing page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm) | `www.senate.gov` | 403 directly, 200 through the proxy. Links the search and the ZIP and states the ZIP's date, nothing else. A comment in its HTML has the ZIP's version and time. Not read by the scraper |
 
 The host of the ZIP and the PDFs answers without the proxy.
 
@@ -60,7 +60,8 @@ None needed.
 | What | Why |
 |---|---|
 | Search page of the database | Refuses scripts ([Access](#access)) |
-| Filings received before 2023 | No longer on the site. The National Archives' [web harvests](https://webharvest.gov/) of past Congresses may hold some (unverified); their [robots.txt](https://webharvest.gov/robots.txt) closes the archived pages to scripts |
+| Filings received before 2023 | No longer on the site, and nothing like them among the [collections of GPO's govinfo](https://www.govinfo.gov/browse/a-z). The [Office of Public Records](https://www.senate.gov/legislative/opr.htm) "maintains for public inspection" what it receives: 144 Hart Senate Office Building, `OPRGeneral@sec.senate.gov`, (202) 224-0322. Whether it keeps these longer than the site is unverified. The National Archives' [web harvests](https://webharvest.gov/) of past Congresses may hold some (unverified); their [robots.txt](https://webharvest.gov/robots.txt) closes the archived pages to scripts |
+| What bears the 1,162 [page numbers of no listed filing](../../knowledge-base/senate/gift_travel/coverage_and_quality.md#the-page-stamps-count-what-is-missing) | Not in the index, so there is no address to ask for. The same office is the one to ask |
 | Text of the PDFs | They are scans. Reading them takes OCR, which has not been run |
 | Blank forms, regulations | Linked from the knowledge base; they change seldom |
 | Reimbursed travel in financial disclosures | Another system, [eFD](../house/FD_financial_disclosure_reports.md) |
@@ -80,7 +81,7 @@ UTF-8 with a byte order mark. Everything is an attribute, and there is no text b
 - **No id but the address.** The token of a PDF, 17 to 22 characters, is the only key of a filing. Neither filers nor offices have one.
 - **A filer is a name:** no name has two `dbo.filer` elements, so two people of one name would be one filer. 49 filers have more than one office. One has two `dbo.Office` elements for the same one, which `filings` does not show.
 - **Every value is always there,** and dates are always `MM/DD/YYYY`.
-- **Amendments are not marked.** They are filings of their own, with a cover sheet as first page ([one](https://giftrule-disclosure.senate.gov/media/2023/c47K9ikWrUeuqPlRpr8Dnw.pdf)). 84 trips, taken as one traveller, office and pair of dates, have more than one filing ([more](../../knowledge-base/senate/gift_travel/coverage_and_quality.md#amendments)).
+- **Amendments are not marked.** They are filings of their own, with a cover sheet as first page ([one](https://giftrule-disclosure.senate.gov/media/2023/c47K9ikWrUeuqPlRpr8Dnw.pdf)). The clean table knows the 172 that open with it, and the 99 trips with more than one filing ([more](../../knowledge-base/senate/gift_travel/coverage_and_quality.md#amendments)).
 - **`ReportingYear`** is the year of `TransactionDate`, and the year in the PDF's address. Two filings of 2024 were received in 2023.
 - **`TransactionDate`** is the day of receipt for 1,283 filings and up to 392 days later for the others. The PDF is put up on that day: its `Last-Modified` is of that date or, by UTC, the next for 1,991 of them, and three weeks later for one (`2023/KgTaIVKRp06skdkXdFxaew`).
 - **The PDFs have no text.** All are page images, so reading them takes OCR, of handwriting too; one (`2023/KgTaIVKRp06skdkXdFxaew`) has text on 2 of its 24 pages. Each has as many pages as the index says.
@@ -95,6 +96,9 @@ UTF-8 with a byte order mark. Everything is an attribute, and there is no text b
 select f.last_name, f.first_name, f.office_name, f.begin_travel_date, d.bytes, d.sha256
 from duckdata.raw.senate.gift_travel.filings as f
 join duckdata.raw.senate.gift_travel.documents as d on d.document_id = f.document_id and d.part_no = 1
+    and d.dd_sourced_at = (
+        select max(v.dd_sourced_at) from duckdata.raw.senate.gift_travel.documents as v where v.document_id = d.document_id
+    )
 where f.dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.gift_travel.filings)
 order by f.date_received;
 ```
@@ -107,7 +111,7 @@ order by f.date_received;
 - **`--from-scratch`** lands the index in any case. It also asks for the date of every PDF held, a request each, and reads again those with another date: about 35 minutes for all.
 - **`--resume`** goes on with the index, the dates and the PDFs that the run has in its cache. To replay a run's cache into another lake, resume it in the mode it was run in: an `--if-changed` run that had nothing to land then lands nothing.
 - **Ids limit a run to those PDFs.** The index lands whole all the same.
-- **The index is rebuilt while a long run reads its PDFs.** The run stays with the one it began with. It asks for the date of the index again at the end, and warns if there is a later one: `--if-changed` lands that.
+- **The index may be rebuilt while a long run reads its PDFs,** though it was not during the first. The run stays with the one it began with. It asks for the date of the index again at the end, and warns if there is a later one: `--if-changed` lands that.
 - **A PDF that is not there (404) is logged** and ends no run. If the lake holds it, it stays. If not, its row in `filings` has no document, and each later run asks for it again without landing the index for it.
 
 The source states no totals to check against. The [page numbers stamped on the PDFs](../../knowledge-base/senate/gift_travel/coverage_and_quality.md#the-page-stamps-count-what-is-missing) run on from filing to filing, and 97.5% of them are in the filings listed.
@@ -126,7 +130,7 @@ The first landing, of 2026-12-31, took about 80 minutes: 1,992 filings and all t
 
 | Aspect | Detail |
 |---|---|
-| Update frequency | Nightly (inferred from one day): the ZIP was stamped 2026-12-31 00:01:06 GMT, 19:01 the evening before in Washington, and the landing page said "Updated: 12/30/2026" |
+| Update frequency | Not stated, and not every night. The ZIP is stamped 2026-12-31 00:01:06 GMT, 19:01 on Wednesday 30 December in Washington, and was still the same 25 hours later. Perhaps it is made on working days, or when something changes (unverified). The landing page shows the date, and the comment in its HTML the version: `giftrule_download.xml Version: 1.1558 was generated at: Wednesday, December 30, 2026: 7:01 PM EST` |
 | Lag | Half of the filings are received within 26 days of the end of the trip, 576 more than 30 days after it. On the site mostly the same day or the next |
 | Revised in place | Not seen to happen, but one PDF was put up three weeks after its `TransactionDate`. `--from-scratch` finds such a change, `--if-changed` does not |
 | Removed | Yes, four years after receipt at the latest. The oldest filing was received on 2023-01-02, which fits removal by the day and by the year alike |

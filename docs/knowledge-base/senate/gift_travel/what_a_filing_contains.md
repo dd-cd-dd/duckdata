@@ -27,11 +27,11 @@ Two filings made by the Ethics Committee's portal: [2023, 27 pages](https://gift
 | Sponsor's certification | [See below](#the-sponsors-certification). The traveller's title and duty station head it when the portal printed it | 4-13 | 7-13 |
 | Signature page | Sponsor's representative and title; one page for each sponsor | 14-15, 23, 25 | 14 |
 | Invitees | Name, title and office of **everyone invited**, travelling or not | 16-18 | 15-17 |
-| Others' travel | Flights and trains of the other Senate travellers | None | 22-24 |
+| Others' travel | `Attending Senate Employees Travel Itineraries`: **who else went,** with flights and trains | None | 22-24 |
 
 - **The order varies,** and pages stand twice: the sponsor's own form and the portal's print of it, a draft itinerary and the final one.
 - **The destination is not on RE-2 or the present RE-3.** Look on RE-1, the certification and the signature page. The RE-3 of 2011 had a line for it.
-- **The list of invitees is the only trace of a group.** It says who was asked, not who went.
+- **The list of invitees is the usual trace of a group.** It says who was asked, not who went. Where a filing has the journeys of the other Senate travellers, as pages 22 to 24 of that of 2026, they name who did.
 - **The approval letter** is not among the documents a filing must hold, though the portal [sends it with them](https://www.ethics.senate.gov/wp-content/uploads/2026/07/03109877-3eb0-4d61-a65f-5e1f05a5538f-privately-sponsored-travel-portal-traveler-user-guide.pdf). Neither filing above has it.
 - **Names, e-mail addresses and telephone numbers** of sponsors' staff are in clear.
 
@@ -45,7 +45,7 @@ Two filings made by the Ethics Committee's portal: [2023, 27 pages](https://gift
 
 ## The first page
 
-Fields of the forms of January 2023 ([RE-2](https://www.ethics.senate.gov/wp-content/uploads/2026/07/bb007b7b-f626-4871-9846-cd22c00d72c3-re-2-with-attachment.pdf), [RE-3](https://www.ethics.senate.gov/wp-content/uploads/2026/07/c1735d98-6e76-4d6b-a89e-a06b47dab8ca-re-3-with-attachment.pdf)):
+Fields of the forms of January 2023 ([RE-2](https://www.ethics.senate.gov/wp-content/uploads/2026/07/bb007b7b-f626-4871-9846-cd22c00d72c3-re-2-with-attachment.pdf), [RE-3](https://www.ethics.senate.gov/wp-content/uploads/2026/07/72731193-c3d0-4e22-ae9d-94e5c3194f8c-re-3-with-attachment-updated.pdf)):
 
 | Field | How to read it |
 |---|---|
@@ -58,14 +58,14 @@ Fields of the forms of January 2023 ([RE-2](https://www.ethics.senate.gov/wp-con
 | Date and signature of the supervising Senator or officer | RE-2 only. The name is not printed: `office_name` in the index is the Senate's reading of it |
 
 - **No sum of the four** is asked for.
-- **A family member's cost** has no box on the first page since 2023, and the form does not say whether it is in the four sums. The sponsor's form plans it apart; the forms of 2011 had a second table for it.
+- **A family member's cost** belongs in the four sums of the present forms: "Expenses reimbursed for an accompanying spouse or dependent child must be included in the disclosure" ([the Senate's page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm)), and there is no other place for it. The form neither says so nor shows the split, so whether a traveller did it cannot be seen. The sponsor's form plans that cost apart; the forms of 2011 had a second table for it.
 - **A sum is an estimate or the actual cost.** The forms of 2011 had a box for each; the present ones do not tell.
 - **A sum can be a share.** A bus for 50 at $2,535 stands on the sponsor's form, $70.42 on the traveller's.
 - **Attachment 1 can correct the first page.** Read the two together.
 
 ## Employee pre-travel authorisation
 
-[Form RE-1](https://www.ethics.senate.gov/wp-content/uploads/2026/07/26749bec-6e49-4d48-80f3-03c9eee36624-re-1.pdf): traveller, employing office or committee, sponsors, destinations, dates, how the trip is connected with the traveller's duties, companion; signed by the traveller and the supervising Senator. It is the one place that tells a committee's staff from the Senator's own.
+[Form RE-1](https://www.ethics.senate.gov/wp-content/uploads/2026/07/26749bec-6e49-4d48-80f3-03c9eee36624-re-1.pdf): traveller, employing office or committee, sponsors, destinations, dates, how the trip is connected with the traveller's duties, companion; signed by the traveller and the supervising Senator. Its `employing office or committee` tells a committee's staff from the Senator's own. So do the amendment's cover sheet and the portal's print of the sponsor's certification, which have the same field.
 
 ## The sponsor's certification
 
@@ -132,7 +132,7 @@ From the [glossary and the regulations](https://www.ethics.senate.gov/wp-content
 |---|---|
 | Sponsor | Who gives money or services for a trip and has "a significant role in organizing and conducting" it. A trip may have several |
 | Grantmaking organisation | A 501(c)(3) body that gives money but has no part in organising the trip |
-| De minimis | A lobbyist's part so small that it does not count: naming staff who may be interested when the sponsor asks, or sitting on its board. Signing the sponsor's form, sending the invitation or planning the itinerary is more |
+| De minimis | A lobbyist's part so small that it does not count: naming staff who may be interested when the sponsor asks, or sitting on its board. Signing the sponsor's form, sending the invitation or planning the itinerary is more. On the trip it is a presence by coincidence: at someone else's event, or as a passenger on the same flight. A lobbyist who speaks at an event of the itinerary is more |
 | Trip extension | The traveller comes earlier or stays longer than the sponsor planned, at his or her own or the office's cost |
 | Trip modification | The traveller starts or ends elsewhere |
 | Duty station | Where the traveller works; no trip within it |

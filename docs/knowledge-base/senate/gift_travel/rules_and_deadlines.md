@@ -15,7 +15,7 @@ Senate Rule 35 bars gifts. [Paragraph 2](https://www.rules.senate.gov/imo/media/
 
 - **Who:** Senators; officers, who are the President and President pro tempore of the Senate, the Secretary, the Sergeant at Arms, the Secretaries for the Majority and the Minority and the Chaplain; employees, interns, fellows and detailees included ([regulations, V](https://www.ethics.senate.gov/wp-content/uploads/2026/07/674e33d3-9372-4ee1-9f12-e6939d4e58b7-regulations-and-guidelines-for-privately-sponsored-travel-feb-2025-update.pdf)).
 - **One filing per traveller.** The Committee "approves individual travelers, not trips", so a delegation of ten is ten filings. Nothing in the index ties them together.
-- **A spouse or a child** may come at the sponsor's cost, one of them, and stands on the traveller's filing.
+- **A spouse or a child** may come at the sponsor's cost, one of them, and stands on the traveller's filing: "Expenses reimbursed for an accompanying spouse or dependent child must be included in the disclosure" ([the Senate's page](https://www.senate.gov/legislative/Public_Disclosure/gift-rule-travel.htm)). On the present forms [that is not shown apart](what_a_filing_contains.md#the-first-page).
 - **What must be stated:** good faith estimates of transport, lodging, meals and other expenses, and a description of the meetings and events attended (Rule 35.2(c)).
 
 ## The deadline
@@ -29,8 +29,8 @@ Senate Rule 35 bars gifts. [Paragraph 2](https://www.rules.senate.gov/imo/media/
 
 | Sponsor | Longest trip, paid | Lobbyists on the trip |
 |---|---|---|
-| Employs or retains a lobbyist or foreign agent | One day of activities, one night, a second if the Committee agrees | None on any leg of the journey; may be at the event |
-| Does not, or is a 501(c)(3) organisation | 3 days in the continental United States, 7 outside it | None at any point |
+| Employs or retains a lobbyist or foreign agent | One day of activities, one night, a second if the Committee agrees | None on any leg of the journey, except by coincidence (de minimis); may be at the event |
+| Does not, or is a 501(c)(3) organisation | 3 days in the continental United States, 7 outside it | None at any point, except by coincidence ([de minimis](what_a_filing_contains.md#terms)) |
 | 501(c)(3) private foundation | The same, but no trips outside the United States | The same |
 | A lobbyist, a lobbying firm or a foreign agent | May not sponsor or pay at all | |
 
@@ -63,7 +63,8 @@ A trip that is not in this database was not necessarily hidden. From the Committ
 | Outside job, job interview, personal friend | Friend: yes, above $250 | Part 6 of the financial disclosure |
 | Campaign or political party | No | To the [Federal Election Commission](../../../sourcing/fec/FEC_campaign_finance.md) |
 
-- **Financial disclosure and this database exclude each other.** A trip filed here in time is left out of Part 6; one filed late must be on both ([instructions for 2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf), Part 6). Adding the two counts late trips twice; using Part 6 alone misses nearly all.
+- **Financial disclosure and this database exclude each other.** A trip filed here in time is left out of Part 6. One filed late must be on both, if what the source paid in the year comes to more than $480 (2025) or $525 (2026); below that its absence there proves nothing ([instructions for 2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/acfec831-2c03-4c3b-a020-e914de75a5b0-cy25-fd-instructions.pdf), Part 6). Adding the two counts late trips twice; using Part 6 alone misses nearly all.
+- **Part 6 does not give the cost:** it asks for the source, the itinerary, the dates and the kind of expense. Amounts "need not be specified" unless campaign funds paid.
 - **Junior staff** file no financial disclosure, so their MECEA trips are published nowhere we know of.
 
 ## Publication and retention

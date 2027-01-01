@@ -9,7 +9,7 @@ Trips of Senators and Senate staff that private sponsors paid for, as each trave
 | Tables | Clean: `filings`, `documents`, `pages` and `trip_documents` in `duckdata.data.senate.gift_travel`; start with `filings`. Raw: `filings` and `documents` in `duckdata.raw.senate.gift_travel` |
 | Time span | Received 2023-01-02 to 2026-12-23; trips from August 2021 on |
 | Size | 1,992 filings by 1,076 names, 107 of them by 43 Senators; 43,700 pages, 91 GB |
-| Frequency and lag | The index is remade nightly (inferred from one day). A filing is due 30 days after the trip; half come within 26 days |
+| Frequency and lag | How often the index is remade is not stated; [not every night](../../../sourcing/senate/GRT_gift_rule_travel_filings.md#updates-and-revisions). A filing is due 30 days after the trip; half come within 26 days |
 | Revised | By further filings, not marked as such. The Senate drops each at most four years after receipt; the lake keeps what it has landed |
 | In the index | Traveller, supervising Senator, dates of the trip and of receipt, pages |
 | **In the PDFs only** | **Sponsor, destination, purpose, cost,** committee, companion, invitees |
@@ -18,7 +18,7 @@ Trips of Senators and Senate staff that private sponsors paid for, as each trave
 ## Quirks
 
 1. **The index does not say who paid, where to or how much.** It is in the PDFs, which are scans, all but 2 pages without text, and need OCR, of handwriting too. [What a filing contains](what_a_filing_contains.md).
-2. **A filing is not a trip.** Amendments are filings of their own, under the same title. [Amendments](coverage_and_quality.md#amendments).
+2. **A filing is not a trip.** Amendments are filings of their own, under the same title. The clean table tells them by `opens_with_amendment_cover` and puts the filings of a trip together by `trip_id`. [Amendments](coverage_and_quality.md#amendments).
 3. **A trip of ten people is ten filings,** and nothing ties them together. [Trips and groups](names_and_joins.md#trips-and-groups).
 4. **The office is the Senator who signed,** also for the staff of a committee. [The office](names_and_joins.md#the-office-is-a-senator).
 5. **There are no identifiers** of people. A join to today's Senators by surname gives Lindsey Graham's filings to his successor. [From office to Senator](names_and_joins.md#from-office-to-senator).

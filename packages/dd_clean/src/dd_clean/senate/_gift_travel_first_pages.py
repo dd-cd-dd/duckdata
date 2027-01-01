@@ -4,7 +4,8 @@ from datetime import UTC, datetime
 from typing import Final
 
 FIRST_PAGES_READ: Final = datetime(2026, 12, 31, 22, 56, 3, tzinfo=UTC)
-"""``dd_sourced_at`` of the landing whose PDFs, all 1,992, had their first page looked at."""
+"""The last ``dd_sourced_at`` of the PDFs, 1,992 so far, whose first page was looked at. To go on,
+look at all landed since, name the covers below and set this to the last of their landings."""
 AMENDMENT_COVERS: Final = frozenset({
     "2023/0BvHUOYFb0iP1PdUL1pcJA", "2023/0EEsA5fwUm2dXdMaC4g", "2023/0KtqeLrsESUm7MWYCBDCg",
     "2023/107MEeaQskyyxjUcnNyw", "2023/1dj3Lwg6JUOQXd9BhKc1A", "2023/1er0kRRZcE5MAAxHdMmxQ",

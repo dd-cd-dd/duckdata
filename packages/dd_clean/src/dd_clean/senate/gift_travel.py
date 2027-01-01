@@ -189,7 +189,7 @@ def build_filings(con: duckdb.DuckDBPyConnection, version: int) -> FilingsRows:
     ).select(
         "document_id",
         pdf_held=pl.lit(value=True),
-        opens_with_amendment_cover=pl.when(pl.col(SOURCED_AT) == FIRST_PAGES_READ).then(
+        opens_with_amendment_cover=pl.when(pl.col(SOURCED_AT) <= FIRST_PAGES_READ).then(
             pl.col("document_id").is_in(AMENDMENT_COVERS)
         ),
     )

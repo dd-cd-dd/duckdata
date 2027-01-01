@@ -34,8 +34,10 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | `date_received` | date | Always. | Day the Secretary of the Senate received the filing. | `date_received` |
 | `transaction_date` | date | Always. | Day the PDF was put up: that of receipt on 1,283 filings, up to 392 days later on the others. | `transaction_date` |
 | `reporting_year` | bigint | Always. | Year of `transaction_date`, which is not always that of the trip. | `reporting_year` |
-| `trip_filing_no` | bigint | Always. | Numbers the filings of a trip (same filer, office and both dates) by `date_received`, `transaction_date`, `document_id`. Filter on 1 to count trips. | Derived |
-| `trip_filing_count` | bigint | Always. | How many the trip has: 1 on 1,821, 2 on 162, 3 on 9. | Derived |
+| `opens_with_amendment_cover` | boolean | Always so far. Null for a PDF landed after 2026-12-31, until someone looks. | Whether page 1 is the cover sheet of an amendment: true on 172. An amendment can come without one. | Seen on the PDF |
+| `trip_id` | varchar | Always. | `document_id` of the trip's first filing, the same on all its filings. A trip: same filer and office, dates that begin on one day or share more than a day. 1,889. | Derived |
+| `trip_filing_no` | bigint | Always. | Numbers the filings of a trip by `date_received`, cover sheets last, then `transaction_date`, `document_id`. Filter on 1 to count trips. | Derived |
+| `trip_filing_count` | bigint | Always. | How many the trip has: 1 on 1,790, 2 on 190, 3 on 12. | Derived |
 | `page_count` | bigint | Always. | Pages of the PDF, by the index; 2 to 230. | `pages` |
 | `pdf_url` | varchar | Always. | Address of the PDF. | `doc_url` |
 | `pdf_held` | boolean | Always. | Whether the lake has the PDF, so whether `documents` has a row. | From `documents` |
@@ -77,7 +79,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Where the fili
 | Field | Type | Presence | Semantics |
 |---|---|---|---|
 | `document_id` | varchar | Always. | Joins `filings`, `documents` and `pages`. |
-| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unparsed_form`: a form has text that nothing reads yet; none. `unparsed_file`: not readable as a PDF; none. |
+| `parse_status` | varchar | Always. | `unparsed_scan`: no form of the PDF has text, so sponsor, destination, purpose and cost are in its images alone; on all 1,992. `unparsed_form`: a form has text that nothing reads yet; none. `unparsed_text`: page 1 has text without the title of a form; none. `unparsed_file`: not readable as a PDF; none. |
 | `form_page_nos` | integer[] | Always; empty on all 1,992. | Pages whose text has the title of a form. |
 | `text_page_nos` | integer[] | Always; empty on 1,991. | Pages with any text. `[11, 18]` of `2023/KgTaIVKRp06skdkXdFxaew`: an invitation and an agenda. |
 | `sha256` | varchar | Always. | Of the PDF looked at; that of `documents`. |

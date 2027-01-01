@@ -1,6 +1,6 @@
 # Coverage and quality
 
-What is in the data, what is missing, and what to check before counting. Counts are of the index of 2026-12-31, 1,992 filings. Figures on first pages are from the 1,992 PDFs, all held on 2027-01-01, sorted and read by comparing images, with the doubtful ones looked at: good for counts, not for a single filing.
+What is in the data, what is missing, and what to check before counting. Counts are of the index of 2026-12-31, 1,992 filings. Figures on first pages are from the 1,992 PDFs, all held on 2027-01-01, sorted by comparing images. Which of them are the amendment cover sheet was then checked by eye on every one, and is in the clean table; the rest is good for counts, not for a single filing.
 
 ## The window
 
@@ -13,30 +13,31 @@ What is in the data, what is missing, and what to check before counting. Counts 
 
 | Received in | Filings | Trips | Travellers | Offices | Pages, median |
 |---|---:|---:|---:|---:|---:|
-| 2023 | 578 | 514 | 405 | 97 | 17 |
-| 2024 | 479 | 464 | 367 | 90 | 19 |
-| 2025 | 324 | 321 | 276 | 90 | 20 |
+| 2023 | 578 | 503 | 405 | 97 | 17 |
+| 2024 | 479 | 461 | 367 | 89 | 19 |
+| 2025 | 324 | 319 | 276 | 90 | 20 |
 | 2026 | 611 | 606 | 468 | 94 | 23 |
 
-A trip is a first filing of one traveller, office and pair of dates.
+A trip counts where its first filing in the index was received ([what a trip is](names_and_joins.md#trips-and-groups)).
 
 - **2023 is swollen by amendments,** [a quarter of it](#amendments). By trips, 2023 and 2026 are nearer.
 - **2025 is low** in the index and by the Senate's own [page numbers](#the-page-stamps-count-what-is-missing), so it is not a gap in publication. Why fewer travelled is not stated anywhere we found.
 - **Recess sets the months:** 464 filings are of trips begun in August, 290 in April, 24 in December.
 - **Most trips are short:** by their dates, 791 filings are of three days, 369 of four, 234 of two and 149 of eight.
-- **Every Senator's office appears but one** of those in office on 2026-12-31, that of Kevin Hern of Oklahoma.
+- **Every Senator in office on 2026-12-31 has filings but two,** Kevin Hern of Oklahoma and Darline Graham of South Carolina. The filings under `GRAHAM` are Lindsey Graham's.
 
 The [Ethics Committee's yearly reports](https://www.ethics.senate.gov/news/annualreports/) count its letters on travel and gifts together, about 790 in [2023](https://www.ethics.senate.gov/wp-content/uploads/2026/07/0b4dcdb3-434e-42f7-9108-28d28dc3a92c-annual-report-for-2023.pdf), 776 in [2024](https://www.ethics.senate.gov/wp-content/uploads/2026/07/173ff81b-daae-47b9-af78-1f67c0dd82a9-annual-report-for-2024.pdf) and 822 in [2025](https://www.ethics.senate.gov/wp-content/uploads/2026/07/65d869b2-5c90-4c08-b49e-6689611da08d-annual-report-for-2025.pdf). They are no check on the filings: one letter can be about a gift, and an approved trip may not take place. No official count of the filings was found.
 
 ```sql
-select year(date_received) as received, count(*) as filings,
-    count(distinct (last_name, first_name)) as travellers, count(distinct office_name) as offices,
-    median(pages) as median_pages
-from duckdata.raw.senate.gift_travel.filings
-where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.gift_travel.filings)
+select year(date_received) as received, count(*) as filings, count(*) filter (trip_filing_no = 1) as trips,
+    count(distinct (filer_last_name, filer_first_name)) as travellers,
+    count(distinct coalesce(senator_bioguide_id, office_name)) as offices, median(page_count) as median_pages
+from duckdata.data.senate.gift_travel.filings
 group by received
 order by received;
 ```
+
+The clean table keeps what the Senate has dropped. Add `where in_index` for what it still lists.
 
 ## The page stamps count what is missing
 
@@ -59,30 +60,28 @@ Largest gaps: 132 numbers between the filings put up on 2025-04-15 and 2025-04-1
 
 ## Amendments
 
-The index does not mark them. What can be told:
+The index does not mark them. The clean table has `opens_with_amendment_cover`, seen on the first page of each of the 1,992 PDFs of 2026-12-31. It is null for a PDF put up since, until someone looks:
 
 | Received in | Filings | Open with the amendment cover sheet | Of these without an earlier filing of the trip in the index |
 |---|---:|---:|---:|
-| 2023 | 578 | 148 | 91 |
-| 2024 | 479 | 18 | 6 |
+| 2023 | 578 | 148 | 79 |
+| 2024 | 479 | 18 | 5 |
 | 2025 | 324 | 3 | 1 |
 | 2026 | 611 | 3 | 1 |
-| All | 1,992 | 172 | 99 |
+| All | 1,992 | 172 | 86 |
 
 - **2023 is a year of repairs.** Many concern trips of 2022, whose first filing is no longer online, so an amendment of a few pages is all there is.
 - **From 2024 on they are rare.** The portal's packages leave less to forget (inference).
-- **Some amendments have no cover sheet:** 14 filings repeat a trip and open with a new RE-2 or RE-3.
+- **Some amendments have no cover sheet:** 17 filings come later in a trip and open with a new RE-2 or RE-3.
 - **Few pages is a hint, no proof.** Filings of 2 to 4 pages: 78 of 88 are cover sheets. A short one can also be [a first filing without its papers](https://giftrule-disclosure.senate.gov/media/2023/H8v5DZwEi0uFobiCypxg.pdf). The median amendment has 5 pages.
-- **Of 84 trips with several filings** three have three, such as those of Senator Coons for a trip from 2023-04-10.
+- **Of 99 trips with several filings** four have three, such as that of Senator Coons from 2023-04-10.
 
 ```sql
-select last_name, first_name, office_name, begin_travel_date, end_travel_date, count(*) as filings,
-    list(pages order by date_received) as pages, list(date_received order by date_received) as received
-from duckdata.raw.senate.gift_travel.filings
-where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.gift_travel.filings)
-group by all
-having count(*) > 1
-order by filings desc, begin_travel_date;
+select trip_id, filer_last_name, filer_first_name, begin_travel_date, end_travel_date, trip_filing_no,
+    opens_with_amendment_cover, date_received, page_count, pdf_url
+from duckdata.data.senate.gift_travel.filings
+where trip_filing_count > 1 or opens_with_amendment_cover
+order by trip_id, trip_filing_no;
 ```
 
 ## Wrong dates
@@ -99,7 +98,7 @@ The Senate types the index from the forms. Seven trips last more than 14 days in
 | [`2024/SgWFZALR20ibT1rMP0kbQ`](https://giftrule-disclosure.senate.gov/media/2024/SgWFZALR20ibT1rMP0kbQ.pdf) | 2024-02-17 to 2024-03-03 | The same |
 | [`2024/Pkh5fSBr0kqVnx0Q5kclA`](https://giftrule-disclosure.senate.gov/media/2024/Pkh5fSBr0kqVnx0Q5kclA.pdf) | 2024-08-12 to 2024-08-31 | The same |
 
-- **Errors within a likely length do not show.** 19 pairs of filings of one traveller have dates that overlap but differ, mostly one trip typed in two ways. How common such errors are is unknown.
+- **Errors within a likely length do not show.** 16 trips have two pairs of dates in the index, each on another filing. Some travellers corrected them, some were typed wrongly. How common such errors are is unknown.
 - **Medians are safe, means and maxima are not.**
 - **No order is ever broken:** no trip ends before it begins or is received before it ends, so a check on order finds none of these.
 
@@ -109,30 +108,23 @@ A filing is due 30 days after the last day of travel, or on the next business da
 
 | Received in | Filings past the date | Less cover sheets and repeats of a trip | Share of first filings |
 |---|---:|---:|---:|
-| 2023 | 229 | 83 | 20% of 423 |
-| 2024 | 92 | 77 | 17% of 458 |
-| 2025 | 68 | 64 | 20% of 320 |
+| 2023 | 229 | 83 | 20% of 424 |
+| 2024 | 92 | 76 | 17% of 456 |
+| 2025 | 68 | 62 | 19% of 318 |
 | 2026 | 120 | 115 | 19% of 605 |
-| All | 509 | 339 | 19% of 1,806 |
+| All | 509 | 336 | 19% of 1,803 |
 
-- **Take the third column,** if any. It still has forms filed anew without a cover sheet, trips with a wrong end date, and amendments whose first filing came before 2023.
-- **103 of the 339 came more than 30 days past the date.**
+- **Take the third column,** if any. It still has trips with a wrong end date, and amendments without a cover sheet whose first filing came before 2023.
+- **102 of the 336 came more than 30 days past the date.**
 - **Received is not always published:** the date is the Senate's, and two filings of 2023 were [put up in 2024](#publication).
-- **Without the PDFs** the best is the first filing of each trip from 2024 on, when amendments are few.
+
+The query takes 33 days for 30 and a weekend, and so finds fewer, 255, than the count by the calendar:
 
 ```sql
-with filings as (
-    select *, row_number() over (
-        partition by last_name, first_name, office_name, begin_travel_date, end_travel_date
-        order by date_received, pages desc
-    ) as filing_no
-    from duckdata.raw.senate.gift_travel.filings
-    where dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.senate.gift_travel.filings)
-)
 select year(date_received) as received, count(*) as trips,
     count(*) filter (date_received > end_travel_date + 33) as past_30_days_and_a_long_weekend
-from filings
-where filing_no = 1
+from duckdata.data.senate.gift_travel.filings
+where trip_filing_no = 1 and opens_with_amendment_cover is distinct from true
 group by received
 order by received;
 ```
