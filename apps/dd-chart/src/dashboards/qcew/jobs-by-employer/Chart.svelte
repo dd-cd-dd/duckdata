@@ -103,7 +103,7 @@
         {/each}
       </g>
       {#each panels as p (p.employer)}
-        <text x={left} y={p.y0 - 8} class="axis-title">{NAMES[p.employer]}</text>
+        <text x={left} y={p.y0 - 8} class="axis-title">{NAMES[p.employer]}, jobs</text>
         {#each p.ticks as t (t)}
           <text x={left - 6} y={p.y(t) + 4} text-anchor="end" class="tick"
             >{formatCompactShort(t)}</text
