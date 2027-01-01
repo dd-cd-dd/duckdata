@@ -25,6 +25,8 @@ Why `duckdata.data.house.members` has its 27 tables, how to find a person by nam
 
 Each thing a source publishes has a table of its own, so no table blends two accounts. Three are made of all of them: `persons`, `terms` and `name_keys`. They cover **both chambers**, as one identifier does.
 
+**Why both chambers are under `house`.** `persons`, `terms`, `name_keys`, `biographies`, the hearings, the Congressional Record and the History of Bills are of the House and the Senate alike. They are here because the lists they start from are the Clerk's and GPO's, which one scrape reads, and because an ID belongs to a person, who may sit in both. What only the Senate publishes is in [`senate.members`](../../senate/members/README.md).
+
 ## Matching a name
 
 Other records of Congress, such as financial disclosures, gift travel filings and office expenses, name a person by surname, first name, State and a date. Three steps, in one query:
@@ -98,6 +100,32 @@ Without the State, 464 of 8,711 surnames in a chamber and Congress are of severa
 - **Before 1973 a missing match in the House proves nothing.** [Coverage](#coverage-of-terms). Look in `biography_service` then.
 - **Staff, candidates and officers are not Members.** A name that matches nobody may be right.
 - `is_stated` is false where no source states the days and those of the Congress stand in: 35 in 100 rows since 1993, nearly all of the House since 2005. Two Members of one seat in one Congress can then both fit. Who went on to the Senate within a Congress is matched to the House up to the first day there.
+
+### Which datasets have the ID
+
+Their builds do the above, so their clean tables have the ID as `bioguide_id` where it is of the row's own person, and with a word before it where the row names somebody else. Each ID is of the **one** person who fits; where several fit, or nobody, it is null.
+
+| `duckdata.data` | Column | Whose | Day, and how long after the last day in office | Found |
+|---|---|---|---|---:|
+| `house.financial_disclosures.filings` | `bioguide_id` | Member or former Member who filed | Day of filing, 400 days | 24,470 of 24,540 |
+| `senate.financial_disclosures`, all tables of reports | `bioguide_id` | Senator, former Senator, or candidate who ever sat | Day of filing, 3,000 days | 5,224 of 5,224 Senators; 47 of 521 candidates |
+| `house.gift_travel.filings` | `member_bioguide_id` | Member the traveller works for, or is | Day of departure, 70 days | 10,008 of 10,038 |
+| `senate.gift_travel.filings` | `member_bioguide_id` | The same, a Senator | First day of the trip, 70 days | 1,986 of 1,992 |
+| `house.disbursements.offices` | `bioguide_id` | Member whose office it is | Budget year | 59,034 of 59,198 |
+| `house.disbursements.allowances` | `bioguide_id` | Member who has the allowance | Year, with the State | 30,782 of 30,811 |
+| `house.post_employment.notifications` | `bioguide_id` | Who left, if a Member | Last day, 5 days | 672 of 681 |
+| | `office_member_bioguide_id` | Member whose office was left | Last day, 70 days | 2,784 of 2,797 |
+| `senate.post_employment.notifications` | `bioguide_id` | Who left, if a Senator | Last day, 5 days | 120 of 121 |
+| | `office_member_bioguide_id` | Senator whose office was left | Last day, 70 days | 2,268 of 2,294 |
+
+They add to the three steps, in [`_bioguide.py`](../../../../packages/dd_clean/src/dd_clean/_bioguide.py):
+
+- **A surname may begin among the first names:** `Bonnie Watson` `Coleman`.
+- **A first name that is not one of theirs is accepted late.** `Patrick` is not among the names of Pat Toomey, so surname, State and chamber decide. That holds only for a day at least 30 days before the lists were last read, or for a spelling that passed on such a day: a Member who has just been sworn in could otherwise be taken for a namesake. Without a State the first letter has to fit at least.
+
+**Build order.** `house members` and `senate members` come first, as the others read `name_keys`. Its files must be on the machine. If it was never built, the others are built without IDs and a warning says so.
+
+**When a new Member is sworn in,** filings that name them have no ID yet: no build stops for it. The warning counts the rows and names the people. Scrape and build `house members` and `senate members`, then build the dataset again: IDs are found anew for every row at each build.
 
 ## Querying safely
 

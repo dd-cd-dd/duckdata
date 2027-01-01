@@ -67,17 +67,43 @@ The sources have no FEC candidate ID and no ICPSR number.
 
 ## Joining the other datasets
 
-Where the other dataset has a name only, join [`name_keys`](clean_tables.md#matching-a-name) by surname, State, chamber and the day of its record. One query, which finds the right person for 123,478 of 123,513 votes and nobody wrong.
+The clean tables of the House and Senate datasets that name Members have the ID already: [which, and how it was found](clean_tables.md#which-datasets-have-the-id). Two tables of trades or spending leave it to the table they belong to:
 
-| Dataset | What it has | Join |
-|---|---|---|
-| House financial disclosures | `state_district` such as `CA12`, last and first name | `name_keys` by the State in `state_district`, the surname and the end of the year reported. The district is that of the filing |
-| House gift travel | Member as `Last, First`, `state_district` | The same, on the day of departure. Its district is the Member's latest on filings of any year |
-| House disbursements | `HON.` and a name; from 2022 Q4 an office code that starts `LA04` | `name_keys` by first initial and surname within the quarter, and by State where there is a code. The code can keep a former district until 2025 Q2 |
-| House and Senate lobbying disclosures | Lobbyists' former offices, and Members honoured or paid for, as free text | Only by reading names out of the text |
-| Senate financial disclosures | `bioguide_id` in its clean tables | Directly |
-| Senate gift travel | `senator_bioguide_id` in its clean tables | Directly |
-| Senate roll calls, not collected | `lis_member_id` | `persons`, for today's Senators |
+| From | To the ID |
+|---|---|
+| `house.financial_disclosures`, tables of trades, schedules and letters | `document_id` to `filings` |
+| `house.disbursements.transactions`, `summary`, `totals` | `quarter` and `organization` to `offices` |
+| House and Senate lobbying disclosures | Lobbyists' former offices, and Members honoured or paid for, are free text: only by reading names out of it, then [`name_keys`](clean_tables.md#matching-a-name) |
+| Senate roll calls, not collected | `lis_member_id` of `persons`, for today's Senators |
+
+What a Member's households traded, were paid for and spent, from three datasets:
+
+```sql
+with trades as (
+    select f.bioguide_id, count(*) as trades
+    from duckdata.data.house.financial_disclosures.ptr_transactions as t
+    join duckdata.data.house.financial_disclosures.filings as f using (document_id)
+    where t.filing_status = 'New' and year(t.transaction_date) = 2025
+    group by all
+), trips as (
+    select member_bioguide_id as bioguide_id, count(*) as trips
+    from duckdata.data.house.gift_travel.filings
+    where trip_filing_no = 1 and year(departure_date) = 2025
+    group by all
+), spent as (
+    select bioguide_id, sum(amount_usd) as office_usd
+    from duckdata.data.house.disbursements.offices
+    where budget_year = 2025
+    group by all
+)
+select p.name, s.office_usd, coalesce(t.trades, 0) as trades, coalesce(v.trips, 0) as trips
+from spent as s
+join duckdata.data.house.members.persons as p using (bioguide_id)
+left join trades as t using (bioguide_id)
+left join trips as v using (bioguide_id)
+order by trades desc, s.office_usd desc
+limit 10;
+```
 
 What to check in any of them:
 

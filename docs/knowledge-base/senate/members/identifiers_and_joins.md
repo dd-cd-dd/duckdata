@@ -57,7 +57,8 @@ A surname is not unique in the Senate: Rick Scott of Florida and Tim Scott of So
 | [`house.members`](../../house/members/README.md) | `bioguide_id` | Everybody: `persons` and `terms` have all Senators since 1789 |
 | Senate roll calls, [as XML](https://www.senate.gov/legislative/LIS/roll_call_votes/vote1192/vote_119_2_00001.xml), not collected | `lis_member_id` | `senators_lis` |
 | Senate financial disclosures | `bioguide_id` in the clean tables | Directly |
-| Senate gift travel | `senator_bioguide_id` in the clean tables | Directly. The source names the Senator for whom a traveller works |
+| Senate gift travel | `member_bioguide_id` in the clean tables | Directly. The source names the Senator for whom a traveller works |
+| Senate post-employment reports | `bioguide_id` of a Senator who left, `office_member_bioguide_id` of the Senator whose staff left | Directly |
 | Senate lobbying disclosures | Names of honoured Members and lobbyists' former offices, as free text | Only by reading names out of it |
 | [House committees](../../house/members/house_committees.md#joint-committees) | The House's committee codes | Joint committees have another code there: Taxation is `IT00` and here `JSTX00` |
 

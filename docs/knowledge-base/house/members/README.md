@@ -1,6 +1,6 @@
 # Members of Congress by Bioguide ID (`house/members`)
 
-Who sat in Congress, in either chamber, with the identifier that joins one list to another. First-party sources: the Clerk's lists of today and House roll calls, GPO's records of the Congressional Directory, committee hearings, the Congressional Record and the History of Bills, and the printed Biographical Directory. How they are fetched: [sourcing](../../../sourcing/house/MEM_member_lists.md). Today's Senators and their committees are in [`senate/members`](../../senate/members/README.md). Counts are of 2027-01-01.
+Who sat in Congress, in either chamber, with the identifier that joins one list to another. First-party sources: the Clerk's lists of today and House roll calls, GPO's records of the Congressional Directory, committee hearings, the Congressional Record and the History of Bills, and the printed Biographical Directory. How they are fetched: [sourcing](../../../sourcing/house/MEM_member_lists.md). The tables of persons, terms, names, biographies, hearings, the Record and the History of Bills cover both chambers, though they stand under `house` ([why](clean_tables.md#which-table)). Today's Senators and their committees, and what else the Senate alone publishes, are in [`senate/members`](../../senate/members/README.md). Counts are of 2027-01-01.
 
 | Aspect | Value |
 |---|---|
@@ -36,6 +36,7 @@ Who sat in Congress, in either chamber, with the identifier that joins one list 
 | To | Use |
 |---|---|
 | Find a person by name, State and day | [`name_keys`](clean_tables.md#matching-a-name) |
+| Know whose filing, trip, office or departure a row of another dataset is | [Its `bioguide_id`](clean_tables.md#which-datasets-have-the-id) |
 | Know who sat when, for what State and party | `terms` |
 | Know who a Bioguide ID is | `persons` |
 | See today's House, its vacancies and committees | `current_members`, `committee_assignments` |

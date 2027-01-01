@@ -1,6 +1,6 @@
 # Senators and their committees (`senate/members`)
 
-Every Senator since 1789 with the Bioguide ID, class of the seat and days of service, and today's 100 with their leaders and places on committees and subcommittees, from the Senate's own files and pages. How they are fetched: [sourcing](../../../sourcing/senate/MEM_member_lists.md). To find a person by name, or who sat in a Congress in either chamber, use [`house/members`](../../house/members/README.md), which covers both. Counts are of the snapshot of 2027-01-01, whose files were written on 2026-12-31.
+Every Senator since 1789 with the Bioguide ID, class of the seat and days of service, and today's 100 with their leaders and places on committees and subcommittees, from the Senate's own files and pages. How they are fetched: [sourcing](../../../sourcing/senate/MEM_member_lists.md). To find a person by name, or who sat in a Congress in either chamber, use [`house/members`](../../house/members/README.md): its `persons`, `terms`, `name_keys`, `biographies`, hearings, Congressional Record and History of Bills cover both chambers, and are there because they come from the Clerk's and GPO's lists. Counts are of the snapshot of 2027-01-01, whose files were written on 2026-12-31.
 
 | Aspect | Value |
 |---|---|

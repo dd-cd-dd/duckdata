@@ -17,6 +17,8 @@ Searching govinfo for old printed volumes needs a free [api.data.gov key](SOD_st
 | Members of Congress by Bioguide ID | [MEM_member_lists.md](MEM_member_lists.md) | [members](../../knowledge-base/house/members/README.md) | `duckdata.raw.house.members`, `duckdata.data.house.members` |
 | Post-employment notifications | [PEN_post_employment_notifications.md](PEN_post_employment_notifications.md) | [post_employment](../../knowledge-base/house/post_employment/README.md) | `duckdata.raw.house.post_employment`, `duckdata.data.house.post_employment` |
 
+**Both chambers are in `house.members`.** The Clerk's lists and GPO's records of hearings, the Congressional Record and the History of Bills name Senators and Representatives alike, and one scrape reads them, so `persons`, `terms`, `name_keys` and `biographies` are of both. What only the Senate publishes is in [`senate.members`](../senate/README.md). Build `house members` and `senate members` before the other House and Senate datasets, which [find the Bioguide ID of a name there](../../knowledge-base/house/members/clean_tables.md#which-datasets-have-the-id).
+
 What the tables mean and how to query them: [US House knowledge-base README](../../knowledge-base/house/README.md).
 
 Scrapers are in `packages/dd_scrape/src/dd_scrape/house/` and builds in `packages/dd_clean/src/dd_clean/house/`, a module or package per dataset. Migrations: `incubator/V*_house_*.sql`.

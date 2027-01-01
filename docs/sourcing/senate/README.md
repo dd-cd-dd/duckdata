@@ -15,6 +15,8 @@ Access, observed 2026-12-20 with curl's default User-Agent: the API, search and 
 | Post-employment reports | [PEN_post_employment_reports.md](PEN_post_employment_reports.md) | [post_employment](../../knowledge-base/senate/post_employment/README.md) | `duckdata.raw.senate.post_employment`, `duckdata.data.senate.post_employment` |
 | Senators and their committees | [MEM_member_lists.md](MEM_member_lists.md) | [members](../../knowledge-base/senate/members/README.md) | `duckdata.raw.senate.members`, `duckdata.data.senate.members` |
 
+**Senators are in `house.members` too.** Who sat when in either chamber, and the names to find them by, come from the Clerk's and GPO's lists, so they are [under the House](../house/README.md#datasets-we-source). `senate.members` has what only the Senate publishes: its lists of today and its historical pages. Build `house members` and `senate members` before the other Senate datasets, which [find the Bioguide ID of a name there](../../knowledge-base/house/members/clean_tables.md#which-datasets-have-the-id).
+
 What the tables mean and how to query them: [US Senate knowledge-base README](../../knowledge-base/senate/README.md).
 
 Scrapers are in `packages/dd_scrape/src/dd_scrape/senate/` and builds in `packages/dd_clean/src/dd_clean/senate/`, a module or package per dataset. Migrations: `incubator/V*_senate_*.sql`.

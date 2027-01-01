@@ -16,7 +16,7 @@ Why `duckdata.data.senate.members` has its 12 tables, the rules that make them f
 | Who changed party as a Senator, since 1890? | `party_changes` | 53, of 22 names |
 | What does a file say? | `documents`, `pages`, `passages` | 79, 987, 231 |
 
-**To find a Senator by name, or to ask who sat in a Congress, use the House's dataset:** `persons`, `terms` and `name_keys` of [`house.members`](../../house/members/clean_tables.md) cover both chambers.
+**To find a Senator by name, or to ask who sat in a Congress, use the House's dataset:** `persons`, `terms` and `name_keys` of [`house.members`](../../house/members/clean_tables.md) cover both chambers. They are under `house` because they start from the Clerk's and GPO's lists ([why](../../house/members/clean_tables.md#which-table)).
 
 `senators` merges the Senate's two lists of today by ID; `in_contact_list` and `in_lis_list` tell who is in which, as one can be a day ahead when a Senator changes. The historical pages stay a table each: they overlap and differ, and say different things. `service_periods` is in order of time and has notes on late starts; `state_senators` has the class, the reason for leaving and the ID from the source.
 

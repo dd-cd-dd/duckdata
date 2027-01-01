@@ -67,14 +67,15 @@ type Build = Callable[[duckdb.DuckDBPyConnection], Mapping[str, int]]
 
 BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
     # "<source>.<dataset>": <its module>.build,
+    # first, as the rest of the House and Senate find the Bioguide ID of a name in house.members
+    "house.members": house_members.build,
+    "senate.members": senate_members.build,
     "house.financial_disclosures": house_financial_disclosures.build,
     "senate.financial_disclosures": senate_financial_disclosures.build,
     "house.gift_travel": house_gift_travel.build,
     "senate.gift_travel": senate_gift_travel.build,
     "house.lobbying_disclosures": house_lobbying_disclosures.build,
     "house.disbursements": house_disbursements.build,
-    "house.members": house_members.build,
-    "senate.members": senate_members.build,
     "house.post_employment": house_post_employment.build,
     "senate.post_employment": senate_post_employment.build,
 }

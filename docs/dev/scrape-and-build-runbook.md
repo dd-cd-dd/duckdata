@@ -97,6 +97,9 @@ Times are from 2026-12-18 on 16 threads and 31 GB unless marked.
 A scrape prints a line per table it landed in, `ce.series   1,234 rows -> lake.raw.bls.ces.series`, or `ce.series
 nothing new`; the rest is a log on stderr. A crawl from scratch always lands: compare its counts with the baseline.
 
+**Members first.** The House and Senate builds find the Bioguide IDs of names in `house members`, so build that and `senate members` before them, as `just build` does, and again with them after an election
+([why](../knowledge-base/house/members/clean_tables.md#which-datasets-have-the-id)). A name that is not in it stops nothing: the row has no ID and a warning names it.
+
 **HMDA years are built whole.** A clean `loan_id` is the raw row's id, so a year that lands again is renumbered, and all
 its tables must be built, `loans` first, before anything is published. `just build ffiec hmda` does that and exits 1 if
 one fails: run it again until it exits 0.
@@ -138,7 +141,7 @@ failed; what is left:
   ([what to do](../knowledge-base/orcl/rcl/clean_tables.md#what-a-person-does-when-a-check-refuses)), and a GLEIF build
   what a new code means (what to do: [Golden Copy](../knowledge-base/gleif/golden_copy/clean_tables.md#what-a-person-does-when-a-check-refuses),
   [code lists](../knowledge-base/gleif/code_lists/clean_tables.md#what-a-person-does-when-a-check-refuses)). The builds
-  of the House and the Senate stop at what they do not know, such as a new Senator, filing type, code or layout, and at
+  of the House and the Senate stop at what they do not know, such as a new filing type, code or layout, and at
   a total that is off: the
   `clean_tables.md` of each dataset ([House](../knowledge-base/house/README.md), [Senate](../knowledge-base/senate/README.md)) has the same section.
 
