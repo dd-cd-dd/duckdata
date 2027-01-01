@@ -196,6 +196,14 @@ def test_a_day_without_a_pdf_has_that_of_its_whole_issue() -> None:
 
 
 @pytest.mark.usefixtures("naps")
+def test_a_file_the_clerk_serves_empty_is_not_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    url = f"{CLERK}/foreign-reports/2003q4nov10.pdf"
+    empty = Canned(200, {"Date": NOON, "Content-Length": "0"}, b"", [])
+    monkeypatch.setattr(foreign_travel.SESSION, "adapters", {url: empty})
+    assert foreign_travel.ask("GET", url).status_code == 404
+
+
+@pytest.mark.usefixtures("naps")
 def test_the_next_run_lands_only_the_new_report_and_a_resumed_one_asks_for_nothing(
     lake: Lake, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -224,10 +224,22 @@ def _paced(req: niquests.PreparedRequest | niquests.Response) -> None:
         _LAST[host] = time.monotonic()
 
 
+def _nothing_there(resp: niquests.PreparedRequest | niquests.Response) -> None:
+    """Make a 404 of a 200 without a byte, as the Clerk answers for 2003q4nov10.pdf.
+
+    So ``land_documents`` names it and goes on, and the next run asks again.
+    """
+    if isinstance(resp, niquests.Response) and resp.headers.get("Content-Length") == "0":
+        resp.status_code = 404 if resp.status_code == 200 else resp.status_code
+
+
 SESSION: Final = niquests.Session(
     headers={"User-Agent": f"dd-scrape/{importlib.metadata.version('dd-scrape')}"},
     timeout=120.0,
-    hooks={"pre_request": [_paced, lambda req: logger.info(f"{req.method} {req.url}")]},
+    hooks={
+        "pre_request": [_paced, lambda req: logger.info(f"{req.method} {req.url}")],
+        "response": [_nothing_there],
+    },
 )
 """Without ``retries``, which would not wait their turn: ``ask`` and ``land_documents`` repeat."""
 
