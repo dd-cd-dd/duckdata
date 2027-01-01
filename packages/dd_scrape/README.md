@@ -9,6 +9,8 @@ published. Run it from the repo root, on a migrated lake.
 just pull raw bls ces
 ```
 
+A few raw tables [are not published](../../docs/dev/ARCHITECTURE.md#publishing); `pull` names them and brings the rest.
+
 **`scrape --from-scratch`** asks the source for all of a dataset, or the subset named, and lands it. It needs none of
 the lake's files on this machine:
 

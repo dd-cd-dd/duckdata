@@ -91,7 +91,8 @@ def portal(monkeypatch: pytest.MonkeyPatch, naps: list[float]) -> Portal:
         monkeypatch.setitem(session.adapters, "https://", adapter)
     monkeypatch.setenv("FANNIE_MAE_CLIENT_ID", "id")
     monkeypatch.setenv("FANNIE_MAE_CLIENT_SECRET", "secret")
-    monkeypatch.delenv("FANNIE_MAE_PROXY", raising=False)
+    for name in ("US_PROXY", "FANNIE_MAE_PROXY"):
+        monkeypatch.delenv(name, raising=False)
     return adapter
 
 

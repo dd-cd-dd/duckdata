@@ -27,8 +27,8 @@
 | [Sourcing: GLEIF](sourcing/gleif/README.md) | Extracting the LEI Golden Copy (legal entities, and who owns whom) and the lists that name its codes |
 | [Sourcing: GSA](sourcing/gsa/README.md) | Researched, not collected: the FACA advisory committee database |
 | [Sourcing: ORCL](sourcing/orcl/README.md) | Extracting the UK Register of Consultant Lobbyists |
-| [Sourcing: US House](sourcing/house/README.md) | Researched, not collected: disbursements, gift travel and financial disclosures |
-| [Sourcing: US Senate](sourcing/senate/README.md) | Researched, not collected: Lobbying Disclosure Act filings |
+| [Sourcing: US House](sourcing/house/README.md) | Extracting the Clerk's financial disclosure, gift travel, lobbying and post-employment filings, the foreign travel reports, the Statement of Disbursements, the old spending reports and disclosure volumes that GPO has scanned, and the Members of Congress by Bioguide ID |
+| [Sourcing: US Senate](sourcing/senate/README.md) | Extracting Senators' and candidates' financial disclosure reports, the gift rule travel filings, the post-employment reports, the Report of the Secretary of the Senate, the Senators and their committees, and the Lobbying Disclosure Act filings of LDA.gov |
 | [Sourcing: politics](sourcing/POLITICS.md) | Candidate lobbying, political finance and ethics datasets, with access findings |
 | [Knowledge base: BLS](knowledge-base/bls/README.md) | What the BLS tables mean and how to query them |
 | [Knowledge base: Fannie Mae](knowledge-base/fanniemae/README.md) | What the loan performance rows mean and how to query them |
@@ -36,6 +36,8 @@
 | [Knowledge base: FRED](knowledge-base/fred/README.md) | What the FRED tables mean and how to query them |
 | [Knowledge base: GLEIF](knowledge-base/gleif/README.md) | What LEI records, relationships, exceptions and their codes mean and how to query them |
 | [Knowledge base: ORCL](knowledge-base/orcl/README.md) | What the tables of the UK lobbying register mean and how to query them |
+| [Knowledge base: US House](knowledge-base/house/README.md) | What the House's financial disclosure, gift travel, lobbying and post-employment filings, its foreign travel reports, its spending records and the scanned volumes since 1824 mean, who sat in Congress since 1789, and how to query them |
+| [Knowledge base: US Senate](knowledge-base/senate/README.md) | What Senators' financial disclosure reports and trades, the Senate's gift rule travel filings, its post-employment reports, its reports of its own spending, the lobbying filings since 1999, and its lists of Senators and committees mean and how to query them |
 | [DuckLake specification](https://ducklake.select/docs/stable/specification/introduction) | The lakehouse format the lake is written in |
 | [DuckLake docs](https://ducklake.select/docs/stable/) | Using DuckLake from DuckDB |
 | [DuckDB](https://duckdb.org/) | In-process SQL engine behind every load and query |

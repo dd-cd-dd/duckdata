@@ -10,7 +10,22 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 [HMDA](../knowledge-base/ffiec/hmda/clean_tables.md),
 [GLEIF Golden Copy](../knowledge-base/gleif/golden_copy/clean_tables.md),
 [GLEIF code lists](../knowledge-base/gleif/code_lists/clean_tables.md),
-[RCL](../knowledge-base/orcl/rcl/clean_tables.md)); the lake mechanics are in [lake-patterns.md](lake-patterns.md).
+[House disbursement scans](../knowledge-base/house/disbursement_scans/clean_tables.md),
+[House disbursements](../knowledge-base/house/disbursements/clean_tables.md),
+[House financial disclosures](../knowledge-base/house/financial_disclosures/clean_tables.md),
+[House foreign travel](../knowledge-base/house/foreign_travel/clean_tables.md),
+[House gift travel](../knowledge-base/house/gift_travel/clean_tables.md),
+[House lobbying disclosures](../knowledge-base/house/lobbying_disclosures/clean_tables.md),
+[House members](../knowledge-base/house/members/clean_tables.md),
+[House post-employment](../knowledge-base/house/post_employment/clean_tables.md),
+[House printed financial disclosures](../knowledge-base/house/printed_financial_disclosures/clean_tables.md),
+[RCL](../knowledge-base/orcl/rcl/clean_tables.md),
+[Senate disbursements](../knowledge-base/senate/disbursements/clean_tables.md),
+[Senate financial disclosures](../knowledge-base/senate/financial_disclosures/clean_tables.md),
+[Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md),
+[Senate lobbying disclosures](../knowledge-base/senate/lobbying_disclosures/clean_tables.md),
+[Senate members](../knowledge-base/senate/members/clean_tables.md),
+[Senate post-employment](../knowledge-base/senate/post_employment/clean_tables.md)); the lake mechanics are in [lake-patterns.md](lake-patterns.md).
 
 ## Shape
 
@@ -90,6 +105,31 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | A column that is never null in the data declared `not null`, though the source does not promise it | Used | A nullable column that is never null makes every reader handle a case that does not occur; the day it occurs the build fails and the change is a deliberate migration |
 | A `preliminary` flag from a release calendar | Rejected | Not in the data; `dd_as_at_date` names the vintage. QCEW derives its `preliminary` from which files raw holds instead (`year >=` the latest quarterly file's year: a year is final once a later year's file exists) |
 
+### `parse_status`
+
+Every table that says how far a document or page was read into columns uses these words, so that one filter works on all. A status beside them is a state that no other dataset has. `parse_problems` says what was wrong, as text; where the problems are lists to work through, they have columns of their own (`unread_lines`, `unreconciled`, `failed_checks`, `unread_answers`).
+
+| `parse_status` | Means | Its rows |
+|---|---|---|
+| `parsed` | Everything asked for was read, and what the document says of itself agrees: its totals, counts or numbering, where it has any | All |
+| `parsed_with_gaps` | Something was not read, and is named | The rest |
+| `checks_failed` | Everything was read, but a total, count or numbering that the document gives disagrees | All |
+| `unparsed_scan` | Images alone: there is no OCR | None |
+| `unparsed_layout` | It has text, but not laid out in a way we know | None |
+| `unparsed_file` | The file cannot be opened | None |
+
+| Dataset | Tables | Statuses of its own |
+|---|---|---|
+| [House financial disclosures](../knowledge-base/house/financial_disclosures/clean_tables.md#how-the-trades-are-read) | `ptr_reports`, `schedule_reports`, `notices` | None |
+| [Senate financial disclosures](../knowledge-base/senate/financial_disclosures/clean_tables.md#trades) | `ptr_reports`, `annual_reports`, `annual_report_parts` | `not_opened`, `not_fetched`: no page to read, as in `reports.page_status` |
+| [House gift travel](../knowledge-base/house/gift_travel/clean_tables.md#what-the-forms-give) | `trip_documents`, `traveler_forms`, `sponsor_forms`, `trip_approvals` | `unparsed_blank`: the form's words are text and the answers are not; `no_form` |
+| [Senate gift travel](../knowledge-base/senate/gift_travel/clean_tables.md#shape) | `trip_documents` | None |
+| [House disbursements](../knowledge-base/house/disbursements/clean_tables.md#books-read-for-their-lines) | `parses`, `table_parses` | `part_of_book`: a volume, whose book is read whole elsewhere; `not_printed`: the book has no such table |
+| [Senate disbursements](../knowledge-base/senate/disbursements/clean_tables.md#the-lines-of-a-report) | `parses` | `not_landed`: GPO lists the PDF and it has not been fetched |
+| [House foreign travel](../knowledge-base/house/foreign_travel/clean_tables.md#how-well-it-reconciles) | `reports` | `nothing_spent`: the form's box for no expenditures; `no_lines`: an empty table |
+
+`text_status` of the `documents` tables is another question, whether a file has text, not what was made of it. A scan is `none` there and `unparsed_scan` here; a file that cannot be opened is `unreadable` there and `unparsed_file` here.
+
 ## Build and write
 
 | Pattern | Status | Why, and what was observed |
@@ -109,6 +149,9 @@ with the measurements, is in its knowledge-base `clean_tables.md`
 | Settle what depends on other periods after a table's periods are written (`settle_qcew`) | Used for QCEW | A per-period build stamps `preliminary` as of its own run, so a run that builds one year or one table would leave other periods stale; the settle step resets it on every table and deletes the periods raw no longer holds, in one transaction (re-flagging a whole QCEW year: 8.4 s, 2.6 GB) |
 | Sort the narrow decoded frame, then left-join the names (`maintain_order='left'`), each name decoded once per title | Used for QCEW | Sorting the 25 built columns of a county quarter cost 0.9 GB more than sorting before the joins; the collect peak fell from 3.3 to 2.9 GB |
 | The polars streaming engine, `replace_strict` lookups instead of title joins, `arg_sort` plus gather, DuckDB allocator settings | Rejected | Measured on a QCEW county quarter: no lower peak, or worse (`arg_sort` per column: 5.5 GB). DuckDB's parquet write of a period (1.9 GB) is the rest of the peak; `threads=8` on the lake connection cut its transient peak from 2.76 to 2.21 GB at the same speed but belongs to `duckdata.open_lake`, so is not done |
+| The text of each PDF page of a raw `documents` table, read by pypdf in worker processes and kept as `pages`, for the documents not built yet (`dd_clean._documents`) | Used | About 15 ms a page: a rebuild with nothing new takes 0.3 s. A document of 1 GB was read in 140 MB a worker, from a file put together from its parts and checked against its `sha256` |
+| A `text_status` for every document: `text`, `partial`, `none`, `unreadable` or `not_pdf` | Used | A scan has no text and there is no OCR: its pages are there, empty, and the status says so. `partial` is often a report with blank pages, so `text_page_count` stands beside it |
+| pypdf's `layout` extraction, which keeps the columns of a page | Rejected | It leaves out text that is turned or drawn in a form, and says nothing: of 4 filings and 4 printed volumes from House sites, 3 filings and the first page of the other came back empty, and about 100 of some 11,000 characters of nearly every page of the volumes (2026-12-31). A table that needs the columns is read from the bytes in raw |
 | Replace the whole table | Used | Where every upload restates every series: rows kept from an earlier build would mix vintages |
 | Skipping a build whose vintage is already written | Rejected | It would stop a rebuild after a code or label change from taking effect |
 | An empty build refused | Used | A raw table with nothing to read cannot empty a clean one |

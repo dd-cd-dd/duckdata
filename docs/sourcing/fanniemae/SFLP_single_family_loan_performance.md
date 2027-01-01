@@ -15,7 +15,7 @@ The primary Single-Family Loan Performance dataset is the monthly history of the
 | Host | Role | What we send |
 |---|---|---|
 | `auth.pingone.com` | Token: `POST /4c2b23f9-52b1-4f8f-aa1f-1d477590770c/as/token`, `grant_type=client_credentials`, HTTP basic auth with the client id and secret | Observed 2026-12-12: `200`, `{"access_token", "token_type": "Bearer", "expires_in": 3600, "scope": "clientcredential"}`. Renewed 300 s before it expires; no refresh token |
-| `api.fanniemae.com` (CloudFront) | The link for one quarter: `GET /v1/sf-loan-performance-data/years/<YYYY>/quarters/Q<n>`, the raw token in `x-public-access-token` (not `Authorization`), `Accept: application/json` | Observed 2026-12-12 through the proxy: `200`, `x-cache: Miss from cloudfront`, `{"effectiveDate": <the time of the request>, "lphResponse": [{"s3Uri", "year": 2000, "quarter": "Q1"}]}`. Direct from our host: `400`, empty, `x-cache: Error from cloudfront`, `x-amz-cf-pop: LHR86-P2`, on every path, so the request goes through `FANNIE_MAE_PROXY` when that is set ([README](README.md)) |
+| `api.fanniemae.com` (CloudFront) | The link for one quarter: `GET /v1/sf-loan-performance-data/years/<YYYY>/quarters/Q<n>`, the raw token in `x-public-access-token` (not `Authorization`), `Accept: application/json` | Observed 2026-12-12 through the proxy: `200`, `x-cache: Miss from cloudfront`, `{"effectiveDate": <the time of the request>, "lphResponse": [{"s3Uri", "year": 2000, "quarter": "Q1"}]}`. Direct from our host: `400`, empty, `x-cache: Error from cloudfront`, `x-amz-cf-pop: LHR86-P2`, on every path, so the request goes through `US_PROXY` when that is set ([README](README.md)) |
 | S3 (the presigned `s3Uri`) | The zip | Two ranged GETs per quarter, always direct, no credential of ours (S3 refuses a second auth mechanism, and the token stays off another host). Never a HEAD: SigV4 signs the method. Observed: `cets2ext-prod-cmbu-us-east-1.s3.amazonaws.com`, a key ending `cetsdownload/2026Q3/LPPUB/2000Q1.zip` |
 
 ## Discovery
@@ -27,7 +27,7 @@ No listing endpoint is documented. The listing is the API's answer for every qua
 | `200` and `{"lphResponse": [{"s3Uri": "https://..."}]}` | Published (observed; the other keys are ignored) |
 | `404` | Not published (observed for `2026Q3` and `2026Q4`) |
 | `200` with no entries or with several | Stop: a quarter with two files must not be half-loaded |
-| The edge's empty `400` | Stop: `PermissionError`, set `FANNIE_MAE_PROXY` or run from a US network |
+| The edge's empty `400` | Stop: `PermissionError`, set `US_PROXY` or run from a US network |
 | Anything else | Stop |
 
 `uv run --env-file .env dd-scrape discover fanniemae sflp` prints every published quarter. In a scrape, a quarter the API does not list is nothing new among the last three, the current one included, as the data lags four months and those can still be due; any other is an error.

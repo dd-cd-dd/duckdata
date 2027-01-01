@@ -14,6 +14,7 @@ import math
 import mimetypes
 import os
 import shutil
+import sys
 import tempfile
 import time
 from collections.abc import Iterator, Sequence
@@ -243,6 +244,34 @@ def mint(project: str) -> str:
             raise CloudflareError(f"{project}: an upload-token answer with no jwt")
 
 
+PAGES_FILE_LIMIT: Final = 20_000
+"""The most files in one deployment, on the free plan. Cloudflare refuses more with no reason. On a
+paid plan it is 100,000."""
+PAGES_FILE_WARNING: Final = 18_000
+"""From this many files on, a publish warns: a Fannie Mae release alone adds 1,788."""
+
+
+def check_count(served: dict[str, str]) -> None:
+    """Refuse a deployment of more files than Pages takes, and warn of one that comes near.
+
+    Called before ``upload``, as Cloudflare counts only after it, hours later for a large one. More
+    than ``PAGES_FILE_LIMIT`` is a ``ValueError``.
+    """
+    if len(served) > PAGES_FILE_LIMIT:
+        raise ValueError(
+            f"{len(served):,} files exceed the Pages limit of {PAGES_FILE_LIMIT:,} a deployment, "
+            "so nothing was uploaded: merge the tables of many small ones, or leave a raw table "
+            "out (dd_flock.lakes.UNPUBLISHED)"
+        )
+    if len(served) >= PAGES_FILE_WARNING:
+        print(
+            f"warning: {len(served):,} files of the {PAGES_FILE_LIMIT:,} a Pages deployment takes: "
+            "over that, no dataset can be published",
+            file=sys.stderr,
+            flush=True,
+        )
+
+
 BUCKET_BYTES: Final = 40 * 1024 * 1024
 """At most this many bytes of files (before base64) in one ``/pages/assets/upload``, as wrangler."""
 TOKEN_S: Final = 20 * 60
@@ -310,10 +339,6 @@ def upload(served: dict[str, str], files: dict[str, Path], project: str) -> int:
     return len(todo)
 
 
-PAGES_FILE_LIMIT: Final = 20_000
-"""The most files in one deployment, on the free plan. Cloudflare refuses more with no reason."""
-
-
 def deploy(
     served: dict[str, str],
     project: str,
@@ -329,14 +354,9 @@ def deploy(
     file, empty for none, which goes with the deployment rather than into the store. ``snapshot``
     is the lake snapshot served, kept as the deployment's commit hash for ``superseded`` to read;
     -1 for none.
-    More than ``PAGES_FILE_LIMIT`` files is a ``ValueError``; a deployment that fails, or is not up
-    in 5 minutes, a ``CloudflareError``.
+    The caller has had ``check_count`` pass it. A deployment that fails, or is not up in 5 minutes,
+    is a ``CloudflareError``.
     """
-    if len(served) > PAGES_FILE_LIMIT:
-        raise ValueError(
-            f"{len(served)} files exceed the Pages limit of {PAGES_FILE_LIMIT} a deployment: "
-            "merge the tables of many small ones"
-        )
     root, auth = account(project)
     answer = cloudflare(
         SESSION.post(

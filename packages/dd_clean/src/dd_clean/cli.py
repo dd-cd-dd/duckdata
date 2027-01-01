@@ -12,10 +12,25 @@ from loguru import logger
 
 from dd_clean import bls, fred, gleif
 from dd_clean.ffiec import hmda
+from dd_clean.house import disbursement_scans as house_disbursement_scans
+from dd_clean.house import disbursements as house_disbursements
+from dd_clean.house import financial_disclosures as house_financial_disclosures
+from dd_clean.house import foreign_travel as house_foreign_travel
+from dd_clean.house import gift_travel as house_gift_travel
+from dd_clean.house import lobbying_disclosures as house_lobbying_disclosures
+from dd_clean.house import members as house_members
+from dd_clean.house import post_employment as house_post_employment
+from dd_clean.house import printed_financial_disclosures as house_printed_financial_disclosures
 from dd_clean.orcl import rcl
+from dd_clean.senate import disbursements as senate_disbursements
+from dd_clean.senate import financial_disclosures as senate_financial_disclosures
+from dd_clean.senate import gift_travel as senate_gift_travel
+from dd_clean.senate import lobbying_disclosures as senate_lobbying_disclosures
+from dd_clean.senate import members as senate_members
+from dd_clean.senate import post_employment as senate_post_employment
 from dd_flock import lakes
 from duckdata import LAKE, open_lake
-from duckdata.registry import LAYERS, SourceName
+from duckdata.registry import LAYERS, KnownDatasetName, SourceName
 from duckify import App, Parameter
 
 app: Final = App(
@@ -51,6 +66,30 @@ gleif_app: Final = App(
     "lake.data.gleif.golden_copy and .code_lists.",
 )
 app.command(gleif_app)
+
+type Build = Callable[[duckdb.DuckDBPyConnection], Mapping[str, int]]
+"""Build a dataset's tables on a connection that writes: the rows written, by the table's path."""
+
+BUILDS: Final[Mapping[KnownDatasetName, Build]] = {
+    # "<source>.<dataset>": <its module>.build,
+    # first, as the rest of the House and Senate find the Bioguide ID of a name in house.members
+    "house.members": house_members.build,
+    "senate.members": senate_members.build,
+    "house.financial_disclosures": house_financial_disclosures.build,
+    "senate.financial_disclosures": senate_financial_disclosures.build,
+    "house.gift_travel": house_gift_travel.build,
+    "senate.gift_travel": senate_gift_travel.build,
+    "house.lobbying_disclosures": house_lobbying_disclosures.build,
+    "house.disbursements": house_disbursements.build,
+    "house.post_employment": house_post_employment.build,
+    "senate.post_employment": senate_post_employment.build,
+    "house.foreign_travel": house_foreign_travel.build,
+    "senate.lobbying_disclosures": senate_lobbying_disclosures.build,
+    "house.disbursement_scans": house_disbursement_scans.build,
+    "house.printed_financial_disclosures": house_printed_financial_disclosures.build,
+    "senate.disbursements": senate_disbursements.build,
+}
+"""The datasets of the sources that have no app above, each built whole, in this order."""
 
 type BlsFile = bls.OewsFile | bls.CesFile | bls.SaeFile | bls.QcewFile
 type BlsTable = (
@@ -508,3 +547,50 @@ def gleif_build(*tables: gleif.CodeListName | Literal["golden_copy", "code_lists
     order: list[gleif.CodeListName | Literal["golden_copy"]] = [*gleif.CODE_LISTS, "golden_copy"]
     todo: list[gleif.CodeListName | Literal["golden_copy"]] = chosen(tables, order)
     _each("write", _needs("gleif", todo), todo, one)
+
+
+def whole(source: str, builds: Mapping[KnownDatasetName, Build]) -> App:
+    """The app of ``source``: its ``build`` runs those of ``builds`` that are the source's."""
+    of: dict[str, Build] = {
+        key.partition(".")[2]: build
+        for key, build in builds.items()
+        if key.startswith(f"{source}.")
+    }
+
+    def build(*datasets: str) -> None:
+        if unknown := sorted(set(datasets) - set(of)):
+            sys.exit(f"{source} has no dataset {', '.join(unknown)}: {', '.join(of)}")
+
+        def one(dataset: str) -> None:
+            # a connection of its own: a build may leave settings, macros and temp tables on it
+            with open_lake("write") as con:
+                for name, rows in of[dataset](con).items():
+                    _wrote(name, rows)
+
+        todo: list[str] = chosen(datasets, list(of))
+        scopes = [f"lake.{layer}.{source}.{dataset}" for dataset in todo for layer in LAYERS]
+        with _lake("read", scopes):
+            pass  # a file missing of any ends it before the first is built
+        try:
+            _tried("datasets", {dataset: dataset for dataset in todo}, one)
+        except ValueError as e:
+            sys.exit(str(e))
+
+    sub: App = App(
+        name=source, help=f"Read lake.raw.{source} (from dd-scrape), write lake.data.{source}."
+    )
+    sub.command(
+        build,
+        step={"name": f"{__name__}.{source}_build"},  # DBOS wants another for each source
+        name="build",
+        help=f"Build the tables of lake.data.{source} from lake.raw.{source}, of the datasets "
+        f"named or of all: {', '.join(of)}. Run from the repo root, on a migrated lake that has "
+        "every live file of those datasets, raw and clean, on this machine. Each table prints its "
+        "rows as it is written. A dataset that fails is logged and the rest still run; exits 1 if "
+        "any failed.",
+    )
+    return sub
+
+
+for _source in dict.fromkeys(key.partition(".")[0] for key in BUILDS):
+    app.command(whole(_source, BUILDS))

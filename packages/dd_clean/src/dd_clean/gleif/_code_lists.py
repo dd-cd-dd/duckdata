@@ -15,7 +15,7 @@ from loguru import logger
 
 from dd_clean._lake import LINEAGE_COLUMNS, Table, landed, verified
 from dd_clean._polars import snapshot
-from dd_clean.gleif._write import stage, swap
+from dd_clean._sql import stage, swap
 from dd_flock.staging import transaction
 from dd_scrape.gleif.code_lists import SCHEMAS, CodeList, named
 from duckdata import LINEAGE, current

@@ -16,6 +16,23 @@ from typing import Final
 
 import polars as pl
 import pytest
+from pdfs import pdf
+from seed_house_disbursement_scans import RAW as RAW_HOUSE_DISBURSEMENT_SCANS
+from seed_house_disbursements import RAW as RAW_HOUSE_DISBURSEMENTS
+from seed_house_financial_disclosures import RAW as RAW_HOUSE_FINANCIAL_DISCLOSURES
+from seed_house_foreign_travel import RAW as RAW_HOUSE_FOREIGN_TRAVEL
+from seed_house_gift_travel import RAW as RAW_HOUSE_GIFT_TRAVEL
+from seed_house_lobbying_disclosures import RAW as RAW_HOUSE_LOBBYING_DISCLOSURES
+from seed_house_members import RAW as RAW_HOUSE_MEMBERS
+from seed_house_post_employment import RAW as RAW_HOUSE_POST_EMPLOYMENT
+from seed_house_printed_financial_disclosures import RAW as RAW_HOUSE_PRINTED_FINANCIAL_DISCLOSURES
+from seed_name_keys import NAME_KEYS
+from seed_senate_disbursements import RAW as RAW_SENATE_DISBURSEMENTS
+from seed_senate_financial_disclosures import RAW as RAW_SENATE_FINANCIAL_DISCLOSURES
+from seed_senate_gift_travel import RAW as RAW_SENATE_GIFT_TRAVEL
+from seed_senate_lobbying_disclosures import RAW as RAW_SENATE_LOBBYING_DISCLOSURES
+from seed_senate_members import RAW as RAW_SENATE_MEMBERS
+from seed_senate_post_employment import RAW as RAW_SENATE_POST_EMPLOYMENT
 
 from dd_clean._lake import Declared
 from dd_clean.orcl.rcl._raw import RAW as RCL
@@ -498,47 +515,6 @@ RCL_REGISTERS: Final[Mapping[str, Sequence[tuple[str, str, str]]]] = {
 """The register files: name, type and ``created_date``, the last made first."""
 
 
-def _pdf(*pages: Sequence[str]) -> bytes:
-    """A PDF of one text line per string, a page per sequence; a page of none has no text. A bullet
-    reads as U+F0B7, as one of the Symbol font does."""
-    streams: list[bytes] = [
-        b"BT /F1 12 Tf 14 TL 72 720 Td "
-        + b" T* ".join(b"(" + line.encode("cp1252") + b") Tj" for line in lines)
-        + b" ET"
-        if lines
-        else b""
-        for lines in pages
-    ]
-    kids: str = " ".join(f"{4 + 2 * n} 0 R" for n in range(len(pages)))
-    objects: list[bytes] = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode(),
-        (
-            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding "
-            b"<< /BaseEncoding /WinAnsiEncoding /Differences [149 /uniF0B7] >> >>"
-        ),
-    ]
-    for n, stream in enumerate(streams):
-        objects += [
-            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents {5 + 2 * n} 0 R "
-            "/Resources << /Font << /F1 3 0 R >> >> >>".encode(),
-            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream",
-        ]
-    body: bytes = b"%PDF-1.4\n"
-    offsets: list[int] = []
-    for n, held in enumerate(objects, 1):
-        offsets.append(len(body))
-        body += f"{n} 0 obj\n".encode() + held + b"\nendobj\n"
-    xref: str = "".join(f"{offset:010} 00000 n \n" for offset in offsets)
-    return (
-        body
-        + (
-            f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{xref}"
-            f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{len(body)}\n%%EOF\n"
-        ).encode()
-    )
-
-
 _LEDGER: Final = (  # the cost has the mark of footnote 1 at its end
     "Registrants 213, 240 and 247, penalties nil, fees 950 and 12.50, income one, receipts 2, "
     "cost 375,2621"
@@ -551,19 +527,19 @@ _FINES: Final = [
     ),
 ]
 RCL_PDFS: Final[Mapping[str, bytes]] = {
-    "asset2025web": _pdf(
+    "asset2025web": pdf(
         ["  HC 1166", "ISBN 978-1-5286-5448-7 "],
         [],  # no text, so no row
         ["At 31 March 2025 the Register had 240 registrants.", _LEDGER, "Total 375,262 324,147"],
         _FINES,
     ),
     # the print version: the same characters, spaced otherwise
-    "asset2025print": _pdf(
+    "asset2025print": pdf(
         ["HC  1166", "ISBN 978-1-5286-5448-7"],
         ["At 31 March 2025 the Register had 240 regis trants.", _LEDGER, "Total 375,262 324,147"],
         _FINES,
     ),
-    "asset2026": _pdf(
+    "asset2026": pdf(
         ["HC 506", "ISBN \u2013 978-1-5286-6350-2"],
         ["At 31 March 2026 the Register had 247 registrants."],
     ),
@@ -988,9 +964,9 @@ def raw_lake(
     hatched: tuple[Path, str],
     tmp_path_factory: pytest.TempPathFactory,
 ) -> tuple[Path, str]:
-    """``hatched`` with ``RAW``, ``RAW_FRED``, ``RAW_FRED_CATALOG``, ``RAW_RCL``, ``RAW_GLEIF``
-    and ``RAW_CODE_LISTS`` written once a session, as ``(root, database)``; never written to
-    afterwards (``lake`` clones it)."""
+    """``hatched`` with the rows below written once a session, as ``(root, database)``; never
+    written to afterwards (``lake`` clones it). The rows of a dataset may be a module's of their
+    own, ``seed_<source>_<dataset>.RAW``, by table path as ``RAW_RCL``'s are."""
     root: Path = tmp_path_factory.mktemp("raw_lake")
     name: str = clone(hatched, root)
     with pytest.MonkeyPatch.context() as m:
@@ -1001,13 +977,27 @@ def raw_lake(
                 *((bls_table(n), df) for n, df in RAW.items()),
                 *((table("raw", "fred.series", n), df) for n, df in RAW_FRED.items()),
                 *((table("raw", "fred.catalog", n), df) for n, df in RAW_FRED_CATALOG.items()),
+                *RAW_HOUSE_FINANCIAL_DISCLOSURES.items(),
+                *RAW_SENATE_FINANCIAL_DISCLOSURES.items(),
+                *RAW_HOUSE_GIFT_TRAVEL.items(),
+                *RAW_SENATE_GIFT_TRAVEL.items(),
+                *RAW_HOUSE_LOBBYING_DISCLOSURES.items(),
+                *RAW_HOUSE_DISBURSEMENTS.items(),
+                *RAW_HOUSE_MEMBERS.items(),
+                *RAW_SENATE_MEMBERS.items(),
+                *RAW_HOUSE_POST_EMPLOYMENT.items(),
+                *RAW_SENATE_POST_EMPLOYMENT.items(),
+                *RAW_HOUSE_FOREIGN_TRAVEL.items(),
+                *RAW_SENATE_LOBBYING_DISCLOSURES.items(),
+                *RAW_HOUSE_DISBURSEMENT_SCANS.items(),
+                *RAW_HOUSE_PRINTED_FINANCIAL_DISCLOSURES.items(),
+                *RAW_SENATE_DISBURSEMENTS.items(),
                 *RAW_RCL.items(),
                 *((table("raw", "gleif.golden_copy", n), df) for n, df in RAW_GLEIF.items()),
                 *((table("raw", "gleif.code_lists", n), df) for n, df in RAW_CODE_LISTS.items()),
             ):
                 con.register("src", df.lazy().collect_batches(lazy=True))
-                # FRED's, RCL's and GLEIF's are declared by V15, V16, V28, V36 and V38; a BLS
-                # sink creates its own
+                # a migration declares every table but those of BLS, whose sinks create their own
                 con.execute(f"create table if not exists {target} as from src with no data")
                 con.execute(f"insert into {target} by name from src")
                 con.unregister("src")
@@ -1028,3 +1018,12 @@ def lake(
     monkeypatch.chdir(tmp_path)
     with open_lake("write") as con:
         yield con.execute
+
+
+@pytest.fixture
+def name_keys(lake: Execute) -> Execute:
+    """``lake`` once ``house.members`` is built, so names have a Bioguide ID."""
+    with open_lake("write") as con:
+        con.register("src", NAME_KEYS.lazy().collect_batches(lazy=True))
+        con.execute("insert into lake.data.house.members.name_keys by name from src")
+    return lake

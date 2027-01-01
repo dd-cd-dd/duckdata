@@ -7,68 +7,26 @@ decoded by niquests), so request headers, status handling, ``raise_for_status`` 
 retries are all exercised; only the socket is missing. No test touches the network.
 """
 
-import http
-import io
 import threading
 import time
 from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
-from typing import override
 
 import duckdb
-import niquests
 import polars as pl
 import pytest
-from niquests.adapters import HTTPAdapter
-from niquests.models import PreparedRequest
-from urllib3.response import HTTPResponse
+from canned import Canned, Sent
 
 from dd_scrape.bls import _common
 from dd_scrape.fred import _api
 from duckdata import open_lake, transaction
 
-type Sent = list[tuple[str, str, dict[str, str]]]
-"""Every attempt the adapter saw: ``(method, url, request headers)``."""
 type Lake = Callable[[str], pl.DataFrame]
 """The ``lake`` fixture: ``lake(sql)`` runs one query with the lake attached as ``lake``."""
 type Overlap = Callable[[ModuleType], None]
 """The ``overlapping`` fixture: ``overlapping(module)`` overlaps two transactions of ``module``."""
-
-
-class Canned(HTTPAdapter):
-    """Answers every request with the same status, headers and body, served afresh for every
-    attempt.
-    """
-
-    def __init__(self, status: int, headers: Mapping[str, str], body: bytes, sent: Sent) -> None:
-        super().__init__()
-        self.status: int = status
-        self.headers: dict[str, str] = dict(headers)
-        self.body: bytes = body
-        self.sent: Sent = sent
-
-    @override
-    def send(self, request: PreparedRequest, *args: object, **kwargs: object) -> niquests.Response:
-        assert isinstance(request.method, str)
-        assert isinstance(request.url, str)
-        assert request.headers is not None
-        headers: dict[str, str] = {
-            k: v for k, v in request.headers.items() if isinstance(k, str) and isinstance(v, str)
-        }
-        self.sent.append((request.method, request.url, headers))
-        raw = HTTPResponse(
-            body=io.BytesIO(self.body),
-            headers=self.headers,
-            status=self.status,
-            reason=http.HTTPStatus(self.status).phrase,
-            preload_content=False,
-            decode_content=False,
-            enforce_content_length=True,
-            request_method="GET",
-        )
-        return self.build_response(request, raw)
 
 
 @pytest.fixture

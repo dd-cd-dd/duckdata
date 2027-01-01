@@ -1,7 +1,7 @@
 [project]
 name = "dd-clean"
 version = "0.1.0"
-description = "Turn the duckdata lake's raw tables (lake.raw.bls.*, lake.raw.fred.series and .catalog, lake.raw.ffiec.hmda, lake.raw.gleif.golden_copy and .code_lists, lake.raw.orcl.rcl) into friendly, analysis-ready ones (lake.data.bls.*, lake.data.fred.series: observations and one row of metadata per series, lake.data.ffiec.hmda: loans and the tables around them, lake.data.gleif.golden_copy: legal entities and who owns whom, lake.data.gleif.code_lists: what their codes stand for, lake.data.orcl.rcl: the UK register of consultant lobbyists), wrangled in polars, or for GLEIF in DuckDB, DuckDB as the lake's IO"
+description = "Turn the duckdata lake's raw tables (lake.raw.bls.*, lake.raw.fred.series and .catalog, lake.raw.ffiec.hmda, lake.raw.gleif.golden_copy and .code_lists, lake.raw.house.*, lake.raw.orcl.rcl, lake.raw.senate.*) into friendly, analysis-ready ones (lake.data.bls.*, lake.data.fred.series: observations and one row of metadata per series, lake.data.ffiec.hmda: loans and the tables around them, lake.data.gleif.golden_copy: legal entities and who owns whom, lake.data.gleif.code_lists: what their codes stand for, lake.data.house.*: financial disclosures, gift travel, lobbying and post-employment filings, foreign travel, disbursements, GPO's scans of old volumes and Members of the US House, lake.data.orcl.rcl: the UK register of consultant lobbyists, lake.data.senate.*: financial disclosures, gift travel, lobbying filings, post-employment reports, disbursements and Members of the US Senate), wrangled in polars, or for GLEIF, the lobbying filings and the Members in DuckDB, DuckDB as the lake's IO"
 readme = "README.md"
 authors = [
     { name = "cd", email = "cd@mallard.fish" }
@@ -16,7 +16,7 @@ dependencies = [
     "loguru>=0.8.0",
     "narwhals>=2.31.0",
     "polars>=2.2.0",
-    "pypdf>=7.4.2",
+    "pypdf[crypto]>=7.4.2",
 ]
 
 [project.scripts]

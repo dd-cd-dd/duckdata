@@ -1,25 +1,27 @@
-# Statement of Disbursements of the House (not collected)
+# Statement of Disbursements of the House
 
-Found through the [Statement of Disbursements page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements). Not in the lake yet.
+Found through the [Statement of Disbursements page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements).
 
-One detail row is one payment, payroll entry or adjustment charged to a House office. The Chief Administrative Officer (CAO) compiles it under [2 U.S.C. 5535](https://uscode.house.gov/us/usc/t2/s5535/) each calendar quarter. On house.gov as PDF from 2009 Q3 and as CSV from 2016 Q1; govinfo has scans of many reports from fiscal 1962 to 1994 Q3.
+Raw lake tables: `files`, `detail`, `summary` and `documents` in `duckdata.raw.house.disbursements`, each ending with the three [lineage columns](#lineage-columns) ([Raw tables](#raw-tables), `incubator/V58__raw_house_disbursements.sql`). `just scrape --from-scratch house disbursements` lands every CSV and PDF the House links, and one PDF it does not ([Landing](#landing)). Cleaned tables: `duckdata.data.house.disbursements` ([clean_tables.md](../../knowledge-base/house/disbursements/clean_tables.md)). What the columns, codes and figures mean: [knowledge base](../../knowledge-base/house/disbursements/README.md).
+
+**Modes:** `--from-scratch` and `--if-changed`, both with `--resume`; scraped whole, no subset ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
+
+One detail row is one payment, payroll entry or adjustment charged to a House office. The Chief Administrative Officer (CAO) compiles it under [2 U.S.C. 5535](https://uscode.house.gov/us/usc/t2/s5535/) each calendar quarter. On house.gov as PDF from 2009 Q3 and as CSV from 2016 Q1. Older reports that GPO has scanned are [a dataset of their own](SDS_disbursement_scans.md).
 
 Researched 2026-12-20; sizes, counts and status codes observed that day. Links rechecked, and scans, budgets and codes added, 2026-12-31.
 
 ## Coverage and limitations
 
-- **In:** Members, committees, leadership, officers and other House offices. No reporting threshold is stated. Corrections appear in the quarter they post. A negative amount is a refund or an adjustment ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)): of 3,998 negative detail rows in 2026 Q3, 2,411 are internal `GL` entries.
-- **Withheld:** the law keeps details of witnesses heard in executive session out of the report until the next one ([5535(c)](https://uscode.house.gov/us/usc/t2/s5535/)). They seem to be the rows with payee `WITNESS` (6 in 2026 Q3). The next quarter's PDF lists names only, without amounts.
-- **PDF only:** each Member's authorized allowance for the year, with state and district; balances by appropriation; mass mail and mass communication tables; names left out of the previous report; an index of officers and employees. All are in [volume 3](https://www.house.gov/sites/default/files/2026-11/books/2026q3_vol3_signed.pdf) of 2026 Q3. 2009 Q3 also has the allowances and the index; quarters between were not checked.
-- **Summary CSV is partial:** it leaves out offices of earlier budget years, 18% of 2016 Q1 spending and 5% of 2026 Q3. Offices in both files match to the cent (other quarters unverified).
-- **Before 2009 Q3:** govinfo has fiscal 1962 to December 1969, January to June of 1971 and of 1972, and 47 of the 51 quarters from 1982 Q1 to 1994 Q3 (not found: 1984 Q1, 1987 Q4, 1988 Q1, 1993 Q2). For the rest, the House points to printed sets in federal depository libraries and microfiche at the Legislative Resource Center ([details](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)).
-- **Three calendars:** files follow calendar quarters. In 2026 Q3, Members, leadership offices and House committees other than Appropriations are budgeted January 3 to January 2 (`LY2026`); Appropriations, Joint Taxation and other offices by fiscal year (`FY2026`); the [details](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details) page still puts leadership on the fiscal year. Late bills appear under the older budget year: 3,641 of 118,534 detail rows in 2026 Q3 are for 2018 to 2025.
-- **Breaks:** transaction codes became AP, AR and GL in 2010 Q4 ([codes](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/transaction-codes)). The detail CSV gained six columns in 2022 Q4. Before that, read the budget year from `ORGANIZATION`: `2016 HON. ...` is a legislative year, `FISCAL YEAR 2016 ...` a fiscal year.
-- **Identifiers:** from 2022 Q4 a Member's `ORGANIZATION CODE` is state, district (`00` if at large) and three characters (`AL03ROM`), so it should change with redistricting (inferred). It is blank on 5.6% of 2026 Q3 detail rows, mostly government contributions. No Bioguide ID. Staff have names only: the CAO gives employees no vendor ID ([slides](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx)).
-- **Members:** select them with `HON.` in `ORGANIZATION`. `PROGRAM` = `OFFICIAL EXPENSES OF MEMBERS` also holds caucuses, two of which share the code `AACMCHC`.
-- **Payees:** Citibank card rows are 28% of 2026 Q3 detail rows. Find them by `VENDOR ID` 33707: 4,333 of the 33,752 lack "CITIBANK" in `VENDOR NAME` (`CITI PCARD-...`). The merchant is at most a suffix in `VENDOR NAME`. Another 11% have no payee, all internal `GL` charges.
-- **Object codes:** no published list of the House's four-digit codes was found, but each 2026 Q3 row pairs `BUDGET OBJECT CODE` (116 codes) with `DESCRIPTION`. The first two digits are `BUDGET OBJECT CLASS`. Group by code, not text: codes 1100, 1101 and 1103 carry job titles, and 756 rows add a quantity (`QTY - 10`). Leave, bonus, severance and other lump-sum payouts are masked as code 1100, "Other Compensation" ([slides](https://usgpo.github.io/innovation/resources/CDTF20220929/SOD-Additional-Fields-September-29-2022.pptx)).
-- **Names vary:** Xavier Becerra is mostly "BECARRA" in the CSVs through 2017 Q4.
+- **In:** Members, committees, leadership, officers and other House offices, without a threshold. Members' own salaries are not ([payees and pay](../../knowledge-base/house/disbursements/payees_and_pay.md#members-as-payees)).
+- **Withheld:** names of witnesses heard in closed session, until the next quarter's PDF lists them ([rule](../../knowledge-base/house/disbursements/law_and_rules.md#names-withheld-for-a-quarter)).
+- **PDF only:** each Member's authorized allowance, with state and district; balances by appropriation; mass mail and mass communication tables; names left out of the previous report; an index of officers and employees. All but the list of names (from 2013 Q2) are in every book from 2009 Q3 ([where](../../knowledge-base/house/disbursements/printed_book.md#what-only-the-book-has)). For 2026 Q3 they are in [volume 3](https://www.house.gov/sites/default/files/2026-11/books/2026q3_vol3_signed.pdf), but for the balances, which every volume has.
+- **Summary CSV is partial:** it leaves out offices of earlier budget years, 3% to 30% of a quarter's spending ([each quarter](../../knowledge-base/house/disbursements/coverage_and_comparability.md#every-quarter)). Offices in both files match to the cent, except 15 over all 43 quarters, at most 5 in one (2020 Q4). The scrape logs them.
+- **Before 2009 Q3:** govinfo has annual reports printed 1824 to 1931, fiscal 1962 to December 1969, January to June of 1971 and of 1972, and 47 of the 51 quarters from 1982 Q1 to 1994 Q3 (not found: 1984 Q1, 1987 Q4, 1988 Q1, 1993 Q2). They are a dataset of their own: [scanned disbursement reports](SDS_disbursement_scans.md). For the rest, the House points to printed sets in federal depository libraries and microfiche at the Legislative Resource Center ([details](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)).
+- **Three calendars:** files follow calendar quarters, Members' budgets January 3 to January 2, other offices' the fiscal year. Late bills appear under the older budget year ([calendars](../../knowledge-base/house/disbursements/coverage_and_comparability.md#three-calendars)).
+- **Breaks:** transaction codes in 2010 Q4, labels in 2021 Q4, six more columns in 2022 Q4 ([all breaks](../../knowledge-base/house/disbursements/coverage_and_comparability.md#breaks-over-time)).
+- **Identifiers:** office, program, object and vendor codes from 2022 Q4 only. No Bioguide ID, and no ID of any kind for staff. The district in a Member's `ORGANIZATION CODE` can be out of date before 2025 Q3 ([joining Members](../../knowledge-base/house/disbursements/offices_and_members.md#joining-a-member-to-other-datasets)).
+- **Payees:** card purchases are 28% of lines and name the bank; the merchant is at most a suffix ([card payments](../../knowledge-base/house/disbursements/payees_and_pay.md#card-payments)).
+- **Codes:** the House publishes its transaction codes but not its object, program or office codes. The [lists in the knowledge base](../../knowledge-base/house/disbursements/codes_and_categories.md) are read from the data.
 
 ## Links
 
@@ -55,7 +57,7 @@ Best route: read the links off the [current](https://www.house.gov/the-house-exp
 | Channel | Result | Notes |
 |---|---|---|
 | [Current quarter page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements) | 200, HTML | Links 2026 Q3: one PDF, the same report in three volumes, detail CSV, summary CSV |
-| [Archive page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/archive) | 200, HTML | 2009 Q3 to 2026 Q2 on one page. All 86 CSV and 72 PDF links on the two pages returned 200 to HEAD. The archive has no separate volumes |
+| [Archive page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/archive) | 200, HTML | 2009 Q3 to 2026 Q2 on one page. All 86 CSV and 72 PDF links on the two pages returned 200 to HEAD. The archive links no separate volumes, but most are still served ([Not collected](#not-collected)) |
 | All 43 detail CSVs | 200; 5,041,639 rows, 4,661,539 of them `DETAIL` | 20 to 30 MB each since 2022 Q4; before that 15 to 22 MB, except 2019 Q1 at 35.6 MB |
 | Detail CSV, [latest](https://www.house.gov/sites/default/files/2026-11/grids/JULY-SEPT-2026-SOD-DETAIL-GRID-FINAL.csv) | 200, 25.0 MB, 127,163 rows, 18 columns | 118,534 `DETAIL` rows |
 | Detail CSV, [oldest: 2016 Q1](https://www.house.gov/sites/default/files/uploads/documents/JAN-MAR-2016-SOD-DETAIL-GRID_REVISED_9_26_16.csv) | 200, 18.7 MB, 113,129 rows, 12 columns | 103,132 `DETAIL` rows |
@@ -64,9 +66,9 @@ Best route: read the links off the [current](https://www.house.gov/the-house-exp
 | PDF, [latest, volume 3](https://www.house.gov/sites/default/files/2026-11/books/2026q3_vol3_signed.pdf) | 200, 4.0 MB, 1,005 pages | Text layer. The PDF-only tables without the full volume; the 2026 allowances run from $1,104,183 to $2,484,447 |
 | PDF, [oldest: 2009 Q3](https://www.house.gov/sites/default/files/uploads/documents/2009q3-singlevolume.pdf) | 200, 10.0 MB, 3,404 pages | Text layer; `pdftotext -layout` keeps the columns |
 | API or search export | None found on house.gov | The House pages link only files |
-| govinfo scans, 1971 to 1994 ([example](https://www.govinfo.gov/app/details/SERIALSET-14250_00_00-013-0337-0000)) | 200, PDF, 49 volumes | Titled "Report of the Clerk of the House", in the Congressional Serial Set. About 1 GB per quarter (1994 Q3 has 1,863 pages); range requests work. OCR quality unverified. File: `https://www.govinfo.gov/content/pkg/{packageId}/pdf/{packageId}.pdf` |
-| govinfo scans, fiscal 1962 to December 1969 ([example](https://www.govinfo.gov/content/pkg/CPRT-91HPRT32075/pdf/CPRT-91HPRT32075.pdf)) | 200, PDF, 14 prints | "Detailed Statement of Disbursements", committee prints. January to June 1969 is 69 MB and 192 pages, with a noisy OCR text layer: date, voucher number, payee, purpose, amount |
-| [govinfo search API](https://github.com/usgpo/api) | 200, JSON | The way to list both sets of scans, by the queries below. Needs a key |
+| govinfo scans, 1971 to 1994 ([example](https://www.govinfo.gov/app/details/SERIALSET-14250_00_00-013-0337-0000)) | 200, PDF, 49 volumes | Titled "Report of the Clerk of the House", in the Congressional Serial Set. About 1 GB per quarter (1994 Q3 has 1,863 pages); range requests work. Collected: [SDS](SDS_disbursement_scans.md). Text quality varies: [reading the volumes](../../knowledge-base/house/disbursement_scans/reading_the_volumes.md). File: `https://www.govinfo.gov/content/pkg/{packageId}/pdf/{packageId}.pdf` |
+| govinfo scans, fiscal 1962 to December 1969 ([example](https://www.govinfo.gov/content/pkg/CPRT-91HPRT32075/pdf/CPRT-91HPRT32075.pdf)) | 200, PDF, 14 prints | "Detailed Statement of Disbursements", committee prints. January to June 1969 is 69 MB and 192 pages, with a noisy OCR text layer: date, voucher number, payee, purpose, amount. Collected: [SDS](SDS_disbursement_scans.md) |
+| [govinfo search API](https://github.com/usgpo/api) | 200, JSON | One way to list both sets of scans, by the queries below. Needs a key; the [browse listing](SDS_disbursement_scans.md#access) needs none |
 | govinfo metadata ([example](https://www.govinfo.gov/metadata/pkg/SERIALSET-14250_00_00-013-0337-0000/mods.xml)) | 200, XML | One MODS file per volume, no key: title with the period, House Document and Serial Set numbers, issue date, pages. Path: `/metadata/pkg/{packageId}/mods.xml` |
 | govinfo [Serial Set sitemaps](https://www.govinfo.gov/sitemap/SERIALSET_sitemap_index.xml) and [RSS](https://www.govinfo.gov/rss/serialset.xml) | 200, XML | No key. One sitemap per publication year, with IDs and dates but no titles; the RSS feed has the newest 100 items. Scans are still being added, so missing volumes may appear |
 | [disbursements.house.gov](https://disbursements.house.gov/) | 301 | Former host; deep links also land on the current quarter page |
@@ -110,27 +112,82 @@ None for house.gov or for govinfo files, metadata, sitemaps and RSS. The govinfo
 
 ### Difficulties
 
-- **Totals among the rows:** `SORT SEQUENCE` is `DETAIL`, `SUBTOTAL` or `GRAND TOTAL FOR ORGANIZATION`. `DETAIL` amounts add up to every office's grand total in all 43 files once the shifted rows below are repaired. `SUBTOTAL` rows add up to twice the total (checked on 2016 Q1 and 2026 Q3).
-- **PDF total differs:** 2026 Q3 `DETAIL` rows sum to $493,976,895.02; the PDF's Statement of Accountability gives disbursements of $483,868,499.87. The reason is unverified.
+- **Totals among the rows:** `SORT SEQUENCE` is `DETAIL`, `SUBTOTAL` or `GRAND TOTAL FOR ORGANIZATION`. In all 43 files, once the shifted rows below are repaired, each office's `DETAIL` amounts add up to its grand total and its `SUBTOTAL` amounts to twice that. In the summary file, lines add up to program totals and those to office totals for `QTD AMOUNT`; `YTD AMOUNT` does not in 25 offices.
+- **PDF accountability statement is net:** `DETAIL` rows sum to more than the disbursements in the PDF's Statement of Accountability, by $1.4 to $12.2 million in each quarter. In 2026 Q3 it is $493,976,895.02 against $483,868,499.87, a difference of $10,108,395.15. It is no error of the scrape: all 1,507 office totals of the CSV are printed in the PDF. Over all quarters four fifths of the difference is revolving funds, which the statement shows net of what offices pay into them; of the rest, bills entered in one quarter and paid in the next are a part, and some is unexplained ([analysis](../../knowledge-base/house/disbursements/printed_book.md#why-the-lines-add-up-to-more)).
+- **Accountability statement of another quarter:** the whole 2017 Q4 book reprints the statement and the Summary of Transactions of 2017 Q3. Its own (disbursements of $315,364,987.12, against $325,510,451.21 of `DETAIL` rows) are in [volume 1](https://www.house.gov/sites/default/files/uploads/documents/SODs/2017q4_vol1.pdf), pages 6 to 8, which no page links: the scrape lands it as `2017Q4/volume_1`. The 2011 Q1 PDF also has an amended one for 2010 Q4. Other slips of the books: [errors](../../knowledge-base/house/disbursements/printed_book.md#errors-in-the-books).
 - **No commas:** the CSVs replace commas inside fields with spaces (`RENT  COMMUNICATION  UTILITIES`), the PDF keeps them (2016 Q1 and 2026 Q3 CSVs). Normalise both before matching.
 - **Shifted rows:** eight files have an extra unnamed last column (2020 Q3, 2021 Q1, 2021 Q4 to 2022 Q3, 2023 Q3, 2025 Q3). In each, one row uses it: a comma split `VENDOR NAME`, so later fields sit one column right. [repair.py](https://raw.githubusercontent.com/dwillis/house-expenditures/main/src/house_expenditures/parsers/repair.py) shows one way to merge it back.
 - **Encoding:** seven files are not UTF-8 (2016 Q1, 2016 Q2, 2017 Q2, 2018 Q1, 2019 Q1, 2019 Q4, 2020 Q1), by 1 to 54 bytes each. All decode as Windows-1252.
+- **Quotes:** 2016 Q2 summary and 2019 Q1 have quotation marks inside unquoted fields, which polars' `read_csv` refuses. Python's `csv` reads all 86 files.
+- **`Last-Modified` wobbles:** some responses, mostly to HEAD, have it one second early, with `:dtagent` added to the `ETag`. The `ETag` holds the size and the exact time in hexadecimal (`"<bytes>-<microseconds>"`), so the scrape dates and sizes files from that.
 - **Padding:** the `AMOUNT` header has trailing spaces. Some blank fields hold spaces, others are empty.
 - **Dates** are `1-Jul-26`. 2019 Q1 alone uses `28-MAR-2019`, LF line ends and space-padded amounts.
 - **Payroll rows:** nearly all lack `DOCUMENT` and `TRANSACTION DATE`; `DATA SOURCE` is blank before 2022 Q4 and `GL` after.
 - **`VENDOR ID`** is zero-padded to 10 digits in 2024 Q4 only, and blank on 46% of 2026 Q3 `DETAIL` rows.
 - **No row key:** each file has 6 to 79 fully repeated `DETAIL` rows.
-- **PDF years:** 26 files, 225 MB. No OCR expected (inferred from the oldest file); dot leaders, "Con." headings and printer marks in the margin need parsing.
+- **PDF only, 2009 Q3 to 2015 Q4:** 26 files, 225 MB. All books have a text layer, so no OCR; the clean build [reads their lines](../../knowledge-base/house/disbursements/clean_tables.md#books-read-for-their-lines) from the text pypdf gives in its plain mode.
+
+### Not collected
+
+- **Separate volumes of earlier quarters:** no page links them, but all three are served for every quarter except 2025 Q3 (404), under the book's address with `vol1`, `vol2` or `vol3` for `singlevolume`. The text of all 201 was compared with the books on 2026-12-31. Only those of 2017 Q4 have figures the book lacks, on the pages above, alike in all three; so volume 1 of 2017 Q4 is landed and the other 200 are not.
+- **Explanatory pages:** details, glossary, FAQ and transaction codes ([Links](#links)).
+- **govinfo scans before 1995:** another publisher and another format ([a dataset of its own](SDS_disbursement_scans.md)).
+
+## Raw tables
+
+Every field is text as sent, blanks and padding included; the header row is not kept. Rows as landed 2026-12-31.
+
+| Table | One row per | Columns | Rows |
+|---|---|---|---:|
+| `files` | link on the two pages, in page order, then the unlinked file | `row_no`, `page` (`current`, `archive` or `unlinked`), `quarter`, `kind`, `title` and `note` (the text around the link), `url`, `media_type`, `bytes`, `last_modified` | 159 |
+| `detail` | CSV row, totals included | `quarter`, `row_no`, the 18 columns, `unnamed`, `url` | 5,041,639 |
+| `summary` | CSV row, totals included | `quarter`, `row_no`, the 5 columns, `url` | 264,801 |
+| `documents` | part of a PDF | `document_id` is `<quarter>/<kind>`: `2026Q3/single_volume`, `2026Q3/volume_1` | 194, of 73 PDFs |
+
+- The six columns added in 2022 Q4 are null before it. `unnamed` is the extra last column of eight files, null in the others: the shifted rows are landed shifted.
+- A quarter, not a file name, is the unit of `detail` and `summary`: a revised file has another name and stands in for the one before it.
+- The PDFs hardly compress: 675 MB take 598 MB with zstd level 3, and 586 MB with level 19 at 46 times the time. The CSVs, 946 MB, take 78 MB.
+
+The rows of one quarter, current landing only, which is the one last read. For all quarters, take the greatest `dd_sourced_at` of each `quarter`:
+
+```sql
+select trim(organization) as office, trim(vendor_name) as payee, trim(description) as what, trim(amount)::decimal(18, 2) as usd
+from duckdata.raw.house.disbursements.detail
+where quarter = '2026Q3'
+  and dd_sourced_at = (select max(dd_sourced_at) from duckdata.raw.house.disbursements.detail where quarter = '2026Q3')
+  and sort_sequence = 'DETAIL'
+order by usd desc
+limit 10;
+```
+
+Every column: [data dictionary](../../knowledge-base/house/disbursements/disbursements_data_dictionary.md).
+
+### Landing
+
+1. Both pages and a HEAD of every file: about 160 requests. A link that is not a known file, a quarter without its book or its two CSVs, or a gap between quarters ends the run.
+2. `files`, if the listing changed or any file in it is still to land.
+3. Each quarter's `detail` and `summary` together, newest first, if either changed. They must have a known header and nine in ten dates in the quarter. Offices that do not add up as above, or differ between the two files, are logged; more than 5% of them end the run.
+4. The PDFs, if changed. One stamped anew with the same bytes lands nothing, but is asked for again, and `files` landed, by every later `--if-changed`.
+
+A CSV or PDF that is no longer the version listed, by size and `ETag` time, ends the run before it lands: start a new one. A run that was stopped goes on with `--resume`, under the same `dd_sourced_at`, without asking again for what its cache holds. Everything takes about 320 requests and 8 minutes; `--if-changed` with nothing new took 160 requests and 3 minutes, and landed nothing.
+
+### Lineage columns
+
+| Column | Value |
+|---|---|
+| `dd_effective_date` | Quarter end plus 60 days, by when the House says it publishes: 2026-11-29 for 2026 Q3. The files do not state a release date, and those up to 2016 Q4 are stamped 2017 |
+| `dd_as_at_date` | The file's modification time; for `files`, the page's `Last-Modified`, or the file's own if unlinked |
+| `dd_sourced_at` | Start of the run, the same in all four tables |
 
 ## Updates and revisions
 
 | Aspect | Detail |
 |---|---|
 | Update frequency | Quarterly, by calendar quarter |
-| Publication lag | Within 60 days of quarter end ([details page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)). 2026 Q3 files are stamped 2026-11-23, 54 days after. Some are stamped later: the 2018 Q1 detail CSV after 124 days, the 2019 Q4 PDF after 150. The CSV can come first: 2019 Q4 detail is stamped 2020-02-25, its PDF 2020-05-29. Files up to 2016 Q4 are stamped May or June 2017, whatever their first release |
+| Publication lag | Within 60 days of quarter end ([details page](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/details)). The letter to the Speaker in each book is dated weeks before, 2026-10-06 for 2026 Q3: that is submission, not release. 2026 Q3 files are stamped 2026-11-23, 54 days after. Some are stamped later: the 2018 Q1 detail CSV after 124 days, the 2019 Q4 PDF after 150. The CSV can come first: 2019 Q4 detail is stamped 2020-02-25, its PDF 2020-05-29. Files up to 2016 Q4 are stamped May or June 2017, whatever their first release |
 | Revised in place | Seen rarely; what changed is unverified. The archive page marks the 2016 Q1 and Q2 detail and summary CSVs as revised 2016-09-27. Three sets are stamped long after their PDFs: both 2017 Q1 CSVs (2017-12-21, 7 months), 2017 Q3 detail (2019-06-24, 19 months) and 2019 Q1 summary (2019-08-26, 3 months) |
-| Revised in a later report | The PDF can reprint amended figures: 2026 Q3 has an amended April to June 2026 mass communication table for six Members |
+| Revised in a later report | Most books reprint mass mail or message tables of earlier quarters as "Amended", for some Members ([amended tables](../../knowledge-base/house/disbursements/printed_book.md#amended-tables)) |
 | Late entries | Corrections post as new rows in the quarter they are made ([FAQ](https://www.house.gov/the-house-explained/open-government/statement-of-disbursements/frequently-asked-questions)). 2026 Q3 has 3 rows with a `TRANSACTION DATE` before the quarter |
 | Removed | None seen: every quarter from 2009 Q3 is listed and served |
 | Vintages | None published: one file per quarter |
-| Change detection | New links on the two pages, then `Last-Modified` per file: `If-Modified-Since` returned 304, `If-None-Match` 200 |
+| Change detection | New links on the two pages, then size and modification time per file, by HEAD |
