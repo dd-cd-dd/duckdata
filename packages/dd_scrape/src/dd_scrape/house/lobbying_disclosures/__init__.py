@@ -14,7 +14,7 @@ import time
 import xml.etree.ElementTree as ET
 import zipfile
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, date, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -163,8 +163,10 @@ def listed(filename: str, body: bytes) -> list[Entry]:
     return entries
 
 
-def _frames(path: Path) -> Iterator[tuple[FormName | None, pl.DataFrame]]:
-    """The filings of the ZIP ``path`` by form, ``BATCH`` at a time; under ``None`` those unread.
+def _frames(
+    path: Path, members: Sequence[zipfile.ZipInfo]
+) -> Iterator[tuple[FormName | None, pl.DataFrame]]:
+    """The filings ``members`` of a ZIP by form, ``BATCH`` at a time; under ``None`` those unread.
 
     ``as_at`` is the time of the filing's own file, ``effective`` the day it was signed, or that
     file's where it states none or a later one. More unread than a stray few is a form that has
@@ -177,7 +179,6 @@ def _frames(path: Path) -> Iterator[tuple[FormName | None, pl.DataFrame]]:
     } | {None: pl.Schema(dated | {"error": pl.String(), "content": pl.Binary()})}
     unread: list[dict[str, str | bytes | date]] = []
     with zipfile.ZipFile(path) as zf:
-        members: list[zipfile.ZipInfo] = zf.infolist()
         for start in range(0, len(members), BATCH):
             rows: dict[FormName, list[dict[str, Value | date]]] = {}
             for member in members[start : start + BATCH]:
@@ -219,12 +220,15 @@ def land(entry: Entry, run: Run, held: Held | None) -> list[Landed]:
     """
     path, modified = fetch(entry.filename, run)
     with zipfile.ZipFile(path) as zf:
-        members: list[zipfile.ZipInfo] = zf.infolist()
+        # LC/2008_YearEnd has one filing twice, the same to the byte
+        members: list[zipfile.ZipInfo] = [
+            *{(m.filename, m.CRC, m.file_size): m for m in zf.infolist()}.values()
+        ]
     if not members and entry.filename not in EMPTY:
         raise ValueError(f"{entry.filename}: holds no filing")
     names: set[str] = {m.filename for m in members}
     if len(names) < len(members) or not all(re.fullmatch(r"\d+\.xml", n) for n in names):
-        raise ValueError(f"{entry.filename}: files named twice or not as <number>.xml")
+        raise ValueError(f"{entry.filename}: two files of one name or one not named <number>.xml")
     contents: str = hashlib.sha256(
         "".join(
             f"{m.filename} {m.CRC:08x} {m.file_size} {m.date_time}\n"
@@ -241,7 +245,7 @@ def land(entry: Entry, run: Run, held: Held | None) -> list[Landed]:
     if members and newest < entry.stated - timedelta(seconds=2):  # a ZIP's times are even seconds
         logger.warning(f"{entry.filename}: its newest file is of {newest}, not {entry.stated}")
     frames: dict[FormName | None, list[pl.DataFrame]] = {}
-    for form, frame in _frames(path):
+    for form, frame in _frames(path, members):
         frames.setdefault(form, []).append(frame)
     counts: dict[FormName | None, int] = {k: sum(map(len, v)) for k, v in frames.items()}
     if sum(counts.values()) != len(members):
