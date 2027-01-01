@@ -43,6 +43,8 @@ type KnownDatasetName = Literal[
     "senate.gift_travel",
     "house.lobbying_disclosures",
     "house.disbursements",
+    "house.members",
+    "senate.members",
     "orcl.rcl",
     "ukec.pef",
 ]
