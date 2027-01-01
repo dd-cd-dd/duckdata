@@ -77,7 +77,6 @@ def site(
     sent: Sent = []
     zipped = io.BytesIO()
     with zipfile.ZipFile(zipped, "w") as z:
-        z.writestr(f"{ID}/pdf/{ID}.pdf", pdf)
         z.writestr(f"{ID}/alto/{ID}-0001.xml", TEXT)
     clerk: dict[str, object] = {
         "packageid": ID,
@@ -99,6 +98,7 @@ def site(
         ),
         f"metadata/pkg/{ID}/mods.xml": ("application/xml", MODS.encode()),
         f"metadata/pkg/{ID}/premis.xml": ("application/xml", premis(pdf).encode()),
+        f"content/pkg/{ID}/pdf/{ID}.pdf": ("application/pdf", pdf),
         f"content/pkg/{ID}.zip": ("application/zip", zipped.getvalue()),
     }
     session = niquests.Session()
@@ -111,6 +111,7 @@ def site(
         }
         session.mount(f"{GPO}/{path}", Canned(200, headers, body, sent))
     monkeypatch.setattr(_govinfo, "SESSION", session)
+    monkeypatch.setattr(_govinfo, "FEW", 0)  # the texts come from the zip
     return sent
 
 
@@ -175,14 +176,15 @@ def test_a_package_lands_again_only_once_gpo_has_replaced_it(
         ("packages", 1),
         ("files", 2),
         ("listing", 1),
-        ("documents", 2),
+        ("documents", 1),
+        ("documents", 1),
     ]
     sent = site(monkeypatch)
     for answer in _govinfo.SESSION.adapters.values():
         if isinstance(answer, Canned) and answer.body.startswith((b"<mods", b"<premis")):
             answer.status = 304
     assert task.scrape(RUNS[1], "if-changed") == []
-    assert not [url for _, url, _ in sent if url.endswith(".zip")]
+    assert not [url for _, url, _ in sent if "/content/" in url]
     site(monkeypatch, pdf=b"%PDF-2", modified=NEXT)
     landings = task.scrape(RUNS[2], "if-changed")
     assert [(at.table.rpartition(".")[2], at.rows) for at in landings] == [
@@ -193,7 +195,7 @@ def test_a_package_lands_again_only_once_gpo_has_replaced_it(
     assert lake(f"from {RAW}.documents").filter(bytes=6)["content"].to_list() == [b"%PDF-2"]
 
 
-def test_a_zip_that_is_not_as_the_records_say_is_refused(
+def test_a_file_that_is_not_as_the_records_say_is_refused(
     lake: Lake, monkeypatch: pytest.MonkeyPatch, naps: list[float]
 ) -> None:
     del naps
@@ -201,7 +203,7 @@ def test_a_zip_that_is_not_as_the_records_say_is_refused(
     site(monkeypatch)
     for answer in _govinfo.SESSION.adapters.values():
         if isinstance(answer, Canned) and answer.body.startswith(b"<premis"):
-            answer.body = premis(b"%PDF-2").encode()
+            answer.body = premis(b"%PDF+").encode()
             answer.headers["Content-Length"] = f"{len(answer.body)}"
     with pytest.raises(ValueError, match="start a new run"):
         task.scrape(RUNS[0], "from-scratch")

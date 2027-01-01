@@ -1,5 +1,6 @@
--- The House's printed reports of its disbursements that GPO has scanned: the Clerk's, in the Congressional Serial Set, and
--- the committee prints of fiscal 1962 to 1969 (docs/sourcing/house/SDS_disbursement_scans.md).
+-- The House's printed reports of what it paid and to whom, 1823 to 1994, that GPO has scanned: those of the Clerk and the
+-- other officers, in the Congressional Serial Set, and the committee prints of fiscal 1962 to 1969
+-- (docs/sourcing/house/SDS_disbursement_scans.md).
 create schema lake.raw.house.disbursement_scans;
 
 -- The packages of the series in the pages of GPO's browse tree, text as sent and '' where GPO gives none. A landing is the
@@ -78,8 +79,9 @@ comment on table lake.raw.house.disbursement_scans.packages is
 'GPO''s catalogue record of each scanned report, one row per package
 
 mods is the MODS XML as sent; the other columns are taken from it.
-date_issued is as GPO dates the report: for a committee print, the first day
-of the period it covers, or of its fiscal year.
+date_issued is as GPO dates the report: January 1 for some of which it
+knows the year alone, and for a committee print the first day of the period
+it covers.
 dd_as_at_date is the record''s Last-Modified.
 A landing is one package, landed again only when GPO has changed it.
 Every one kept: read the last dd_sourced_at of each package_id';

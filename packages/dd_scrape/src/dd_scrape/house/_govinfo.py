@@ -13,12 +13,12 @@ import gzip
 import hashlib
 import importlib.metadata
 import json
+import math
 import os
 import re
 import time
 import xml.etree.ElementTree as ET
 import zipfile
-from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime
 from email.utils import format_datetime, parsedate_to_datetime
@@ -55,7 +55,7 @@ from dd_scrape._run import (
     insert,
     landed,
 )
-from duckdata import AS_AT_DATE, EFFECTIVE_DATE, LINEAGE, claim, current, open_lake
+from duckdata import AS_AT_DATE, LINEAGE, claim, current, open_lake
 from duckdata.registry import KnownDatasetName, table
 
 GPO: Final = "https://www.govinfo.gov"
@@ -66,12 +66,19 @@ PAUSE: Final = 3.0
 scraped from the same host."""
 PASSES: Final = 3
 """At most this many walks of the browse tree until its counts hold still."""
-AHEAD: Final = 4
-"""Zips asked for at a time: GPO takes 5 to 20 minutes and more to build one, several at once."""
-AGAIN: Final = 60.0
-"""Seconds between two rounds of asking whether a zip is ready."""
+PIECE: Final = 50 << 20
+"""Bytes of a PDF to a request, a minute's worth: GPO sends 0.83 MB/s and has cut a response after
+eight minutes."""
+TAIL: Final = 4 << 20
+"""Bytes from the end of a zip that hold its directory, 134 to a file."""
+AHEAD: Final = 6
+"""Zips asked for at a time, as GPO needs 8 to 20 minutes and more to build one."""
+AGAIN: Final = 120.0
+"""Seconds until a zip that is not ready is asked for again."""
 PATIENCE: Final = 2 * 3600.0
-"""Seconds to wait for a zip before its files are asked for one by one, some 1,800 to a volume."""
+"""Seconds to wait for a zip before its texts are asked for one by one, some 1,800 to a volume."""
+FEW: Final = 20
+"""At most this many texts are asked for one by one at once."""
 MODS: Final = "{http://www.loc.gov/mods/v3}"
 PREMIS: Final = "{info:lc/xmlns/premis-v2}"
 LANDS: Final = ("application/pdf", "text/xml")
@@ -128,6 +135,17 @@ class Shelf(NamedTuple):
     """``cdoc``, Congressional Documents, the Serial Set's included; ``cprt``, Committee Prints."""
     opens: re.Pattern[str]
     """Matches whole the path of each branch to open, at any depth below the collection."""
+
+
+class Scan(NamedTuple):
+    """A file to take, as the PREMIS record states it."""
+
+    document: Document
+    dest: Path
+    """Where ``land_documents`` looks for it."""
+    as_at: datetime
+    bytes: int
+    sha256: str
 
 
 class Series(NamedTuple):
@@ -498,128 +516,148 @@ def land_index(run: Run, mode: Mode, series: Series) -> tuple[pl.DataFrame, list
 
 
 @_RETRY
-def _built(package_id: str) -> bool:
-    """Whether GPO has the zip of a package ready; asking for it is what starts GPO building it."""
-    with SESSION.get(
-        f"{GPO}/content/pkg/{package_id}.zip", headers={"Range": "bytes=0-0"}, stream=True
-    ) as resp:
-        if resp.status_code == 503:
-            return False
+def _piece(into: Path, scan: Scan) -> Path | None:
+    """The next ``PIECE`` of a file, added to what ``into`` has of it; its path once it is whole."""
+    part: Path = into / f"{scan.document.id}.part"
+    if (have := part.stat().st_size if part.exists() else 0) >= scan.bytes:
+        return part  # whole when the run was killed
+    asked: dict[str, str] = {
+        "Accept-Encoding": "identity",
+        "Range": f"bytes={have}-{have + PIECE - 1}",
+    }
+    with SESSION.get(scan.document.url, headers=asked, stream=True, allow_redirects=False) as resp:
         resp.raise_for_status()
-        return True
+        served: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
+        if resp.status_code not in (200, 206) or served not in SERVED:
+            raise ValueError(f"{scan.document.url}: HTTP {resp.status_code}, {served!r}")
+        ranged: str = resp.headers.get("Content-Range") or resp.headers.get("Content-Length") or ""
+        if ranged.rpartition("/")[2] != f"{scan.bytes}":
+            raise ValueError(
+                f"{scan.document.url}: {ranged}, not the {scan.bytes:,} B of its PREMIS record"
+            )
+        with part.open("ab" if resp.status_code == 206 else "wb") as f:
+            for chunk in resp.iter_content(1 << 20):
+                f.write(chunk)
+    return part if part.stat().st_size >= scan.bytes else None
 
 
 @_RETRY
-def _downloaded(into: Path, name: str, url: str, media_types: Sequence[str]) -> Path:
-    """The file at ``url``, whole, as ``name`` in ``into``.
+def _built(url: str) -> bool:
+    """Whether GPO has the zip at ``url``: asked for, it says 503 and builds it.
 
-    A download that was cut goes on where it stopped, as long as the file is the one it began with:
-    GPO builds a zip anew now and then, and its ``Last-Modified``, kept as the part's own time, is
-    when.
+    Asked whole, and left unread: no zip was built for the asking of a range of it.
     """
-    dest: Path = into / name
-    if dest.exists():
-        return dest
-    part: Path = into / f"{name}.part"
-    have: int = part.stat().st_size if part.exists() else 0
-    asked: dict[str, str] = {"Accept-Encoding": "identity"}
-    if have:
-        made: datetime = datetime.fromtimestamp(int(part.stat().st_mtime), UTC)
-        asked |= {"Range": f"bytes={have}-", "If-Range": format_datetime(made, usegmt=True)}
+    with SESSION.get(url, stream=True, allow_redirects=False) as resp:
+        if resp.status_code == 503:
+            return False
+        resp.raise_for_status()
+    return True
+
+
+@_RETRY
+def _span(url: str, dest: Path, span: str) -> str:
+    """Write the bytes ``span`` of the zip at ``url`` to ``dest``, each in its place.
+
+    When GPO built the zip, or nothing where it is gone again.
+    """
+    asked: dict[str, str] = {"Accept-Encoding": "identity", "Range": f"bytes={span}"}
     with SESSION.get(url, headers=asked, stream=True, allow_redirects=False) as resp:
-        if resp.status_code == 416:
-            part.unlink()
-            raise niquests.exceptions.ConnectionError(f"{name}: {have:,} B held are no part of it")
+        if resp.status_code == 503:
+            return ""
         resp.raise_for_status()
         served: str = (resp.headers.get("Content-Type") or "").partition(";")[0]
-        if resp.status_code not in (200, 206) or served not in media_types:
-            raise ValueError(f"{url}: HTTP {resp.status_code}, {served!r}")
-        if resp.status_code == 200:
-            have = 0
-        size: int = have + int(resp.headers["Content-Length"] or "")
-        began: float = time.monotonic()
-        try:
-            with part.open("ab" if have else "wb") as f:
-                for chunk in resp.iter_content(1 << 20):
-                    f.write(chunk)
-        finally:
-            at: float = parsedate_to_datetime(resp.headers["Last-Modified"] or "").timestamp()
-            os.utime(part, (at, at))
-    if (got := part.stat().st_size) != size:
-        raise niquests.exceptions.ConnectionError(f"{name}: {got:,} B of {size:,}")
-    took: float = time.monotonic() - began
-    logger.info(f"{name}: {got:,} B, {(got - have) / 1e6 / took:.2f} MB/s for {took:.0f} s")
-    return part.replace(dest)
+        whole: str = f"bytes 0-/{resp.headers.get('Content-Length')}"
+        placed: str = (
+            (resp.headers.get("Content-Range") or "") if resp.status_code == 206 else whole
+        )
+        place: re.Match[str] | None = re.fullmatch(r"bytes (\d+)-\d*/(\d+)", placed)
+        if served != "application/zip" or not place:
+            raise ValueError(f"{url}: HTTP {resp.status_code}, {served!r}, {placed!r}")
+        with dest.open("r+b" if dest.exists() else "wb") as f:
+            f.truncate(int(place[2]))
+            f.seek(int(place[1]))
+            sent: int = sum(f.write(chunk) for chunk in resp.iter_content(1 << 20))
+        if f"{sent}" != resp.headers.get("Content-Length"):
+            raise niquests.exceptions.ConnectionError(f"{url}: {sent:,} B, a part of {span}")
+        return resp.headers["Last-Modified"] or ""
 
 
-def _checked(body: IO[bytes], dest: Path, as_at: datetime, size: int, sha256: str) -> None:
-    """Keep ``body`` as the gzip ``dest``, if it has the size and the hash that GPO states.
+def _checked(body: IO[bytes], scan: Scan) -> None:
+    """Keep ``body`` as the gzip ``scan.dest``, if it has the size and the hash that GPO states.
 
     One that has not is of another version of the package than its records: a ``ValueError``.
     """
-    part: Path = dest.with_name(f"{dest.name}.part")
+    part: Path = scan.dest.with_name(f"{scan.dest.name}.part")
     sha = hashlib.sha256()
     got: int = 0
-    level: int = 0 if ".pdf_" in dest.name else 1  # a scan does not compress
-    with part.open("wb") as raw, gzip.GzipFile("", "wb", level, raw, as_at.timestamp()) as f:
-        while chunk := body.read(1 << 20):
-            sha.update(chunk)
-            got += len(chunk)
-            f.write(chunk)
-    if (got, sha.hexdigest()) != (size, sha256):
+    level: int = 0 if scan.document.id.endswith(".pdf") else 1  # a scan does not compress
+    with part.open("wb") as raw:
+        with gzip.GzipFile("", "wb", level, raw, scan.as_at.timestamp()) as f:
+            while chunk := body.read(1 << 20):
+                sha.update(chunk)
+                got += len(chunk)
+                f.write(chunk)
+        raw.flush()
+        os.fsync(raw.fileno())
+    if (got, sha.hexdigest()) != (scan.bytes, scan.sha256):
         part.unlink()
         raise ValueError(
-            f"{dest.name}: {got:,} B, not the {size:,} of sha256 {sha256} its PREMIS record "
-            "states. If GPO has replaced the package, start a new run"
+            f"{scan.document.id}: {got:,} B, not the {scan.bytes:,} of sha256 {scan.sha256} of its "
+            "PREMIS record. If GPO has replaced the package, start a new run"
         )
-    part.replace(dest)
+    part.replace(scan.dest)
 
 
-def _fetch(
-    into: Path,
-    package_id: str,
-    todo: Sequence[tuple[str, str, Path, datetime, int, str]],
-    *,
-    whole: bool,
-) -> None:
-    """Download the files ``todo`` of a package, name, url, destination, date, size and hash.
+def _taken(into: Path, scan: Scan) -> bool:
+    """Take the next piece of a file; whether that was the last, and the file is kept."""
+    if (part := _piece(into, scan)) is None:
+        return False
+    try:
+        with part.open("rb") as body:
+            _checked(body, scan)
+    finally:
+        part.unlink()
+    return True
 
-    In its zip if ``whole``, else one by one. ``into`` holds what is not checked yet.
+
+def _unzipped(into: Path, package_id: str, texts: Sequence[Scan]) -> bool:
+    """Take the texts of a package from its zip, and of the zip only those; whether it is ready.
+
+    The zip holds the PDF too, which would be lost with a zip gone before it was read whole.
     """
-    if todo and whole:
-        zipped: Path = _downloaded(
-            into, f"{package_id}.zip", f"{GPO}/content/pkg/{package_id}.zip", ["application/zip"]
-        )
-        try:
-            with zipfile.ZipFile(zipped) as z:
-                members: dict[str, str] = {Path(path).name: path for path in z.namelist()}
-                for name, _, dest, as_at, size, sha256 in todo:
-                    with z.open(members[name]) as body:
-                        _checked(body, dest, as_at, size, sha256)
-        finally:
-            zipped.unlink()
-    elif todo:
-        logger.warning(f"{package_id}: GPO has built no zip of it: its files are taken one by one")
-        for name, url, dest, as_at, size, sha256 in todo:
-            alone: Path = _downloaded(into, name, url, SERVED)
-            try:
-                with alone.open("rb") as body:
-                    _checked(body, dest, as_at, size, sha256)
-            finally:
-                alone.unlink()
+    zipped: Path = into / f"{package_id}.zip"
+    url: str = f"{GPO}/content/pkg/{package_id}.zip"
+    zipped.unlink(missing_ok=True)
+    if not _built(url) or not (built := _span(url, zipped, f"-{TAIL}")):
+        return False
+    with zipfile.ZipFile(zipped) as z:
+        members: dict[str, zipfile.ZipInfo] = {Path(i.filename).name: i for i in z.infolist()}
+        starts: list[int] = sorted(members[scan.document.id].header_offset for scan in texts)
+        ends: list[int] = [i.header_offset for i in members.values()] + [z.start_dir]
+    end: int = min(at for at in ends if at > starts[-1])
+    if _span(url, zipped, f"{starts[0]}-{end - 1}") != built:
+        return False  # built anew between the two
+    with zipfile.ZipFile(zipped) as z:
+        for scan in texts:
+            with z.open(members[scan.document.id]) as body:
+                _checked(body, scan)
+    zipped.unlink()
+    logger.info(f"{package_id}: {len(texts):,} texts from {end - starts[0]:,} B of its zip")
+    return True
 
 
 def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
     """Land the PDF and the page texts of ``wanted`` that the lake lacks or GPO has replaced.
 
     Whether it has is told by the hash in ``files``, so an unchanged package costs no request. The
-    small come first. The zips are asked for a few ahead, as GPO is slow to build them, and
-    downloaded one at a time; each package lands on its own. The files of a zip that GPO has not
-    built after ``PATIENCE`` are asked for one by one.
+    small come first, one request after the other: a piece of a PDF, then a round of asking for the
+    zips of the next ``AHEAD`` packages. A PDF lands once it is whole, and so do the texts of a
+    package. Those whose zip GPO does not build are asked for one by one after the last PDF, which
+    has the same words.
     """
-    into: Path = run.dir(series.dataset)
-    held: Path = into / "documents"
-    for path in (held, into / "zips"):
+    into: Path = run.dir(series.dataset) / "unchecked"
+    held: Path = run.dir(series.dataset) / "documents"
+    for path in (held, into):
         path.mkdir(parents=True, exist_ok=True)
     have: Mapping[str, str] = {k: v.sha256 for k, v in held_documents(series.dataset).items()}
     with open_lake() as con:
@@ -629,46 +667,60 @@ def land_scans(run: Run, series: Series, wanted: Sequence[str]) -> list[Landed]:
         pl.col("media_type").is_in([*LANDS]),
         pl.col("sha256") != pl.col("file_name").replace_strict(have, default=""),
     )
-    kept: frozenset[str] = frozenset(path.name for path in held.glob("*.gz"))
-    todo: defaultdict[str, list[tuple[str, str, Path, datetime, int, str]]] = defaultdict(list)
-    for package_id, name, url, media_type, as_at, size, sha256 in lacks.select(
-        "package_id", "file_name", "url", "media_type", AS_AT_DATE, "bytes", "sha256"
-    ).iter_rows():
-        dest: str = f"{quote(name, safe='')}.{MEDIA[media_type]}_{as_at:{RUN_STAMP}}.gz"
-        if dest not in kept:
-            todo[package_id].append((name, url, held / dest, as_at, size, sha256))
-    sizes: pl.DataFrame = lacks.group_by("package_id").agg(pl.col("bytes").sum())
-    waiting: list[str] = sizes.sort("bytes", "package_id")["package_id"].to_list()
-    logger.info(f"{series.dataset}: {len(waiting)} packages to take, {lacks['bytes'].sum():,} B")
+    pdfs: dict[str, Scan] = {}
+    texts: dict[str, list[Scan]] = {}
+    sizes: pl.Expr = pl.col("bytes").sum().over("package_id")
+    for package_id, media_type, name, url, issued, as_at, size, sha256 in (
+        lacks.sort(sizes, "package_id", "file_name")
+        .select("package_id", "media_type", "file_name", "url", *LINEAGE[:2], "bytes", "sha256")
+        .iter_rows()
+    ):
+        dest: Path = held / f"{quote(name, safe='')}.{MEDIA[media_type]}_{as_at:{RUN_STAMP}}.gz"
+        scan = Scan(Document(name, url, issued), dest, as_at, size, sha256)
+        if media_type == "application/pdf":
+            pdfs[package_id] = scan
+        else:
+            texts.setdefault(package_id, []).append(scan)
+    logger.info(
+        f"{series.dataset}: {len(pdfs)} PDFs and the texts of {len(texts)} packages to take, "
+        f"{lacks['bytes'].sum():,} B"
+    )
     done: list[Landed] = []
-    asked: dict[str, float] = {}
-    while waiting:
-        taken: str = ""
-        whole: bool = True
-        for package_id in waiting[:AHEAD]:
-            # each is asked for, whether one is ready or not, so that GPO builds on meanwhile
-            first: float = asked.setdefault(package_id, time.monotonic())
-            ready: bool = (
-                not todo[package_id]
-                or (into / "zips" / f"{package_id}.zip").exists()
-                or _built(package_id)
+
+    def land(scans: Sequence[Scan]) -> None:
+        done.extend(
+            land_documents(
+                run, series.dataset, [s.document for s in scans], SESSION, media_types=[*LANDS]
             )
-            if not taken and (ready or time.monotonic() - first > PATIENCE):
-                taken, whole = package_id, ready
-        if not taken:
-            time.sleep(AGAIN)
-            continue
-        _fetch(into / "zips", taken, todo[taken], whole=whole)
-        documents: list[Document] = [
-            Document(*of)
-            for of in lacks.filter(package_id=taken)
-            .sort("file_name")
-            .select("file_name", "url", EFFECTIVE_DATE)
-            .iter_rows()
-        ]
-        done += land_documents(run, series.dataset, documents, SESSION, media_types=[*LANDS])
-        waiting.remove(taken)
-        logger.info(f"{taken}: landed, {len(waiting)} packages left")
+        )
+
+    asked: dict[str, tuple[float, float]] = {}
+    while pdfs or texts:
+        if pdfs:
+            package_id, pdf = next(iter(pdfs.items()))
+            if pdf.dest.exists() or _taken(into, pdf):
+                land([pdf])
+                del pdfs[package_id]
+                logger.info(f"{package_id}: its PDF is landed, {len(pdfs)} are left")
+        now: float = time.monotonic()
+        late: list[str] = [p for p in texts if p in asked and now - asked[p][0] > PATIENCE]
+        for package_id in [p for p in texts if p not in late][:AHEAD] + ([] if pdfs else late[:1]):
+            first, last = asked.get(package_id, (now, -math.inf))
+            todo: list[Scan] = [scan for scan in texts[package_id] if not scan.dest.exists()]
+            if len(todo) <= FEW or package_id in late:
+                logger.info(f"{package_id}: {len(todo):,} texts to take one by one")
+                for scan in todo:
+                    while not _taken(into, scan):
+                        pass
+            elif time.monotonic() - last < AGAIN:
+                continue
+            elif not _unzipped(into, package_id, todo):
+                asked[package_id] = first, time.monotonic()
+                continue
+            land(texts.pop(package_id))
+            logger.info(f"{package_id}: its texts are landed, those of {len(texts)} are left")
+        if texts and not pdfs:
+            time.sleep(PAUSE)
     return done
 
 

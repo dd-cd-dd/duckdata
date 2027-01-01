@@ -78,8 +78,7 @@ comment on table lake.raw.house.printed_financial_disclosures.packages is
 'GPO''s catalogue record of each scanned report, one row per package
 
 mods is the MODS XML as sent; the other columns are taken from it.
-date_issued is as GPO dates the report: for a committee print, the first day
-of the period it covers, or of its fiscal year.
+date_issued is as GPO dates the report: January 1 for one.
 dd_as_at_date is the record''s Last-Modified.
 A landing is one package, landed again only when GPO has changed it.
 Every one kept: read the last dd_sourced_at of each package_id';
