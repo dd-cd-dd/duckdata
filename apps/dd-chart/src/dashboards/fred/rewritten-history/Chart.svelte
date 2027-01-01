@@ -150,7 +150,8 @@
           {/each}
 
           {#if shown !== undefined}
-            <g transform="translate({x(shown)},0)">
+            <!-- No pointer events: a click that began on it would be lost when blur removes it. -->
+            <g transform="translate({x(shown)},0)" pointer-events="none">
               <line y2={GAP_BOTTOM} stroke={ink.primary} />
               {#each readout as { rung, value, change } (rung.t)}
                 <circle cy={y(value)} r="3" fill={color(rung)} />
