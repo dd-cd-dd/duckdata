@@ -5,6 +5,7 @@
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatDollars, formatHours } from "../format";
+  import Stepper from "../Stepper.svelte";
   import Tip, { ROOT } from "../Tip.svelte";
   import type { RealPay, Year } from "./model";
 
@@ -29,6 +30,12 @@
 
   const index = (y: Year, key: (typeof SERIES)[number]["key"]): number =>
     (100 * y[key]) / pay.base[key];
+  const facts = (y: Year) =>
+    SERIES.map((s) => ({
+      label: s.label,
+      value: `${index(y, s.key).toFixed(1)} · ${s.format(y[s.key])}`,
+      swatch: s.colour,
+    }));
   const values = $derived(pay.years.flatMap((y) => SERIES.map((s) => index(y, s.key))));
   const yDomain = $derived([
     Math.floor(Math.min(...values) / 10) * 10,
@@ -91,15 +98,20 @@
           >
         {/if}
       </Svg>
+      <Stepper
+        items={pay.years}
+        start={pay.last}
+        label="Year: weekly pay, hourly pay and weekly hours against {pay.base.year}"
+        describe={(y: Year) =>
+          `${String(y.year)}: ${facts(y)
+            .map((f) => `${f.label} ${f.value}`)
+            .join(", ")}`}
+      />
       <Tooltip.Root x="data" xOffset={14} y={0} classes={ROOT}>
         {#snippet children({ data }: { data: Year })}
           <Tip
             title="{data.year}{data.omitOctober ? ' (real pay: 11 months, no October CPI)' : ''}"
-            facts={SERIES.map((s) => ({
-              label: s.label,
-              value: `${index(data, s.key).toFixed(1)} · ${s.format(data[s.key])}`,
-              swatch: s.colour,
-            }))}
+            facts={facts(data)}
             note="Pay in 1982–84 dollars; {formatDollars(
               data.productionHourly,
             )} an hour in {data.year} dollars."

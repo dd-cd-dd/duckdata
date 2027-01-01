@@ -4,6 +4,7 @@
   import type { ScaleContinuousNumeric } from "d3-scale";
   import { ink } from "../../../palette";
   import { formatDollars } from "../format";
+  import Stepper from "../Stepper.svelte";
   import Tip, { ROOT } from "../Tip.svelte";
   import {
     MEASURES,
@@ -117,6 +118,12 @@
     >
   {/each}
 </Svg>
+<Stepper
+  items={pair.points.toSorted((a, b) => a.x - b.x || a.y - b.y)}
+  label="Industry, in order of {sx.label.toLowerCase()}"
+  describe={({ industry, x, y }: Point) =>
+    `${industry.name}: ${sx.label} ${sx.format(x)}, ${sy.label} ${sy.format(y)}`}
+/>
 <Tooltip.Root x="data" y="data" xOffset={14} yOffset={14} classes={ROOT}>
   {#snippet children({ data: { industry } }: { data: Point })}
     <Tip

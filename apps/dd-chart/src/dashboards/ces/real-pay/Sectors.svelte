@@ -6,6 +6,7 @@
   import { scaleBand, scaleLinear, scaleSqrt } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { formatDollars } from "../format";
+  import Stepper from "../Stepper.svelte";
   import Tip, { ROOT } from "../Tip.svelte";
   import type { Move, RealPay } from "./model";
 
@@ -31,6 +32,7 @@
   {#if width > 0}
     <Chart
       data={pay.moves}
+      x={(m: Move) => m.weekly[1]}
       y="code"
       yScale={scaleBand()}
       yDomain={pay.moves.map((m) => m.code)}
@@ -104,6 +106,13 @@
             <circle cx={x1} {cy} r={r1} fill={palette.categorical[0]} />
           {/each}
         </Svg>
+        <Stepper
+          items={pay.moves}
+          rows
+          label="Supersector: real weekly pay, {pay.base.year} to {pay.last.year}"
+          describe={(m: Move) =>
+            `${m.name}: ${m.facts.map((f) => `${f.label} ${f.value}`).join(", ")}`}
+        />
         <Tooltip.Root x="pointer" y="pointer" xOffset={14} yOffset={14} classes={ROOT}>
           {#snippet children({ data }: { data: Move })}
             <Tip
