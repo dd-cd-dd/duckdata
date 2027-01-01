@@ -1,8 +1,0 @@
-# The lists every new dataset adds a line to. Branches that each add their own merge without a conflict: git keeps
-# the lines of both. It does so for any other edit of the same lines too, so read these files' diff after a merge.
-packages/dd_clean/src/dd_clean/cli.py merge=union
-packages/dd_clean/tests/conftest.py merge=union
-packages/dd_clean/tests/test_clean_relanding.py merge=union
-packages/dd_scrape/src/dd_scrape/cli.py merge=union
-packages/duckdata/src/duckdata/__init__.py merge=union
-packages/duckdata/src/duckdata/registry.py merge=union
