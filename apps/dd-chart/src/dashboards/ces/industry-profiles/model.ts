@@ -49,7 +49,7 @@ export const MEASURES: Readonly<Record<Measure, MeasureSpec>> = {
   },
   production: {
     label: "Production workers",
-    axis: "Production workers' share of jobs",
+    axis: "Production and nonsupervisory share of jobs",
     format: (v) => formatPercent(v, 0),
   },
   jobGrowth: {
