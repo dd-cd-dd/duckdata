@@ -37,6 +37,44 @@ export function pointing(at: (x: number, y: number) => void, clear: () => void) 
   };
 }
 
+const ARROWS: Readonly<Record<string, readonly [x: number, y: number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+/**
+ * The handlers that move a chart's reading from the keyboard. `next` is where an arrow leads, by its
+ * step right and down, or undefined if it leads nowhere, which leaves the key to the page. Esc and
+ * leaving the chart `set` no reading.
+ */
+export const stepping = <T>(
+  now: () => T | undefined,
+  next: (x: number, y: number) => T | undefined,
+  set: (to: T | undefined) => void,
+) => ({
+  onkeydown: (e: KeyboardEvent) => {
+    // With a modifier the arrows are the browser's: Alt and left goes back a page.
+    const arrow = e.altKey || e.ctrlKey || e.metaKey ? undefined : ARROWS[e.key];
+    const to = arrow && next(...arrow);
+    if (to === undefined && (e.key !== "Escape" || now() === undefined)) return;
+    e.preventDefault();
+    set(to);
+  },
+  onblur: () => {
+    set(undefined);
+  },
+});
+
+/** The item `by` after `now`, held at the ends; from none, the first for a step on, the last for one back. */
+export function along<T>(items: readonly T[], now: T | undefined, by: number): T | undefined {
+  const at = now === undefined ? -1 : items.indexOf(now);
+  return at < 0
+    ? items.at(by > 0 ? 0 : -1)
+    : items[Math.max(0, Math.min(items.length - 1, at + by))];
+}
+
 /** Where a diverging() scale and its key stop, in multiples of its `clear`: below 0, then above. */
 export type Ends = readonly [low: number, high: number];
 

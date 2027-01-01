@@ -4,7 +4,7 @@
   import { shortName } from "../areas";
   import { formatChange, formatCount, formatMonth } from "../format";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import type { Against, Metro, Shock } from "./model";
 
   let { data }: { data: Shock } = $props();
@@ -79,7 +79,7 @@
     return placed;
   };
 
-  let hovered = $state<{ readonly metro: Metro; readonly key: Against }>();
+  let hovered = $state.raw<{ readonly metro: Metro; readonly key: Against }>();
   function move({ key, xs }: Panel, px: number, py: number) {
     let nearest = 16;
     hovered = undefined;
@@ -110,19 +110,33 @@
     {#each panels as panel (panel.key)}
       {@const { key, title, w, xs, lo, hi } = panel}
       {@const { slope, intercept } = data.fits[key]}
+      {@const metro = hovered?.key === key ? hovered.metro : undefined}
+      <!-- The order the arrow keys take, left to right. -->
+      {@const steps = data.metros.toSorted((a, b) => a[key] - b[key])}
       <div class="relative">
         <svg
           width={M.left + w + M.right}
           height={M.top + plotH + M.bottom}
-          role="img"
+          role="slider"
+          tabindex="0"
           aria-label="Scatter of {data.metros
-            .length} U.S. metros: change in jobs from February 2020 to {month} against {title}"
-          class="block touch-pan-y select-none"
+            .length} U.S. metros: change in jobs from February 2020 to {month} against {title}: left and right move between metros, Esc leaves"
+          aria-valuemin={1}
+          aria-valuemax={steps.length}
+          aria-valuenow={metro ? steps.indexOf(metro) + 1 : 1}
+          aria-valuetext={metro &&
+            `${metro.name}: ${formatChange(metro.since)} to ${month}, ${formatChange(metro[key])} ${key === "fall" ? "Feb to Apr 2020" : "Feb 2015 to Feb 2020"}`}
+          class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
           {...pointing(
             (px, py) => {
               move(panel, px, py);
             },
             () => (hovered = undefined),
+          )}
+          {...stepping(
+            () => metro,
+            (x) => (x === 0 ? undefined : along(steps, metro, x)),
+            (to) => (hovered = to && { metro: to, key }),
           )}
         >
           <g transform="translate({M.left},{M.top})">
@@ -181,18 +195,17 @@
             {/if}
           </g>
         </svg>
-        {#if hovered?.key === key}
-          {@const m = hovered.metro}
+        {#if metro}
           <Tip
-            x={M.left + xs(m[key])}
-            gap={radius(m) + 12}
-            top={M.top + ys(m.since) - 40}
-            title={m.name}
-            sub="{formatCount(m.jobs)} jobs in February 2020"
+            x={M.left + xs(metro[key])}
+            gap={radius(metro) + 12}
+            top={M.top + ys(metro.since) - 40}
+            title={metro.name}
+            sub="{formatCount(metro.jobs)} jobs in February 2020"
             facts={[
-              { label: `Feb 2020 to ${month}`, value: formatChange(m.since), strong: true },
-              { label: "Feb to Apr 2020", value: formatChange(m.fall) },
-              { label: "Feb 2015 to Feb 2020", value: formatChange(m.before) },
+              { label: `Feb 2020 to ${month}`, value: formatChange(metro.since), strong: true },
+              { label: "Feb to Apr 2020", value: formatChange(metro.fall) },
+              { label: "Feb 2015 to Feb 2020", value: formatChange(metro.before) },
             ]}
           />
         {/if}

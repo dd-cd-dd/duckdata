@@ -178,12 +178,12 @@
 <div bind:clientWidth={width} style:height="{height}px" class="font-chart relative">
   {#if width > 0}
     <input
-      class="sr-only"
+      class="peer sr-only"
       type="range"
       min="0"
       max={Math.max(0, steps.length - 1)}
       value={Math.max(0, at)}
-      aria-label="Metros, left to right: arrow keys step through them"
+      aria-label="Metros, left to right: arrow keys step through them, Esc leaves"
       aria-valuetext={active
         ? `${active.name}: ${formatDollars(active.pay)} an hour, ${formatChange(active.gap, 0)} against the trend, ${formatCount(active.jobs)} jobs`
         : ""}
@@ -191,6 +191,9 @@
         active = steps[e.currentTarget.valueAsNumber]?.metro;
       }}
       onfocus={() => (active = steps[0]?.metro)}
+      onkeydown={(e) => {
+        if (e.key === "Escape") active = undefined;
+      }}
       onblur={() => (active = undefined)}
     />
     <svg
@@ -199,7 +202,7 @@
       role="img"
       aria-label="Average hourly earnings against total nonfarm jobs for {data.metros
         .length} metros"
-      class="touch-pan-y select-none"
+      class="touch-pan-y select-none peer-focus-visible:ring-2 peer-focus-visible:ring-ink/30"
       {...pointing(move, () => (active = undefined))}
     >
       <g transform="translate({padding.left},{padding.top})">

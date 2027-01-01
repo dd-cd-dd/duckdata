@@ -4,7 +4,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount, formatMultiple, formatSignedCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import { formatGrowth, type NycIndustries, type Part } from "./model";
 
   let {
@@ -13,7 +13,7 @@
     group,
   }: {
     data: NycIndustries;
-    /** The code of the part under the pointer, here or in the table view. */
+    /** The code of the part under the pointer or the keyboard's cursor, here or in the table view. */
     pointed?: string;
     /** The name of a group to pick out, or "". */
     group: string;
@@ -94,6 +94,8 @@
   });
 
   const hovered = $derived(dots.find((d) => d.p.code === pointed));
+  // The order the arrow keys take, left to right.
+  const steps = $derived(dots.toSorted((a, b) => a.x - b.x || a.y - b.y));
   function move(px: number, py: number) {
     const [x, y] = [px - M.left, py - M.top];
     let best = { code: "", d: 16 };
@@ -110,10 +112,21 @@
     <svg
       width={M.left + side + M.right}
       {height}
-      role="img"
-      aria-label="New York City jobs by industry, {data.first} against {data.last}, log scales"
-      class="touch-pan-y select-none"
+      role="slider"
+      tabindex="0"
+      aria-label="New York City jobs by industry, {data.first} against {data.last}, log scales: left and right move between industries, Esc leaves"
+      aria-valuemin={1}
+      aria-valuemax={steps.length}
+      aria-valuenow={hovered ? steps.indexOf(hovered) + 1 : 1}
+      aria-valuetext={hovered &&
+        `${hovered.p.name}: ${formatCount(hovered.p.before)} jobs in ${String(data.first)}, ${formatCount(hovered.p.after)} in ${String(data.last)}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
       {...pointing(move, () => (pointed = ""))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(steps, hovered, x)),
+        (to) => (pointed = to?.p.code ?? ""),
+      )}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ticks as t (t)}

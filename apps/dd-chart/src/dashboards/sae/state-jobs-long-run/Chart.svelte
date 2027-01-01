@@ -3,11 +3,11 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatMultiple, ordinal } from "../format";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import type { StateJobs, StateSeries } from "./model";
 
-  // One line per statewide unit on a log scale. Hover (or a table-view row) brings one state
-  // forward; a region picked in the key brings its states forward.
+  // One line per statewide unit on a log scale. Hover, the arrow keys or a table-view row bring one
+  // state forward; a region picked in the key brings its states forward.
   let {
     data,
     pointed = $bindable(""),
@@ -52,7 +52,7 @@
     });
   });
 
-  /** The year under the pointer; none while the state is picked in the table. */
+  /** The year under the pointer or the keyboard's cursor; none while the state is picked in the table. */
   let year = $state<number>();
   const hovered = $derived(data.states.find((s) => s.fips === pointed));
   const at = $derived(hovered?.points.find((p) => p.year === year) ?? hovered?.last);
@@ -71,6 +71,17 @@
     year = undefined;
     pointed = "";
   }
+  /** Left and right along the line; up and down to the state next larger or smaller that year. */
+  function step(x: number, y: number) {
+    if (!hovered || !at) return data.states[0]?.last;
+    if (y === 0) return along(hovered.points, at, x);
+    const inYear = data.states.flatMap((s) => s.points.filter((p) => p.year === at.year));
+    return along(
+      inYear.toSorted((a, b) => a.rank - b.rank),
+      at,
+      y,
+    );
+  }
 </script>
 
 <div class="font-chart relative" bind:clientWidth={width}>
@@ -78,10 +89,25 @@
     <svg
       {width}
       {height}
-      role="img"
-      aria-label="Annual nonfarm jobs by state, {data.firstYear} to {data.lastYear}, log scale"
-      class="touch-pan-y select-none"
+      role="slider"
+      tabindex="0"
+      aria-label="Annual nonfarm jobs by state, {data.firstYear} to {data.lastYear}, log scale: left and right move between years, up and down between states, Esc leaves"
+      aria-valuemin={data.firstYear}
+      aria-valuemax={data.lastYear}
+      aria-valuenow={at?.year ?? data.lastYear}
+      aria-valuetext={hovered &&
+        at &&
+        `${hovered.name}, ${String(at.year)}: ${formatCompact(at.jobs)} jobs, ${ordinal(at.rank)} of ${String(at.units)}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
       {...pointing(move, leave)}
+      {...stepping(
+        () => at,
+        step,
+        (to) => {
+          year = to?.year;
+          pointed = data.states.find((s) => s.points.some((p) => p === to))?.fips ?? "";
+        },
+      )}
     >
       <text x="0" y="12" class="axis-title">Nonfarm jobs</text>
       <g transform="translate({M.left},{M.top})">

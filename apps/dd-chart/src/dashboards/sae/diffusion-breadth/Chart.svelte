@@ -3,7 +3,7 @@
   import type { Month, Span, Universe } from "../data";
   import { formatMonth } from "../format";
   import Tip from "../Tip.svelte";
-  import { diverging, pointing } from "../ui";
+  import { along, diverging, pointing, stepping } from "../ui";
   import { formatIndex, type Diffusion } from "./model";
 
   let { data }: { data: Diffusion } = $props();
@@ -28,7 +28,7 @@
   // The end labels are pushed apart, as the two lines can end together.
   const metrosOver = $derived(data.latest.index.msas[12] > data.latest.index.states[12]);
 
-  let hovered = $state<Month>();
+  let hovered = $state.raw<Month>();
   const move = (x: number) => {
     const t = Math.round((x - M.left) / step);
     hovered = data.months[Math.max(0, Math.min(data.latest.t, t))];
@@ -41,11 +41,22 @@
     <svg
       {width}
       height={M.top + stripTop + stripH + M.bottom}
-      role="img"
+      role="slider"
+      tabindex="0"
       aria-label="Diffusion index of nonfarm jobs across states and metros, {data.months[0]
-        ?.year} to {data.latest.year}"
-      class="touch-pan-y select-none"
+        ?.year} to {data.latest.year}: left and right move between months, Esc leaves"
+      aria-valuemin={0}
+      aria-valuemax={data.latest.t}
+      aria-valuenow={(hovered ?? data.latest).t}
+      aria-valuetext={hovered &&
+        `${formatMonth(hovered, true)}: states ${formatIndex(hovered.index.states[12])}, metros ${formatIndex(hovered.index.msas[12])}`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
       {...pointing(move, () => (hovered = undefined))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(data.months, hovered, x)),
+        (to) => (hovered = to),
+      )}
     >
       <defs>
         <clipPath id="sae-diffusion-below">

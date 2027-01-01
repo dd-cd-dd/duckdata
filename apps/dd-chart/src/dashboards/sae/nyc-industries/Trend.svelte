@@ -3,7 +3,7 @@
   import { ink } from "../../../palette";
   import { formatCompact, formatCount } from "../format";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import type { NycIndustries } from "./model";
 
   // The city's total nonfarm jobs since 1950.
@@ -22,7 +22,7 @@
       .map((t, i) => `${i === 0 ? "M" : "L"}${xs(t.year).toFixed(1)},${ys(t.jobs).toFixed(1)}`)
       .join(""),
   );
-  let hovered = $state<{ readonly year: number; readonly jobs: number }>();
+  let hovered = $state.raw<{ readonly year: number; readonly jobs: number }>();
   function move(x: number) {
     const year = Math.round(xs.invert(x - M.left));
     hovered = data.totals.find((t) => t.year === Math.max(start, Math.min(data.last, year)));
@@ -34,10 +34,20 @@
     <svg
       {width}
       height={M.top + H + M.bottom}
-      role="img"
-      aria-label="New York City total nonfarm jobs, {start} to {data.last}"
-      class="touch-pan-y select-none"
+      role="slider"
+      tabindex="0"
+      aria-label="New York City total nonfarm jobs, {start} to {data.last}: left and right move between years, Esc leaves"
+      aria-valuemin={start}
+      aria-valuemax={data.last}
+      aria-valuenow={hovered?.year ?? data.last}
+      aria-valuetext={hovered && `${String(hovered.year)}: ${formatCount(hovered.jobs)} jobs`}
+      class="block touch-pan-y outline-none select-none focus-visible:ring-2 focus-visible:ring-ink/30"
       {...pointing(move, () => (hovered = undefined))}
+      {...stepping(
+        () => hovered,
+        (x) => (x === 0 ? undefined : along(data.totals, hovered, x)),
+        (to) => (hovered = to),
+      )}
     >
       <g transform="translate({M.left},{M.top})">
         {#each ys.ticks(3) as t (t)}

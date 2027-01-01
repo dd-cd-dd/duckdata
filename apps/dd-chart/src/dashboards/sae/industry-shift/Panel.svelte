@@ -1,13 +1,13 @@
 <script lang="ts">
   // One supersector: every state's change in share since the first year, the 50 states and DC in
-  // black. The pointer picks the nearest line at its year.
+  // black. The pointer picks the nearest line at its year; the arrow keys move along and between them.
   import { scaleLinear } from "d3-scale";
   import { ink, palette } from "../../../palette";
   import { POSTAL } from "../areas";
   import { follow } from "../follow.svelte";
   import { formatPercent } from "../format";
   import Tip from "../Tip.svelte";
-  import { pointing } from "../ui";
+  import { along, pointing, stepping } from "../ui";
   import { formatPoints, type Line, type Panel, type Point, type Shift } from "./model";
 
   let {
@@ -20,7 +20,7 @@
     shift: Shift;
     /** Whether this panel carries the y tick labels (the first in its row). */
     yLabels: boolean;
-    /** The point under the pointer, in whichever panel it is: every panel marks its state and year. */
+    /** The point under the pointer or the keyboard's cursor, whichever panel it is in: all mark it. */
     pointed: Point | undefined;
   } = $props();
 
@@ -52,36 +52,53 @@
     }),
   );
 
+  const inYear = (year: number) => lines.flatMap((l) => l.points.filter((p) => p.year === year));
   function move(x: number, y: number) {
-    const year = Math.round(xs.invert(x));
     const away = (p: Point) => Math.abs(ys(p.change) - y);
-    pointed = lines
-      .flatMap((l) => l.points.filter((p) => p.year === year))
-      .toSorted((a, b) => away(a) - away(b))[0];
+    pointed = inYear(Math.round(xs.invert(x))).toSorted((a, b) => away(a) - away(b))[0];
+  }
+  /** From the followed state's last year, or the nation's. */
+  function step(x: number, y: number) {
+    if (!here || !pointed)
+      return (lines.find((l) => l.first.fips === follow.fips) ?? panel.nation).last;
+    if (y === 0) return along(here.points, pointed, x);
+    return along(
+      inYear(pointed.year).toSorted((a, b) => b.change - a.change),
+      pointed,
+      y,
+    );
   }
 </script>
 
 <figure class="m-0 min-w-0">
   <figcaption class="axis-title mb-0.5 pl-[30px] leading-tight">{panel.name}</figcaption>
-  <!-- The pointer traces and a click follows; the state menu above is the keyboard's way in. -->
-  <div
-    bind:clientWidth={width}
-    role="presentation"
-    class="relative h-[170px] cursor-crosshair touch-pan-y"
-    {...pointing(move, () => (pointed = undefined))}
-    onclick={() => {
-      if (pointed && pointed.fips !== "")
-        follow.fips = follow.fips === pointed.fips ? "" : pointed.fips;
-    }}
-  >
+  <div bind:clientWidth={width} class="relative h-[170px]">
     {#if width > 0}
+      <!-- A click follows the state; from the keyboard, the menu above does. -->
       <svg
         {width}
         height={HEIGHT}
-        role="img"
+        role="slider"
+        tabindex="0"
         aria-label="{panel.name}: change in share of jobs since {shift.firstYear} for {panel.states
-          .length} states and territories"
-        class="overflow-visible"
+          .length} states and territories: left and right move between years, up and down between states, Esc leaves"
+        aria-valuemin={shift.firstYear}
+        aria-valuemax={shift.lastYear}
+        aria-valuenow={pointed?.year ?? shift.lastYear}
+        aria-valuetext={here &&
+          pointed &&
+          `${pointed.name}, ${String(pointed.year)}: ${formatPoints(pointed.change)}`}
+        class="block cursor-crosshair touch-pan-y overflow-visible outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
+        {...pointing(move, () => (pointed = undefined))}
+        {...stepping(
+          () => pointed,
+          step,
+          (to) => (pointed = to),
+        )}
+        onclick={() => {
+          if (pointed && pointed.fips !== "")
+            follow.fips = follow.fips === pointed.fips ? "" : pointed.fips;
+        }}
       >
         {#each ys.ticks(3) as t (t)}
           <line
