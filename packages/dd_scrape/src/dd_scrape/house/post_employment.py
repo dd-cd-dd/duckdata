@@ -155,6 +155,5 @@ DATASET: Final = Dataset(
     "who left the House, from which office, and until when they may not lobby it, since November "
     "2007 (one request)",
     tasks,
-    clean=False,
     resumes=True,
 )

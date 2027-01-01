@@ -362,6 +362,5 @@ DATASET: Final = Dataset(
     "who left the Senate, from which office, and until when they may not lobby it, a report a "
     "year since 2008 (about 85 requests, 8 min)",
     tasks,
-    clean=False,
     resumes=True,
 )
