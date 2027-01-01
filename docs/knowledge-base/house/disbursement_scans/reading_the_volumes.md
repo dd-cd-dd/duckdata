@@ -29,7 +29,7 @@ Ten digits in 1989, which seem to hold a date: `9276070001` is year 198**9**, da
 | Number begins with 9 | 99.9% |
 | Payment date is 0 to 7 days after the day in the number | 96.6% |
 
-So the number says when a claim was entered, and the date beside it when it was paid. Claims entered in the last days of September are in this volume. In 1969 and 1971 numbers run upwards through the period, 454 in January, 8527 at the end of June.
+So the number says when a claim was entered, and the date beside it when it was paid. Claims entered in the last days of September are in this volume. In the older volumes numbers run upwards: in 1969 from 7 on January 2 to 3042 on June 19, in 1971 from 4515 on January 15 to 8527 on June 30, which looks like a count over the fiscal year.
 
 ## Where things stand
 
