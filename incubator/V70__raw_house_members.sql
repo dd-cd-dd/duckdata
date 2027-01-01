@@ -1,7 +1,7 @@
 -- Who the Members of Congress are, by Bioguide ID: the Clerk's current lists, GPO's Congressional Directory since 1997,
--- the rosters of the House's roll calls since 1990, and the Members GPO's records of hearings and of the Congressional
--- Record name (docs/sourcing/house/MEM_member_lists.md). Every value is the source's text. '' is an element sent empty;
--- null, one not sent. `row_no` is the row's place in its file, from 1.
+-- the rosters of the House's roll calls since 1990, and the Members GPO's records of bills, of hearings and of the
+-- Congressional Record name (docs/sourcing/house/MEM_member_lists.md). Every value is the source's text. '' is an
+-- element sent empty; null, one not sent. `row_no` is the row's place in its file, from 1.
 create schema lake.raw.house.members;
 
 -- One row per file of Members the Clerk serves: MemberData.xml, the current Congress, and the unofficial lists of
@@ -289,9 +289,10 @@ create table lake.raw.house.members.roll_call_members (
     dd_sourced_at timestamptz not null
 );
 
--- GPO's record of a committee hearing (collection CHRG) to 1994, or of a day's Congressional Record (CREC): one a month
--- since 1994 and each Congress's opening day. `extension` is a JSON array of the record's own elements as {tag, its
--- attributes, text or children}: dates held, committees, bills, agencies, nominees.
+-- GPO's record of a committee hearing (collection CHRG) to 1994, of a day's Congressional Record (CREC): one a month
+-- since 1994 and each Congress's opening day, or of a year's History of Bills (HOB) since 1983. `extension` is a JSON
+-- array of the record's own elements as {tag, its attributes, text or children}: dates held, committees, bills,
+-- agencies, nominees.
 create table lake.raw.house.members.gpo_records (
     package_id varchar not null,
     collection varchar not null,
@@ -311,10 +312,10 @@ create table lake.raw.house.members.gpo_records (
     dd_sourced_at timestamptz not null
 );
 
--- A Member it names: `role` COMMMEMBER on the committee of a hearing; SPEAKING or how they voted in the Record. Rows are
--- distinct within a record, `mentions` the times it says the same. `names_other` is a JSON array of texts,
--- `ids_other` an object of whatever else tells the Member: GPO's IDs, the House's. Who GPO did not match has a parsed
--- name and no Bioguide ID.
+-- A Member it names: `role` COMMMEMBER on the committee of a hearing; SPEAKING or how they voted in the Record; SPONSOR
+-- or COSPONSOR of a bill. Rows are distinct within a record, `mentions` the times it says the same. `names_other` is a
+-- JSON array of texts, `ids_other` an object of whatever else tells the Member: GPO's IDs, the House's. Who GPO did not
+-- match has a parsed name and no Bioguide ID.
 create table lake.raw.house.members.gpo_record_members (
     package_id varchar not null,
     row_no bigint not null,

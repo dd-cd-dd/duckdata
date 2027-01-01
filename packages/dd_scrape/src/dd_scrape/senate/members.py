@@ -52,6 +52,13 @@ HISTORY: Final = (
     "senators/Biographical/necrology.htm",
 )
 """The lists of Senators, past and present, that are files or pages: each path is its ID."""
+STATES: Final = (
+    "AL", "AK", "AZ", "AR", "CA", "CO", "CT", "DE", "FL", "GA", "HI", "ID", "IL", "IN", "IA",
+    "KS", "KY", "LA", "ME", "MD", "MA", "MI", "MN", "MS", "MO", "MT", "NE", "NV", "NH", "NJ",
+    "NM", "NY", "NC", "ND", "OH", "OK", "OR", "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VT",
+    "VA", "WA", "WV", "WI", "WY",
+)  # fmt: skip
+"""Each has a page of every Senator it ever had, with class, terms and Bioguide ID."""
 
 SENATOR: Final = {
     c: c
@@ -240,12 +247,13 @@ def lists(run: Run, mode: Mode) -> list[Landed]:
 
 
 def files(run: Run, _: Mode) -> list[Landed]:
-    """The Senate's historical lists, and the booklets of committee assignments GPO holds."""
+    """The Senate's historical lists, a page to a State among them, and GPO's committee booklets."""
     page = fetch(f"{SENATE}/committees/committee_assignments.htm", run.dir("senate.members"))
     booklets: list[str] = re.findall(r'(?i)href="([^"]+\.pdf)"', page.body.decode())
     if not booklets:
         raise ValueError(f"{SENATE}/committees/committee_assignments.htm links no PDF")
-    listed = {path: Listed(f"{SENATE}/{path}") for path in HISTORY}
+    paths = (*HISTORY, *(f"states/{state}/senators.htm" for state in STATES))
+    listed = {path: Listed(f"{SENATE}/{path}") for path in paths}
     for link in booklets:
         if link.startswith("/"):
             listed[link.strip("/")] = Listed(f"{SENATE}{link}")
@@ -278,7 +286,7 @@ def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
 
 DATASET: Final = Dataset(
     "Senators by Bioguide ID, today's lists and committees as one snapshot, and the Senate's "
-    "historical lists as files (about 120 requests, 3 min)",
+    "historical lists as files (about 220 requests, 6 min)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", part_of),
     resumes=True,

@@ -8,8 +8,8 @@ Five parts, each a task:
 - ``roll_calls``, the roster of the first House roll call of each month and the last of each year;
 - ``documents``, the Clerk's lists that are PDFs or pages, every volume of the Congressional
   Directory, and the Biographical Directory of 1774 to 2005 in print;
-- ``records``, the Members whom GPO's records of committee hearings to 1994, and of an issue of the
-  Congressional Record a month since, name.
+- ``records``, the Members whom GPO's records name: of each year's History of Bills since 1983, of
+  an issue of the Congressional Record a month since 1994, and of committee hearings up to then.
 
 The Biographical Directory online, bioguide.congress.gov, is not asked: its robots.txt refuses us.
 See ``docs/sourcing/house/MEM_member_lists.md``.
@@ -782,9 +782,10 @@ def mentions(package: str, page: Page, lastmod: str) -> tuple[pl.DataFrame, pl.D
 
 
 def records(run: Run, mode: Mode) -> list[Landed]:
-    """The Members named by GPO's records of hearings and of the Congressional Record.
+    """The Members named by GPO's records of bills, of the Congressional Record and of hearings.
 
-    A hearing's are the committee's members. An issue's are those who spoke or voted that day; read
+    A year's History of Bills has who sponsored or cosponsored one, nearly everybody who sat. A
+    hearing's are the committee's members. An issue's are those who spoke or voted that day; read
     are the middle one of each past month, as its first and last are often without business, and
     each Congress's opening day. A Member named several times alike is one row. They land newest
     first, ``BATCH`` to a transaction. ``if-changed`` leaves out those whose sitemap date the lake
@@ -820,7 +821,8 @@ def records(run: Run, mode: Mode) -> list[Landed]:
     past: str = f"{run.sourced_at:%Y-%m}"
     read = {days[len(days) // 2] for month, days in months.items() if month < past}
     hearings = sitemap("CHRG", into, range(1789, LAST_HEARINGS + 1))
-    wanted: dict[str, str] = {p: issues[p] for p in sorted(read | {*openings.values()})[::-1]}
+    wanted: dict[str, str] = dict(sorted(sitemap("HOB", into).items(), reverse=True))
+    wanted |= {p: issues[p] for p in sorted(read | {*openings.values()})[::-1]}
     # CHRG-95hhrg96217 is the 95th Congress's
     newest = sorted(hearings, key=lambda p: (int(re.sub(r"\D.*", "", p[5:])), p), reverse=True)
     wanted |= {p: hearings[p] for p in newest}
@@ -913,7 +915,7 @@ def tasks(subset: tuple[str, ...]) -> Iterable[Task]:
 DATASET: Final = Dataset(
     "Members of Congress by Bioguide ID: the Clerk's current lists, the Congressional Directory "
     "since 1997, rosters of House roll calls since 1990, the Members that GPO's records of "
-    "hearings and of the Congressional Record name (about 13,200 requests, 4 to 5 h)",
+    "bills, hearings and the Congressional Record name (about 13,250 requests, 4 to 5 h)",
     tasks,
     Subset(f"parts ({', '.join(PARTS)})", named),
     resumes=True,

@@ -76,7 +76,7 @@ def test_the_first_roll_call_of_a_month_and_the_last_land_once_and_when_correcte
     ].sort().to_list() == [f"evs/2026/roll00{n}.xml" for n in (1, 3, 4)]
 
 
-def test_an_issue_a_month_each_opening_day_and_every_old_hearing_are_read_once(
+def test_every_years_bills_an_issue_a_month_and_every_old_hearing_are_read_once(
     lake: Lake, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     issues: list[str] = [
@@ -85,28 +85,30 @@ def test_an_issue_a_month_each_opening_day_and_every_old_hearing_are_read_once(
 
     def fetch(url: str, _: Path) -> Page:
         name: str = url.rpartition("/")[2]
-        of: str = name[:4]
+        of: str = name.partition("_")[0]
         if name.endswith("_index.xml"):
             body = f"<loc>{members.GPO}/{of}_1995_sitemap.xml</loc>"
             body += f"<loc>{members.GPO}/{of}_1981_sitemap.xml</loc>" * (of == "CHRG")
         elif name == "CREC_1995_sitemap.xml":
             body = f"<u>{''.join(LISTED.format(issue) for issue in issues)}</u>"
+        elif name == "HOB_1995_sitemap.xml":
+            body = f"<u>{LISTED.format('HOB-1995')}</u>"
         elif name == "CHRG_1981_sitemap.xml":
             body = f"<u>{LISTED.format('CHRG-97hhrg1')}</u>"
         else:
             package: str = url.split("/")[-2]
-            body = MODS.format(package, package[:4])
+            body = MODS.format(package, package.partition("-")[0])
         return Page(body.encode(), AT)
 
     monkeypatch.setattr(members, "fetch", fetch)
     first, second = (Run(datetime(1995, 2, day, tzinfo=UTC), tmp_path) for day in (23, 24))
     records, people = (f"lake.raw.house.members.{t}" for t in ("gpo_records", "gpo_record_members"))
-    assert members.records(first, "from-scratch") == [Landed(records, 3), Landed(people, 6)]
+    assert members.records(first, "from-scratch") == [Landed(records, 4), Landed(people, 8)]
     assert members.records(first, "from-scratch") == []  # resumed after it landed
     assert members.records(second, "if-changed") == []
     assert sorted(
         lake("select package_id from lake.raw.house.members.gpo_records")["package_id"]
-    ) == [*("CHRG-97hhrg1", "CREC-1995-01-04-v141", "CREC-1995-01-05")]
+    ) == [*("CHRG-97hhrg1", "CREC-1995-01-04-v141", "CREC-1995-01-05", "HOB-1995")]
     named = lake(
         "select role, mentions, names_other, ids_other "
         "from lake.raw.house.members.gpo_record_members where package_id like 'CHRG%'"
