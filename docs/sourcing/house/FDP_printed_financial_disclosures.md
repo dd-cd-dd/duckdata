@@ -2,11 +2,11 @@
 
 Found in the [Congressional Serial Set](https://www.govinfo.gov/app/collection/serialset) of GPO's govinfo.
 
-Raw lake tables: four in `duckdata.raw.house.printed_financial_disclosures`, each ending with the three [lineage columns](SDS_disbursement_scans.md#lineage-columns) (`incubator/V85__raw_house_printed_financial_disclosures.sql`). They have the columns of those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables), come from the same endpoints and land the same way.
+Raw lake tables: four in `duckdata.raw.house.printed_financial_disclosures`, each ending with the three [lineage columns](#lineage-columns) (`incubator/V85__raw_house_printed_financial_disclosures.sql`). They have the columns of those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables), come from the same endpoints and land the same way.
 
 **Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is the package ids whose files to take: `just scrape --if-changed house printed_financial_disclosures [SERIALSET-14117_00_00-002-0366-0000]` ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)).
 
-One package is the scan of one printed volume: the reports that Members of the House filed with the Clerk for a calendar year, as filed, printed as a House Document. Reports filed from 2008 on are [a dataset of the Clerk's](FD_financial_disclosure_reports.md).
+One package is the scan of one printed volume: the reports that Members of the House filed with the Clerk for a calendar year, as filed, printed as a House Document. Reports filed from 2008 on are [a dataset of the Clerk's](FD_financial_disclosure_reports.md). Forms, value bands and rules: [knowledge base](../../knowledge-base/house/printed_financial_disclosures/README.md).
 
 | Table | What | Rows |
 |---|---|---:|
@@ -25,14 +25,25 @@ Measured 2027-01-01, unless dated otherwise.
 | 1984 | Whole | `SERIALSET-13636_00_00-002-0076-0000` | H. Doc. 99-76 | 1,850 | 625 MB |
 | 1985 | 1 of 2 | `SERIALSET-13692_00_00-002-0236-0000` | H. Doc. 99-236 | 1,798 | 722 MB |
 | 1985 | 2 of 2 | `SERIALSET-13693_00_00-002-0236-0000` | H. Doc. 99-236 | 1,648 | 658 MB |
-| 1987 | 1 | `SERIALSET-13878_00_00-002-0209-0000` | H. Doc. 100-209 | 1,903 | 721 MB |
-| 1988 | 1 | `SERIALSET-13940_00_00-002-0075-0000` | H. Doc. 101-75 | 1,909 | 663 MB |
-| 1989 | 2 | `SERIALSET-14000_00_00-002-0218-0000` | H. Doc. 101-218 | 2,047 | 850 MB |
+| 1987 | 1 of 2 | `SERIALSET-13878_00_00-002-0209-0000` | H. Doc. 100-209 | 1,903 | 721 MB |
+| 1988 | 1 of 2 | `SERIALSET-13940_00_00-002-0075-0000` | H. Doc. 101-75 | 1,909 | 663 MB |
+| 1989 | 2 of 2 | `SERIALSET-14000_00_00-002-0218-0000` | H. Doc. 101-218 | 2,047 | 850 MB |
 | 1991 | 3 of 3 | `SERIALSET-14117_00_00-002-0366-0000` | H. Doc. 102-366 | 1,741 | 561 MB |
 
 - **Not on govinfo:** the other volumes of 1987 to 1989 and 1991, and the years 1978 to 1981, 1983, 1986 and 1990. The House Documents of the 95th to the 119th Congress were read whole, 5,264 titles.
 - **Nothing between 1991 and the Clerk's 2008.** Reports of those years were kept at the [Legislative Resource Center](https://clerk.house.gov/about/viewLRCDetails) and [are destroyed six years after a Member leaves](https://www.law.cornell.edu/uscode/text/5/13107).
-- **Members are in order of name:** volume 3 of 1991 runs from James H. Quillen on.
+- **The number of volumes** is in GPO's title, and for 1988 and 1989 only on the printed cover.
+- **Members are in order of name:** volume 1 of 1988 ends with Jerry Lewis, volume 2 of 1989 begins with Paul E. Kanjorski, volume 3 of 1991 with James H. Quillen.
+- **Only what came in on time:** reports filed by May 15 for the volume of 1988, by June 15 for those of 1989 and 1991, of Members and not of staff or candidates ([the rule](../../knowledge-base/house/printed_financial_disclosures/law_and_rules.md#the-rule-on-printing)).
+
+## Links
+
+| Link | Why |
+|---|---|
+| [Serial Set](https://www.govinfo.gov/app/collection/serialset), [about it](https://www.govinfo.gov/help/serial-set) | The collection: what a volume holds, how far the scanning is |
+| [Congressional Documents](https://www.govinfo.gov/app/collection/cdoc) | The same House Documents by Congress and number |
+| [A volume's page](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) | Calendar year 1991, volume 3: title, citation, links to its files |
+| [Past disclosures](https://ethics.house.gov/past-financial-disclosures/) (Committee on Ethics) | Forms and guides since 2008, none of these years |
 
 ## Access
 
@@ -53,6 +64,40 @@ As for the [scanned disbursement reports](SDS_disbursement_scans.md#format).
 - **The pages are pictures of forms,** many filled in by hand, with letters, brokerage statements and tables of the filer's own between them. Some are turned on their side.
 - **The text is for searching, not for parsing.** Typed lines read well, handwriting and ticked boxes do not: on page 1501 of volume 3 of 1991, "MINNEAPOLIS TEACHER RETIREMENT ASSOCIATION" came out as "LINNERPOILS TERCH ER. S Re ear Assoc in Tien". That volume has 442,953 words on 1,741 pages. Its median page has a mean `WC` of 0.85, the worst tenth under 0.72, which speaks only of the words that were found.
 - **Account and tax numbers** are blacked out in the print on a page seen (page 301 of volume 3 of 1991).
+
+## Raw tables
+
+The columns, the refusal of unknown shapes and the joins are those of the [scanned disbursement reports](SDS_disbursement_scans.md#raw-tables); every column is described in the [data dictionary](../../knowledge-base/house/printed_financial_disclosures/printed_financial_disclosures_data_dictionary.md). The volumes, and whether the PDF and the page texts of each have landed:
+
+```sql
+with served as (
+    from duckdata.raw.house.printed_financial_disclosures.files
+    qualify dense_rank() over (partition by package_id order by dd_sourced_at desc) = 1
+), held as (
+    select distinct document_id, sha256 from duckdata.raw.house.printed_financial_disclosures.documents
+)
+select f.package_id, count(h.document_id) filter (f.media_type = 'application/pdf') = 1 as has_pdf,
+    count(h.document_id) filter (f.media_type = 'text/xml') = count(*) filter (f.media_type = 'text/xml') as has_texts,
+    count(*) filter (f.media_type = 'text/xml') as pages
+from served as f
+left join held as h on f.file_name = h.document_id and f.sha256 = h.sha256
+group by all
+order by package_id;
+```
+
+### Landing
+
+As for the [scanned disbursement reports](SDS_disbursement_scans.md#landing): list, records and hashes in one transaction, then each PDF on its own and the page texts of a volume together. Units: the whole list in `listing`, a `package_id` in `packages` and `files`, a `document_id` in `documents`.
+
+### Lineage columns
+
+| Column | `listing` | `packages` | `files`, `documents` |
+|---|---|---|---|
+| `dd_effective_date` | The `publish_date` | The issue date in `mods.xml` | The same as the package |
+| `dd_as_at_date` | `Date` of the page's response | `Last-Modified` of `mods.xml` | `Last-Modified` of `premis.xml` |
+| `dd_sourced_at` | The run's start, whole UTC seconds, kept by `--resume` | The same | The same |
+
+The volume of 1987 has January 1, 1988, because GPO knows its year alone: too early by half a year, if it was printed by the date the rule sets.
 
 ## Updates and revisions
 

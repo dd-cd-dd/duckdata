@@ -1,0 +1,110 @@
+# Forms and value bands
+
+What a filer had to write, as the printed forms themselves say. Read from the blank parts of the forms in the volumes of [1988](https://www.govinfo.gov/app/details/SERIALSET-13940_00_00-002-0075-0000) (pages 7 to 10 of the PDF), [1989](https://www.govinfo.gov/app/details/SERIALSET-14000_00_00-002-0218-0000) (7 to 12) and [1991](https://www.govinfo.gov/app/details/SERIALSET-14117_00_00-002-0366-0000) (7 to 16). Forms on 1982 to 1987 have not been read for this page.
+
+## Sections
+
+| Content | Form A on 1988 and 1989 | Form A on 1991 | Form A to 2012 | Since 2013 |
+|---|---|---|---|---|
+| Spouse and child left out? | I | X | Questions | Questions |
+| Earned income | II-A | I-A | I | C |
+| Payments to charity instead of a fee | `DISPOSITION` in II-A | I-B | II | I |
+| Unearned income | II-B | II and III, with assets | III | A |
+| Assets | III, "Holdings" | II and III | III | A |
+| Transactions | IV | IV | IV | B |
+| Liabilities | V | V | V | D |
+| Gifts of things | VI-B | VI | VI | G |
+| Gifts of travel, lodging, food | VI-A | VII | VII | H |
+| Travel paid for a speech or fact-finding | VII | VII | VII | H |
+| Positions | VIII | VIII | VIII | E |
+| Agreements | IX | IX | IX | F |
+
+The last two columns are from the [forms and system history](../financial_disclosures/forms_and_system_history.md#the-schedules-changed-names) of the later reports. Apart from II and III the form of 1991 is that of 2012.
+
+**Form A is for Members, officers and employees,** the only kind in these volumes.
+
+## What had to be reported
+
+| Item | On 1988 and 1989 | On 1991 |
+|---|---|---|
+| Earned income | Over $100 from a source: source, type, gross amount; honoraria with the date | $200 or more from a source |
+| A spouse's earned income | Over $1,000: source and type, no amount | Source alone; honoraria with amount |
+| Unearned income | Over $100 from a source, in bands | $200 or more, in bands |
+| Assets | Worth over $1,000 at the end of the year | Worth over $1,000, or with income of $200 or more |
+| Savings accounts | Left out if $5,000 or less in all | Not read |
+| Transactions | Over $1,000, by date and band; purchase, sale or exchange | The same |
+| Liabilities | Over $10,000 to one creditor at any time in the year: the highest amount | Over $10,000 |
+| Travel, lodging, food as a gift | $250 or more from a source | $250 or more |
+| Other gifts | $100 or more from a source: source, description, value | $100 or more; those of $75 or less need not be added up |
+| Travel paid for an event | $250 or more: source, route, nature; no amount | $250 or more; a box marks a gift |
+| Positions | All held, up to the day of filing | The same |
+
+Left out on 1988 and 1989:
+
+- a home that earns no rent, and a mortgage on it, second homes too;
+- loans on a car or on household goods up to their price;
+- debts to or from relatives;
+- deals between the filer, spouse and children;
+- pay from the Federal Government;
+- posts in religious, social, fraternal and political bodies, and honorary ones;
+- travel paid by a government, or out of campaign funds.
+
+**A Member's salary is thus never in the report.** Nor is the worth of a house, which for many is the largest asset.
+
+**Trusts:** the contents of a qualified blind trust are not reported, nor those of one that others set up and the filer knows nothing of ("excepted"); income from either is, by band. A box says that such a trust exists.
+
+**A spouse's or child's item may be left out** if three things are true: it is theirs alone and the filer knows nothing of it; it does not come from the filer's income, assets or activity; the filer neither has nor expects a benefit. A "YES" in section I tells that something was left out.
+
+## Value bands
+
+Assets, transactions and liabilities:
+
+| Amount | On 1988 and 1989 | On 1991 | Since 2013, assets |
+|---|---|---|---|
+| None | | None | A |
+| $1,000 or less | A, with the next | A | B |
+| $1,001 to $5,000 | A | B, with the next | C, with the next |
+| $5,001 to $15,000 | B | B | C |
+| $15,001 to $50,000 | C | C | D |
+| $50,001 to $100,000 | D | D | E |
+| $100,001 to $250,000 | E | E | F |
+| $250,001 to $500,000 | F: over $250,000 | F | G |
+| $500,001 to $1,000,000 | F | G | H |
+| Over $1,000,000 | F | H | I to L, up to over $50,000,000 |
+
+- **C, D and E are the same** in the reports on 1988, 1989 and 1991. A, B and F are not.
+- **On 1991 transactions use B to H,** and liabilities the same, with B from $10,001.
+- **To compare 1989 with 1991** put everything above $250,000 together, and everything up to $15,000.
+
+Unearned income:
+
+| Amount | On 1988 and 1989 | On 1991 |
+|---|---|---|
+| None | | None |
+| $200 or less | A, with the next | I |
+| $201 to $1,000 | A | II |
+| $1,001 to $2,500 | B | III |
+| $2,501 to $5,000 | C | IV |
+| $5,001 to $15,000 | D | V |
+| $15,001 to $50,000 | E | VI |
+| $50,001 to $100,000 | F | VII |
+| $100,001 to $1,000,000 | G: over $100,000 | VIII |
+| Over $1,000,000 | G | IX |
+
+- **The bands of 1991 are those of the** [Ethics Reform Act of 1989](https://www.oge.gov/Web/OGE.nsf/0/3942A940906D39B0852585B6005A15AE/$FILE/PL101-194.pdf), section 202, in force from January 1, 1991. The form adds "None" and cuts the lowest in two.
+- **Whether the reports on 1990, filed in 1991, already had the new bands** is unverified: no volume of that year is here.
+- **Types of income on 1991,** by column: dividends, rent, interest, capital gains, excepted trust, qualified blind trust, other.
+- **Do not turn bands into a sum with midpoints.** State the sum of the lower ends and that of the upper ends, and how many items have no upper end: [why](../financial_disclosures/schedules_and_value_bands.md#value-bands).
+- **Dollars are of the day.** $250,000 of 1989 is much more in today's money ([CPI calculator](https://www.bls.gov/data/inflation_calculator.htm)).
+
+## Limits on the forms
+
+| Limit | Year | Amount |
+|---|---|---|
+| Members' earned income, 30% of their salary | 1988 and 1989 | $26,850; $24,463.31 for those who came in January 1989 |
+| Gifts from anyone with a direct interest in legislation, rule XLIII | 1988 and 1989 | Under $100 a year |
+| Gifts from one source, rule XLIII | 1991 | $200 a year "in most instances" |
+| A payment to charity instead of a fee | 1991 | $2,000, the highest seen |
+| Pay that makes an employee a filer, grade GS-16 | January 1988; January 1989; May 1990 | $64,397; $67,038; $69,451 |
+
+More on these in [law and rules](law_and_rules.md).

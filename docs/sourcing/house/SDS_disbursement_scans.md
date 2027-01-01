@@ -6,7 +6,7 @@ Raw lake tables: four in `duckdata.raw.house.disbursement_scans`, each ending wi
 
 **Modes:** `--if-changed` and `--from-scratch`, each resumable with `--resume`; a subset is the package ids whose files to take: `just scrape --if-changed house disbursement_scans [CPRT-91HPRT32075]`, or `{id}/pdf` and `{id}/alto` for half of one ([Page texts](#page-texts)) ([what each mode does](../../dev/ARCHITECTURE.md#change-detection)). The list and the records are always read whole.
 
-One package is the scan of one printed report: what the House paid, to whom and for what. Most are the annual or quarterly report of the Clerk. The [Statement of Disbursements](SOD_statement_of_disbursements.md) follows them from 2009.
+One package is the scan of one printed report: what the House paid, to whom and for what. Most are the annual or quarterly report of the Clerk. The [Statement of Disbursements](SOD_statement_of_disbursements.md) follows them from 2009. What the reports mean, and every one with its period: [knowledge base](../../knowledge-base/house/disbursement_scans/README.md).
 
 | Table | What | From | Rows |
 |---|---|---|---:|
@@ -82,7 +82,7 @@ None needed.
 
 - **Package ids:** `SERIALSET-{volume}_{part}-{place}-{document number}-{part}`, `CPRT-{Congress}HPRT{number}`.
 - **The PDF** holds a picture of each page and the text that OCR found under it. `pdftotext -layout` reads it in columns. Its words are those of the page texts: 99.7% of a page's, in the median of the 1971 sample.
-- **A page's text** is [ALTO](https://www.loc.gov/standards/alto/): every word with its place on the page and `WC`, how sure the OCR was of it, 0 to 1. The texts are named in the order of the PDF's pages; in the Serial Set the numbers begin at 3.
+- **A page's text** is [ALTO](https://www.loc.gov/standards/alto/): every word with its place on the page and `WC`, how sure the OCR was of it, 0 to 1. The texts are named in the order of the PDF's pages. Their numbers count the pages of the bound volume: they begin at 3 where a report fills it and further on where others stand before it.
 - **Sizes** in the list are as GPO writes them, with a `D` before those of 200 MB and more: `D1.1 GB`.
 
 Text quality, by sample:
@@ -183,9 +183,9 @@ order by has_texts desc, has_pdf desc, package_id;
 | `dd_as_at_date` | `Date` of the page's response | `Last-Modified` of `mods.xml` | `Last-Modified` of `premis.xml` |
 | `dd_sourced_at` | The run's start, whole UTC seconds, kept by `--resume` | The same | The same |
 
-- **The issue date is GPO's:** the day a report was printed or referred, and January 1 where it knows the year alone, as of eight.
+- **The issue date is GPO's:** the day a report was printed or referred, and January 1 where it knows the year alone, as of seven.
 - **A committee print** has the first day of its period as GPO's date, which `date_issued` and `publish_date` keep. Nobody could have read it then, so `dd_effective_date` is the day after the period its title states. When it was printed is not known.
-- **Known to be early:** `SERIALSET-13792_00_00-002-0101-0000` has June 30, 1987, and its title September 9; `SERIALSET-13686_00_00-002-0165-0000` has January 1, 1986 for a report of February.
+- **Known to be early,** and with it `dd_effective_date`: eight reports have the last day of their period instead of a later day of printing: the annual ones of June 30 of 1896 to 1899, 1901 and 1903, 1987 Q2 (its title has September 9) and 1989 Q1. `SERIALSET-13686_00_00-002-0165-0000` has January 1, 1986 for a report of February.
 - **The period a report covers** is in its title.
 
 ## Updates and revisions
