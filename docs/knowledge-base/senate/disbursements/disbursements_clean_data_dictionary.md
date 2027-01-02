@@ -1,6 +1,6 @@
 # Report of the Secretary of the Senate: clean tables data dictionary (`duckdata.data.senate.disbursements.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V91](../../../../incubator/V91__data_senate_disbursements.sql), [V92](../../../../incubator/V92__data_senate_disbursements_lines.sql) and [V93](../../../../incubator/V93__data_senate_disbursements_mail.sql). Counts are of 2027-01-01. Those marked † grow while the scans land.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V91](../../../../incubator/V91__data_senate_disbursements.sql), [V92](../../../../incubator/V92__data_senate_disbursements_lines.sql) and [V93](../../../../incubator/V93__data_senate_disbursements_mail.sql). Counts are of 2027-01-02, with all files landed.
 
 ## Tables
 
@@ -8,18 +8,18 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 |---|---|---:|---|
 | [`duckdata.data.senate.disbursements.reports`](#duckdatadatasenatedisbursementsreports) | One row per report: `report_id` | 221 | `packages`, `report_files` |
 | [`duckdata.data.senate.disbursements.report_parts`](#duckdatadatasenatedisbursementsreport_parts) | One row per PDF: `document_id`; also `pdf_url` | 296 | `package_files`, `packages`, `report_files`, `documents` |
-| [`duckdata.data.senate.disbursements.lines`](#duckdatadatasenatedisbursementslines) | One row per line with an amount: (`document_id`, `line_no`) | 1,265,875 | `documents` |
-| [`duckdata.data.senate.disbursements.salaries`](#duckdatadatasenatedisbursementssalaries) | One row per line of pay: (`document_id`, `salary_no`) | 280,752 | `documents` |
-| [`duckdata.data.senate.disbursements.accounts`](#duckdatadatasenatedisbursementsaccounts) | One row per balance sheet: (`document_id`, `account_no`) | 27,960 | `documents` |
-| [`duckdata.data.senate.disbursements.account_expenses`](#duckdatadatasenatedisbursementsaccount_expenses) | One row per kind of expense on one: (`document_id`, `account_no`, `expense_no`) | 115,311 | `documents` |
+| [`duckdata.data.senate.disbursements.lines`](#duckdatadatasenatedisbursementslines) | One row per line with an amount: (`document_id`, `line_no`) | 1,265,900 | `documents` |
+| [`duckdata.data.senate.disbursements.salaries`](#duckdatadatasenatedisbursementssalaries) | One row per line of pay: (`document_id`, `salary_no`) | 281,056 | `documents` |
+| [`duckdata.data.senate.disbursements.accounts`](#duckdatadatasenatedisbursementsaccounts) | One row per balance sheet: (`document_id`, `account_no`) | 27,970 | `documents` |
+| [`duckdata.data.senate.disbursements.account_expenses`](#duckdatadatasenatedisbursementsaccount_expenses) | One row per kind of expense on one: (`document_id`, `account_no`, `expense_no`) | 115,345 | `documents` |
 | [`duckdata.data.senate.disbursements.appropriations`](#duckdatadatasenatedisbursementsappropriations) | One row per line of the summary in front: (`document_id`, `line_no`) | 2,781 | `documents` |
 | [`duckdata.data.senate.disbursements.mail_allocations`](#duckdatadatasenatedisbursementsmail_allocations) | One row per office and quarter: (`document_id`, `line_no`) | 8,040 | `documents` |
 | [`duckdata.data.senate.disbursements.parses`](#duckdatadatasenatedisbursementsparses) | One row per PDF that counts: `document_id` | 222 | `documents` |
-| [`duckdata.data.senate.disbursements.pages`](#duckdatadatasenatedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`) | 193,548 † | `documents` |
-| [`duckdata.data.senate.disbursements.documents`](#duckdatadatasenatedisbursementsdocuments) | One row per file landed: `document_id` | 29,127 † | `documents` |
-| [`duckdata.data.senate.disbursements.scanned_pages`](#duckdatadatasenatedisbursementsscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 28,972 † | `documents`, `package_files` |
-| [`duckdata.data.senate.disbursements.scanned_words`](#duckdatadatasenatedisbursementsscanned_words) | One row per word: (`document_id`, `word_no`) | 17,640,180 † | `documents`, `package_files` |
-| [`duckdata.data.senate.disbursements.scanned_layout`](#duckdatadatasenatedisbursementsscanned_layout) | One row per box: (`document_id`, `box_no`) | 4,837,380 † | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.pages`](#duckdatadatasenatedisbursementspages) | One row per page of a PDF: (`document_id`, `page_no`) | 217,779 | `documents` |
+| [`duckdata.data.senate.disbursements.documents`](#duckdatadatasenatedisbursementsdocuments) | One row per file landed: `document_id` | 57,589 | `documents` |
+| [`duckdata.data.senate.disbursements.scanned_pages`](#duckdatadatasenatedisbursementsscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 57,280 | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.scanned_words`](#duckdatadatasenatedisbursementsscanned_words) | One row per word: (`document_id`, `word_no`) | 33,315,865 | `documents`, `package_files` |
+| [`duckdata.data.senate.disbursements.scanned_layout`](#duckdatadatasenatedisbursementsscanned_layout) | One row per box: (`document_id`, `box_no`) | 9,566,147 | `documents`, `package_files` |
 | [`duckdata.data.senate.disbursements.files`](#duckdatadatasenatedisbursementsfiles) | One row per file GPO records: `document_id`; also `url` | 114,868 | `package_files`, `documents` |
 | [`duckdata.data.senate.disbursements.catalogue_fields`](#duckdatadatasenatedisbursementscatalogue_fields) | One row per value of a record: (`package_id`, `field_no`) | 39,994 | `packages` |
 | [`duckdata.data.senate.disbursements.senate_documents`](#duckdatadatasenatedisbursementssenate_documents) | One row per PDF of a Senate document: `pdf_url`; also (`browse_path`, `browse_row_no`) | 26,158 | `senate_documents` |
@@ -228,7 +228,7 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V9
 |---|---|---|---|
 | `document_id` | varchar | Always. | File name of a PDF that `report_parts.is_counted`. |
 | `report_id` | varchar | Always. | Joins `reports`. |
-| `parse_status` | varchar | Always. | `parsed` 23, `checks_failed` 5, `parsed_with_gaps` 3, `unparsed_scan` 37 †, `not_landed` 154 †. [What each means](clean_tables.md#the-lines-of-a-report). |
+| `parse_status` | varchar | Always. | `parsed` 23, `checks_failed` 5, `parsed_with_gaps` 3, `unparsed_scan` 191, `not_landed` 0. [What each means](clean_tables.md#the-lines-of-a-report). |
 | `parse_problems` | varchar | 0. Null for others. | Why the reader gave up, or what of the report it has not read. Lines of print without a place are in `unread_lines`. |
 | `typed_pages` | integer[] | Always. Empty but for 8. | Pages that are pictures, which [a person has typed](clean_tables.md#pages-typed-by-hand). |
 | `parser_version` | integer | Always. | Version of our reader. |

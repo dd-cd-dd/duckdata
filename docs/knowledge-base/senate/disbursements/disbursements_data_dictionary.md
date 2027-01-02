@@ -10,7 +10,7 @@ Types from [V90](../../../../incubator/V90__raw_senate_disbursements.sql). How f
 | [`duckdata.raw.senate.disbursements.senate_documents`](#duckdatarawsenatedisbursementssenate_documents) | PDF of a Senate document on govinfo | `pdf_file`; or `browse_path`, `row_no` | 26,158, of 26,102 packages |
 | [`duckdata.raw.senate.disbursements.packages`](#duckdatarawsenatedisbursementspackages) | Package of a report on govinfo | `package_id` | 229 |
 | [`duckdata.raw.senate.disbursements.package_files`](#duckdatarawsenatedisbursementspackage_files) | File of a package | `file_name` | 114,868 |
-| [`duckdata.raw.senate.disbursements.documents`](#duckdatarawsenatedisbursementsdocuments) | Part of a file | `document_id`, `part_no` | Grows while the scans are read |
+| [`duckdata.raw.senate.disbursements.documents`](#duckdatarawsenatedisbursementsdocuments) | Part of a file | `document_id`, `part_no` | 63,544, of 57,589 files |
 
 | All tables | |
 |---|---|

@@ -4,7 +4,7 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 
 **Payments and pay are rows for April 2011 to September 2026,** all 31 reports. Of the scans of 1823 to 1994 there is the text only: [why](#what-is-not-read).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 142 of the 296 PDFs and 28,972 of the 57,280 page texts had. `report_parts.is_pdf_landed` and `page_texts_landed` say what is there. The other figures do not change as files land.
+**All files have landed,** the 296 PDFs and the 57,280 page texts, on 2027-01-01. `report_parts.is_pdf_landed` and `page_texts_landed` say it of each.
 
 ## Shape
 
@@ -19,11 +19,11 @@ Why `duckdata.data.senate.disbursements` has its shape, how three publications o
 | `appropriations` | The summary at the front of each report | 2,781 |
 | `mail_allocations` | Mail money and mass mail of each office, by quarter | 8,040 |
 | `parses` | How far each PDF could be read | 222 |
-| `pages` | The text of each page of those PDFs | 193,548 † |
-| `documents` | Every file landed, and whether its text could be read | 29,127 † |
-| `scanned_pages` | The text of each page of a scan, as GPO's program read it | 28,972 † |
-| `scanned_words` | Each word of those, with its place on the page and its confidence | 17,640,180 † |
-| `scanned_layout` | The blocks, lines and rules of those pages | 4,837,380 † |
+| `pages` | The text of each page of those PDFs | 217,779 |
+| `documents` | Every file landed, and whether its text could be read | 57,589 |
+| `scanned_pages` | The text of each page of a scan, as GPO's program read it | 57,280 |
+| `scanned_words` | Each word of those, with its place on the page and its confidence | 33,315,865 |
+| `scanned_layout` | The blocks, lines and rules of those pages | 9,566,147 |
 | `files` | Every file GPO has of the reports, with size and hash | 114,868 |
 | `catalogue_fields` | GPO's catalogue record of every package, value by value | 39,994 |
 | `senate_documents` | All numbered Senate documents on govinfo since 1817 | 26,158 |
@@ -110,8 +110,8 @@ The PDFs are the only source, so each row is read off the page by where its part
 | `checks_failed` | 5 | All was read, and some sum is not that of its lines. All else of the report is as good |
 | `parsed_with_gaps` | 3 | A line of print was left over: `unread_lines` has it |
 | `unparsed_layout` | 0 | A page unlike the others. Nothing of the report is in the tables: `parse_problems` says why |
-| `unparsed_scan` | 37 † | A scan |
-| `not_landed` | 154 † | A scan whose file is not here yet |
+| `unparsed_scan` | 191 | A scan |
+| `not_landed` | 0 | A scan whose file is not here yet |
 
 The words are [those of the other datasets](../../../dev/clean-table-patterns.md#parse_status), but for `not_landed`, which only a dataset with a list of files to come can say.
 
@@ -449,5 +449,5 @@ A later report moves them; no check holds them.
 | Senate documents listed, raw and clean | 26,158 and 26,158, of 26,102 packages; 2,012 without a number |
 | Reports in that list | 196, in 202 rows. The signed reports are not, nor is `SERIALSET-00145_00_00-002-0002-0000` |
 | Size listed against bytes, 202 PDFs | 0.97 to 1.04 |
-| Words in the page texts landed, raw and clean † | 17,640,180 and 17,640,180 |
-| Blocks, lines and other boxes of them, raw and clean † | 4,837,380 and 4,837,380 |
+| Words in the page texts, raw and clean | 33,315,865 and 33,315,865 |
+| Blocks, lines and other boxes of them, raw and clean | 9,566,147 and 9,566,147 |
