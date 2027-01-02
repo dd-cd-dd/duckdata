@@ -1,6 +1,6 @@
 # Printed financial disclosure volumes: clean data dictionary (`duckdata.data.house.printed_financial_disclosures.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V87](../../../../incubator/V87__data_house_printed_financial_disclosures.sql). Counts are of 2027-01-01. Those marked † grow while the scans land.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V87](../../../../incubator/V87__data_house_printed_financial_disclosures.sql). Counts are of 2027-01-02. Those marked † grow while the scans land.
 
 ## Tables
 

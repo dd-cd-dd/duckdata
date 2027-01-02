@@ -4,7 +4,7 @@ Why `duckdata.data.house.printed_financial_disclosures` has its shape, how to qu
 
 **Members and holdings are not rows.** These tables say which volumes there are and hold the text of their pages. Whose report a page is of has to be read on it: [what reading them out would take](#what-rows-per-member-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when all 8 PDFs and 1,741 of the 14,596 page texts had. `volumes` says of each volume what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-02, when all 8 PDFs and 1,741 of the 14,596 page texts had. `volumes` says of each volume what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.printed_financial_disclosures.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 

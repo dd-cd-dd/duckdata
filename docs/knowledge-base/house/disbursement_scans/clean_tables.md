@@ -4,7 +4,7 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 
 **The payments are not rows yet.** These tables say which reports there are and hold the text of their pages. Payees, purposes and amounts still stand in that text: [what reading them out would take](#what-line-items-would-take).
 
-**Nor have all files landed.** Figures marked † are of 2027-01-01, when 5 of the 230 PDFs and 4,115 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
+**Nor have all files landed.** Figures marked † are of 2027-01-02, when 28 of the 230 PDFs and 22,069 of the 109,623 page texts had. `volumes` says of each report what is there. The other figures do not change as files land.
 
 **The published lake leaves the raw documents out.** It has every table here, but not `duckdata.raw.house.disbursement_scans.documents`, which holds the files themselves. GPO serves each file at the `url` of `documents`.
 
@@ -13,11 +13,11 @@ Why `duckdata.data.house.disbursement_scans` has its shape, what the build adds 
 | Table | What for | Rows |
 |---|---|---:|
 | **`volumes`** | **Which reports there are, what days each covers, and how well it was read. Start here** | 230 |
-| `pages` | The text of each page of their PDFs | 4,112 † |
-| `documents` | Every file landed, and whether its text could be read | 4,120 † |
-| `scanned_pages` | The text of each page, as GPO's program read it | 4,115 † |
-| `scanned_words` | Each word of those, with its place on the page and its confidence | 2,049,032 † |
-| `scanned_layout` | The blocks, lines and rules of those pages | 1,056,440 † |
+| `pages` | The text of each page of their PDFs | 46,693 † |
+| `documents` | Every file landed, and whether its text could be read | 22,097 † |
+| `scanned_pages` | The text of each page, as GPO's program read it | 22,069 † |
+| `scanned_words` | Each word of those, with its place on the page and its confidence | 11,964,335 † |
+| `scanned_layout` | The blocks, lines and rules of those pages | 4,998,765 † |
 | `files` | Every file GPO has of the reports, with size and hash | 215,952 |
 | `listing` | GPO's list of the reports, as its browse page words it | 230 |
 | `catalogue_fields` | GPO's catalogue record of every report, value by value | 36,592 |
@@ -270,6 +270,6 @@ A scan GPO adds moves them; no check holds them.
 | Date, title and link in GPO's list and in its records | The date and the PDF's link are the same for all 230. A listed title of the Serial Set has the volume after it, which that of a committee print has not |
 | Size listed against bytes | 0.95 to 1.04 |
 | Periods, against the [list of the series](series_and_periods.md) | The same for all 165 annual, committee, semiannual and quarterly reports there |
-| Words in the page texts landed, raw and clean † | 2,049,032 and 2,049,032 |
-| Blocks, lines and other boxes of them, raw and clean † | 1,056,440 and 1,056,440 |
-| Pages of the PDFs landed, and of them with text † | 4,112 and 4,099 |
+| Words in the page texts landed, raw and clean † | 11,964,335 and 11,964,335 |
+| Blocks, lines and other boxes of them, raw and clean † | 4,998,765 and 4,998,765 |
+| Pages of the PDFs landed, and of them with text † | 46,693 and 46,588 |

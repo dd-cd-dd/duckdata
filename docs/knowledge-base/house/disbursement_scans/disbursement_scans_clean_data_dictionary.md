@@ -1,17 +1,17 @@
 # Scanned disbursement reports of the House: clean data dictionary (`duckdata.data.house.disbursement_scans.*`)
 
-Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V86](../../../../incubator/V86__data_house_disbursement_scans.sql). Counts are of 2027-01-01. Those marked † grow while the scans land.
+Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V86](../../../../incubator/V86__data_house_disbursement_scans.sql). Counts are of 2027-01-02. Those marked † grow while the scans land.
 
 ## Tables
 
 | Table | Grain and key | Rows | Raw that feeds it (`duckdata.raw.house.disbursement_scans`) |
 |---|---|---:|---|
 | [`duckdata.data.house.disbursement_scans.volumes`](#duckdatadatahousedisbursement_scansvolumes) | One row per scanned report: `package_id` | 230 | `packages`, `listing`, `files`, `documents` |
-| [`duckdata.data.house.disbursement_scans.pages`](#duckdatadatahousedisbursement_scanspages) | One row per page of a PDF: (`document_id`, `page_no`) | 4,112 † | `documents` |
-| [`duckdata.data.house.disbursement_scans.documents`](#duckdatadatahousedisbursement_scansdocuments) | One row per file landed: `document_id` | 4,120 † | `documents` |
-| [`duckdata.data.house.disbursement_scans.scanned_pages`](#duckdatadatahousedisbursement_scansscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 4,115 † | `documents`, `files` |
-| [`duckdata.data.house.disbursement_scans.scanned_words`](#duckdatadatahousedisbursement_scansscanned_words) | One row per word: (`document_id`, `word_no`) | 2,049,032 † | `documents`, `files` |
-| [`duckdata.data.house.disbursement_scans.scanned_layout`](#duckdatadatahousedisbursement_scansscanned_layout) | One row per box: (`document_id`, `box_no`) | 1,056,440 † | `documents`, `files` |
+| [`duckdata.data.house.disbursement_scans.pages`](#duckdatadatahousedisbursement_scanspages) | One row per page of a PDF: (`document_id`, `page_no`) | 46,693 † | `documents` |
+| [`duckdata.data.house.disbursement_scans.documents`](#duckdatadatahousedisbursement_scansdocuments) | One row per file landed: `document_id` | 22,097 † | `documents` |
+| [`duckdata.data.house.disbursement_scans.scanned_pages`](#duckdatadatahousedisbursement_scansscanned_pages) | One row per page text landed: `document_id`; also (`package_id`, `page_no`) | 22,069 † | `documents`, `files` |
+| [`duckdata.data.house.disbursement_scans.scanned_words`](#duckdatadatahousedisbursement_scansscanned_words) | One row per word: (`document_id`, `word_no`) | 11,964,335 † | `documents`, `files` |
+| [`duckdata.data.house.disbursement_scans.scanned_layout`](#duckdatadatahousedisbursement_scansscanned_layout) | One row per box: (`document_id`, `box_no`) | 4,998,765 † | `documents`, `files` |
 | [`duckdata.data.house.disbursement_scans.files`](#duckdatadatahousedisbursement_scansfiles) | One row per file GPO has: `document_id`; also `url` | 215,952 | `files`, `documents` |
 | [`duckdata.data.house.disbursement_scans.listing`](#duckdatadatahousedisbursement_scanslisting) | One row per package listed: `package_id`; also (`browse_path`, `browse_row_no`) | 230 | `listing` |
 | [`duckdata.data.house.disbursement_scans.catalogue_fields`](#duckdatadatahousedisbursement_scanscatalogue_fields) | One row per value of a record: (`package_id`, `field_no`) | 36,592 | `packages` |
@@ -49,14 +49,14 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `issue_date_basis` | varchar | Always. | `day` 200, `period_start` 14, `period_end` 9, `year` 7. `year`: only the year is known, the date is January 1. `period_start`, all the committee prints: GPO dates them by the first day covered. `period_end`: the date is the last day covered and the title has not that day: it stands in for the day of printing. |
 | `title_date` | date | 201 of 230. Null where it has none. | Day the House took it up, in the title. |
 | `page_count` | integer | Always. | Pages, as the catalogue and the page texts agree. |
-| `pdf_page_count` | integer | 5 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
+| `pdf_page_count` | integer | 28 of 230 †. Null until it lands. | Pages in the PDF, which should be as many. |
 | `is_listed` | boolean | Always. | Whether GPO's list still has it. |
 | `is_pdf_landed` | boolean | Always. † | Whether the lake has the PDF, as GPO now records it: pages has its text. |
 | `are_page_texts_landed` | boolean | Always. † | Whether scanned_pages has every page. |
 | `page_texts_landed` | integer | Always. † | Pages that scanned_pages has: 0 to page_count. |
-| `text_page_share` | double | 5 of 230 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
-| `garbled_word_share` | double | 5 of 230 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
-| `mean_confidence` | double | 5 of 230 †. Null until page texts land. | Mean of `scanned_words.confidence`, 0 to 1. Two programs read the scans, each with a scale of its own. |
+| `text_page_share` | double | 28 of 230 †. Null until it lands. | Share of the PDF's pages with any text, 0 to 1. The rest are mostly blank. |
+| `garbled_word_share` | double | 28 of 230 †. Null until it lands or without words. | Share of the words in the PDF's text that have five consonants in a row (`x` and `y` not counted) or the same vowel three times, as `ccccsccecscccs` for a line of dots. 0.002 is a good reading, 0.04 a bad one: [how well it was read](clean_tables.md#how-well-a-volume-was-read). |
+| `mean_confidence` | double | 41 of 230 †. Null until page texts land. | Mean of `scanned_words.confidence`, 0 to 1. Two programs read the scans, each with a scale of its own. |
 | `pdf_document_id` | varchar | Always. | File name of the PDF; joins documents and pages. |
 | `pdf_url` | varchar | Always. | The PDF on govinfo. |
 | `pdf_bytes` | bigint | Always. | Size of the PDF. |
@@ -81,9 +81,9 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `media_type` | varchar | Always. | application/pdf or text/xml. |
 | `bytes` | bigint | Always. | Size of the file. |
 | `sha256` | varchar | Always. | Hash of the file. |
-| `page_count` | integer | 5 of 4,120 †. Null if it is no PDF. | Pages of the PDF. |
-| `text_page_count` | integer | 5 of 4,120 †. Null if it is no PDF. | Those with text. |
-| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 4,115, `partial` 4, `text` 1 †. |
+| `page_count` | integer | 28 of 22,097 †. Null if it is no PDF. | Pages of the PDF. |
+| `text_page_count` | integer | 28 of 22,097 †. Null if it is no PDF. | Those with text. |
+| `text_status` | varchar | Always. | Of PDFs: `text`, every page has some; `partial`, a blank page or more; `none`; `unreadable`. `not_pdf`: a page text. So far `not_pdf` 22,069, `partial` 27, `text` 1 †. |
 
 ## `duckdata.data.house.disbursement_scans.scanned_pages`
 
@@ -95,12 +95,12 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `page_no` | integer | Always. | Page of the PDF, from 1. |
 | `page_text` | varchar | Always. | A line per line read, a blank one between blocks; `''` if nothing was read. |
 | `word_count` | integer | Always. | Words read; 0 for a blank page or one taken for a picture. |
-| `mean_confidence` | double | 4,100 of 4,115 †. Null where no word was read. | Mean of scanned_words.confidence, 0 to 1. |
+| `mean_confidence` | double | 21,922 of 22,069 †. Null where no word was read. | Mean of scanned_words.confidence, 0 to 1. |
 | `width_px` | integer | Always. | Width of the page image. |
 | `height_px` | integer | Always. | Height of the page image. |
-| `ocr_software` | varchar | Always. | What read the page, with its version. So far `tesseract 5.1.0` 3,921, `ABBYY FineReader Engine 12` 192, `ABBYY FineReader Engine 11` 2 †. |
-| `ocr_date` | date | 194 of 4,115 †. Null where the file does not say. | Day it was read. |
-| `image_file` | varchar | 3,921 of 4,115 †. Null where it does not. | Image it was read from, as the file names it. |
+| `ocr_software` | varchar | Always. | What read the page, with its version. So far `tesseract 5.1.0` 14,696, `ABBYY FineReader Engine 11` 2,862, `ABBYY FineReader Engine 12` 2,622, `tesseract 4.1.1` 1,889 †. |
+| `ocr_date` | date | 5,484 of 22,069 †. Null where the file does not say. | Day it was read. |
+| `image_file` | varchar | 14,696 of 22,069 †. Null where it does not. | Image it was read from, as the file names it. |
 
 ## `duckdata.data.house.disbursement_scans.scanned_words`
 
@@ -117,9 +117,9 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `width_px` | integer | Always. | Width of the word. |
 | `height_px` | integer | Always. | Height of the word. |
 | `confidence` | double | Always. | How sure the software was, 0 to 1. |
-| `style` | varchar | 236 of 2,049,032 †. Null for plain. | As sent. So far `superscript` 141, `subscript` 95 †. |
-| `hyphen_part` | integer | 378 of 2,049,032 †. Null for a whole word. | 1 or 2: half of a word broken over two lines. |
-| `whole_word` | varchar | 378 of 2,049,032 †. Null for a whole word. | The broken word put together. |
+| `style` | varchar | 11,410 of 11,964,335 †. Null for plain. | As sent. So far `superscript` 9,340, `subscript` 2,070 †. |
+| `hyphen_part` | integer | 17,982 of 11,964,335 †. Null for a whole word. | 1 or 2: half of a word broken over two lines. |
+| `whole_word` | varchar | 17,982 of 11,964,335 †. Null for a whole word. | The broken word put together. |
 | `has_hyphen` | boolean | Always. | Whether a hyphen follows at the line's end; word is without it. |
 
 ## `duckdata.data.house.disbursement_scans.scanned_layout`
@@ -130,16 +130,16 @@ Derivation, joins and checks: [clean_tables.md](clean_tables.md). Types from [V8
 | `package_id` | varchar | Always. | govinfo package; joins volumes. |
 | `page_no` | integer | Always. | Page of the PDF, from 1. |
 | `box_no` | integer | Always. | Place of the box in the file, from 1; a box comes before those in it. |
-| `parent_box_no` | integer | 1,051,570 of 1,056,440 †. Null for the margins and the print space. | Box it is in. |
-| `box_kind` | varchar | Always. | As ALTO names it. So far `TextLine` 473,469, `GraphicalElement` 304,060, `TextBlock` 144,978, `ComposedBlock` 125,155, `PrintSpace` 4,110, `Illustration` 3,908, `BottomMargin` 194, `LeftMargin` 189, `RightMargin` 189, `TopMargin` 188 †. |
-| `block_type` | varchar | 503 of 1,056,440 †. Null where not said. | As sent. So far `container` 335, `separatorsBox` 120, `table` 48 †. |
-| `language` | varchar | 7,034 of 1,056,440 †. Null where the file does not say. | Language a block was read in. So far `en-US` 7,034 †. |
+| `parent_box_no` | integer | 4,955,122 of 4,998,765 †. Null for the margins and the print space. | Box it is in. |
+| `box_kind` | varchar | Always. | As ALTO names it. So far `TextLine` 2,606,932, `GraphicalElement` 1,169,851, `TextBlock` 705,763, `ComposedBlock` 451,338, `PrintSpace` 22,002, `Illustration` 21,238, `BottomMargin` 5,463, `RightMargin` 5,394, `TopMargin` 5,394, `LeftMargin` 5,390 †. |
+| `block_type` | varchar | 8,457 of 4,998,765 †. Null where not said. | As sent. So far `container` 6,325, `table` 1,291, `separatorsBox` 841 †. |
+| `language` | varchar | 211,917 of 4,998,765 †. Null where the file does not say. | Language a block was read in. So far `en-US` 211,917 †. |
 | `is_corrected` | boolean | Always. | Whether the file marks the box as corrected by hand (CS). |
 | `left_px` | integer | Always. | Left edge, from the left of the page. |
 | `top_px` | integer | Always. | Top edge, from the top of the page. |
 | `width_px` | integer | Always. | Width of the box. |
 | `height_px` | integer | Always. | Height of the box. |
-| `polygon` | varchar | 23 of 1,056,440 †. Null for the others. | Corners of a block that is no rectangle, as sent. |
+| `polygon` | varchar | 24,054 of 4,998,765 †. Null for the others. | Corners of a block that is no rectangle, as sent. |
 
 ## `duckdata.data.house.disbursement_scans.files`
 
