@@ -1,6 +1,6 @@
 # Senate lobbying disclosures: clean tables data dictionary (`duckdata.data.senate.lobbying_disclosures.*`)
 
-Derivation rules, checks, safe querying and what is left out: [clean_tables.md](clean_tables.md). Types from [V67](../../../../incubator/V67__data_senate_lobbying_disclosures.sql). Rows and shares are of a build on 2027-01-01 that had the filings for 1999 and 2016, the contribution reports for 2016 alone, all registrants, and 24,950 clients of LDA.gov's list: fields that few filings of 1999 fill are null in fewer once all years are in. "Raw" is the column, or the key inside its JSON, of [`duckdata.raw.senate.lobbying_disclosures`](lobbying_disclosures_data_dictionary.md) that a field is from.
+Derivation rules, checks, safe querying and what is left out: [clean_tables.md](clean_tables.md). Types from [V67](../../../../incubator/V67__data_senate_lobbying_disclosures.sql). Rows and shares are of a build on 2027-01-01 that had the filings for 1999 and 2016, the contribution reports for 2016 alone, all registrants, and 138,005 clients of LDA.gov's list: fields that few filings of 1999 fill are null in fewer once all years are in. "Raw" is the column, or the key inside its JSON, of [`duckdata.raw.senate.lobbying_disclosures`](lobbying_disclosures_data_dictionary.md) that a field is from.
 
 ## Tables
 
@@ -16,7 +16,7 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | [`duckdata.data.senate.lobbying_disclosures.contribution_reports`](#duckdatadatasenatelobbying_disclosurescontribution_reports) | Half-yearly reports of political giving (LD-203). One row per LD-203 report: `filing_uuid`. | 33,129 | `contributions` |
 | [`duckdata.data.senate.lobbying_disclosures.contributions`](#duckdatadatasenatelobbying_disclosurescontributions) | Political gifts by lobbyists and registrants. One row per gift and report: `filing_uuid`, `contribution_no`. | 182,253 | `contributions.contribution_items` |
 | [`duckdata.data.senate.lobbying_disclosures.registrants`](#duckdatadatasenatelobbying_disclosuresregistrants) | Firms and organisations that lobby. One row per registrant: `registrant_id`. | 17,622 | `registrants`, and `registrant` of the other four |
-| [`duckdata.data.senate.lobbying_disclosures.clients`](#duckdatadatasenatelobbying_disclosuresclients) | For whom registrants lobby. One row per client of a registrant: `client_id`. | 55,396 | `clients`, and `client` of `filings` |
+| [`duckdata.data.senate.lobbying_disclosures.clients`](#duckdatadatasenatelobbying_disclosuresclients) | For whom registrants lobby. One row per client of a registrant: `client_id`. | 138,005 | `clients`, and `client` of `filings` |
 | [`duckdata.data.senate.lobbying_disclosures.lobbyists`](#duckdatadatasenatelobbying_disclosureslobbyists) | People who lobby. One row per lobbyist of a registrant: `lobbyist_id`. | 27,501 | `lobbyists`, and `lobbyist` of `filings` and `contributions` |
 | [`duckdata.data.senate.lobbying_disclosures.codes`](#duckdatadatasenatelobbying_disclosurescodes) | Every code of LDA.gov, in words. One row per code of a list: `list`, `code`. | 731 | `constants` |
 | [`duckdata.data.senate.lobbying_disclosures.coverage`](#duckdatadatasenatelobbying_disclosurescoverage) | Which part of LDA.gov is here, and is it whole. One row per part of the crawl: `part`. | 53 | `listings` |
@@ -368,20 +368,20 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `client_senate_id` | varchar | Null in <0.1%. | Number of the client within its registrant; null while it has none. [Two numbers](identifiers_and_matching.md#two-numbers-for-a-client). | `client_id` |
 | `client_name` | varchar | Always. | The client. | `name` |
 | `registrant_id` | bigint | Always. | Who lobbies for it; joins registrants. | `registrant.id` |
-| `registrant_house_id` | varchar | Null in 23%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |
+| `registrant_house_id` | varchar | Null in 20%. | The House's number of that registrant, where it has one. | `registrant.house_registrant_id` |
 | `registrant_name` | varchar | Always. | That registrant's name now. | `registrant.name` |
-| `client_description` | varchar | Null in 32%. | Its business, in the filer's words. | `general_description` |
-| `is_self_lobbying` | boolean | Null in 38%. | Whether the registrant lobbies for itself; null where not stated. | `client_self_select` |
-| `is_client_government_entity` | boolean | Null in 63%. | Whether it is a state or local government; null where not stated. | `client_government_entity` |
-| `effective_date` | date | Null in 8.1%. | The client's effective date today; null if none or an impossible one is given. | `effective_date` |
-| `effective_date_text` | varchar | Null in 0.2%. | As sent: 1899-12-30 and 1950-12-30 stand for no date. | `effective_date` |
-| `state_code` | varchar | Null in 13%. | State of its address. | `state` |
-| `state_name` | varchar | Null in 13%. | That state in words. | `state_display` |
-| `country_code` | varchar | Null in 0.8%. | Country of its address. | `country` |
+| `client_description` | varchar | Null in 38%. | Its business, in the filer's words. | `general_description` |
+| `is_self_lobbying` | boolean | Null in 53%. | Whether the registrant lobbies for itself; null where not stated. | `client_self_select` |
+| `is_client_government_entity` | boolean | Null in 47%. | Whether it is a state or local government; null where not stated. | `client_government_entity` |
+| `effective_date` | date | Null in 4.0%. | The client's effective date today; null if none or an impossible one is given. | `effective_date` |
+| `effective_date_text` | varchar | Null in 0.1%. | As sent: 1899-12-30 and 1950-12-30 stand for no date. | `effective_date` |
+| `state_code` | varchar | Null in 16%. | State of its address. | `state` |
+| `state_name` | varchar | Null in 16%. | That state in words. | `state_display` |
+| `country_code` | varchar | Null in 3.2%. | Country of its address. | `country` |
 | `country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `country_display` |
 | `principal_state_code` | varchar | Null in 26%. | State of its main place of business. | `ppb_state` |
 | `principal_state_name` | varchar | Null in 26%. | That state in words. | `ppb_state_display` |
-| `principal_country_code` | varchar | Null in 0.8%. | Country of its main place of business. | `ppb_country` |
+| `principal_country_code` | varchar | Null in 3.2%. | Country of its main place of business. | `ppb_country` |
 | `principal_country_name` | varchar | Can be null; none is. | That country in words; * Undetermined where the filer chose none. | `ppb_country_display` |
 | `is_in_list` | boolean | Always. | Whether the API's own list had it; if not, a filing did. | computed |
 | `unlisted_date` | date | Null in all so far. | Day a later scrape no longer found it at LDA.gov; null while listed. | `unlisted` |
@@ -433,8 +433,8 @@ Derivation rules, checks, safe querying and what is left out: [clean_tables.md](
 | `report_year` | bigint | Null in 11%. | Year of its filings; null for the directories. | `part` |
 | `is_complete` | boolean | Always. | Whether it was read to its end and no record LDA.gov counts was missing then. If not, sums and is_latest can change. | `kind`, `count`, `records` |
 | `posted_through_date` | date | Null in 94.3%. | Last day of posting asked for; null for the directories. | `posted_to` |
-| `records_stated` | bigint | Null in 92.5%. | How many records LDA.gov said it has; null until complete. | `count` |
-| `records_missing` | bigint | Null in 92.5%. | How many of those it did not show; null until complete. | `count`, `records` |
+| `records_stated` | bigint | Null in 90.6%. | How many records LDA.gov said it has; null until complete. | `count` |
+| `records_missing` | bigint | Null in 90.6%. | How many of those it did not show; null until complete. | `count`, `records` |
 | `records_here` | bigint | Always. | Records still listed that these tables hold of it, complete or not. | computed |
 | `listings` | bigint | Always. | Listings read, by days of posting. | `listing` |
 | `requests` | bigint | Always. | Requests sent for them. | `requests` |

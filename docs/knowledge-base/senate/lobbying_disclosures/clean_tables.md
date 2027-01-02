@@ -187,7 +187,7 @@ Every raw table and column goes somewhere, but for those [left out](#deliberatel
 | `filing_type` | The code as sent, its name, `form`, `is_amendment`, `is_termination`, `is_no_activity` |
 | `dt_posted`, `dt_updated` | New York time, which is the offset they are sent in. `posted_at` is null before 1996 or after the day it was read: one filing for 1999, of `1905-06-24` |
 | `dt_posted` before the period it is for | Kept, with `is_posted_before_period`. Either the day or the year is wrong, or the client left and was reported ahead (inference) |
-| `client.effective_date`, `termination_date`, `contribution_items[].date`, `conviction_disclosures[].date` | The day, and the text. Null before 1996 (convictions: 1950) or more than two years after it was read (gifts, convictions: after it was read). `1899-12-30` and `1950-12-30` stand for no date on 4,377 clients |
+| `client.effective_date`, `termination_date`, `contribution_items[].date`, `conviction_disclosures[].date` | The day, and the text. Null before 1996 (convictions: 1950) or more than two years after it was read (gifts, convictions: after it was read). `1899-12-30` and `1950-12-30` stand for no date on 5,436 clients |
 | `income`, `expenses`, `amount`, `contribution`, `ownership_percentage` | Numbers; the cents are kept |
 | `expenses_method`, `expenses_method_display` | One letter, `A` to `C`, which old filings have in capitals and newer ones not; and a short name of ours |
 | `registrant_country`, `registrant_ppb_country`, `registrant_state` | Sent as a name or a code alone; the other is looked up in `codes`. Canadian provinces are in no list, so their code is their name |

@@ -1,6 +1,6 @@
 # Identifiers and matching
 
-Which number stands for whom, how far it can be trusted, and how to find the same filing in the House's copy. Counts are of the filings for 1999 and 2016 and of the registrants, read from the lake on 2027-01-01.
+Which number stands for whom, how far it can be trusted, and how to find the same filing in the House's copy. Counts are of the filings for 1999 and 2016, the registrants and the clients, read from the lake on 2027-01-01.
 
 | Identifier | Stands for | Unique? |
 |---|---|---|
@@ -35,7 +35,7 @@ Every filing repeats its registrant and client in full, **as they stand when the
 ## Two numbers for a client
 
 - **`client.id` is LDA.gov's own,** one for each pair of registrant and client: 14,169 pairs for 1999, 18,516 for 2016, and no two alike.
-- **`client.client_id` is the number on the form.** The [Senate ID](https://www.senate.gov/legislative/Public_Disclosure/FAQs.htm) is `registrant-client`, such as `401103443-42725`. Alone it says nothing: `12` stands for a client of 5,713 registrants, and the 18,516 clients of 2016 have 1,848 numbers. With `registrant.id` it is unique.
+- **`client.client_id` is the number on the form.** The [Senate ID](https://www.senate.gov/legislative/Public_Disclosure/FAQs.htm) is `registrant-client`, such as `401103443-42725`. Alone it says nothing: `12` stands for a client of 13,620 registrants, and the 18,516 clients of 2016 have 1,848 numbers. With `registrant.id` it is unique.
 - **New clients have the lower ids.** Those entered since mid-February 2022 count up from 44,400 and had reached 76,568 on 2027-01-01; the older ones have 100,000 to 213,852. So a high `client.id` is an old client.
 - **For the new ones the two numbers are equal:** 24,517 of the 24,535 on 2027-01-01, and one client has `13`.
 - **The other 17 have the text `New`** in place of `client_id`, which is why the raw column is text. 12 of them are the newest of all, and none was named by the filings read so far. They are probably clients whose registration is not done yet (inference). In the clean tables `client_senate_id` is then null.
